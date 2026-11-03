@@ -1053,7 +1053,7 @@ def _entender(texto, ocr=""):
         if all(_parece_time(x) for x in (m.group(1), m.group(2))):
             tip["times"] = [_limpa_time(m.group(1)), _limpa_time(m.group(2))]
     # (só bilhete da Stake: no cartão da CopaWin "17:15/20:00 | BRASIL - COPA DO BRASIL | FRANÇA - LIGUE 1" virava jogo)
-    if not tip.get("times") and re.search(r"stake", bruto, re.I) and not re.search(r"copawn|copawin", bruto, re.I) and \
+    if not tip.get("times") and (tip.get("casa") == "Stake" or re.search(r"stake", bruto, re.I)) and tip.get("casa") != "CopaWin" and \
             (m := re.search(r"\d{1,2}:\d{2}[^|\d]{0,6}\|\s*[^|A-ZÀ-Ú]{0,6}([A-ZÀ-Ú][\wÀ-ú .,'-]{2,40}?)\s*\|"
                                                   r"\s*[^|A-ZÀ-Ú]{0,6}([A-ZÀ-Ú][\wÀ-ú .,'-]{2,40}?)\s*(?:\||$)",
                                                   re.sub(r"https?://\S+", " ", bruto))):
