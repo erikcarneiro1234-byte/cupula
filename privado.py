@@ -1,0 +1,443 @@
+"""
+Seu privado no bot AUTOMAÇÃO (@relatorio_erik_bot), não no @CupulaTips_Bot (que já tem as dezenas de ofertas da
+Cloudbet) — pedido do usuário, 03/11/2026:
+ 1. ❓ tip que o bot não entendeu (antes ficava calado: só faltava o 👾)
+ 2. ⏳ pendências: tip aberta muito depois do jogo, "conferir", jogo não encontrado
+ 3. ✏️ correção respondendo a mensagem de resultado no tópico 📊 Resultados ("red", "odd 2.55", "1u")
+O servidor só MANDA por esse bot (quem lê as mensagens dele é o bot_telegram.py do PC: dois leitores brigam). As suas
+respostas são lidas pela SUA conta (a mesma que lê o grupo), por isso são respostas de texto e não botões.
+"""
+import html
+import json
+import re
+import threading
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import requests
+
+import cupula
+import resultados as r
+
+ARQ = cupula.PASTA / "cupula_privado.json"
+MARCA = "🏛"  # toda mensagem daqui começa com isso: o bot do PC ignora as respostas a elas
+_trava = threading.Lock()
+STATUS_FRAC = {"green": 1, "meio_green": 0.5, "devolvida": 0, "meio_red": -0.5, "red": -1}
+NOME_STATUS = {"green": "✅ GREEN", "meio_green": "✅ MEIO GREEN", "devolvida": "↩️ DEVOLVIDA", "meio_red": "❌ MEIO RED",
+               "red": "❌ RED"}
+
+
+def _token():
+    return cupula._env("AUTOMACAO_BOT_TOKEN")
+
+
+def bot_id():
+    return int(_token().split(":")[0])
+
+
+def _ler():
+    try:
+        return json.loads(ARQ.read_text(encoding="utf-8"))
+    except Exception:
+        return {"msgs": {}, "avisadas": {}, "ultimo_privado": None, "ultimo_resultados": None}
+
+
+def _gravar(e):
+    tmp = ARQ.with_suffix(".tmp")
+    tmp.write_text(json.dumps(e, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(ARQ)
+
+
+def enviar(texto, item=None, responder_a=None, silencioso=False):
+    """Manda no seu privado pelo AUTOMAÇÃO; 'item' fica guardado para quando você responder a esta mensagem.
+    (No privado o número da mensagem é um para o bot e outro para você: a resposta é ligada pelo código "ref #...".)"""
+    ref = None
+    if item:
+        ref = uuid.uuid4().hex[:6]
+        texto += f"\n\n<i>ref #{ref}</i>"
+    dados = {"chat_id": cupula._env("TELEGRAM_CHAT_ID"), "text": f"{MARCA} {texto}", "parse_mode": "HTML",
+             "disable_web_page_preview": True, "disable_notification": silencioso}
+    if responder_a:
+        dados.update(reply_to_message_id=responder_a, allow_sending_without_reply=True)
+    resp = requests.post(f"https://api.telegram.org/bot{_token()}/sendMessage", json=dados, timeout=25).json()
+    if not resp.get("ok"):
+        raise RuntimeError(f"AUTOMAÇÃO: {resp.get('description')}")
+    if item:
+        with _trava:
+            e = _ler()
+            e["msgs"][ref] = item
+            _gravar(e)
+    return resp["result"]["message_id"]
+
+
+def enviar_arquivo(caminho, legenda):
+    with open(caminho, "rb") as f:
+        resp = requests.post(f"https://api.telegram.org/bot{_token()}/sendDocument", timeout=120,
+                             data={"chat_id": cupula._env("TELEGRAM_CHAT_ID"), "caption": f"{MARCA} {legenda}",
+                                   "disable_notification": True}, files={"document": f}).json()
+    if not resp.get("ok"):
+        raise RuntimeError(f"AUTOMAÇÃO: {resp.get('description')}")
+
+
+def _link(msg_id, topico=None):
+    """Link para a mensagem no grupo (t.me/c/...)."""
+    base = str(abs(int(cupula.GRUPO)))
+    base = base[3:] if base.startswith("100") else base
+    return f"https://t.me/c/{base}/{str(msg_id).split('#')[0]}"
+
+
+def _e(x):
+    return html.escape(str(x or ""))
+
+
+# ---------------------------------------------------------------- 1. tip que o bot não entendeu
+
+# parece aposta: unidades, odd, ou print de bilhete
+PARECE_APOSTA = re.compile(r"(?<![\w.,])\d+(?:[.,]\d+)?\s*(?:u\b|%|unidades?\b)|@\s*\d+[.,]\d+|\bodds?\b|cota[cç][aãoõ]|ganho poss|"
+                           r"retorno|pagamento|potential|payout|to win|bet ?slip|m[uú]ltipla|\bsimples\b|aposta|"
+                           r"\b(?:over|under|mais de|menos de|acima|abaixo)\b", re.I)
+# não é aposta: resultado/resumo/conversa do tipster
+NAO_E_APOSTA = re.compile(r"\bgreen\b|\bred\b|✅|❌|lucro|resultado|lista de entradas|total de entradas|entradas no total|"
+                          r"\bbom dia\b|\bboa noite\b|(?<![\w.,])[+-]\s?\d+(?:[.,]\d+)?\s?u\b", re.I)
+# print que não é bilhete: calendário/planilha de lucros, calculadora, confirmação do bot de apostas, bilhete já liquidado
+PRINT_NAO_E_APOSTA = re.compile(r"calend[aá]rio de lucros|bankroll|calculadora de valor|odd justa|burguer|hamburguer|"
+                                r"\bPEGOU:|\bganhou\b|\bperdeu\b|\bperdida\b", re.I)
+
+
+def checar_nao_entendida(tipster, msg_id, texto, ocr, recebida=None):
+    """Depois da última tentativa de registro: mensagem do tipster que parece aposta e não virou tip -> te pergunta."""
+    try:
+        base = str(msg_id).split("#")[0]
+        tips = r._ler()["tips"]
+        if f"{tipster}:{base}" in tips or any(k.startswith(f"{tipster}:{base}#") for k in tips):
+            return
+        bruto = f"{texto or ''}\n{ocr or ''}"
+        if not PARECE_APOSTA.search(bruto) or NAO_E_APOSTA.search(texto or "") or PRINT_NAO_E_APOSTA.search(ocr or ""):
+            return
+        chave = f"{tipster}:{base}"
+        with _trava:
+            e = _ler()
+            if chave in e["avisadas"]:
+                return
+            e["avisadas"][chave] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            _gravar(e)
+        legenda = " ".join((texto or "").split())[:350]
+        lido = " ".join((ocr or "").split())[:250]
+        enviar(f"❓ <b>Não entendi uma tip</b> · {_e(tipster)} · <a href=\"{_link(base)}\">abrir mensagem</a>\n"
+               + (f"<i>{_e(legenda)}</i>\n" if legenda else "")
+               + (f"Print: <code>{_e(lido)}</code>\n" if lido else "")
+               + "\nResponda a esta mensagem com:\n"
+               "• a aposta escrita, ex.: <code>Over 2.5 gols Barcelona x Aston Villa @1.80 1u</code> → eu registro\n"
+               "• <code>ignorar</code> → não é aposta",
+               item={"tipo": "nao_entendi", "tipster": tipster, "msg_id": base, "texto": texto or "",
+                     "ocr": (ocr or "")[:3000],
+                     "recebida": recebida or datetime.now(timezone.utc).isoformat(timespec="seconds")})
+        r.log.info(f"Privado: perguntei sobre {chave} (não entendida)")
+    except Exception as ex:
+        r.log.error(f"Privado: não entendida {tipster} {msg_id}: {ex}")
+
+
+def _registrar_pela_resposta(item, texto):
+    """Você escreveu a aposta: registra no lugar da mensagem original (mesmo tipster/mensagem)."""
+    tipster, base = item["tipster"], item["msg_id"]
+    with cupula._trava:  # você está dizendo o que é a aposta: o que eu tinha registrado errado para essa mensagem sai
+        d = r._ler()
+        velhas = [k for k in d["tips"] if k == f"{tipster}:{base}" or k.startswith(f"{tipster}:{base}#")]
+        for k in velhas:
+            d["tips"].pop(k)
+        if velhas:
+            r._gravar(d)
+    # várias linhas com seleção = múltipla ("Barcelona vence o 1º tempo / LASK vence o 1º tempo / ... / @6.84 0.25u")
+    linhas = [l.strip() for l in texto.splitlines() if l.strip()]
+    selecoes = [l for l in linhas if not re.fullmatch(r"(?:odd\s*)?[@\d.,u%\s]+", l, re.I)]
+    if len(selecoes) >= 2:
+        return _combo_pela_resposta(item, texto, selecoes)
+    texto_tip = texto
+    if not re.search(r"(?<![\w.,])\d+(?:[.,]\d+)?\s*(?:u\b|%)", texto) and \
+            (m := re.search(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", item.get("texto") or "")):
+        texto_tip += f" {m.group(1)}u"  # as unidades da legenda original
+    r.registrar(tipster, int(base) if str(base).isdigit() else base, texto_tip, "", item.get("recebida"))
+    tips = r._ler()["tips"]
+    feitas = {k: t for k, t in tips.items() if k == f"{tipster}:{base}" or k.startswith(f"{tipster}:{base}#")}
+    if not feitas:
+        return None
+    casa = r._casa_da_tip(f"{item.get('texto') or ''} {item.get('ocr') or ''}")
+    if casa:
+        with cupula._trava:
+            d = r._ler()
+            for k in feitas:
+                if not d["tips"][k].get("casa"):
+                    d["tips"][k]["casa"] = casa
+            r._gravar(d)
+        tips = r._ler()["tips"]
+        feitas = {k: tips[k] for k in feitas}
+    return feitas
+
+
+CAMPOS_PERNA = ("tipo", "estat", "time", "lado", "linha", "handicap", "periodo", "sim", "amarelos", "com_empate", "empate",
+                "europeu", "jogador", "candidatos", "stat", "times")
+
+
+def _combo_pela_resposta(item, texto, selecoes):
+    """Múltipla escrita por você, uma seleção por linha; o jogo de cada uma sai do time (365scores + o print original)."""
+    tipster, base = item["tipster"], item["msg_id"]
+    recebida = item.get("recebida") or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    ref = {"recebida": recebida, "esporte": "soccer"}
+    pernas = []
+    for linha in selecoes:
+        ps = r._pernas_criar_aposta(linha)
+        if not ps:
+            p = r.entender(linha, "")
+            if not p.get("tipo") or p["tipo"] == "combo":
+                return None
+            ps = [{k: v for k, v in p.items() if k in CAMPOS_PERNA and v is not None}]
+        for p in ps:
+            if not p.get("times"):
+                if not p.get("time"):
+                    return None
+                p["times"] = r._jogo_do_time(p["time"], ref, item.get("ocr") or "")
+                if not p["times"]:
+                    return None
+            p.setdefault("esporte", "soccer")
+            pernas.append(p)
+    odd = re.search(r"@\s*(\d+[.,]\d+)|\bodd\s*(\d+[.,]\d+)", texto, re.I)
+    u = re.search(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%)", texto) or \
+        re.search(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%)", item.get("texto") or "")
+    r._registrar_combo(tipster, int(base) if str(base).isdigit() else base, pernas, r._num(u.group(1)) if u else None,
+                       r._num(odd.group(1) or odd.group(2)) if odd else None,
+                       f"{item.get('texto') or ''} {item.get('ocr') or ''}", recebida)
+    tips = r._ler()["tips"]
+    return {k: t for k, t in tips.items() if k == f"{tipster}:{base}"} or None
+
+
+# ---------------------------------------------------------------- 2. pendências
+
+def _inicio_jogo(t):
+    v = t.get("vinculo") or {}
+    if v.get("inicio"):
+        return datetime.fromisoformat(v["inicio"])
+    if t.get("inicio"):
+        x = datetime.fromisoformat(t["inicio"])
+        return x if x.tzinfo else x.replace(tzinfo=timezone(timedelta(hours=-3)))
+    return None
+
+
+def _motivo_pendente(t, agora):
+    if t["status"] == "nao_encontrada":
+        return "não achei o jogo nas fontes (a tip estava fora do painel)"
+    if t["status"] != "aberta" or not t.get("tipo"):
+        return None
+    if t.get("pedido_conferir"):
+        return t.get("motivo_conferir") or "não deu para conferir sozinho"
+    ini = _inicio_jogo(t)
+    if ini and agora - ini > timedelta(hours=6):
+        return f"jogo começou {ini.astimezone(r.BRT):%d/%m %H:%M} e ainda não saiu resultado"
+    if not ini and agora - datetime.fromisoformat(t["recebida"]) > timedelta(hours=24):
+        return "não achei o jogo (sem horário) há mais de 24 h"
+    return None
+
+
+def pendencias():
+    """A cada 10 min: tip que precisa de você -> uma mensagem por tip (de novo depois de 24 h, no máximo 3 vezes)."""
+    agora = datetime.now(timezone.utc)
+    d = r._ler()
+    e = _ler()
+    for chave, t in d["tips"].items():
+        motivo = _motivo_pendente(t, agora)
+        if not motivo:
+            continue
+        if t["status"] == "nao_encontrada" and agora - datetime.fromisoformat(t["recebida"]) > timedelta(days=7):
+            continue  # muito antiga
+        av = e["avisadas"].get(f"pend:{chave}") or {}
+        if av.get("vezes", 0) >= 3 or (av.get("quando") and agora - datetime.fromisoformat(av["quando"]) < timedelta(hours=24)):
+            continue
+        if av.get("adiar") and agora < datetime.fromisoformat(av["adiar"]):
+            continue
+        try:
+            avisar_pendencia(chave, t, motivo, lembrete=bool(av.get("vezes")))
+        except Exception as ex:
+            r.log.error(f"Privado: pendência {chave}: {ex}")
+            continue
+        with _trava:
+            e = _ler()
+            a = e["avisadas"].setdefault(f"pend:{chave}", {})
+            a.update(quando=agora.isoformat(timespec="seconds"), vezes=a.get("vezes", 0) + 1)
+            _gravar(e)
+
+
+def avisar_pendencia(chave, t, motivo, lembrete=False):
+    ini = _inicio_jogo(t)
+    enviar(f"⏳ <b>{'Lembrete: ' if lembrete else ''}Pendente</b> · {_e(t.get('tipster'))} · "
+           f"<a href=\"{_link(t.get('msg_id'))}\">abrir tip</a>\n"
+           f"<b>{_e(r.descricao(t))}</b>\n"
+           + (f"{_e(' x '.join(t['times']))}" if t.get("times") else "")
+           + (f" · jogo {ini.astimezone(r.BRT):%d/%m %H:%M}" if ini else "") + "\n"
+           + (f"@{t['odd']:g}" if t.get("odd") else "") + (f" · {_e(t['casa'])}" if t.get("casa") else "")
+           + (f" · {t['unidades']:g}u" if t.get("unidades") is not None else "") + "\n"
+           f"Motivo: {_e(motivo)}\n\n"
+           "Responda: <code>g</code> green · <code>r</code> red · <code>d</code> devolvida · <code>mg</code>/<code>mr</code> "
+           "meio green/red · <code>apagar</code> não é aposta · <code>esperar</code> (pergunto amanhã)\n"
+           "Pode juntar correção: <code>g odd 2.10 1u</code>",
+           item={"tipo": "pendente", "chave": chave})
+
+
+# ---------------------------------------------------------------- comandos (privado e tópico Resultados)
+
+def comando(texto):
+    """'g', 'red', 'meio green', 'd', 'odd 2.55', '@2.55', '1u', 'apagar', 'ignorar', 'esperar' (podem vir juntos)."""
+    n = r._norm(texto)
+    c = {}
+    if re.search(r"\b(?:apagar|excluir|nao e aposta|remover)\b", n):
+        c["apagar"] = True
+    if re.search(r"\b(?:ignorar|ignora)\b", n):
+        c["ignorar"] = True
+    if re.search(r"\b(?:esperar|espera|depois|amanha)\b", n):
+        c["esperar"] = True
+    if re.search(r"\bmeio\s*(?:green|g|ganhou)\b|\bmg\b", n):
+        c["status"] = "meio_green"
+    elif re.search(r"\bmeio\s*(?:red|r|perdeu)\b|\bmr\b", n):
+        c["status"] = "meio_red"
+    elif re.search(r"\b(?:green|g|ganhou|bateu|win)\b", n):
+        c["status"] = "green"
+    elif re.search(r"\b(?:red|r|perdeu|loss|lost)\b", n):
+        c["status"] = "red"
+    elif re.search(r"\b(?:devolvida|devolveu|void|anulada|anulou|reembolso|d)\b", n):
+        c["status"] = "devolvida"
+    if m := re.search(r"(?:\bodd\s*|@\s*)(\d+[.,]\d+)", texto, re.I):
+        c["odd"] = r._num(m.group(1))
+    if m := re.search(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(?:u|un|unidades?)\b", texto, re.I):
+        c["unidades"] = r._num(m.group(1))
+    return c
+
+
+def aplicar(chave, c):
+    """Aplica o comando na tip: liquida/corrige, edita a mensagem do resultado (ou deixa na fila para postar)."""
+    agora = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with cupula._trava:
+        d = r._ler()
+        t = d["tips"].get(chave)
+        if not t:
+            return "essa tip não existe mais"
+        if c.get("apagar"):
+            d["tips"].pop(chave)
+            r._gravar(d)
+            if isinstance(t.get("msg_resultado"), int):
+                try:
+                    cupula._api("deleteMessage", chat_id=cupula.GRUPO, message_id=t["msg_resultado"])
+                except Exception:
+                    pass
+            return f"🗑 apagada do painel: {r.descricao(t)}"
+        if "odd" in c:
+            t["odd"] = c["odd"]
+        if "unidades" in c:
+            t["unidades"] = c["unidades"]
+        if c.get("status"):
+            if t["status"] != c["status"] or not t.get("placar"):
+                t["placar"] = "conferido manualmente"
+            t.update(status=c["status"], liquidada_em=t.get("liquidada_em") or agora, fonte="manual", manual=True,
+                     reconferida=True, pedido_conferir=False)
+        if t["status"] in STATUS_FRAC:
+            t["pl_u"] = r._pl(t, STATUS_FRAC[t["status"]])
+        r._gravar(d)
+    if isinstance(t.get("msg_resultado"), int):
+        try:
+            cupula._api("editMessageText", chat_id=cupula.GRUPO, message_id=t["msg_resultado"], parse_mode="HTML",
+                        text=r._texto_resultado(t), disable_web_page_preview=True)
+        except Exception as ex:
+            if "not modified" not in str(ex):
+                r.log.error(f"Privado: não editei o resultado de {chave}: {ex}")
+    elif t["status"] in STATUS_FRAC:
+        try:
+            r.postar_fila()
+        except Exception as ex:
+            r.log.error(f"Privado: postar {chave}: {ex}")
+    pl = f" → {t['pl_u']:+.2f}u" if t.get("pl_u") is not None and t["status"] in STATUS_FRAC else ""
+    return (f"{NOME_STATUS.get(t['status'], t['status'])} · {r.descricao(t)}"
+            + (f" · @{t['odd']:g}" if t.get("odd") else "") + (f" · {t['unidades']:g}u" if t.get("unidades") is not None else "")
+            + pl)
+
+
+def resposta_privado(texto_respondido, texto):
+    """Você respondeu uma mensagem minha no AUTOMAÇÃO. Devolve o texto da confirmação (ou None se não era minha)."""
+    m = re.search(r"ref #([0-9a-f]{6})", texto_respondido or "")
+    item = _ler()["msgs"].get(m.group(1)) if m else None
+    if not item:
+        return None
+    c = comando(texto)
+    if item["tipo"] == "nao_entendi":
+        if c.get("ignorar") or c.get("apagar"):
+            return "👍 ok, não é aposta."
+        feitas = _registrar_pela_resposta(item, texto)
+        if not feitas:
+            return ("😕 Não consegui entender o que você escreveu. Escreva o mercado, o jogo, a odd e as unidades, ex.:\n"
+                    "<code>Over 2.5 gols Barcelona x Aston Villa @1.80 1u</code>\n"
+                    "<code>Jokic Over 10.5 rebotes Nuggets x Lakers @1.90 1u</code>")
+        return "✅ Registrada:\n" + "\n".join(
+            f"• {_e(r.descricao(t))}" + (f" · {_e(' x '.join(t['times']))}" if t.get("times") else "")
+            + (f" · @{t['odd']:g}" if t.get("odd") else "") + (f" · {t['unidades']:g}u" if t.get("unidades") is not None else "")
+            + (f" · {_e(t['casa'])}" if t.get("casa") else "") for t in feitas.values())
+    if item["tipo"] == "odd":  # 🔍 a odd lida pelo Claude não bate com a registrada
+        if c.get("ignorar"):
+            return "👍 ok, fica a odd que estava."
+        if "odd" not in c and "unidades" not in c:
+            return "😕 Responda <code>odd 2.10</code> (a certa) ou <code>ignorar</code>."
+        return _e(aplicar(item["chave"], {k: v for k, v in c.items() if k in ("odd", "unidades")}))
+    if item["tipo"] == "pendente":
+        chave = item["chave"]
+        if c.get("esperar"):
+            with _trava:
+                e = _ler()
+                e["avisadas"].setdefault(f"pend:{chave}", {})["adiar"] = (datetime.now(timezone.utc) + timedelta(hours=20)).isoformat(timespec="seconds")
+                _gravar(e)
+            return "⏰ ok, pergunto de novo amanhã."
+        if c.get("ignorar"):
+            c = {"apagar": True}
+        if not (c.get("status") or c.get("apagar") or "odd" in c or "unidades" in c):
+            return "😕 Não entendi. Responda <code>g</code>, <code>r</code>, <code>d</code>, <code>mg</code>, <code>mr</code>, <code>apagar</code> ou <code>esperar</code>."
+        if r._ler()["tips"].get(chave, {}).get("status") == "nao_encontrada" and not c.get("status") and not c.get("apagar"):
+            return "😕 Diga também o resultado (<code>g</code>, <code>r</code> ou <code>d</code>)."
+        return _e(aplicar(chave, c))
+    return None
+
+
+def corrigir_resultado(alvo, texto):
+    """Você respondeu uma mensagem de resultado no tópico 📊 Resultados: corrige a tip daquela mensagem."""
+    d = r._ler()
+    chave = next((k for k, t in d["tips"].items() if t.get("msg_resultado") == alvo), None)
+    if not chave:
+        return None
+    c = comando(texto)
+    if not (c.get("status") or c.get("apagar") or "odd" in c or "unidades" in c):
+        return None
+    return chave, aplicar(chave, c)
+
+
+# ---------------------------------------------------------------- backup diário
+
+ARQUIVOS_BACKUP = ["cupula_tips.json", "cupula_estado.json", "cupula_privado.json", "lesoes_canal.json", "cloudbet_eventos.json"]
+
+
+def backup_diario():
+    """1x por dia (a partir das 04:00 de Brasília): zip dos dados -> backups/ no servidor (30 dias) e cópia no seu
+    privado do AUTOMAÇÃO, sem som (se o disco do servidor morrer, o último backup está no Telegram)."""
+    import zipfile
+    agora = datetime.now(r.BRT)
+    hoje = agora.strftime("%Y-%m-%d")
+    if agora.hour < 4 or _ler().get("ultimo_backup") == hoje:
+        return
+    pasta = cupula.PASTA / "backups"
+    pasta.mkdir(exist_ok=True)
+    zipado = pasta / f"cupula_{hoje}.zip"
+    with zipfile.ZipFile(zipado, "w", zipfile.ZIP_DEFLATED) as z:
+        for nome in ARQUIVOS_BACKUP:
+            if (cupula.PASTA / nome).exists():
+                z.write(cupula.PASTA / nome, nome)
+    for velho in sorted(pasta.glob("cupula_*.zip"))[:-30]:
+        velho.unlink()
+    with _trava:
+        e = _ler()
+        e["ultimo_backup"] = hoje
+        _gravar(e)
+    tips = len(r._ler()["tips"])
+    enviar_arquivo(zipado, f"Backup da Cúpula {agora:%d/%m/%Y} · {tips} tips · {zipado.stat().st_size / 1e6:.1f} MB")
+    r.log.info(f"Backup: {zipado.name} feito e mandado no privado")

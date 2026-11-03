@@ -1,0 +1,27 @@
+"""Gravação segura de arquivos: escreve numa cópia temporária e só depois troca pelo arquivo de verdade.
+Se o PC desligar no meio, fica o arquivo antigo inteiro (antes podia sobrar um arquivo só com zeros)."""
+import json
+import os
+from pathlib import Path
+
+
+def gravar_json(caminho, dados, **opcoes):
+    caminho = Path(caminho)
+    tmp = caminho.with_name(caminho.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps(dados, **opcoes))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, caminho)
+
+
+def salvar_planilha(wb, caminho):
+    """Mesmo cuidado para a planilha. Com ela aberta no Excel, continua dando PermissionError (quem chama trata)."""
+    caminho = Path(caminho)
+    tmp = caminho.with_name("~salvando " + caminho.name)
+    wb.save(tmp)
+    try:
+        os.replace(tmp, caminho)
+    except PermissionError:
+        tmp.unlink(missing_ok=True)
+        raise

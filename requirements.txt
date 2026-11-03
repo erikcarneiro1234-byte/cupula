@@ -1,0 +1,6 @@
+telethon>=1.36
+requests
+python-dotenv
+py-clob-client
+cryptography
+openpyxl

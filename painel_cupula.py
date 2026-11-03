@@ -1,0 +1,136 @@
+"""
+Painel público da Cúpula (pedido do usuário, 30/10/2026): todas as tips dos tópicos, com a unidade que cada tipster mandou,
+o jogo, se bateu ou não e o lucro por tipster. Roda no servidor: o laço dos resultados chama gerar() a cada minuto e o
+site (pasta site/) é servido na porta 80 pelo serviço cupula-painel. Os membros abrem pelo IP do servidor.
+"""
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import resultados
+
+PASTA = Path(__file__).with_name("site")
+BRT = timezone(timedelta(hours=-3))
+MODELO = Path(__file__).with_name("painel_cupula_modelo.html")
+
+
+def _odds_cloudbet():
+    """(tipster, nº da mensagem da tip) -> ofertas da Cloudbet que o bot achou para ela (a MESMA aposta, com a odd de lá)."""
+    try:
+        ofertas = resultados.cupula._ler().get("ofertas") or {}
+    except Exception:
+        return {}
+    por_msg = {}
+    for o in ofertas.values():
+        if (o.get("mercado") or {}).get("odd"):
+            por_msg.setdefault((o.get("tipster"), o.get("msg_tip")), []).append(o)
+    return por_msg
+
+
+def _odd_cloudbet(t, por_msg):
+    """Odd da Cloudbet para a tip (pedido do usuário, 02/11: ver como cada tipster foi "na Cloudbet"). Só com certeza:
+    a oferta da mesma mensagem, com o mesmo lado/linha (e jogador) quando a mensagem tem mais de uma aposta."""
+    base = str(t.get("msg_id", "")).split("#")[0]
+    if not base.isdigit() or t.get("tipo") == "combo":
+        return None
+    ofs = por_msg.get((t.get("tipster"), int(base))) or []
+    if len(ofs) > 1 or "#" in str(t.get("msg_id")):
+        ofs = [o for o in ofs if (o.get("tip") or {}).get("lado") == t.get("lado") and (o.get("tip") or {}).get("linha") == t.get("linha")
+               and (not t.get("jogador") or resultados._mesmo_nome(t["jogador"], (o.get("tip") or {}).get("jogador") or ""))]
+    return ofs[0]["mercado"]["odd"] if len(ofs) == 1 else None
+
+
+def _dia(t, jogo, rec):
+    """Dia em que o resultado conta no painel: o do jogo. Jogo da NBA que começa de 00:00 a 03:59 (Brasília) é da rodada
+    da noite anterior e conta no dia anterior, junto com o resto (pedido do usuário, 03/11)."""
+    if not jogo:
+        return rec.strftime("%Y-%m-%d")
+    espn = ((t.get("vinculo") or {}).get("espn") or [""])[0]
+    nba = "nba" in espn if espn else (t.get("esporte") or resultados._esporte(t.get("texto") or "")) == "basketball"
+    return (jogo - timedelta(days=1) if nba and jogo.hour < 4 else jogo).strftime("%Y-%m-%d")
+
+
+def _linha(chave, t, por_msg=None):
+    rec = datetime.fromisoformat(t["recebida"]).astimezone(BRT)
+    v = t.get("vinculo") or {}
+    # data/hora do JOGO (Brasília): o resultado conta no dia em que o jogo aconteceu (regra do usuário, 30/10)
+    jogo = None
+    for valor in (v.get("inicio"), t.get("inicio")):
+        if valor:
+            try:
+                d = datetime.fromisoformat(valor)
+                jogo = (d if d.tzinfo else d.replace(tzinfo=BRT)).astimezone(BRT)
+                break
+            except ValueError:
+                pass
+    if not jogo and (m := __import__("re").match(r"(\d{2})/(\d{2}) (\d{2}):(\d{2})", t.get("jogo_inicio") or "")):
+        jogo = datetime(rec.year, int(m.group(2)), int(m.group(1)), int(m.group(3)), int(m.group(4)), tzinfo=BRT)  # do post
+    # a mesma partida, mesmo escrita diferente por cada tipster: o jogo identificado nas fontes (senão, os times em ordem)
+    pid = (f"365:{v['365']}" if v.get("365") else f"espn:{v['espn'][1]}" if v.get("espn") else f"fs:{v['fs']}" if v.get("fs")
+           else "times:" + " x ".join(sorted(resultados._norm(x) for x in t.get("times") or [])))
+    return {
+        "pid": pid,
+        "id": chave, "tipster": t.get("tipster"), "quando": rec.strftime("%Y-%m-%d %H:%M"),
+        "jogo": " x ".join(t.get("times") or []) or "", "aposta": resultados.descricao(t),
+        # tip antiga sem esporte: tira do texto/link (o link da Stake diz "/sports/handball/...")
+        "esporte": t.get("esporte") or resultados._esporte(t.get("texto") or "") or "", "casa": t.get("casa") or "", "odd": t.get("odd"), "u": t.get("unidades"),
+        "status": t.get("status"), "pl": t.get("pl_u"), "placar": t.get("placar") or "",
+        "jogo_em": t.get("jogo_inicio") or (jogo.strftime("%d/%m %H:%M") if jogo else ""),
+        "jogo_iso": jogo.strftime("%Y-%m-%d %H:%M") if jogo else "",
+        "dia": _dia(t, jogo, rec),
+        # hora em que saiu o green/red, no horário de Brasília (o arquivo guarda em UTC)
+        "liquidada": datetime.fromisoformat(t["liquidada_em"]).astimezone(BRT).strftime("%Y-%m-%d %H:%M") if t.get("liquidada_em") else "",
+        "cb": _odd_cloudbet(t, por_msg or {}),  # odd da mesma aposta na Cloudbet (quando o bot achou)
+    }
+
+
+def gerar():
+    d = resultados._ler()
+    por_msg = _odds_cloudbet()
+    linhas = [_linha(k, t, por_msg) for k, t in d["tips"].items()
+              if t.get("tipo") and t.get("status") in ("aberta", "green", "red", "devolvida", "meio_green", "meio_red")]
+    linhas.sort(key=lambda x: x["quando"], reverse=True)
+    dados = {"tips": linhas, "atualizado": datetime.now(BRT).strftime("%d/%m/%Y %H:%M:%S")}
+    PASTA.mkdir(exist_ok=True)
+    texto = json.dumps(dados, ensure_ascii=False)
+    # dados.json: a página aberta busca a cada poucos segundos (sem recarregar); index.html já vem com os dados de agora
+    for nome, conteudo in (("dados.json", texto),
+                           ("index.html", MODELO.read_text(encoding="utf-8").replace("__DADOS__", texto))):
+        tmp = PASTA / f"{nome}.tmp"
+        tmp.write_text(conteudo, encoding="utf-8")
+        tmp.replace(PASTA / nome)  # troca de uma vez: quem abre no meio da gravação não vê arquivo pela metade
+
+
+def ao_vivo(intervalo=20):
+    """Aba "Ao vivo": a cada 20 s, o placar/estatística de agora de cada tip com jogo em andamento (site/aovivo.json)."""
+    import time
+    while True:
+        try:
+            dados = {"situacao": resultados.ao_vivo_dados(), "atualizado": datetime.now(BRT).strftime("%H:%M:%S")}
+            PASTA.mkdir(exist_ok=True)
+            tmp = PASTA / "aovivo.json.tmp"
+            tmp.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(PASTA / "aovivo.json")
+        except Exception as ex:
+            resultados.log.error(f"painel ao vivo: {ex}")
+        time.sleep(intervalo)
+
+
+def vigiar(intervalo=2):
+    """Regera o painel assim que o arquivo das tips muda (tip nova, green/red), conferindo a cada 2 s."""
+    import time
+    ultimo = None
+    while True:
+        try:
+            agora = resultados.ARQ.stat().st_mtime
+            if agora != ultimo:
+                gerar()
+                ultimo = agora
+        except Exception as ex:
+            resultados.log.error(f"painel: {ex}")
+        time.sleep(intervalo)
+
+
+if __name__ == "__main__":
+    gerar()
+    print("ok:", PASTA / "index.html")

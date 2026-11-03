@@ -1,0 +1,957 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de Apostas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0b0d0f; --painel: #111417; --card: #15191d; --card2: #1a1f24;
+    --borda: #22282e; --borda-forte: #2c343b;
+    --texto: #eef2f5; --suave: #8b949c; --apagado: #5b646c;
+    --verde: #00e676; --verde-esc: #00c853; --ciano: #00bcd4; --vermelho: #ff4d6d; --amarelo: #ffc53d; --azul: #4dabf7;
+    --brilho-verde: 0 0 18px rgba(0, 230, 118, .35);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--texto); font: 14px/1.5 "Plus Jakarta Sans", system-ui, sans-serif; }
+  main { max-width: 1560px; margin: 0 auto; padding: 18px 20px 56px; }
+  svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ---------- abas ---------- */
+  .abas { display: flex; gap: 4px; padding: 6px; background: var(--painel); border: 1px solid var(--borda); border-radius: 14px; margin-bottom: 26px; overflow-x: auto; }
+  .aba { display: flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 10px; color: var(--suave); font-weight: 600; cursor: pointer; border: 0; background: none; font: inherit; font-weight: 600; white-space: nowrap; position: relative; }
+  .aba:hover { color: var(--texto); }
+  .aba.ativa { color: var(--texto); background: var(--card2); }
+  .aba.ativa::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -6px; height: 2px; border-radius: 2px; background: var(--verde); box-shadow: var(--brilho-verde); }
+
+  /* ---------- cabeçalho ---------- */
+  .topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
+  h1 { display: flex; align-items: center; gap: 10px; font-size: 26px; font-weight: 800; margin: 0; letter-spacing: -.02em; }
+  h1 svg.i { width: 24px; height: 24px; }
+  .sub { color: var(--suave); margin: 6px 0 0; }
+  .periodo { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px; background: var(--painel); border: 1px solid var(--borda); border-radius: 12px; }
+  select, input { background: var(--card); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px; padding: 9px 12px; font: inherit; font-size: 13px; outline: none; }
+  select:focus, input:focus { border-color: var(--verde); box-shadow: 0 0 0 3px rgba(0, 230, 118, .15); }
+  input[type=date] { color-scheme: dark; }
+  .ate { color: var(--apagado); font-size: 12px; }
+
+  /* ---------- cards ---------- */
+  .card { background: var(--card); border: 1px solid var(--borda); border-radius: 14px; padding: 18px; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+  .icone { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; margin-bottom: 14px; }
+  .icone.verde { background: rgba(0, 230, 118, .12); color: var(--verde); border: 1px solid rgba(0, 230, 118, .3); box-shadow: inset 0 0 12px rgba(0, 230, 118, .12); }
+  .icone.ciano { background: rgba(0, 188, 212, .12); color: var(--ciano); border: 1px solid rgba(0, 188, 212, .3); }
+  .icone.cinza { background: var(--card2); color: var(--suave); border: 1px solid var(--borda-forte); }
+  .rotulo { color: var(--suave); font-size: 12.5px; }
+  .grande { font-size: 24px; font-weight: 800; letter-spacing: -.01em; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .pos { color: var(--verde); } .neg { color: var(--vermelho); }
+  .grande.pos { text-shadow: 0 0 16px rgba(0, 230, 118, .35); } .grande.neg { text-shadow: 0 0 16px rgba(255, 77, 109, .3); }
+
+  /* ---------- leituras (estilo "Melhor banca / Saúde da carteira") ---------- */
+  .leituras { background: var(--painel); border: 1px solid var(--borda); border-radius: 16px; padding: 12px; margin: 22px 0 14px; }
+  .leituras-grade { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .leitura { border-radius: 12px; padding: 13px 14px; border: 1px solid var(--borda-forte); background: var(--card); }
+  .leitura .tit { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--suave); }
+  .leitura .val { font-size: 17px; font-weight: 800; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+  .leitura .det { font-size: 12px; color: var(--suave); }
+  .leitura.verde { background: linear-gradient(180deg, rgba(0, 230, 118, .10), rgba(0, 230, 118, .03)); border-color: rgba(0, 230, 118, .35); }
+  .leitura.verde .val { color: #7dffb3; }
+  .leitura.vermelho { background: linear-gradient(180deg, rgba(255, 77, 109, .10), rgba(255, 77, 109, .03)); border-color: rgba(255, 77, 109, .35); }
+  .leitura.vermelho .val { color: #ff8099; }
+  .leitura.azul .val { color: var(--azul); }
+  .radar { margin-top: 10px; }
+  .radar .val { font-size: 15.5px; font-weight: 700; color: var(--texto); }
+
+  /* ---------- bancas ---------- */
+  .bancas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 900px) { .bancas { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 560px) { .bancas { grid-template-columns: 1fr; } }
+  .banca { position: relative; overflow: hidden; }
+  .banca::before { content: ""; position: absolute; left: 0; top: 0; right: 0; height: 2px; background: var(--cor); box-shadow: 0 0 14px var(--cor); opacity: .9; }
+  .banca-nome { display: flex; align-items: center; gap: 9px; font-weight: 700; }
+  .led { width: 9px; height: 9px; border-radius: 50%; background: var(--cor); box-shadow: 0 0 6px var(--cor), 0 0 14px var(--cor); }
+  .banca .grande { margin: 12px 0 2px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+  .chip { font-size: 11.5px; font-weight: 600; padding: 4px 9px; border-radius: 999px; background: var(--card2); border: 1px solid var(--borda-forte); color: var(--suave); }
+  .chip.pos { color: var(--verde); border-color: rgba(0, 230, 118, .3); background: rgba(0, 230, 118, .06); }
+  .chip.neg { color: var(--vermelho); border-color: rgba(255, 77, 109, .3); background: rgba(255, 77, 109, .06); }
+
+  /* ---------- gráficos ---------- */
+  .graficos { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-top: 14px; }
+  h2 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; margin: 0 0 14px; }
+  h2 svg.i { color: var(--verde); width: 16px; height: 16px; }
+  .caixa-grafico { position: relative; height: 290px; }
+  .sem-dados { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: var(--apagado); }
+
+  /* ---------- histórico ---------- */
+  .filtros { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  #fBusca, #aBusca { flex: 1; min-width: 180px; }
+  .resumo { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tabela { overflow-x: auto; border: 1px solid var(--borda); border-radius: 12px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; }
+  th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid var(--borda); white-space: nowrap; }
+  td.txt { white-space: normal; min-width: 120px; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: rgba(255, 255, 255, .02); }
+  th { font-size: 11px; color: var(--suave); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; background: var(--painel); position: sticky; top: 0; }
+  th[data-col] { cursor: pointer; user-select: none; }
+  th[data-col]:hover { color: var(--texto); }
+  th .seta { display: inline-block; width: 10px; margin-left: 4px; color: var(--verde); }
+  td.jogo { white-space: normal; min-width: 170px; font-weight: 600; }
+  td.num, th.num { text-align: right; }
+  td.casa-td { display: flex; align-items: center; gap: 8px; }
+  .res { display: inline-block; min-width: 64px; text-align: center; font-size: 11px; font-weight: 800; letter-spacing: .06em; padding: 4px 8px; border-radius: 8px; border: 1px solid; }
+  .res.g { color: var(--verde); border-color: rgba(0, 230, 118, .4); background: rgba(0, 230, 118, .08); box-shadow: 0 0 10px rgba(0, 230, 118, .12); }
+  .res.r { color: var(--vermelho); border-color: rgba(255, 77, 109, .4); background: rgba(255, 77, 109, .08); }
+  .res.v { color: var(--amarelo); border-color: rgba(255, 197, 61, .4); background: rgba(255, 197, 61, .08); }
+  .vazio { text-align: center; color: var(--apagado); padding: 28px; }
+
+  .kpis4 { grid-template-columns: repeat(4, 1fr); }
+  .kpis4 .grande { font-size: 22px; }
+  .contador { font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 999px; background: rgba(255, 197, 61, .15); color: var(--amarelo); border: 1px solid rgba(255, 197, 61, .35); }
+  .contador:empty { display: none; }
+  th[data-acol] { cursor: pointer; user-select: none; }
+  th[data-acol]:hover { color: var(--texto); }
+  .hoje-tag { font-size: 10.5px; font-weight: 800; color: var(--amarelo); margin-left: 6px; letter-spacing: .05em; }
+  .brl { color: #b4bcc4; font-weight: 600; font-size: .88em; margin-left: 6px; white-space: nowrap; }
+  .brl.bloco { display: block; margin-left: 0; font-size: 12px; font-weight: 600; }
+  .grande .brl { display: block; margin: 3px 0 0; font-size: 15px; font-weight: 700; text-shadow: none; color: #c3cad1; }
+  .ao-vivo { display: none; align-items: center; gap: 8px; margin-top: 10px; font-size: 11.5px; font-weight: 700; letter-spacing: .06em;
+    color: var(--verde); padding: 5px 11px; border-radius: 999px; background: rgba(0, 230, 118, .07); border: 1px solid rgba(0, 230, 118, .3); }
+  .pulso { width: 8px; height: 8px; border-radius: 50%; background: var(--verde); box-shadow: 0 0 8px var(--verde); animation: pulso 1.6s ease-in-out infinite; }
+  @keyframes pulso { 50% { opacity: .35; box-shadow: 0 0 2px var(--verde); } }
+  .chip.vivo { color: var(--verde); border-color: rgba(0, 230, 118, .3); }
+  .faixa { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 10px; padding: 10px 12px; border-radius: 10px;
+    background: var(--painel); border: 1px solid var(--borda); }
+  .faixa > div { display: flex; flex-direction: column; gap: 2px; }
+  .faixa b { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .faixa b.disp { color: var(--verde); text-shadow: 0 0 12px rgba(0, 230, 118, .3); }
+  .faixa .brl { display: block; margin: 0; font-size: 12px; text-shadow: none; }
+  .kpi-det { margin-top: 8px; font-size: 12.5px; color: var(--suave); }
+  .kpi-det b { color: var(--texto); }
+  .topo > div { min-width: 0; }
+  .ao-vivo { flex-wrap: wrap; max-width: 100%; }
+  /* modo foto (imagens que o bot manda no celular): sem filtros, que não servem numa imagem */
+  body.foto .periodo, body.foto .filtros, body.foto .abas { display: none; }
+  body.foto main { padding-top: 6px; }
+  .lista-foto { display: none; }
+  body.foto #sec-abertas .tabela { display: none; }
+  body.foto .lista-foto { display: flex; flex-direction: column; gap: 8px; }
+  .item { padding: 11px 12px; border-radius: 10px; background: var(--painel); border: 1px solid var(--borda); }
+  .item .topo-item { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--suave); font-weight: 600; }
+  .item .jogo-item { font-weight: 700; margin: 4px 0 2px; }
+  .item .esc { font-size: 13px; color: var(--suave); }
+  .item .valores { display: flex; justify-content: space-between; margin-top: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .tip { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--cor) 45%, transparent); color: var(--cor); background: color-mix(in srgb, var(--cor) 10%, transparent); white-space: nowrap; }
+  .aposta-txt { font-weight: 700; }
+  .sub-txt { font-size: 11.5px; color: var(--suave); margin-top: 2px; }
+  .sub-txt.tipm { color: var(--apagado); }
+  .total-casas { grid-column: 1 / -1; }
+  .total-grade { display: grid; grid-template-columns: 1fr 2fr; gap: 16px; align-items: end; }
+  @media (max-width: 700px) { .total-grade { grid-template-columns: 1fr; } }
+  .reacoes { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--borda-forte); }
+  .barra-rx { display: flex; height: 6px; border-radius: 6px; overflow: hidden; background: var(--card2); margin-top: 8px; }
+  .barra-rx span { display: block; height: 100%; }
+  .an-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 1000px) { .an-grade { grid-template-columns: 1fr; } }
+  .an-grade table td, .an-grade table th { padding: 8px 10px; }
+  .roi-barra { position: relative; height: 6px; background: var(--card2); border-radius: 6px; overflow: hidden; min-width: 70px; }
+  .roi-barra span { position: absolute; top: 0; bottom: 0; }
+  .roi-barra .meio { left: 50%; width: 1px; background: var(--borda-forte); }
+  .multi { position: relative; }
+  .multi > button { background: var(--card); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px; padding: 9px 30px 9px 12px;
+    font: inherit; font-size: 13px; cursor: pointer; min-width: 190px; text-align: left; position: relative; white-space: nowrap; }
+  .multi > button::after { content: "▾"; position: absolute; right: 11px; color: var(--suave); }
+  .multi.aberto > button { border-color: var(--verde); box-shadow: 0 0 0 3px rgba(0, 230, 118, .15); }
+  .multi .menu { display: none; position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; min-width: 240px; background: var(--card2);
+    border: 1px solid var(--borda-forte); border-radius: 12px; padding: 6px; box-shadow: 0 12px 30px rgba(0, 0, 0, .45); }
+  .multi.aberto .menu { display: block; }
+  .multi label { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; white-space: nowrap; }
+  .multi label:hover { background: rgba(255, 255, 255, .05); }
+  .multi input[type=checkbox] { accent-color: var(--verde); width: 15px; height: 15px; }
+  .multi .atalhos { display: flex; gap: 6px; padding: 4px 6px 8px; border-bottom: 1px solid var(--borda); margin-bottom: 4px; }
+  .multi .atalhos button { flex: 1; background: var(--card); border: 1px solid var(--borda); color: var(--suave); border-radius: 8px;
+    padding: 6px 8px; font: inherit; font-size: 11.5px; cursor: pointer; }
+  .multi .atalhos button:hover { color: var(--texto); border-color: var(--borda-forte); }
+  .secao { display: none; } .secao.ativa { display: block; }
+  .rodape { margin-top: 26px; text-align: center; color: var(--apagado); font-size: 12px; }
+
+  @media (max-width: 900px) { .leituras-grade { grid-template-columns: repeat(2, 1fr); } .graficos { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) { .kpis4 { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 640px) { .kpis, .kpis4 { grid-template-columns: 1fr; } .leituras-grade { grid-template-columns: 1fr; } h1 { font-size: 22px; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-geral" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></symbol>
+  <symbol id="i-carteira" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M16 15h2"/><path d="M7 6V4h10v2"/></symbol>
+  <symbol id="i-historico" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></symbol>
+  <symbol id="i-cofre" viewBox="0 0 24 24"><path d="M19 9a7 7 0 0 0-13.5-1.5A3 3 0 0 0 3 11a6 6 0 0 0 3 5v3h3v-2h4v2h3v-3a6 6 0 0 0 3-4h2V9z"/><circle cx="15" cy="10" r="1"/></symbol>
+  <symbol id="i-sobe" viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 8-8"/><path d="M14 7h7v7"/></symbol>
+  <symbol id="i-barras" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="i-relogio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-pessoas" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2a5 5 0 0 1 5.5 4.8"/></symbol>
+  <symbol id="i-alvo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+</svg>
+<main>
+  <nav class="abas">
+    <button class="aba ativa" data-aba="geral"><svg class="i"><use href="#i-geral"/></svg>Visão geral</button>
+    <button class="aba" data-aba="bancas"><svg class="i"><use href="#i-carteira"/></svg>Bancas</button>
+    <button class="aba" data-aba="abertas"><svg class="i"><use href="#i-relogio"/></svg>Em aberto <span class="contador" id="contAbertas"></span></button>
+    <button class="aba" data-aba="tipsters"><svg class="i"><use href="#i-pessoas"/></svg>Tipsters</button>
+    <button class="aba" data-aba="analise"><svg class="i"><use href="#i-barras"/></svg>Análise</button>
+    <button class="aba" data-aba="historico"><svg class="i"><use href="#i-historico"/></svg>Histórico</button>
+  </nav>
+
+  <div class="topo">
+    <div>
+      <h1><svg class="i"><use href="#i-carteira"/></svg><span id="titulo">Visão geral</span></h1>
+      <p class="sub" id="subtitulo"></p>
+      <span class="ao-vivo" id="aoVivo"><span class="pulso"></span><span id="aoVivoTxt"></span></span>
+    </div>
+    <div class="periodo">
+      <select id="fPeriodo">
+        <option value="tudo">Todo o período</option><option value="hoje">Hoje</option><option value="ontem">Ontem</option>
+        <option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option><option value="mes">Este mês</option>
+        <option value="custom">Personalizado</option>
+      </select>
+      <input id="fDe" type="date" title="De"><span class="ate">até</span><input id="fAte" type="date" title="Até">
+    </div>
+  </div>
+
+  <!-- ===== VISÃO GERAL ===== -->
+  <section class="secao ativa" id="sec-geral">
+    <div class="kpis">
+      <div class="card"><div class="icone verde"><svg class="i"><use href="#i-cofre"/></svg></div><div class="rotulo">Saldo total</div><div class="grande" id="kSaldo"></div><div class="kpi-det" id="kSaldoDet"></div></div>
+      <div class="card"><div class="icone verde"><svg class="i"><use href="#i-sobe"/></svg></div><div class="rotulo" id="kLucroRot">Variação da banca</div><div class="grande" id="kLucro"></div><div class="kpi-det">Quanto a banca mudou. Inclui o valor atual das apostas em aberto e depósitos/saques.</div></div>
+      <div class="card"><div class="icone cinza"><svg class="i"><use href="#i-alvo"/></svg></div><div class="rotulo">Resultado das apostas resolvidas</div><div class="grande" id="kResultado"></div><div class="kpi-det" id="kApostas"></div></div>
+    </div>
+
+    <div class="leituras">
+      <div class="leituras-grade" id="leituras"></div>
+      <div class="leitura radar"><div class="tit">Radar da operação</div><div class="val" id="radar"></div></div>
+    </div>
+
+    <div class="graficos">
+      <div class="card"><h2><svg class="i"><use href="#i-geral"/></svg>Evolução da banca por casa</h2><div class="caixa-grafico"><canvas id="gBanca"></canvas><div class="sem-dados">Sem saldos no período</div></div></div>
+      <div class="card"><h2><svg class="i"><use href="#i-barras"/></svg>P/L por dia</h2><div class="caixa-grafico"><canvas id="gPL"></canvas><div class="sem-dados">Sem saldos no período</div></div></div>
+    </div>
+  </section>
+
+  <!-- ===== BANCAS ===== -->
+  <section class="secao" id="sec-bancas">
+    <div class="bancas" id="bancas"></div>
+  </section>
+
+  <!-- ===== EM ABERTO ===== -->
+  <section class="secao" id="sec-abertas">
+    <div class="kpis kpis4">
+      <div class="card"><div class="rotulo">Apostas em aberto</div><div class="grande" id="aQtd"></div></div>
+      <div class="card"><div class="rotulo">Total apostado</div><div class="grande" id="aStake"></div></div>
+      <div class="card"><div class="rotulo">Valor atual</div><div class="grande" id="aValor"></div><div class="rotulo" id="aValorObs"></div></div>
+      <div class="card"><div class="rotulo">Retorno se tudo ganhar</div><div class="grande pos" id="aPossivel"></div></div>
+    </div>
+    <div class="card">
+      <div class="filtros">
+        <select id="aCasa"><option value="">Todas as casas</option></select>
+        <select id="aDia"><option value="">Qualquer dia de jogo</option><option value="hoje">Jogos de hoje</option><option value="amanha">Jogos de amanhã</option><option value="semana">Próximos 7 dias</option></select>
+        <select id="aHora" title="Horário do jogo">
+          <option value="">Qualquer horário</option>
+          <option value="comecou">Já começou</option>
+          <option value="1">Começa em até 1h</option>
+          <option value="3">Começa em até 3h</option>
+          <option value="6">Começa em até 6h</option>
+          <option value="manha">Manhã (antes das 12h)</option>
+          <option value="tarde">Tarde (12h às 18h)</option>
+          <option value="noite">Noite (depois das 18h)</option>
+          <option value="sem">Sem horário informado</option>
+        </select>
+        <div class="multi" id="aTip"></div>
+        <select id="aOrdenar" title="Ordenar por">
+          <option value="" disabled>Ordenado pela coluna clicada</option>
+          <option value="data_jogo|1">Jogo mais próximo</option>
+          <option value="quando|-1">Aposta mais recente</option>
+          <option value="quando|1">Aposta mais antiga</option>
+          <option value="stake|-1">Maior valor apostado</option>
+          <option value="possivel|-1">Maior retorno se ganhar</option>
+          <option value="odd|-1">Maior odd</option>
+        </select>
+        <input id="aBusca" type="search" placeholder="Buscar jogo ou escolha…">
+      </div>
+      <div class="resumo" id="aResumo"></div>
+      <div class="tabela"><table>
+        <thead><tr><th data-acol="data_jogo">Jogo em</th><th data-acol="casa">Casa</th><th data-acol="tipster">Tipster</th><th data-acol="jogo_exib">Jogo</th><th data-acol="aposta_exib">Aposta / mercado</th><th data-acol="odd" class="num">Odd</th><th data-acol="stake" class="num">Apostado</th><th data-acol="valor_atual" class="num">Valor atual</th><th data-acol="possivel" class="num">Se ganhar</th><th data-acol="quando">Feita</th></tr></thead>
+        <tbody id="aLinhas"></tbody>
+      </table></div>
+      <div class="lista-foto" id="aLista"></div>
+      <div class="rotulo" id="aAtualizado" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <!-- ===== ANÁLISE ===== -->
+  <section class="secao" id="sec-analise">
+    <div class="card" style="margin-bottom:14px">
+      <div class="filtros" style="margin-bottom:0">
+        <div class="multi" id="anTip"></div>
+        <select id="anCasa"><option value="">Todas as casas</option></select>
+        <select id="anMin" title="Mínimo de apostas para entrar nos destaques">
+          <option value="3">Destaques com 3+ apostas</option><option value="5">Destaques com 5+ apostas</option>
+          <option value="10">Destaques com 10+ apostas</option><option value="1">Destaques com qualquer quantidade</option>
+        </select>
+        <span class="rotulo" id="anResumo" style="align-self:center"></span>
+      </div>
+    </div>
+    <div class="leituras" style="margin-top:0"><div class="leituras-grade" id="anDestaques"></div></div>
+    <div class="card" style="margin-bottom:14px">
+      <h2><svg class="i"><use href="#i-geral"/></svg>Lucro acumulado das apostas resolvidas</h2>
+      <div class="caixa-grafico"><canvas id="gCurva"></canvas><div class="sem-dados">Sem apostas no período</div></div>
+    </div>
+    <div class="an-grade" id="anTabelas"></div>
+  </section>
+
+  <!-- ===== TIPSTERS ===== -->
+  <section class="secao" id="sec-tipsters">
+    <div class="bancas" id="tCards"></div>
+    <div class="card" style="margin-top:14px">
+      <h2><svg class="i"><use href="#i-pessoas"/></svg>Por ADM (quem mandou a tip)</h2>
+      <div class="tabela"><table>
+        <thead><tr><th>ADM</th><th>Grupo</th><th class="num">Apostas</th><th class="num">Acerto</th><th class="num">Apostado</th><th class="num">Lucro</th><th class="num">ROI</th></tr></thead>
+        <tbody id="tAdm"></tbody>
+      </table></div>
+      <div class="rotulo" style="margin-top:10px">O grupo de cada aposta é descoberto cruzando casa, times e data do jogo com as tips dos canais. "Própria" = nenhuma tip compatível.</div>
+    </div>
+  </section>
+
+  <!-- ===== HISTÓRICO ===== -->
+  <section class="secao" id="sec-historico">
+    <div class="card">
+      <div class="filtros">
+        <select id="fCasa"><option value="">Todas as casas</option></select>
+        <select id="fRes"><option value="">Todos os resultados</option><option value="✅">Green</option><option value="❌">Red</option><option value="↩️">Void / reembolso</option></select>
+        <div class="multi" id="fTip"></div>
+        <select id="hPeriodo" class="espelho-periodo"></select>
+        <input id="hDe" type="date" title="De"><span class="ate" style="align-self:center">até</span><input id="hAte" type="date" title="Até">
+        <input id="fBusca" type="search" placeholder="Buscar jogo ou escolha…">
+      </div>
+      <div class="resumo" id="resumoFiltro"></div>
+      <div class="tabela"><table>
+        <thead><tr><th data-col="data" title="Dia em que a aposta foi resolvida (é o dia em que entra no resultado)">Resolvida</th><th data-col="data_jogo">Jogo em</th><th data-col="casa">Casa</th><th data-col="tipster">Tipster</th><th data-col="res">Resultado</th><th data-col="jogo_exib">Jogo</th><th data-col="aposta_exib">Aposta / mercado</th><th data-col="stake" class="num">Valor apostado</th><th data-col="retorno" class="num" title="Quanto voltou para a sua conta: apostado + lucro">Retorno</th><th data-col="pnl" class="num">Lucro</th></tr></thead>
+        <tbody id="linhas"></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <div class="rodape" id="gerado"></div>
+</main>
+<script>
+const D = __DADOS__;
+const $ = id => document.getElementById(id);
+const fmt = v => v == null ? "—" : (v < 0 ? "−$" : "$") + Math.abs(v).toFixed(2);
+const sinal = v => v == null ? "—" : (v >= 0 ? "+" : "−") + "$" + Math.abs(v).toFixed(2);
+// reais: dólar fixo em R$ 5,00 (arredondamento que você usa)
+const COTACAO = 5;
+// aposta com cotação própria (Cloudbet: a cotação da casa na hora da aposta, a.cotacao) usa a dela
+const brl = (v, comSinal, cot) => v == null ? "" : (comSinal ? (v >= 0 ? "+" : "−") : (v < 0 ? "−" : "")) + "R$ " +
+  Math.abs(v * (cot || COTACAO)).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const F = (v, cot) => v == null ? "—" : `${fmt(v)}<span class="brl">${brl(v, false, cot)}</span>`;   // $ + R$ ao lado
+const S = (v, cot) => v == null ? "—" : `${sinal(v)}<span class="brl">${brl(v, true, cot)}</span>`;
+// cotação de cada casa (Cloudbet: a da casa) e de cada aposta (a do momento da aposta); total = média ponderada
+const cotDe = casa => (D.cotacoes || {})[casa] || COTACAO;
+const cotA = a => a.cotacao || cotDe(a.casa);
+const cotMedia = (itens, val, cotOf) => {
+  let s = 0, b = 0;
+  itens.forEach(x => { const v = val(x) || 0; s += v; b += v * cotOf(x); });
+  return Math.abs(s) > 1e-9 ? b / s : COTACAO;
+};
+const Fb = (v, cot) => v == null ? "—" : `${fmt(v)}<span class="brl bloco">${brl(v, false, cot)}</span>`;  // R$ embaixo (tabelas)
+const Sb = (v, cot) => v == null ? "—" : `${sinal(v)}<span class="brl bloco">${brl(v, true, cot)}</span>`;
+// valor apostado + "preço + taxa" embaixo, para bater com a tela da casa (que mostra sem a taxa)
+const taxaTxt = a => a.taxa >= 0.005 ? `<span class="rotulo" style="display:block;font-size:11px">${fmt(a.stake - a.taxa)} + ${fmt(a.taxa)} taxa</span>` : "";
+const Fbt = a => Fb(a.stake, a.cotacao) + taxaTxt(a);
+const classe = v => v == null ? "" : v >= 0 ? "pos" : "neg";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ddmm = d => d ? d.split("-").reverse().slice(0, 2).join("/") : "";
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+// tipsters: nome curto e cor de cada grupo
+const TIP_INFO = {
+  "Peixe Nômade": ["Nômade", "#22d3ee"],
+  "Peixe Caçador - FUTEBOL": ["Caçador Futebol", "#fb923c"],
+  "Peixe Caçador - AMERICAN DREAM": ["American Dream", "#f472b6"],
+  "Própria": ["Própria", "#94a3b8"],
+};
+const TIPSTERS = Object.keys(TIP_INFO);
+const tipNome = t => (TIP_INFO[t] || [t || "—"])[0];
+const tipCor = t => (TIP_INFO[t] || [0, "#94a3b8"])[1];
+const COMO = { jogo: "pelo jogo", link: "pelo link exato da aposta", mercado: "pelo mercado da tip", "horário": "pelo horário (mesmo jogo em mais de um grupo)", "sem tip": "nenhuma tip compatível" };
+const dicaTip = a => esc([a.tipster, a.adm && "ADM: " + a.adm, a.tip_mercado && "Tip: " + a.tip_mercado, a.tip_como && "Identificado " + (COMO[a.tip_como] || a.tip_como)].filter(Boolean).join(" · "));
+// célula "Aposta": escolha em negrito, mercado embaixo e, se veio de tip, o texto da tip
+const celAposta = a => `<div class="aposta-txt">${esc(a.aposta_exib || a.escolha)}</div>` +
+  (a.mercado_exib && a.mercado_exib !== "—" ? `<div class="sub-txt">${esc(a.mercado_exib)}${a.odd ? " · @" + Number(a.odd).toFixed(2) : ""}</div>` : "") +
+  (a.tip_mercado ? `<div class="sub-txt tipm">📌 Tip: ${esc(a.tip_mercado)}</div>` : "");
+const textoBusca = a => [a.jogo, a.escolha, a.jogo_exib, a.aposta_exib, a.mercado_exib, a.tip_mercado].join(" ").toLowerCase();
+const tagTip = a => a.tipster ? `<span class="tip" title="${dicaTip(a)}" style="--cor:${tipCor(a.tipster)}"><span class="led" style="--cor:${tipCor(a.tipster)};width:6px;height:6px"></span>${esc(tipNome(a.tipster))}</span>` : "—";
+function multiTip(id) {
+  const el = $(id), chaveLS = "tips_" + id;
+  let sel = new Set();
+  try { sel = new Set(JSON.parse(localStorage.getItem(chaveLS) || "[]").filter(t => TIPSTERS.includes(t))); } catch (e) {}
+  el.innerHTML = `<button type="button"></button><div class="menu">
+      <div class="atalhos"><button type="button" data-a="todos">Todos</button><button type="button" data-a="grupos">Só grupos (sem Própria)</button></div>
+      ${TIPSTERS.map(t => `<label><input type="checkbox" value="${esc(t)}"><span class="led" style="--cor:${tipCor(t)};width:7px;height:7px"></span>${esc(tipNome(t))}</label>`).join("")}
+    </div>`;
+  const botao = el.querySelector("button"), caixas = [...el.querySelectorAll("input")];
+  function mostrar() {
+    caixas.forEach(c => { c.checked = sel.has(c.value); });
+    const n = sel.size;
+    botao.textContent = !n || n === TIPSTERS.length ? "Todos os tipsters"
+      : n === TIPSTERS.length - 1 && !sel.has("Própria") ? "Só grupos (sem Própria)"
+      : n === 1 ? tipNome([...sel][0]) : `${n} tipsters`;
+  }
+  function mudou() {
+    try { localStorage.setItem(chaveLS, JSON.stringify([...sel])); } catch (e) {}
+    mostrar(); el.dispatchEvent(new Event("input"));
+  }
+  botao.addEventListener("click", ev => { ev.stopPropagation(); document.querySelectorAll(".multi.aberto").forEach(m => m !== el && m.classList.remove("aberto")); el.classList.toggle("aberto"); });
+  el.querySelector(".menu").addEventListener("click", ev => ev.stopPropagation());
+  caixas.forEach(c => c.addEventListener("change", () => { c.checked ? sel.add(c.value) : sel.delete(c.value); mudou(); }));
+  el.querySelectorAll(".atalhos button").forEach(b => b.addEventListener("click", () => {
+    sel = b.dataset.a === "grupos" ? new Set(TIPSTERS.filter(t => t !== "Própria")) : new Set(); mudou();
+  }));
+  el.ok = t => !sel.size || sel.has(t);   // nada marcado = todos
+  el.sel = () => sel;
+  mostrar();
+  return el;
+}
+document.addEventListener("click", () => document.querySelectorAll(".multi.aberto").forEach(m => m.classList.remove("aberto")));
+const corDe = Object.fromEntries(D.casas.map(c => [c.casa, c.cor]));
+if (D.ao_vivo_em) {
+  $("aoVivo").style.display = "inline-flex";
+  // o bot atualiza a cada 5 min (:00, :05, :10…)
+  const [hh, mm] = D.ao_vivo_em.slice(11, 16).split(":").map(Number);
+  const prox = new Date(2000, 0, 1, hh, Math.floor(mm / 5) * 5 + 5);
+  const proxTxt = `${String(prox.getHours()).padStart(2, "0")}:${String(prox.getMinutes()).padStart(2, "0")}`;
+  $("aoVivoTxt").textContent = `AO VIVO · saldos de hoje às ${D.ao_vivo_em.slice(11, 16)} · próxima às ${proxTxt} · fechamento oficial às 23:55`;
+  // mais de 12 min sem atualizar = o bot/PC parou: avisa em vermelho
+  const atraso = (new Date() - new Date(D.ao_vivo_em)) / 60000;
+  // 23:45–00:10 o bot pausa o ao vivo de propósito (fechamento do dia às 23:55): não é parada
+  const h = new Date().getHours(), m = new Date().getMinutes();
+  const noFechamento = (h === 23 && m >= 45) || (h === 0 && m < 10);
+  if (noFechamento && atraso > 5) {
+    $("aoVivoTxt").textContent = `FECHAMENTO DO DIA (23:55) · saldos ao vivo de ${D.ao_vivo_em.slice(11, 16)} · volta às 00:05`;
+  } else if (atraso > 12 && !location.search.includes("foto")) {
+    $("aoVivo").style.cssText += ";display:inline-flex;color:var(--vermelho,#ff5c5c);border-color:var(--vermelho,#ff5c5c)";
+    $("aoVivoTxt").textContent = `⚠ PARADO desde ${D.ao_vivo_em.slice(11, 16)} · o PC ou o bot está desligado`;
+  }
+}
+$("gerado").textContent = "Atualizado em " + D.gerado + " · valores em reais com dólar fixo em R$ 5,00";
+
+// ----- abas -----
+const TEXTOS = {
+  geral: ["Visão geral", "Saldo, lucro e leitura rápida da operação em todas as casas."],
+  bancas: ["Minhas bancas", "Saldo atual, lucro e desempenho separados por casa."],
+  analise: ["Análise", "Onde você ganha e onde perde: por mercado, esporte, odd, casa e horário."],
+  tipsters: ["Tipsters", "De qual grupo veio cada aposta e quanto cada um rende pra você."],
+  abertas: ["Apostas em aberto", "Tudo o que está rolando agora, em todas as casas."],
+  historico: ["Histórico de apostas", "Todas as apostas resolvidas, com filtro e ordenação."],
+};
+function abrirAba(nome) {
+  document.querySelectorAll(".aba").forEach(b => b.classList.toggle("ativa", b.dataset.aba === nome));
+  document.querySelectorAll(".secao").forEach(s => s.classList.toggle("ativa", s.id === "sec-" + nome));
+  [$("titulo").textContent, $("subtitulo").textContent] = TEXTOS[nome];
+  try { localStorage.setItem("aba", nome); } catch (e) {}
+}
+document.querySelectorAll(".aba").forEach(b => b.addEventListener("click", () => abrirAba(b.dataset.aba)));
+
+// ----- período (vale para a página inteira) -----
+const fPeriodo = $("fPeriodo"), fDe = $("fDe"), fAte = $("fAte");
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const diasAtras = n => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d); };
+const noPeriodo = data => (!fDe.value || (data || "") >= fDe.value) && (!fAte.value || (data || "") <= fAte.value);
+function aplicarPeriodo() {
+  const p = fPeriodo.value, hoje = iso(new Date());
+  if (p === "custom") return;
+  const faixas = { tudo: ["", ""], hoje: [hoje, hoje], ontem: [diasAtras(1), diasAtras(1)],
+                   7: [diasAtras(6), hoje], 30: [diasAtras(29), hoje], mes: [hoje.slice(0, 8) + "01", hoje] };
+  [fDe.value, fAte.value] = faixas[p];
+}
+function salvarPeriodo() {
+  try { localStorage.setItem("periodo", JSON.stringify([fPeriodo.value, fDe.value, fAte.value])); } catch (e) {}
+}
+fPeriodo.addEventListener("input", () => { aplicarPeriodo(); espelhar(); tudo(); });
+[fDe, fAte].forEach(el => el.addEventListener("input", () => { fPeriodo.value = "custom"; espelhar(); tudo(); }));
+
+// o histórico tem o próprio seletor de período, sempre igual ao do topo
+const hPeriodo = $("hPeriodo"), hDe = $("hDe"), hAte = $("hAte");
+hPeriodo.innerHTML = fPeriodo.innerHTML;
+function espelhar() { hPeriodo.value = fPeriodo.value; hDe.value = fDe.value; hAte.value = fAte.value; }
+hPeriodo.addEventListener("input", () => { fPeriodo.value = hPeriodo.value; aplicarPeriodo(); espelhar(); tudo(); });
+[[hDe, fDe], [hAte, fAte]].forEach(([h, f]) => h.addEventListener("input", () => {
+  f.value = h.value; fPeriodo.value = "custom"; espelhar(); tudo();
+}));
+
+// ----- números por casa no período -----
+function porCasa() {
+  return D.casas.map(({ casa, cor, ativa }) => {
+    const dias = D.linhas.filter(l => l.casa === casa && l.total != null);
+    const ateFim = dias.filter(l => !fAte.value || l.data <= fAte.value);
+    const ultimo = ateFim[ateFim.length - 1];
+    const doPeriodo = dias.filter(l => noPeriodo(l.data) && l.inicial != null);
+    const ap = D.apostas.filter(a => a.casa === casa && noPeriodo(a.data));
+    const decididas = ap.filter(a => a.res !== "↩️");
+    const stake = ap.reduce((s, a) => s + a.stake, 0);
+    return {
+      casa, cor, ap, ativa: ativa !== false,
+      banca: ultimo ? ultimo.total : null,
+      aberto: ultimo ? ultimo.aberto || 0 : 0,
+      aoVivo: !!(ultimo && ultimo.ao_vivo),
+      disponivel: ultimo ? ultimo.total - (ultimo.aberto || 0) : null,  // o que dá para apostar agora
+      pl: doPeriodo.length ? doPeriodo.reduce((s, l) => s + l.total - l.inicial, 0) : null,
+      greens: ap.filter(a => a.res === "✅").length, reds: ap.filter(a => a.res === "❌").length,
+      acerto: decididas.length ? 100 * ap.filter(a => a.res === "✅").length / decididas.length : null,
+      roi: stake ? 100 * ap.reduce((s, a) => s + a.pnl, 0) / stake : null,
+    };
+  });
+}
+
+// ----- visão geral -----
+function desenharGeral(cs) {
+  const todo = !fDe.value && !fAte.value;
+  const saldo = cs.reduce((s, c) => s + (c.banca || 0), 0);
+  const comPL = cs.filter(c => c.pl != null);
+  const lucro = comPL.length ? comPL.reduce((s, c) => s + c.pl, 0) : null;
+  const ap = cs.flatMap(c => c.ap);
+  const g = ap.filter(a => a.res === "✅").length, r = ap.filter(a => a.res === "❌").length;
+  const stake = ap.reduce((s, a) => s + a.stake, 0), pnlAp = ap.reduce((s, a) => s + a.pnl, 0);
+  const roi = stake ? 100 * pnlAp / stake : null;
+
+  const cC = c => cotDe(c.casa);
+  $("kSaldo").innerHTML = F(saldo, cotMedia(cs, c => c.banca, cC)); $("kSaldo").className = "grande pos";
+  const livre = cs.reduce((s, c) => s + (c.disponivel || 0), 0), apostado = cs.reduce((s, c) => s + (c.aberto || 0), 0);
+  $("kSaldoDet").innerHTML = `Disponível <b class="pos">${fmt(livre)}</b> <span class="brl">${brl(livre, false, cotMedia(cs, c => c.disponivel, cC))}</span> · Em aposta <b>${fmt(apostado)}</b> <span class="brl">${brl(apostado, false, cotMedia(cs, c => c.aberto, cC))}</span>`;
+  $("kLucroRot").textContent = todo ? "Variação da banca desde o início" : "Variação da banca no período";
+  $("kLucro").innerHTML = S(lucro, cotMedia(comPL, c => c.pl, cC)); $("kLucro").className = "grande " + classe(lucro);
+  $("kResultado").innerHTML = ap.length ? S(pnlAp, cotMedia(ap, a => a.pnl, cotA)) : "—"; $("kResultado").className = "grande " + (ap.length ? classe(pnlAp) : "");
+  $("kApostas").innerHTML = `<b>${ap.length}</b> apostas · <span class="pos">${g} green</span> · <span class="neg">${r} red</span>` +
+    (roi == null ? "" : ` · ROI <b class="${classe(roi)}">${roi > 0 ? "+" : ""}${roi.toFixed(1)}%</b>`) +
+    `<br>Só o que já resolveu, do valor apostado até o resultado.`;
+
+  const ord = [...comPL].sort((a, b) => b.pl - a.pl);
+  const melhor = ord[0], pior = ord[ord.length - 1];
+  const aberto = cs.reduce((s, c) => s + c.aberto, 0);
+  const positivas = comPL.filter(c => c.pl > 0).length;
+  const saude = roi == null ? null : Math.max(0, Math.min(100, Math.round(50 + roi * 2.5)));
+  $("leituras").innerHTML = [
+    { cls: "verde", tit: "Melhor banca", val: melhor ? melhor.casa : "Sem leitura", det: melhor ? `${S(melhor.pl)} ${todo ? "desde o início" : "no período"}` : "Sem saldos no período" },
+    { cls: saude == null ? "" : saude >= 50 ? "verde" : "vermelho", tit: "Saúde da carteira", val: saude == null ? "—" : `${saude}/100`,
+      det: `${ap.length} apostas fechadas e ROI ${roi == null ? "0.0" : roi.toFixed(1)}%` },
+    { cls: "azul", tit: "Exposição aberta", val: F(aberto), det: aberto ? "Valor em apostas ainda não resolvidas" : "Nenhuma stake aberta no momento" },
+    { cls: "", tit: "Bancas positivas", val: `${positivas}/${comPL.length}`, det: pior && pior.pl < 0 ? `Atenção: ${pior.casa} ${S(pior.pl)}` : "Nenhuma banca no vermelho" },
+  ].map(l => `<div class="leitura ${l.cls}"><div class="tit">${l.tit}</div><div class="val">${l.val}</div><div class="det">${l.det}</div></div>`).join("");
+
+  let radar = "Sem movimentação no período selecionado.";
+  if (melhor) {
+    radar = `${melhor.casa} lidera com ${sinal(melhor.pl)} (${brl(melhor.pl, true)})`;
+    if (ap.length) radar += ` · ${g + r ? (100 * g / (g + r)).toFixed(0) : 0}% de acerto em ${ap.length} apostas`;
+    if (roi != null) radar += ` · ROI ${roi >= 0 ? "+" : ""}${roi.toFixed(1)}%`;
+    if (pior && pior.pl < 0 && pior !== melhor) radar += ` · ${pior.casa} pede atenção`;
+  }
+  $("radar").textContent = radar;
+}
+
+// ----- bancas -----
+function cardTotal(cs, todo) {
+  // soma de todas as casas, no mesmo formato dos cards de cada banca
+  const soma = k => cs.reduce((s, c) => s + (c[k] || 0), 0);
+  const banca = soma("banca"), livre = soma("disponivel"), aberto = soma("aberto");
+  const comPL = cs.filter(c => c.pl != null), pl = comPL.length ? comPL.reduce((s, c) => s + c.pl, 0) : null;
+  const ap = cs.flatMap(c => c.ap), dec = ap.filter(a => a.res !== "↩️");
+  const stake = ap.reduce((s, a) => s + a.stake, 0), pnl = ap.reduce((s, a) => s + a.pnl, 0);
+  const acerto = dec.length ? 100 * ap.filter(a => a.res === "✅").length / dec.length : null, roi = stake ? 100 * pnl / stake : null;
+  return `<div class="card banca total-casas" style="--cor:var(--verde)">
+      <div class="banca-nome"><span class="led"></span>Todas as casas</div>
+      <div class="total-grade">
+        <div><div class="rotulo" style="margin-top:10px">Banca total</div><div class="grande pos" style="margin-top:0">${F(banca, cotMedia(cs, c => c.banca, c => cotDe(c.casa)))}</div></div>
+        <div class="faixa" style="margin:0">
+          <div><span class="rotulo">Disponível p/ apostar</span><b class="disp">${F(livre, cotMedia(cs, c => c.disponivel, c => cotDe(c.casa)))}</b></div>
+          <div><span class="rotulo">Em aposta</span><b>${F(aberto, cotMedia(cs, c => c.aberto, c => cotDe(c.casa)))}</b></div>
+        </div>
+      </div>
+      <div class="${classe(pl)}" style="font-weight:700;font-size:13px;margin-top:10px">${pl == null ? '<span class="rotulo">sem saldo no período</span>' : S(pl, cotMedia(comPL, c => c.pl, c => cotDe(c.casa))) + (todo ? " na banca desde o início" : " na banca no período")}</div>
+      <div class="chips">
+        <span class="chip">${ap.length} apostas</span>
+        ${acerto == null ? "" : `<span class="chip">${acerto.toFixed(1)}% acerto</span>`}
+        ${roi == null ? "" : `<span class="chip ${classe(roi)}">ROI ${roi > 0 ? "+" : ""}${roi.toFixed(1)}%</span>`}
+        ${ap.length ? `<span class="chip ${classe(pnl)}">Resultado das apostas ${S(pnl, cotMedia(ap, a => a.pnl, cotA))}</span>` : ""}
+      </div>
+    </div>`;
+}
+
+function desenharBancas(cs) {
+  const todo = !fDe.value && !fAte.value;
+  // casa desativada só aparece se o período escolhido tiver movimento dela
+  const visiveis = cs.filter(c => c.ativa || (!todo && (c.ap.length || c.pl)));
+  $("bancas").innerHTML = cardTotal(cs, todo) + visiveis.map(c => `
+    <div class="card banca" style="--cor:${c.cor}">
+      <div class="banca-nome"><span class="led"></span>${esc(c.casa)}</div>
+      <div class="rotulo" style="margin-top:10px">Banca total</div>
+      <div class="grande" style="margin-top:0">${F(c.banca, cotDe(c.casa))}</div>
+      <div class="faixa">
+        <div><span class="rotulo">Disponível p/ apostar</span><b class="disp">${F(c.disponivel, cotDe(c.casa))}</b></div>
+        <div><span class="rotulo">Em aposta</span><b>${F(c.aberto, cotDe(c.casa))}</b></div>
+      </div>
+      <div class="${classe(c.pl)}" style="font-weight:700;font-size:13px">${c.pl == null ? '<span class="rotulo">sem saldo no período</span>' : S(c.pl, cotDe(c.casa)) + (todo ? " na banca desde o início" : " na banca no período")}</div>
+      <div class="chips">
+        ${c.aoVivo ? '<span class="chip vivo">● ao vivo</span>' : ""}
+        ${(D.depositos || []).filter(d => d.casa === c.casa && noPeriodo(d.dia)).map(d =>
+          `<span class="chip" title="Já descontado da variação da banca">${d.valor >= 0 ? "⬇️ Depósito" : "⬆️ Saque"} ${fmt(Math.abs(d.valor))} · ${ddmm(d.dia)}</span>`).join("")}
+        <span class="chip">${c.ap.length} apostas</span>
+        ${c.acerto == null ? "" : `<span class="chip">${c.acerto.toFixed(1)}% acerto</span>`}
+        ${c.roi == null ? "" : `<span class="chip ${classe(c.roi)}">ROI ${c.roi > 0 ? "+" : ""}${c.roi.toFixed(1)}%</span>`}
+      </div>
+    </div>`).join("");
+}
+
+// ----- gráficos -----
+Chart.defaults.color = css("--suave"); Chart.defaults.borderColor = css("--borda");
+Chart.defaults.font.family = '"Plus Jakarta Sans", system-ui, sans-serif';
+const tooltip = { backgroundColor: "#0b0d0f", borderColor: css("--borda-forte"), borderWidth: 1, padding: 10, titleColor: css("--texto"), bodyColor: css("--texto") };
+const gBanca = new Chart($("gBanca"), {
+  type: "line", data: { labels: [], datasets: [] },
+  options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+    plugins: { legend: { position: "bottom", labels: { boxWidth: 8, boxHeight: 8, usePointStyle: true, pointStyle: "circle" } },
+               tooltip: { ...tooltip, callbacks: { label: c => ` ${c.dataset.label}: ${fmt(c.parsed.y)} (${brl(c.parsed.y)})` } } },
+    scales: { x: { grid: { display: false } }, y: { ticks: { callback: v => "$" + v } } } }
+});
+const gPL = new Chart($("gPL"), {
+  type: "bar", data: { labels: [], datasets: [{ label: "P/L", data: [], borderRadius: 6, maxBarThickness: 46 }] },
+  options: { maintainAspectRatio: false,
+    plugins: { legend: { display: false }, tooltip: { ...tooltip, callbacks: { label: c => ` ${sinal(c.parsed.y)} (${brl(c.parsed.y, true)})` } } },
+    scales: { x: { grid: { display: false } }, y: { ticks: { callback: v => "$" + v } } } }
+});
+function desenharGraficos() {
+  const datas = [...new Set(D.linhas.filter(l => l.total != null && noPeriodo(l.data)).map(l => l.data))].sort();
+  const linha = (d, c) => D.linhas.find(l => l.data === d && l.casa === c);
+  gBanca.data.labels = datas.map(ddmm);
+  gBanca.data.datasets = D.casas.map(({ casa, cor }) => ({
+    label: casa, borderColor: cor, backgroundColor: cor, tension: .3, spanGaps: true, borderWidth: 2.5,
+    pointRadius: 3.5, pointHoverRadius: 6,
+    data: datas.map(d => { const l = linha(d, casa); return l && l.total != null ? +l.total.toFixed(2) : null; }) }));
+  const pl = datas.map(d => +D.linhas.filter(l => l.data === d && l.total != null && l.inicial != null)
+    .reduce((s, l) => s + l.total - l.inicial, 0).toFixed(2));
+  gPL.data.labels = datas.map(ddmm);
+  gPL.data.datasets[0].data = pl;
+  gPL.data.datasets[0].backgroundColor = pl.map(v => v >= 0 ? "rgba(0,230,118,.85)" : "rgba(255,77,109,.85)");
+  gBanca.update(); gPL.update();
+  document.querySelectorAll(".sem-dados").forEach(el => el.style.display = datas.length ? "none" : "flex");
+}
+
+// ----- histórico -----
+const fCasa = $("fCasa"), fRes = $("fRes"), fBusca = $("fBusca");
+[...new Set(D.apostas.map(a => a.casa))].forEach(c => fCasa.insertAdjacentHTML("beforeend", `<option>${esc(c)}</option>`));
+let ordem = { col: "data", dir: -1 };
+const texto = new Set(["casa", "jogo", "escolha", "res", "tipster", "jogo_exib", "aposta_exib", "data_jogo"]);
+// ordem por data: dia + horário real em que resolveu (cada casa grava o horário num formato; aqui vira número)
+const instante = a => a.quando ? String(new Date(a.quando).getTime() || 0).padStart(15, "0") : "";
+const chave = (a, col) => col === "retorno" ? retornoDe(a) : col === "data" ? (a.data || "") + "|" + instante(a)
+  : texto.has(col) ? String(a[col] ?? "").toLowerCase() : a[col];
+document.querySelectorAll("th[data-col]").forEach(th => th.addEventListener("click", () => {
+  const col = th.dataset.col;
+  ordem = ordem.col === col ? { col, dir: -ordem.dir } : { col, dir: texto.has(col) ? 1 : -1 };
+  desenharTabela();
+}));
+const RES = { "✅": ["g", "GREEN"], "❌": ["r", "RED"], "↩️": ["v", "VOID"] };
+// retorno = o que voltou para a conta (apostado + lucro): red = 0, reembolso = o apostado
+const retornoDe = a => Math.max(0, +(a.stake + a.pnl).toFixed(2));
+function desenharTabela() {
+  const b = fBusca.value.toLowerCase();
+  const lista = D.apostas.filter(a => noPeriodo(a.data) && (!fCasa.value || a.casa === fCasa.value) && fTip.ok(a.tipster) && (!fRes.value || a.res === fRes.value)
+    && (!b || textoBusca(a).includes(b)))
+    .sort((a, b) => {
+      const x = chave(a, ordem.col), y = chave(b, ordem.col);
+      if (x < y) return -ordem.dir;
+      if (x > y) return ordem.dir;
+      return chave(b, "data") < chave(a, "data") ? -1 : 1;  // empate: mais recente primeiro
+    });
+  document.querySelectorAll("th[data-col]").forEach(th => {
+    const ativo = th.dataset.col === ordem.col;
+    th.style.color = ativo ? "var(--texto)" : "";
+    th.querySelector(".seta")?.remove();
+    th.insertAdjacentHTML("beforeend", `<span class="seta">${ativo ? (ordem.dir > 0 ? "▲" : "▼") : ""}</span>`);
+  });
+  const pnl = lista.reduce((s, a) => s + a.pnl, 0), st = lista.reduce((s, a) => s + a.stake, 0);
+  const g = lista.filter(a => a.res === "✅").length, r = lista.filter(a => a.res === "❌").length;
+  $("resumoFiltro").innerHTML = `<span class="chip">${lista.length} apostas</span><span class="chip">Valor apostado ${F(st, cotMedia(lista, a => a.stake, cotA))}</span><span class="chip">Retorno ${F(st + pnl, cotMedia(lista, a => a.stake + a.pnl, cotA))}</span>
+    <span class="chip pos">${g} green</span><span class="chip neg">${r} red</span><span class="chip ${classe(pnl)}">Resultado ${S(pnl, cotMedia(lista, a => a.pnl, cotA))}</span>`;
+  $("linhas").innerHTML = lista.length ? lista.map(a => `<tr>
+      <td>${ddmm(a.data)}</td>
+      <td class="${a.data_jogo && a.data_jogo !== a.data ? "rotulo" : ""}" title="${a.data_jogo && a.data_jogo !== a.data ? "Jogo em outro dia: resolvida depois" : ""}">${ddmm(a.data_jogo) || "—"}${a.hora_jogo ? " " + a.hora_jogo : ""}</td>
+      <td><span class="casa-td"><span class="led" style="--cor:${corDe[a.casa] || "#888"}"></span>${esc(a.casa)}</span></td>
+      <td>${tagTip(a)}</td>
+      <td><span class="res ${RES[a.res][0]}">${RES[a.res][1]}</span>${a.previa ? `<span class="rotulo" style="display:block;font-size:11px" title="${esc(a.placar_previa || "")}">⚡ antes da casa</span>` : ""}</td>
+      <td class="jogo">${esc(a.jogo_exib || a.jogo)}</td><td class="txt">${celAposta(a)}</td>
+      <td class="num">${Fbt(a)}</td><td class="num">${Fb(retornoDe(a), a.cotacao)}</td><td class="num ${classe(a.pnl)}" style="font-weight:700">${Sb(a.pnl, a.cotacao)}</td></tr>`).join("")
+    : `<tr><td colspan="10" class="vazio">Nenhuma aposta encontrada</td></tr>`;
+}
+const fTip = multiTip("fTip");
+[fCasa, fRes, fBusca, fTip].forEach(el => el.addEventListener("input", desenharTabela));
+
+// ----- apostas em aberto (não dependem do período: estão rolando agora) -----
+const aCasa = $("aCasa"), aDia = $("aDia"), aBusca = $("aBusca");
+const AB = D.abertas || [];
+[...new Set(AB.map(a => a.casa))].sort().forEach(c => aCasa.insertAdjacentHTML("beforeend", `<option>${esc(c)}</option>`));
+$("contAbertas").textContent = AB.length || "";
+let aOrdem = { col: "data_jogo", dir: 1 };
+const aTexto = new Set(["casa", "jogo", "escolha", "data_jogo", "quando", "tipster", "jogo_exib", "aposta_exib"]);
+document.querySelectorAll("th[data-acol]").forEach(th => th.addEventListener("click", () => {
+  const col = th.dataset.acol;
+  aOrdem = aOrdem.col === col ? { col, dir: -aOrdem.dir } : { col, dir: aTexto.has(col) && col !== "quando" ? 1 : -1 };
+  desenharAbertas();
+}));
+const inicioDe = a => a.data_jogo && a.hora_jogo ? new Date(`${a.data_jogo}T${a.hora_jogo}:00`) : null;
+function passaHora(a) {
+  const f = aHora.value;
+  if (!f) return true;
+  const ini = inicioDe(a);
+  if (f === "sem") return !ini;
+  if (!ini) return false;
+  const agora = new Date(), h = ini.getHours();
+  if (f === "comecou") return ini <= agora;
+  if (f === "manha") return h < 12;
+  if (f === "tarde") return h >= 12 && h < 18;
+  if (f === "noite") return h >= 18;
+  return ini > agora && ini - agora <= Number(f) * 3600 * 1000;  // começa nas próximas N horas
+}
+const quandoJogo = a => (a.data_jogo || "") + (a.hora_jogo || "");
+function desenharAbertas() {
+  const hoje = iso(new Date()), amanha = diasAtras(-1), semana = diasAtras(-7), b = aBusca.value.toLowerCase();
+  const lista = AB.filter(a => (!aCasa.value || a.casa === aCasa.value) && aTip.ok(a.tipster)
+      && (!aDia.value || (aDia.value === "hoje" ? a.data_jogo === hoje : aDia.value === "amanha" ? a.data_jogo === amanha
+          : (a.data_jogo || "") >= hoje && (a.data_jogo || "") <= semana))
+      && passaHora(a) && (!b || textoBusca(a).includes(b)))
+    .sort((x, y) => {
+      const c = aOrdem.col, comHora = c === "data_jogo";
+      const vx = comHora ? quandoJogo(x) : x[c] ?? (aTexto.has(c) ? "" : -1), vy = comHora ? quandoJogo(y) : y[c] ?? (aTexto.has(c) ? "" : -1);
+      if ((x[c] == null) !== (y[c] == null)) return x[c] == null ? 1 : -1;
+      return (vx < vy ? -1 : vx > vy ? 1 : 0) * aOrdem.dir || String(x.data_jogo).localeCompare(String(y.data_jogo));
+    });
+  const opc = `${aOrdem.col}|${aOrdem.dir}`;
+  aOrdenar.value = [...aOrdenar.options].some(o => o.value === opc) ? opc : "";
+  try { localStorage.setItem("ordemAbertas", opc); } catch (e) {}
+  document.querySelectorAll("th[data-acol]").forEach(th => {
+    const ativo = th.dataset.acol === aOrdem.col;
+    th.style.color = ativo ? "var(--texto)" : "";
+    th.querySelector(".seta")?.remove();
+    th.insertAdjacentHTML("beforeend", `<span class="seta">${ativo ? (aOrdem.dir > 0 ? "▲" : "▼") : ""}</span>`);
+  });
+  const soma = k => lista.reduce((s, a) => s + (a[k] || 0), 0);
+  const comValor = lista.filter(a => a.valor_atual != null);
+  const valor = comValor.reduce((s, a) => s + a.valor_atual, 0), custoComValor = comValor.reduce((s, a) => s + a.stake, 0);
+  $("aQtd").textContent = lista.length;
+  $("aStake").innerHTML = F(soma("stake"), cotMedia(lista, a => a.stake, cotA));
+  $("aValor").innerHTML = F(valor, cotMedia(comValor, a => a.valor_atual, cotA)); $("aValor").className = "grande " + classe(valor - custoComValor);
+  $("aValorObs").innerHTML = comValor.length ? `${S(valor - custoComValor, cotMedia(comValor, a => a.valor_atual - a.stake, cotA))} sobre o apostado (${comValor.length} com cotação)` : "";
+  $("aPossivel").innerHTML = F(soma("possivel"), cotMedia(lista, a => a.possivel, cotA));
+  const porCasaAb = {};
+  lista.forEach(a => { porCasaAb[a.casa] = (porCasaAb[a.casa] || 0) + a.stake; });
+  $("aResumo").innerHTML = Object.entries(porCasaAb).sort((a, b) => b[1] - a[1])
+    .map(([c, v]) => `<span class="chip"><span class="led" style="--cor:${corDe[c] || "#888"};display:inline-block;width:7px;height:7px;margin-right:6px"></span>${esc(c)} · ${F(v, cotMedia(lista.filter(a => a.casa === c), a => a.stake, cotA))}</span>`).join("");
+  $("aLinhas").innerHTML = lista.length ? lista.map(a => `<tr>
+      <td>${ddmm(a.data_jogo)}${a.hora_jogo ? ` <b>${a.hora_jogo}</b>` : ""}${inicioDe(a) && inicioDe(a) <= new Date() && a.data_jogo === hoje ? '<span class="hoje-tag" style="color:var(--verde)">AO VIVO</span>' : a.data_jogo === hoje ? '<span class="hoje-tag">HOJE</span>' : ""}</td>
+      <td><span class="casa-td"><span class="led" style="--cor:${corDe[a.casa] || "#888"}"></span>${esc(a.casa)}</span></td>
+      <td>${tagTip(a)}</td>
+      <td class="jogo">${esc(a.jogo_exib || a.jogo)}</td><td class="txt">${celAposta(Object.assign({}, a, { odd: null }))}</td>
+      <td class="num">${a.odd == null ? "—" : a.odd.toFixed(2)}</td><td class="num">${Fbt(a)}</td>
+      <td class="num ${a.valor_atual == null ? "" : classe(a.valor_atual - a.stake)}">${a.valor_atual == null ? '<span class="rotulo">—</span>' : Fb(a.valor_atual, a.cotacao)}</td>
+      <td class="num pos">${Fb(a.possivel, a.cotacao)}</td>
+      <td class="rotulo">${a.quando ? ddmm(a.quando.slice(0, 10)) + " " + a.quando.slice(11, 16) : "—"}</td></tr>`).join("")
+    : `<tr><td colspan="10" class="vazio">Nenhuma aposta em aberto</td></tr>`;
+  $("aLista").innerHTML = lista.map(a => `<div class="item">
+      <div class="topo-item"><span class="led" style="--cor:${corDe[a.casa] || "#888"}"></span>${esc(a.casa)} · ${tagTip(a)} ·
+        ${a.data_jogo === hoje ? '<span class="hoje-tag" style="margin:0">HOJE</span>' : ddmm(a.data_jogo)}${a.hora_jogo ? " " + a.hora_jogo : ""}</div>
+      <div class="jogo-item">${esc(a.jogo_exib || a.jogo)}</div>
+      <div class="esc"><b style="color:var(--texto)">${esc(a.aposta_exib || a.escolha)}</b>${a.mercado_exib && a.mercado_exib !== "—" ? " · " + esc(a.mercado_exib) : ""}${a.odd == null ? "" : " @" + a.odd.toFixed(2)}</div>
+      <div class="valores"><span>Apostado <b>${F(a.stake)}</b>${a.taxa >= 0.005 ? ` <small class="rotulo">(${fmt(a.taxa)} taxa)</small>` : ""}</span><span class="pos">Se ganhar <b>${F(a.possivel)}</b></span></div>
+    </div>`).join("");
+  $("aAtualizado").textContent = D.abertas_em ? `Casas com API atualizadas às ${D.abertas_em.slice(11, 16)} de ${ddmm(D.abertas_em.slice(0, 10))} (a cada 5 min com o bot ligado) · Bookmaker atualiza na hora pelos prints.` : "";
+}
+const aTip = multiTip("aTip");
+const aHora = $("aHora");
+[aCasa, aDia, aBusca, aTip, aHora].forEach(el => el.addEventListener("input", desenharAbertas));
+const aOrdenar = $("aOrdenar");
+aOrdenar.addEventListener("input", () => {
+  const [col, dir] = aOrdenar.value.split("|");
+  aOrdem = { col, dir: +dir };
+  desenharAbertas();
+});
+try {  // lembra a ordenação escolhida (inclusive depois do recarregamento automático)
+  const [col, dir] = (localStorage.getItem("ordemAbertas") || "").split("|");
+  if (col && dir) aOrdem = { col, dir: +dir };
+} catch (e) {}
+
+// ----- tipsters (segue o período do topo) -----
+function resumo(ap) {
+  const dec = ap.filter(a => a.res !== "↩️"), stake = ap.reduce((s, a) => s + a.stake, 0), pnl = ap.reduce((s, a) => s + a.pnl, 0);
+  return { n: ap.length, g: ap.filter(a => a.res === "✅").length, r: ap.filter(a => a.res === "❌").length, stake, pnl,
+           cotStake: cotMedia(ap, a => a.stake, cotA), cotPnl: cotMedia(ap, a => a.pnl, cotA),
+           acerto: dec.length ? 100 * dec.filter(a => a.res === "✅").length / dec.length : null, roi: stake ? 100 * pnl / stake : null };
+}
+function desenharTipsters() {
+  const ap = D.apostas.filter(a => noPeriodo(a.data));
+  const todo = !fDe.value && !fAte.value;
+  $("tCards").innerHTML = TIPSTERS.map(t => {
+    const r = resumo(ap.filter(a => a.tipster === t));
+    const abertas = (D.abertas || []).filter(a => a.tipster === t);
+    // o que você fez com as tips do grupo (pela sua reação no canal), no período
+    const rx = { pegou: 0, caiu: 0, nao_quis: 0, sem: 0 };
+    (D.tips_reacoes || []).filter(x => x.grupo === t && noPeriodo(x.dia)).forEach(x => { rx[x.reacao] = (rx[x.reacao] || 0) + x.n; });
+    const enviadas = rx.pegou + rx.caiu + rx.nao_quis + rx.sem;
+    const reacoes = t === "Própria" ? "" : `<div class="reacoes">
+        <div class="rotulo">${enviadas} tips enviadas no ${todo ? "total" : "período"}</div>
+        <div class="chips" style="margin-top:6px">
+          <span class="chip pos" title="Você deu 👍: pegou a aposta">👍 ${rx.pegou} pegas</span>
+          <span class="chip neg" title="Você deu 👎: a odd caiu antes de pegar">👎 ${rx.caiu} odd caiu</span>
+          <span class="chip" title="Outro emoji: não quis pegar">✋ ${rx.nao_quis} não quis</span>
+          <span class="chip" title="Sem reação sua: não pegou">· ${rx.sem} sem reação</span>
+        </div>
+        ${enviadas ? `<div class="barra-rx"><span style="width:${100 * rx.pegou / enviadas}%;background:var(--verde)"></span><span style="width:${100 * rx.caiu / enviadas}%;background:var(--vermelho)"></span><span style="width:${100 * rx.nao_quis / enviadas}%;background:var(--amarelo)"></span></div>` : ""}
+      </div>`;
+    return `<div class="card banca" style="--cor:${tipCor(t)}">
+      <div class="banca-nome"><span class="led"></span>${esc(tipNome(t))}</div>
+      <div class="rotulo" style="margin-top:10px">Lucro ${todo ? "total" : "no período"}</div>
+      <div class="grande ${classe(r.pnl)}" style="margin-top:0">${S(r.pnl, r.cotPnl)}</div>
+      <div class="faixa">
+        <div><span class="rotulo">ROI</span><b class="${classe(r.roi)}">${r.roi == null ? "—" : (r.roi > 0 ? "+" : "") + r.roi.toFixed(1) + "%"}</b></div>
+        <div><span class="rotulo">Acerto</span><b>${r.acerto == null ? "—" : r.acerto.toFixed(1) + "%"}</b></div>
+      </div>
+      <div class="chips">
+        <span class="chip">${r.n} apostas</span><span class="chip pos">${r.g} green</span><span class="chip neg">${r.r} red</span>
+        <span class="chip">Apostado ${F(r.stake, r.cotStake)}</span>
+        ${abertas.length ? `<span class="chip">${abertas.length} em aberto</span>` : ""}
+      </div>
+      ${reacoes}
+    </div>`;
+  }).join("");
+  const porAdm = {};
+  ap.filter(a => a.adm).forEach(a => { const k = a.adm + "|" + a.tipster; (porAdm[k] = porAdm[k] || []).push(a); });
+  const linhasAdm = Object.entries(porAdm).map(([k, l]) => [k.split("|"), resumo(l)]).sort((x, y) => y[1].pnl - x[1].pnl);
+  $("tAdm").innerHTML = linhasAdm.length ? linhasAdm.map(([[adm, t], r]) => `<tr>
+      <td style="font-weight:700">${esc(adm)}</td><td>${tagTip({ tipster: t })}</td><td class="num">${r.n}</td>
+      <td class="num">${r.acerto == null ? "—" : r.acerto.toFixed(1) + "%"}</td><td class="num">${Fb(r.stake, r.cotStake)}</td>
+      <td class="num ${classe(r.pnl)}" style="font-weight:700">${Sb(r.pnl, r.cotPnl)}</td>
+      <td class="num ${classe(r.roi)}">${r.roi == null ? "—" : (r.roi > 0 ? "+" : "") + r.roi.toFixed(1) + "%"}</td></tr>`).join("")
+    : `<tr><td colspan="7" class="vazio">Nenhuma aposta de tip no período</td></tr>`;
+}
+
+
+// ----- análise (segue o período do topo) -----
+const anTip = multiTip("anTip"), anCasa = $("anCasa"), anMin = $("anMin");
+[...new Set(D.apostas.map(a => a.casa))].sort().forEach(c => anCasa.insertAdjacentHTML("beforeend", `<option>${esc(c)}</option>`));
+const DIAS_SEMANA = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+const faixaOdd = o => o == null ? "Sem odd" : o < 1.7 ? "Até 1,70" : o < 2.2 ? "1,70 a 2,19" : o < 3 ? "2,20 a 2,99" : "3,00 ou mais";
+const periodoJogo = h => { if (!h) return "Sem horário"; const x = +h.slice(0, 2); return x < 6 ? "Madrugada (0h–6h)" : x < 12 ? "Manhã (6h–12h)" : x < 18 ? "Tarde (12h–18h)" : "Noite (18h–24h)"; };
+const DIMENSOES = [
+  ["Tipo de mercado", a => a.mercado_grupo || "Outros"],
+  ["Esporte", a => a.esporte_grupo || "Outros"],
+  ["Faixa de odd", a => faixaOdd(a.odd)],
+  ["Casa", a => a.casa],
+  ["Horário do jogo", a => periodoJogo(a.hora_jogo)],
+  ["Dia da semana do jogo", a => { const d = a.data_jogo || a.data; return d ? DIAS_SEMANA[new Date(d + "T12:00:00").getDay()] : "—"; }],
+];
+const ORDEM_FIXA = { "Faixa de odd": ["Até 1,70", "1,70 a 2,19", "2,20 a 2,99", "3,00 ou mais", "Sem odd"],
+  "Horário do jogo": ["Madrugada (0h–6h)", "Manhã (6h–12h)", "Tarde (12h–18h)", "Noite (18h–24h)", "Sem horário"],
+  "Dia da semana do jogo": ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"] };
+const roiTxt = r => r == null ? "—" : (r > 0 ? "+" : "") + r.toFixed(1) + "%";
+let gCurva = null;
+function desenharAnalise() {
+  const ap = D.apostas.filter(a => noPeriodo(a.data) && anTip.ok(a.tipster) && (!anCasa.value || a.casa === anCasa.value));
+  const geral = resumo(ap);
+  $("anResumo").innerHTML = ap.length ? `${geral.n} apostas · lucro <b class="${classe(geral.pnl)}">${sinal(geral.pnl)}</b> · ROI <b class="${classe(geral.roi)}">${roiTxt(geral.roi)}</b>` : "Nenhuma aposta resolvida no período";
+  const min = Number(anMin.value);
+  const todos = [];
+  $("anTabelas").innerHTML = DIMENSOES.map(([nome, f]) => {
+    const grupos = {};
+    ap.forEach(a => { const k = f(a); (grupos[k] = grupos[k] || []).push(a); });
+    let linhas = Object.entries(grupos).map(([k, l]) => [k, resumo(l)]);
+    const fixa = ORDEM_FIXA[nome];
+    linhas.sort(fixa ? (x, y) => fixa.indexOf(x[0]) - fixa.indexOf(y[0]) : (x, y) => y[1].pnl - x[1].pnl);
+    linhas.forEach(([k, r]) => { if (r.n >= min && r.roi != null) todos.push({ nome, k, r }); });
+    const maxRoi = Math.max(10, ...linhas.map(([, r]) => Math.abs(r.roi || 0)));
+    return `<div class="card"><h2>${esc(nome)}</h2><div class="tabela"><table>
+      <thead><tr><th>${esc(nome)}</th><th class="num">Apostas</th><th class="num">Acerto</th><th class="num">Lucro</th><th class="num">ROI</th><th></th></tr></thead>
+      <tbody>${linhas.length ? linhas.map(([k, r]) => {
+        const w = Math.min(50, 50 * Math.abs(r.roi || 0) / maxRoi);
+        const barra = `<div class="roi-barra"><span class="meio"></span><span style="${(r.roi || 0) >= 0 ? `left:50%;width:${w}%;background:var(--verde)` : `right:50%;width:${w}%;background:var(--vermelho)`}"></span></div>`;
+        return `<tr><td style="font-weight:600">${esc(k)}</td><td class="num">${r.n} <span class="rotulo">(${r.g}✅ ${r.r}❌)</span></td>
+          <td class="num">${r.acerto == null ? "—" : r.acerto.toFixed(0) + "%"}</td>
+          <td class="num ${classe(r.pnl)}" style="font-weight:700">${Sb(r.pnl, r.cotPnl)}</td>
+          <td class="num ${classe(r.roi)}" style="font-weight:700">${roiTxt(r.roi)}</td><td>${barra}</td></tr>`;
+      }).join("") : `<tr><td colspan="6" class="vazio">Sem apostas</td></tr>`}</tbody></table></div></div>`;
+  }).join("");
+
+  // destaques: melhores e piores fatias (com o mínimo de apostas escolhido)
+  const ord = [...todos].sort((x, y) => y.r.roi - x.r.roi);
+  const melhores = ord.filter(x => x.r.pnl > 0).slice(0, 2), piores = ord.filter(x => x.r.pnl < 0).slice(-2).reverse();
+  const caixa = (x, cls, tit) => `<div class="leitura ${cls}"><div class="tit">${tit} · ${esc(x.nome)}</div><div class="val">${esc(x.k)}</div>
+    <div class="det">ROI ${roiTxt(x.r.roi)} · ${S(x.r.pnl, x.r.cotPnl)} em ${x.r.n} apostas</div></div>`;
+  $("anDestaques").innerHTML = (melhores.map(x => caixa(x, "verde", "Melhor")).join("") + piores.map(x => caixa(x, "vermelho", "Pior")).join(""))
+    || `<div class="leitura"><div class="tit">Destaques</div><div class="val">Poucas apostas</div><div class="det">Diminua o mínimo de apostas ou aumente o período.</div></div>`;
+
+  // curva de lucro acumulado: total e por tipster
+  const ordenadas = [...ap].sort((x, y) => ((x.data || "") + instante(x)).localeCompare((y.data || "") + instante(y)));
+  const dias = [...new Set(ordenadas.map(a => a.data))];
+  const acumulado = filtro => { let s = 0; return dias.map(d => { s += ordenadas.filter(a => a.data === d && filtro(a)).reduce((t, a) => t + a.pnl, 0); return +s.toFixed(2); }); };
+  const series = [{ label: "Total", data: acumulado(() => true), borderColor: css("--texto"), backgroundColor: css("--texto"), borderWidth: 3 }]
+    .concat(anTip.sel().size === 1 ? [] : TIPSTERS.filter(t => ap.some(a => a.tipster === t)).map(t => ({
+      label: tipNome(t), data: acumulado(a => a.tipster === t), borderColor: tipCor(t), backgroundColor: tipCor(t), borderWidth: 2 })));
+  if (!gCurva) gCurva = new Chart($("gCurva"), { type: "line", data: { labels: [], datasets: [] },
+    options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 8, boxHeight: 8, usePointStyle: true, pointStyle: "circle" } },
+                 tooltip: { ...tooltip, callbacks: { label: c => ` ${c.dataset.label}: ${sinal(c.parsed.y)} (${brl(c.parsed.y, true)})` } } },
+      scales: { x: { grid: { display: false } }, y: { ticks: { callback: v => "$" + v } } } } });
+  gCurva.data.labels = dias.map(ddmm);
+  gCurva.data.datasets = series.map(x => ({ ...x, tension: .25, pointRadius: 2.5 }));
+  gCurva.update();
+  document.querySelector("#sec-analise .sem-dados").style.display = dias.length ? "none" : "flex";
+}
+[anTip, anCasa, anMin].forEach(el => el.addEventListener("input", desenharAnalise));
+
+function tudo() { salvarPeriodo(); const cs = porCasa(); desenharGeral(cs); desenharBancas(cs); desenharGraficos(); desenharTabela(); desenharAbertas(); desenharTipsters(); desenharAnalise(); }
+// recarrega sozinha a cada 5 min, mantendo aba e período
+try {
+  const [p, de, ate] = JSON.parse(localStorage.getItem("periodo") || "null") || [];
+  if (p) { fPeriodo.value = p; if (p === "custom") { fDe.value = de; fAte.value = ate; } else aplicarPeriodo(); espelhar(); }
+} catch (e) {}
+// recarrega logo depois de cada atualização do bot (ele roda a cada 5 min e leva ~1 min): em :01:15, :06:15, :11:15…
+(function agendarRecarga() {
+  const agora = new Date(), alvo = new Date(agora);
+  alvo.setSeconds(15, 0);
+  alvo.setMinutes(Math.floor(agora.getMinutes() / 5) * 5 + 1);
+  if (alvo <= agora) alvo.setMinutes(alvo.getMinutes() + 5);
+  setTimeout(() => { salvarPeriodo(); location.reload(); }, alvo - agora);
+})();
+// ... e também na hora em que o bot refaz o painel fora do horário (print novo, green/red, depósito):
+// confere o painel_versao.js (ao lado do Painel.html) a cada 15 s
+if (!location.search.includes("foto") && D.versao) setInterval(() => {
+  const s = document.createElement("script");
+  s.src = "painel_versao.js?" + Date.now();
+  s.onload = () => { if (window.PAINEL_VERSAO && window.PAINEL_VERSAO !== D.versao) { salvarPeriodo(); location.reload(); } s.remove(); };
+  s.onerror = () => s.remove();
+  document.head.appendChild(s);
+}, 15000);
+let abaSalva = "geral";
+try { abaSalva = localStorage.getItem("aba") || "geral"; } catch (e) {}
+if (TEXTOS[location.hash.slice(1)]) abaSalva = location.hash.slice(1);  // ex.: Painel.html#bancas (imagens do bot)
+if (new URLSearchParams(location.search).has("foto")) {  // modo imagem para o celular: sem animação dos gráficos
+  document.body.classList.add("foto");
+  fPeriodo.value = "tudo"; aplicarPeriodo(); espelhar();  // foto sempre com o período completo
+  Chart.defaults.animation = false;
+  [gBanca, gPL].forEach(g => { g.options.animation = false; });
+}
+abrirAba(TEXTOS[abaSalva] ? abaSalva : "geral");
+tudo();
+</script>
+</body>
+</html>

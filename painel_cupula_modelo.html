@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel da Cúpula</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0b0d0f; --painel: #111417; --card: #15191d; --card2: #1a1f24;
+    --borda: #22282e; --borda-forte: #2c343b;
+    --texto: #eef2f5; --suave: #8b949c; --apagado: #5b646c;
+    --verde: #00e676; --vermelho: #ff4d6d; --amarelo: #ffc53d; --azul: #4dabf7; --ciano: #00bcd4;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--texto); font: 14px/1.5 "Plus Jakarta Sans", system-ui, sans-serif; }
+  main { max-width: 1400px; margin: 0 auto; padding: 18px 16px 56px; }
+  h1 { font-size: 24px; font-weight: 800; margin: 0; letter-spacing: -.02em; }
+  .sub { color: var(--suave); margin: 4px 0 0; font-size: 13px; }
+  .topo { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+  .filtros { display: flex; gap: 8px; flex-wrap: wrap; padding: 6px; background: var(--painel); border: 1px solid var(--borda); border-radius: 12px; }
+  select, input { background: var(--card); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px; padding: 8px 11px; font: inherit; font-size: 13px; outline: none; min-width: 0; }
+  select:focus, input:focus { border-color: var(--verde); }
+  .abas { display: flex; gap: 4px; padding: 6px; background: var(--painel); border: 1px solid var(--borda); border-radius: 12px; margin-bottom: 16px; overflow-x: auto; }
+  .aba { padding: 8px 14px; border-radius: 9px; color: var(--suave); font: inherit; font-weight: 600; cursor: pointer; border: 0; background: none; white-space: nowrap; }
+  .aba.ativa { color: var(--texto); background: var(--card2); box-shadow: inset 0 -2px 0 var(--verde); }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 14px; }
+  .card { background: var(--card); border: 1px solid var(--borda); border-radius: 14px; padding: 14px 16px; }
+  .rotulo { color: var(--suave); font-size: 12px; }
+  .grande { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .det { color: var(--suave); font-size: 12px; }
+  .pos { color: var(--verde); } .neg { color: var(--vermelho); } .neu { color: var(--amarelo); }
+  .bloco { background: var(--card); border: 1px solid var(--borda); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+  .bloco h2 { font-size: 15px; margin: 0 0 10px; }
+  .rolar { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--suave); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--borda-forte); white-space: nowrap; cursor: pointer; user-select: none; }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--borda); vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr:hover td { background: var(--card2); }
+  .selo { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+  .s-green, .s-meio_green { background: rgba(0,230,118,.12); color: var(--verde); border: 1px solid rgba(0,230,118,.35); }
+  .s-red, .s-meio_red { background: rgba(255,77,109,.12); color: var(--vermelho); border: 1px solid rgba(255,77,109,.35); }
+  .s-devolvida { background: rgba(255,197,61,.1); color: var(--amarelo); border: 1px solid rgba(255,197,61,.3); }
+  .s-aberta { background: rgba(77,171,247,.1); color: var(--azul); border: 1px solid rgba(77,171,247,.3); }
+  .pequeno { color: var(--suave); font-size: 12px; }
+  .tip-nome { font-weight: 700; }
+  .pisca { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--vermelho); margin-right: 7px;
+    box-shadow: 0 0 8px var(--vermelho); animation: pisca 1.4s ease-in-out infinite; vertical-align: 1px; }
+  @keyframes pisca { 50% { opacity: .25; } }
+  .agora { font-weight: 700; color: var(--texto); }
+  .ordem-btn { display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    color: var(--verde); border: 1px solid rgba(0,230,118,.4); background: rgba(0,230,118,.08); white-space: nowrap; }
+  /* cor de cada tipster (igual às casas no painel pessoal): bolinha acesa + etiqueta */
+  .led { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--cor); flex: none;
+    box-shadow: 0 0 6px var(--cor), 0 0 12px var(--cor); }
+  .tip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--cor) 45%, transparent); color: var(--cor);
+    background: color-mix(in srgb, var(--cor) 10%, transparent); white-space: nowrap; }
+  .vazio { color: var(--suave); padding: 18px; text-align: center; }
+  .grafico { position: relative; height: 380px; }
+  /* celular: a lista vira cartões */
+  @media (max-width: 760px) {
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+    .kpis .card:first-child { grid-column: span 2; }
+    .filtros { width: 100%; }
+    .filtros select, .filtros input { flex: 1 1 45%; }
+    table.lista thead { display: none; }
+    table.lista tr { display: block; border-bottom: 1px solid var(--borda); padding: 10px 2px; }
+    table.lista td { display: block; border: 0; padding: 2px 4px; }
+    table.lista td.num { text-align: left; }
+    table.lista td[data-r]::before { content: attr(data-r) ": "; color: var(--apagado); }
+    .grafico { height: 300px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="topo">
+    <div>
+      <h1>Painel da Cúpula</h1>
+      <p class="sub" id="atualizado"></p>
+    </div>
+    <div class="filtros">
+      <select id="fPeriodo">
+        <option value="hoje">Hoje</option><option value="ontem">Ontem</option><option value="7">Últimos 7 dias</option>
+        <option value="30" selected>Últimos 30 dias</option><option value="tudo">Tudo</option>
+        <option value="dia">📅 Escolher no calendário…</option>
+      </select>
+      <span id="caixaDatas" hidden style="display:inline-flex;gap:6px;align-items:center">
+        <input id="fDe" type="date" title="De"><span class="pequeno">até</span><input id="fAte" type="date" title="Até (vazio = só o dia escolhido)">
+      </span>
+      <select id="fTipster"><option value="">Todos os tipsters</option></select>
+      <select id="fEsporte"><option value="">Todos os esportes</option></select>
+      <select id="fCasa"><option value="">Todas as casas</option></select>
+      <select id="fOrdem">
+        <option value="recentes">Mais recentes primeiro</option><option value="antigas">Mais antigas primeiro</option>
+        <option value="jogo">Jogo mais próximo primeiro</option><option value="liquidadas">Liquidadas por último resultado</option>
+      </select>
+      <input id="fBusca" type="search" placeholder="Buscar jogador, time, casa…">
+    </div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="abas">
+    <button class="aba ativa" data-aba="tipsters">Por tipster</button>
+    <button class="aba" data-aba="resultados">Resultados</button>
+    <button class="aba" data-aba="casas">Casas</button>
+    <button class="aba" data-aba="aovivo"><span class="pisca"></span>Ao vivo <span id="nAoVivo" class="pequeno"></span></button>
+    <button class="aba" data-aba="abertas">Em aberto</button>
+  </div>
+
+  <section data-sec="tipsters">
+    <div class="bloco"><h2>Lucro acumulado (unidades)</h2><div class="grafico"><canvas id="graf"></canvas></div></div>
+    <div class="bloco"><h2>Desempenho por tipster</h2><div class="rolar"><table id="tabTipsters"></table></div></div>
+  </section>
+  <section data-sec="casas" hidden>
+    <div class="bloco"><h2>Desempenho por casa</h2>
+      <p class="pequeno" style="margin:0 0 10px">Onde as tips foram mandadas (casa principal da tip). Lucro em unidades, no período e filtros escolhidos.</p>
+      <div class="rolar"><table id="tabCasas"></table></div></div>
+  </section>
+  <section data-sec="resultados" hidden>
+    <div class="bloco"><div class="rolar"><table class="lista" id="tabResultados"></table></div></div>
+  </section>
+  <section data-sec="aovivo" hidden>
+    <div class="bloco"><p class="pequeno" id="aoVivoInfo" style="margin:0 0 8px">Carregando os jogos em andamento…</p>
+      <div class="rolar"><table class="lista" id="tabAoVivo"></table></div></div>
+  </section>
+  <section data-sec="abertas" hidden>
+    <div class="bloco"><div class="rolar"><table class="lista" id="tabAbertas"></table></div></div>
+  </section>
+</main>
+<script>
+const D = __DADOS__;
+const NOME_ESPORTE = {basketball: "Basquete", soccer: "Futebol", hockey: "Hóquei", football: "Futebol Americano", tennis: "Tênis",
+  volleyball: "Vôlei", handball: "Handebol", mma: "MMA"};
+const EMOJI_ESPORTE = {basketball: "🏀", soccer: "⚽", hockey: "🏒", football: "🏈", tennis: "🎾", volleyball: "🏐", handball: "🤾", mma: "🥊"};
+const esporte = t => t.esporte ? `${EMOJI_ESPORTE[t.esporte] || ""} ${NOME_ESPORTE[t.esporte] || t.esporte}` : "—";
+const STATUS = {green: "Green", red: "Red", devolvida: "Devolvida", meio_green: "Meio green", meio_red: "Meio red", aberta: "Em aberto"};
+// cor fixa por tipster (a mesma em todo lugar: tabela, lista e gráfico); tipster novo ganha uma cor da paleta
+const COR_TIPSTER = {"Lucxs": "#22d3ee", "Lemos": "#facc15", "2%": "#a78bfa", "Envios Cúpula": "#fb923c", "Oca do indio": "#4ade80", "CR7 VIP": "#f472b6"};
+const PALETA = ["#f472b6", "#60a5fa", "#f87171", "#2dd4bf", "#c084fc", "#fbbf24"];
+const tipCor = n => COR_TIPSTER[n] || PALETA[[...String(n)].reduce((s, c) => s + c.charCodeAt(0), 0) % PALETA.length];
+const tagTip = n => `<span class="tip" style="--cor:${tipCor(n)}"><span class="led" style="--cor:${tipCor(n)};width:6px;height:6px"></span>${esc(n)}</span>`;
+const CORES = ["#00e676", "#4dabf7", "#ffc53d", "#ff4d6d", "#b388ff", "#00bcd4", "#ff9f43", "#f78fb3"];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const u = (v, sinal) => v == null ? "—" : (sinal && v > 0 ? "+" : "") + v.toFixed(2).replace(".", ",") + "u";
+const pct = v => v == null || !isFinite(v) ? "—" : (v > 0 ? "+" : "") + v.toFixed(1).replace(".", ",") + "%";
+const cls = v => v > 0 ? "pos" : v < 0 ? "neg" : "";
+const hojeISO = () => { const d = new Date(Date.now() - 3 * 3600e3); return d.toISOString().slice(0, 10); };
+
+// filtros lembrados neste aparelho
+const salvo = (() => { try { return JSON.parse(localStorage.getItem("cupula-filtros") || "{}"); } catch (e) { return {}; } })();
+let tipsters = [];
+function opcoes() {  // tipster/esporte novos entram nas listas sem perder o que está escolhido
+  tipsters = [...new Set(D.tips.map(t => t.tipster))].sort();
+  for (const [id, valores, nome] of [["fTipster", tipsters, n => n],
+                                     ["fEsporte", [...new Set(D.tips.map(t => t.esporte).filter(Boolean))].sort(), e => NOME_ESPORTE[e] || e],
+                                     // casa: ver só as bets de uma casa (ex.: o que está em aberto na Cloudbet)
+                                     ["fCasa", [...new Set(D.tips.map(t => t.casa || "Sem casa"))].sort(), c => c]]) {
+    const el = document.getElementById(id), atual = el.value;
+    el.length = 1;
+    valores.forEach(v => el.insertAdjacentHTML("beforeend", `<option value="${esc(v)}">${esc(nome(v))}</option>`));
+    el.value = atual;
+  }
+}
+// filtro "Cloudbet": também as tips de outra casa que o bot achou na Cloudbet (a MESMA aposta), como se tivessem sido
+// apostadas lá: odd de lá e o lucro recalculado com ela (mesmo resultado, mesma unidade) — pedido do usuário, 02/11
+const FRACAO = {green: 1, meio_green: 0.5, devolvida: 0, meio_red: -0.5, red: -1};
+function naCloudbet(t) {
+  const f = FRACAO[t.status];
+  const pl = f == null || t.u == null ? null : Math.round((f > 0 ? t.u * f * (t.cb - 1) : t.u * f) * 100) / 100;
+  return {...t, odd: t.cb, casa: "Cloudbet", pl};
+}
+opcoes();
+for (const [id, v] of Object.entries(salvo)) { const el = document.getElementById(id); if (el && v != null) el.value = v; }
+const rodape = () => $("#atualizado").textContent =
+  `Atualizado em ${D.atualizado} · ao vivo (confere a cada 3 s) · lucro em unidades (a unidade que cada tipster mandou)`;
+rodape();
+
+function filtradas(semPeriodo) {
+  const p = semPeriodo ? "tudo" : $("#fPeriodo").value, tp = $("#fTipster").value, es = $("#fEsporte").value, b = $("#fBusca").value.trim().toLowerCase();
+  const cs = $("#fCasa").value;
+  const hoje = hojeISO();
+  let desde = null, ate = null;
+  if (p === "hoje") desde = ate = hoje;
+  else if (p === "ontem") { const d = new Date(hoje); d.setDate(d.getDate() - 1); desde = ate = d.toISOString().slice(0, 10); }
+  else if (p === "dia") { desde = $("#fDe").value || hoje; ate = $("#fAte").value || desde; if (ate < desde) [desde, ate] = [ate, desde]; }
+  else if (p !== "tudo") { const d = new Date(hoje); d.setDate(d.getDate() - (+p - 1)); desde = d.toISOString().slice(0, 10); }
+  return D.tips.filter(t => {
+    // vale o DIA DO JOGO (horário de Brasília): jogo de ontem conta em "Ontem", mesmo que o resultado saia de madrugada
+    const dia = t.dia || (t.jogo_iso || t.quando).slice(0, 10);  // NBA 00:00-03:59 conta no dia anterior (servidor)
+    if (desde && dia < desde) return false;
+    if (ate && dia > ate) return false;
+    if (tp && t.tipster !== tp) return false;
+    if (es && t.esporte !== es) return false;
+    if (cs === "Cloudbet") { if (t.casa !== "Cloudbet" && !t.cb) return false; }
+    else if (cs && (t.casa || "Sem casa") !== cs) return false;
+    if (b &&![t.jogo, t.aposta, t.casa, t.tipster].join(" ").toLowerCase().includes(b)) return false;
+    return true;
+  }).map(t => cs === "Cloudbet" && t.casa !== "Cloudbet" ? naCloudbet(t) : t);
+}
+
+function resumo(lista) {
+  const liq = lista.filter(t => t.status !== "aberta");
+  const g = liq.filter(t => t.status === "green" || t.status === "meio_green").length;
+  const r = liq.filter(t => t.status === "red" || t.status === "meio_red").length;
+  const dv = liq.filter(t => t.status === "devolvida").length;
+  const lucro = liq.reduce((s, t) => s + (t.pl || 0), 0);
+  const apostado = liq.filter(t => t.u != null && t.status !== "devolvida").reduce((s, t) => s + t.u, 0);
+  const odds = liq.filter(t => t.odd).map(t => t.odd);
+  return {total: lista.length, liq: liq.length, abertas: lista.length - liq.length, g, r, dv, lucro, apostado,
+          roi: apostado ? lucro / apostado * 100 : null, acerto: g + r ? g / (g + r) * 100 : null,
+          oddMedia: odds.length ? odds.reduce((a, b) => a + b, 0) / odds.length : null};
+}
+
+function kpis(s, abertas) {
+  const emJogo = abertas.filter(t => t.u != null).reduce((x, t) => x + t.u, 0);
+  $("#kpis").innerHTML = `
+    <div class="card"><div class="rotulo">Lucro</div><div class="grande ${cls(s.lucro)}">${u(s.lucro, true)}</div>
+      <div class="det">ROI ${pct(s.roi)} sobre ${u(s.apostado)} apostadas</div></div>
+    <div class="card"><div class="rotulo">Taxa de acerto</div><div class="grande">${pct(s.acerto).replace("+", "")}</div>
+      <div class="det">${s.g} green · ${s.r} red</div></div>
+    <div class="card"><div class="rotulo">Tips liquidadas</div><div class="grande">${s.liq}</div><div class="det">${s.dv} devolvida(s)</div></div>
+    <div class="card"><div class="rotulo">Em aberto</div><div class="grande">${abertas.length}</div><div class="det">${u(emJogo)} em jogo</div></div>
+    <div class="card"><div class="rotulo">Odd média</div><div class="grande">${s.oddMedia ? s.oddMedia.toFixed(2).replace(".", ",") : "—"}</div>
+      <div class="det">das liquidadas</div></div>`;
+}
+
+let ordemCasa = {col: "liq", desc: true};
+function tabCasas(lista) {
+  const casas = [...new Set(lista.map(t => t.casa || "Sem casa"))];
+  const linhas = casas.map(c => ({nome: c, ...resumo(lista.filter(t => (t.casa || "Sem casa") === c))})).filter(x => x.total);
+  linhas.sort((a, b) => ((a[ordemCasa.col] ?? -1e9) - (b[ordemCasa.col] ?? -1e9)) * (ordemCasa.desc ? -1 : 1));
+  const cab = [["nome", "Casa", ""], ["total", "Tips", "num"], ["liq", "Liquidadas", "num"], ["g", "Green", "num"], ["r", "Red", "num"],
+               ["dv", "Devol.", "num"], ["acerto", "Acerto", "num"], ["apostado", "Apostado", "num"], ["lucro", "Lucro", "num"],
+               ["roi", "ROI", "num"], ["oddMedia", "Odd média", "num"], ["abertas", "Abertas", "num"]];
+  const tabela = document.getElementById("tabCasas");
+  tabela.innerHTML = `<thead><tr>${cab.map(([k, n, c]) => `<th class="${c}" data-col="${k}">${n}${ordemCasa.col === k ? (ordemCasa.desc ? " ↓" : " ↑") : ""}</th>`).join("")}</tr></thead>
+    <tbody>${linhas.map(x => `<tr><td>${tagTip(x.nome)}</td><td class="num">${x.total}</td><td class="num">${x.liq}</td>
+      <td class="num pos">${x.g}</td><td class="num neg">${x.r}</td><td class="num neu">${x.dv}</td>
+      <td class="num">${pct(x.acerto).replace("+", "")}</td><td class="num">${u(x.apostado)}</td>
+      <td class="num ${cls(x.lucro)}"><b>${u(x.lucro, true)}</b></td><td class="num ${cls(x.roi)}">${pct(x.roi)}</td>
+      <td class="num">${x.oddMedia ? x.oddMedia.toFixed(2).replace(".", ",") : "—"}</td><td class="num">${x.abertas}</td></tr>`).join("")
+      || `<tr><td colspan="12" class="vazio">Nenhuma tip no período.</td></tr>`}</tbody>`;
+  tabela.querySelectorAll("th").forEach(th => th.onclick = () => {
+    const c = th.dataset.col; ordemCasa = {col: c, desc: ordemCasa.col === c ? !ordemCasa.desc : true}; tabCasas(ordenar(filtradas()));
+  });
+}
+
+let ordem = {col: "lucro", desc: true};
+function tabTipsters(lista) {
+  const linhas = tipsters.map(n => ({nome: n, ...resumo(lista.filter(t => t.tipster === n))})).filter(x => x.total);
+  linhas.sort((a, b) => ((a[ordem.col] ?? -1e9) - (b[ordem.col] ?? -1e9)) * (ordem.desc ? -1 : 1));
+  const cab = [["nome", "Tipster", ""], ["liq", "Liquidadas", "num"], ["g", "Green", "num"], ["r", "Red", "num"], ["dv", "Devol.", "num"],
+               ["acerto", "Acerto", "num"], ["apostado", "Apostado", "num"], ["lucro", "Lucro", "num"], ["roi", "ROI", "num"],
+               ["oddMedia", "Odd média", "num"], ["abertas", "Abertas", "num"]];
+  $("#tabTipsters").innerHTML = `<thead><tr>${cab.map(([k, n, c]) => `<th class="${c}" data-col="${k}">${n}${ordem.col === k ? (ordem.desc ? " ↓" : " ↑") : ""}</th>`).join("")}</tr></thead>
+    <tbody>${linhas.map(x => `<tr><td>${tagTip(x.nome)}</td><td class="num">${x.liq}</td><td class="num pos">${x.g}</td>
+      <td class="num neg">${x.r}</td><td class="num neu">${x.dv}</td><td class="num">${pct(x.acerto).replace("+", "")}</td>
+      <td class="num">${u(x.apostado)}</td><td class="num ${cls(x.lucro)}"><b>${u(x.lucro, true)}</b></td>
+      <td class="num ${cls(x.roi)}">${pct(x.roi)}</td><td class="num">${x.oddMedia ? x.oddMedia.toFixed(2).replace(".", ",") : "—"}</td>
+      <td class="num">${x.abertas}</td></tr>`).join("") || `<tr><td colspan="11" class="vazio">Nenhuma tip no período.</td></tr>`}</tbody>`;
+  $("#tabTipsters").querySelectorAll("th").forEach(th => th.onclick = () => {
+    const c = th.dataset.col; ordem = {col: c, desc: ordem.col === c ? !ordem.desc : true}; desenhar();
+  });
+}
+
+// aba "Ao vivo": placar/estatística de agora (aovivo.json, atualizado pelo servidor a cada 20 s)
+let AO_VIVO = {situacao: {}, atualizado: ""};
+let ordemVivo = null;  // ordem escolhida clicando nas colunas da aba Ao vivo
+function tabAoVivo(lista) {
+  // só no filtro "Hoje" (pedido do usuário, 03/11): nos outros períodos a aba fica vazia
+  const vivas = $("#fPeriodo").value !== "hoje" ? [] : lista.filter(t => t.status === "aberta" && AO_VIVO.situacao[t.id]);
+  $("#nAoVivo").textContent = vivas.length ? `(${vivas.length})` : "";
+  $("#aoVivoInfo").textContent = $("#fPeriodo").value !== "hoje" ? "Os jogos ao vivo aparecem no filtro “Hoje”." : AO_VIVO.atualizado
+    ? `${vivas.length} tip(s) com jogo em andamento · placar e estatística de ${AO_VIVO.atualizado} (atualiza a cada 20 s)`
+    : "Carregando os jogos em andamento…";
+  // colunas clicáveis (1º clique: texto A→Z / número maior primeiro; 2º clique inverte)
+  if (ordemVivo) {
+    const {col, desc} = ordemVivo;
+    const valor = t => col === "agora" ? AO_VIVO.situacao[t.id] : col === "esporte" ? (NOME_ESPORTE[t.esporte] || t.esporte || "") : t[col];
+    vivas.sort((x, y) => {
+      const a = valor(x), b = valor(y);
+      if (a == null || a === "") return 1;
+      if (b == null || b === "") return -1;
+      const r = typeof a === "number" ? a - b : String(a).localeCompare(String(b), "pt-BR");
+      return desc ? -r : r;
+    });
+  }
+  const cols = [["tipster", "Tipster", ""], ["aposta", "Aposta", ""], ["jogo", "Partida", ""], ["agora", "Agora", ""],
+                ["esporte", "Esporte", ""], ["casa", "Casa", ""], ["odd", "Odd", "num"], ["u", "Unid.", "num"]];
+  const cab = `<thead><tr>${cols.map(([k, n, c]) => `<th class="${c}" data-col="${k}" title="Ordenar">${n}${
+    ordemVivo && ordemVivo.col === k ? (ordemVivo.desc ? " ↓" : " ↑") : ""}</th>`).join("")}</tr></thead>`;
+  const tabela = document.getElementById("tabAoVivo");
+  setTimeout(() => tabela.querySelectorAll("th").forEach(th => th.onclick = () => {
+    const c = th.dataset.col;
+    ordemVivo = ordemVivo && ordemVivo.col === c ? {col: c, desc: !ordemVivo.desc} : {col: c, desc: ["odd", "u"].includes(c)};
+    tabAoVivo(ordenar(filtradas()));
+  }), 0);
+  tabela.innerHTML = cab + `<tbody>${vivas.map(t => `<tr>
+    <td data-r="Tipster">${tagTip(t.tipster)}</td><td data-r="Aposta"><b>${esc(t.aposta)}</b></td>
+    <td data-r="Partida">${esc(t.jogo || "—")}</td>
+    <td data-r="Agora"><span class="pisca"></span><span class="agora">${esc(AO_VIVO.situacao[t.id])}</span></td>
+    <td data-r="Esporte" style="white-space:nowrap">${esc(esporte(t))}</td><td data-r="Casa">${esc(t.casa || "—")}</td>
+    <td class="num" data-r="Odd">${t.odd ? "@" + t.odd.toFixed(2).replace(".", ",") : "—"}</td>
+    <td class="num" data-r="Unid.">${t.u != null ? u(t.u) : "—"}</td></tr>`).join("") ||
+    `<tr><td colspan="8" class="vazio">Nenhuma tip com jogo em andamento agora.</td></tr>`}</tbody>`;
+}
+async function buscarAoVivo() {
+  if (document.hidden) return;
+  try {
+    const r = await fetch("aovivo.json", {cache: "no-cache"});
+    if (r.ok) { AO_VIVO = await r.json(); tabAoVivo(ordenar(filtradas())); }
+  } catch (e) {}
+}
+setInterval(buscarAoVivo, 10000);
+setTimeout(buscarAoVivo, 0);  // depois de o script todo carregar (as funções de ordenar/filtrar ainda não existem aqui)
+
+function linhaTip(t, aberta) {
+  const selo = `<span class="selo s-${t.status}">${STATUS[t.status] || t.status}</span>`;
+  return `<tr><td data-r="Enviada em" class="pequeno">${esc(t.quando.slice(8, 10) + "/" + t.quando.slice(5, 7) + " " + t.quando.slice(11))}</td>
+    <td data-r="Tipster">${tagTip(t.tipster)}</td>
+    <td data-r="Aposta"><b>${esc(t.aposta)}</b></td>
+    <td data-r="Partida"><div>${esc(t.jogo || "—")}</div>${t.jogo_em ? `<div class="pequeno">jogo ${esc(t.jogo_em)}</div>` : ""}</td>
+    <td data-r="Esporte" style="white-space:nowrap">${esc(esporte(t))}</td>
+    <td data-r="Casa">${esc(t.casa || "—")}</td><td class="num" data-r="Odd">${t.odd ? "@" + t.odd.toFixed(2).replace(".", ",") : "—"}</td>
+    <td class="num" data-r="Unid.">${t.u != null ? u(t.u) : "—"}</td>
+    <td>${selo}${!aberta && t.placar ? `<div class="pequeno">${esc(t.placar)}</div>` : ""}</td>
+    ${aberta ? "" : `<td class="num ${cls(t.pl)}" data-r="Lucro"><b>${t.pl == null ? "—" : u(t.pl, true)}</b></td>`}</tr>`;
+}
+// colunas clicáveis: 1º clique ordena (datas e números: maior/mais recente primeiro), 2º clique inverte
+const COLUNAS = [["quando", "Enviada em", ""], ["tipster", "Tipster", ""], ["aposta", "Aposta", ""], ["jogo", "Partida", ""],
+                 ["esporte", "Esporte", ""], ["casa", "Casa", ""], ["odd", "Odd", "num"], ["u", "Unid.", "num"],
+                 ["status", "Resultado", ""], ["pl", "Lucro", "num"]];
+let ordemCol = null;  // {col, desc}; null = vale o seletor "Mais recentes primeiro"
+function tabLista(id, lista, aberta) {
+  const cols = COLUNAS.filter(([k]) => !(aberta && k === "pl"));
+  const seta = k => ordemCol && ordemCol.col === k ? (ordemCol.desc ? " ↓" : " ↑") :
+    (!ordemCol && k === "quando" ? ($("#fOrdem").value === "antigas" ? " ↑" : $("#fOrdem").value === "recentes" ? " ↓" : "") : "");
+  const cab = `<thead><tr>${cols.map(([k, n, c]) => `<th class="${c}" data-col="${k}" title="Ordenar">${n}${seta(k)}</th>`).join("")}</tr></thead>`;
+  const tabela = document.getElementById(id);
+  tabela.innerHTML = cab + `<tbody>${lista.map(t => linhaTip(t, aberta)).join("") ||
+    `<tr><td colspan="10" class="vazio">Nada aqui no período.</td></tr>`}</tbody>`;
+  tabela.querySelectorAll("th").forEach(th => th.onclick = () => {
+    const col = th.dataset.col;
+    const atual = ordemCol ? ordemCol : {col: "quando", desc: $("#fOrdem").value !== "antigas"};
+    ordemCol = {col, desc: atual.col === col ? !atual.desc : !["tipster", "aposta", "jogo", "esporte", "casa", "status"].includes(col)};
+    if (col === "quando") { $("#fOrdem").value = ordemCol.desc ? "recentes" : "antigas"; ordemCol = null; }  // o seletor acompanha
+    desenhar();
+  });
+}
+
+let grafico;
+function desenharGrafico(lista) {
+  // um ponto a cada tip liquidada (em ordem de horário), todas as linhas saindo do zero; "Total" = soma de todos
+  const liq = lista.filter(t => t.status !== "aberta" && t.pl != null)
+    .map(t => ({...t, fim: t.jogo_iso || t.liquidada || t.quando})).sort((a, b) => a.fim.localeCompare(b.fim));  // na ordem dos jogos
+  const caixa = document.getElementById("graf").parentElement;
+  if (grafico) { grafico.destroy(); grafico = null; }
+  caixa.querySelector(".vazio")?.remove();
+  if (!liq.length) {
+    caixa.insertAdjacentHTML("beforeend", '<div class="vazio" style="position:absolute;inset:0;display:grid;place-items:center">Nenhuma tip liquidada no período.</div>');
+    return;
+  }
+  const rotulos = ["início", ...liq.map(t => t.fim.slice(8, 10) + "/" + t.fim.slice(5, 7) + " " + t.fim.slice(11, 16))];
+  const soTipster = $("#fTipster").value;
+  const nomes = (soTipster ? [soTipster] : tipsters).filter(n => liq.some(t => t.tipster === n));
+  const acumulado = filtro => { let s = 0; return [0, ...liq.map(t => (s += filtro(t) ? t.pl : 0))]; };
+  const series = nomes.map(n => {
+    const data = acumulado(t => t.tipster === n);
+    return {label: `${n}  ${u(data[data.length - 1], true)}`, data, borderColor: tipCor(n), backgroundColor: tipCor(n),
+            stepped: true, pointRadius: 0, pointHoverRadius: 4, borderWidth: 2.5};
+  });
+  if (!soTipster && nomes.length > 1) {
+    const data = acumulado(() => true);
+    series.unshift({label: `Total  ${u(data[data.length - 1], true)}`, data, borderColor: "#eef2f5", backgroundColor: "#eef2f5",
+                    stepped: true, pointRadius: 0, pointHoverRadius: 4, borderWidth: 3.5,
+                    fill: {target: "origin", above: "rgba(0,230,118,.07)", below: "rgba(255,77,109,.07)"}});
+  }
+  grafico = new Chart(document.getElementById("graf"), {type: "line",
+    data: {labels: rotulos, datasets: series},
+    options: {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: "index", intersect: false},
+      plugins: {legend: {position: "bottom", labels: {color: "#cfd6dc", boxWidth: 14, boxHeight: 3, padding: 14, font: {size: 12, weight: "600"}}},
+        tooltip: {itemSort: (a, b) => b.parsed.y - a.parsed.y,
+          callbacks: {title: c => c[0].label === "início" ? "Início do período" : c[0].label,
+                      label: c => `${c.dataset.label.split("  ")[0]}: ${u(c.parsed.y, true)}`}}},
+      scales: {x: {ticks: {color: "#5b646c", maxTicksLimit: 8, maxRotation: 0, autoSkip: true}, grid: {display: false}},
+               y: {ticks: {color: "#8b949c", callback: v => (v > 0 ? "+" : "") + v + "u"},
+                   grid: {color: c => c.tick.value === 0 ? "#3a434b" : "#1a1f24", lineWidth: c => c.tick.value === 0 ? 1.5 : 1}}}}});
+}
+
+// "dd/mm hh:mm" do jogo -> "yyyy-mm-dd hh:mm" (para ordenar); sem horário do jogo vale a hora em que a tip chegou
+function quandoJogo(t) {
+  const m = /^(\d{2})\/(\d{2}) (\d{2}:\d{2})/.exec(t.jogo_em || "");
+  return m ? `${t.quando.slice(0, 4)}-${m[2]}-${m[1]} ${m[3]}` : t.quando;
+}
+function ordenar(lista) {
+  if (ordemCol) {
+    const {col, desc} = ordemCol;
+    // Partida: junta as tips do MESMO jogo (identificado nas fontes), com o nome da 1ª tip desse jogo para ordenar
+    const nomeJogo = {};
+    if (col === "jogo") lista.forEach(t => { if (t.jogo && !(t.pid in nomeJogo)) nomeJogo[t.pid] = t.jogo; });
+    const valor = t => col === "jogo" ? (t.jogo ? (nomeJogo[t.pid] || t.jogo) + "\u0000" + t.pid : "") : col === "esporte" ? (NOME_ESPORTE[t.esporte] || t.esporte || "") : t[col];
+    return [...lista].sort((a, b) => {
+      const x = valor(a), y = valor(b);
+      if (x == null || x === "") return 1;  // sem valor sempre por último
+      if (y == null || y === "") return -1;
+      const r = typeof x === "number" ? x - y : String(x).localeCompare(String(y), "pt-BR");
+      return (desc ? -r : r) || b.quando.localeCompare(a.quando);
+    });
+  }
+  const o = $("#fOrdem").value, por = {
+    recentes: (a, b) => b.quando.localeCompare(a.quando),
+    antigas: (a, b) => a.quando.localeCompare(b.quando),
+    jogo: (a, b) => quandoJogo(a).localeCompare(quandoJogo(b)),
+    liquidadas: (a, b) => (b.liquidada || b.quando).localeCompare(a.liquidada || a.quando),
+  }[o] || ((a, b) => b.quando.localeCompare(a.quando));
+  return [...lista].sort(por);
+}
+
+function desenhar() {
+  const lista = ordenar(filtradas());
+  const abertas = lista.filter(t => t.status === "aberta");  // tudo respeita o período (pedido do usuário, 03/11)
+  kpis(resumo(lista), abertas);
+  tabTipsters(lista);
+  tabLista("tabResultados", lista.filter(t => t.status !== "aberta"), false);
+  tabLista("tabAbertas", abertas, true);
+  tabAoVivo(lista);  // ao vivo também respeita o período: em "Ontem" não aparece jogo de hoje
+  tabCasas(lista);
+  if (window.Chart) desenharGrafico(lista);
+  try {
+    localStorage.setItem("cupula-filtros", JSON.stringify(
+      Object.fromEntries(["fPeriodo", "fTipster", "fEsporte", "fCasa", "fOrdem", "fDe", "fAte"].map(id => [id, document.getElementById(id).value]))));
+  } catch (e) {}
+}
+
+document.querySelectorAll(".aba").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".aba").forEach(x => x.classList.toggle("ativa", x === b));
+  document.querySelectorAll("section").forEach(s => s.hidden = s.dataset.sec !== b.dataset.aba);
+  try { localStorage.setItem("cupula-aba", b.dataset.aba); } catch (e) {}
+});
+try { const a = localStorage.getItem("cupula-aba"); if (a) document.querySelector(`.aba[data-aba="${a}"]`)?.click(); } catch (e) {}
+["fTipster", "fEsporte", "fCasa", "fDe", "fAte"].forEach(id => document.getElementById(id).onchange = desenhar);
+// "📅 Escolher no calendário…": mostra os campos de data (um dia só, ou de/até); as opções rápidas continuam iguais
+const mostrarDatas = () => {
+  const dia = $("#fPeriodo").value === "dia";
+  $("#caixaDatas").hidden = !dia;
+  $("#caixaDatas").style.display = dia ? "inline-flex" : "none";
+  if (dia && !$("#fDe").value) $("#fDe").value = hojeISO();
+};
+$("#fPeriodo").onchange = () => { mostrarDatas(); desenhar(); };
+mostrarDatas();
+$("#fOrdem").onchange = () => { ordemCol = null; desenhar(); };  // escolher no seletor volta a ordem dele
+$("#fBusca").oninput = desenhar;
+desenhar();
+// ao vivo: busca os dados a cada 3 s (o servidor regera assim que entra tip ou sai green/red) e redesenha só se mudou
+let carregando = false;
+async function atualizar() {
+  if (carregando || document.hidden) return;
+  carregando = true;
+  try {
+    const r = await fetch("dados.json", {cache: "no-cache"});
+    if (r.ok) {
+      const novo = await r.json();
+      if (novo.atualizado !== D.atualizado) {
+        D.tips = novo.tips; D.atualizado = novo.atualizado;
+        const y = window.scrollY;
+        opcoes(); rodape(); desenhar();
+        window.scrollTo(0, y);
+      }
+    }
+  } catch (e) {}
+  carregando = false;
+}
+setInterval(atualizar, 3000);
+document.addEventListener("visibilitychange", atualizar);  // voltou para a aba: atualiza na hora
+</script>
+</body>
+</html>

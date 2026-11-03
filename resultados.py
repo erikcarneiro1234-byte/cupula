@@ -1,0 +1,3992 @@
+"""
+Resultados das tips da Cúpula (TODAS as tips de todos os tópicos, na casa e na odd em que foram enviadas).
+
+  registrar(tipster, msg_id, texto, ocr)  -> guarda a tip (chamado pelo cupula.py quando a tip chega)
+  conferir()                              -> a cada 5 min: quando o jogo acaba, marca green/red/devolvida
+  - green/red/devolvida: o @CupulaTips_Bot posta no tópico "📊 Resultados" do grupo (só isso, sem andamento)
+  - não deu para conferir sozinho: vai para você no privado, em silêncio, com botões ✅ ❌ ↩️
+
+Fonte do resultado: ESPN (placar, 1º tempo, escanteios, cartões e estatísticas de jogador). Não tem nada a ver
+com a Cloudbet: a tip é conferida como foi enviada (casa, odd, unidades).
+"""
+import difflib
+import json
+import logging
+import math
+import re
+import unicodedata
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import requests
+
+import cupula
+
+ARQ = Path(__file__).with_name("cupula_tips.json")
+ESPN = "https://site.api.espn.com/apis/site/v2/sports"
+ESPORTES = {"basketball": ["basketball/nba", "basketball/wnba", "basketball/mens-college-basketball"],
+            "hockey": ["hockey/nhl"], "football": ["football/nfl", "football/college-football"], "soccer": ["soccer/all"]}
+log = logging.getLogger("resultados")
+
+
+# ---------------- arquivo ----------------
+
+def _ler():
+    try:
+        return json.loads(ARQ.read_text(encoding="utf-8"))
+    except Exception:
+        return {"topico": None, "tips": {}}
+
+
+def _gravar(d):
+    __import__("seguro").gravar_json(ARQ, d, ensure_ascii=False, indent=1)
+
+
+def _norm(t):
+    t = unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9 ]+", " ", t).strip()
+
+
+def _num(t):
+    return float(str(t).replace(",", "."))
+
+
+# ---------------- entender a tip (qualquer mercado) ----------------
+
+CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudbet": "Cloudbet", "cldbt": "Cloudbet", "1win": "1win", "1wiksm": "1win",
+         "polymarket": "Polymarket", "kalshi": "Kalshi", "melbet": "Melbet", "fairpari": "Fairpari", "db-bet": "Dbbet",
+         "shuffle": "Shuffle", "gurubets": "Gurubets", "copawn": "CopaWin", "velvetspin": "Velvetspin", "granawin": "Granawin",
+         "betano": "Betano", "bet365": "Bet365", "auge.bet": "Augebet", "augebet": "Augebet", "pinnacle": "Pinnacle",
+         "betfair": "Betfair", "superbet": "Superbet", "novibet": "Novibet", "sportingbet": "Sportingbet", "estrelabet": "Estrelabet",
+         "betnacional": "Betnacional", "kto.": "KTO", "7games": "7Games", "br4bet": "Br4bet", "dbbet": "Dbbet",
+         "luckvolt": "LuckVolt", "bingoemcasa": "BingoEmCasa", "copawin": "CopaWin", "overtimemarkets": "Overtime",
+         "bc.game": "BC.Game", "bcgame": "BC.Game", "thunderpick": "Thunderpick"}
+STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
+    # futebol (365scores: estatísticas do jogador + mapa de chutes)
+    (r"(chutes?|finaliza\w*|remates?)\W{0,3}(de )?fora da area", "SH_FORA"),
+    (r"(chutes?|finaliza\w*|remates?)\W{0,3}(de )?dentro da area", "SH_DENTRO"),
+    (r"(chutes?|finaliza\w*|remates?) para fora", "SH_OFF"),
+    (r"faltas? cometidas?|fouls? committed", "FC"), (r"faltas? sofridas?|fouls? (drawn|suffered)", "FS"),
+    (r"desarmes?|tackles?", "TKL"), (r"impedimentos?|offsides?", "OFF"),
+    (r"triplo[- ]?duplo|triple[- ]?double", "TD"), (r"duplo[- ]?duplo|double[- ]?double", "DD"),
+    # (99play: "Pts-Reb-Ast", "Pts-Reb", "Pts-Ast", "Reb-Ast")
+    (r"p\s*\+\s*r\s*\+\s*a|pontos\s*\+?\s*(rebotes|assist\w*)\s*\+?\s*(rebotes|assist\w*)|pra\b|pts\W{0,3}reb\W{0,3}ast", "PRA"),
+    (r"p\s*\+\s*r\b|pontos\s*\+?\s*rebotes|pts\W{0,3}reb\b", "PR"), (r"p\s*\+\s*a\b|pontos\s*\+?\s*assist|pts\W{0,3}ast", "PA"),
+    (r"r\s*\+\s*a\b|rebotes\s*\+?\s*assist|assist\w*\s*\+?\s*rebotes|reb\W{0,3}ast", "RA"),
+    (r"tentativas? de lances? livres?|lances? livres? tentad|free throws? attempt|\bfta\b", "FTA"),
+    (r"lances? livres?|free throws?|\bftm\b", "FTM"),
+    (r"bolas? de 3|cestas? de 3|arremessos? de 3|3\s*pt|3[- ]point|three|tres convertid", "3PM"),  # Stake: "Três Convertidos"
+    (r"remates? (a|à) baliza|finaliza\w* (no|ao|a) gol|chutes? no gol", "SOT"),  # futebol: no gol
+    (r"chutes? ao gol|chutes? a gol|shots? on (goal|target)|\bsog\b", "SOG"),
+    (r"remate|finaliza|total de chutes|\bshots?\b", "SH"),  # futebol: finalizações/remates (todas)
+    (r"rebot|rebound", "REB"), (r"assist", "AST"), (r"roubo|roubada|steal", "STL"), (r"toco|bloqueio|block", "BLK"),
+    (r"\bgols?\b|goals?", "G"), (r"ponto|point|\bpts\b", "PTS"), (r"recep", "REC"), (r"defesa|save", "SV"),
+]
+
+
+APELIDOS = {"galo": "Atletico Mineiro", "galao": "Atletico Mineiro", "raposa": "Cruzeiro", "timao": "Corinthians",
+            "mengao": "Flamengo", "verdao": "Palmeiras", "porco": "Palmeiras", "peixe": "Santos", "vascao": "Vasco",
+            "fogao": "Botafogo", "colorado": "Internacional", "imortal": "Gremio", "furacao": "Athletico Paranaense",
+            "coxa": "Coritiba", "flu": "Fluminense", "leao": "Fortaleza", "vozao": "Ceara", "massa bruta": "Bragantino",
+            "tigre": "Criciuma", "dourado": "Cuiaba", "papao": "Paysandu"}
+
+
+MESES = {m: i + 1 for i, m in enumerate(("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto",
+                                          "setembro", "outubro", "novembro", "dezembro"))}
+
+
+def _data_do_print(texto):
+    """'31 de outubro, 21:00' / '30 Ago 08:30' / 'dom 1 nov | 15:00' / '30/10 - 20h' / 'Hoje · 19:00' ->
+    '2026-10-31T21:00:00' (horário de Brasília). Mês abreviado e sem ano: regra do SharkTrack (ano atual)."""
+    n = _norm(texto)
+    hoje = datetime.now(timezone(timedelta(hours=-3)))
+    abrev = {m[:3]: i for m, i in MESES.items()}
+    # o print costuma vir lido 2x: vale a data com hora de verdade ("07:00"), não a mal lida ("0/:00" viraria 00:00)
+    certas = [x for x in re.finditer(r"\b(\d{1,2}) de (" + "|".join(MESES) + r")\b\W{0,4}(\d{1,2}):(\d{2})\b",
+                                     unicodedata.normalize("NFKD", (texto or "").lower()).encode("ascii", "ignore").decode())]
+    if m := (certas[0] if certas else re.search(r"\b(\d{1,2}) de (" + "|".join(MESES) + r")\b\D{0,4}(\d{1,2}) (\d{2})\b", n)):
+        dia, mes, hh, mm = int(m.group(1)), MESES[m.group(2)], int(m.group(3)), int(m.group(4))
+    elif m := re.search(r"\b(\d{1,2})\s+(?:de\s+)?(" + "|".join(abrev) + r")[a-zç]*\.?(?:\s+\d{4})?[^\d:]{0,6}(\d{1,2}):(\d{2})\b",
+                        texto or "", re.I):  # com ":" na hora — "1 set 6 4" do tênis não é setembro
+        dia, mes, hh, mm = int(m.group(1)), abrev[m.group(2).lower()], int(m.group(3)), int(m.group(4))
+    elif m := re.search(r"\b(\d{1,2})/(\d{1,2})(?:/\d{2,4})?\s*(?:-|às|as|,)?\s*(\d{1,2})(?:[:h](\d{2})|h)", texto or ""):
+        dia, mes, hh, mm = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4) or 0)
+    elif m := re.search(r"\b(hoje|amanha)\b\D{0,4}(\d{1,2}) (\d{2})\b", n):
+        d = hoje + timedelta(days=1 if m.group(1) == "amanha" else 0)
+        dia, mes, hh, mm = d.day, d.month, int(m.group(2)), int(m.group(3))
+    else:
+        return None
+    if not (1 <= mes <= 12 and 0 <= hh <= 23 and 0 <= mm <= 59):
+        return None
+    ano = hoje.year + (1 if mes < hoje.month - 6 else 0)
+    try:
+        return datetime(ano, mes, dia, hh, mm).isoformat()
+    except ValueError:
+        return None
+
+
+def _parece_time(nome):
+    """Nome de time/jogador de verdade (não "1,91", "Cotações totais", "Simples", "ABERTO")."""
+    n = _norm(nome)
+    return len(re.findall(r"[a-z]", n)) >= 3 and not re.search(
+        r"cotac|simples|aberto|total|aposta|pagamento|ganho|valor|resultado|vencedor|handicap|mais de|menos de|"
+        r"acima de|abaixo de|\bover\b|\bunder\b|cloudbet|\bstake\b|pending|to return|\btoday\b|\bhoje\b|\bamanha\b", n)
+
+
+def _limpa_time(nome):
+    """'CR Vasco da Gama RJ' -> 'Vasco da Gama'; 'CR Flamen... x' -> 'Flamen' (print cortado)."""
+    n = re.sub(r"(\.{2,}|…).*$", "", nome or "").strip()
+    n = re.sub(r"\s+x$", "", n, flags=re.I).strip()  # o "X" de fechar do print da Stake
+    # "IND Pacers Basquete": o esporte da linha de baixo grudou no nome do time
+    n = re.sub(r"\s+(basquete|futebol|h[oó]quei|t[eê]nis|v[oô]lei|handebol|basketball|soccer|football)$", "", n, flags=re.I).strip()
+    if m := re.match(r"^([^,]{2,30}),\s*([^,]{2,30})$", n):  # tênis: "Sierra, Solana" -> "Solana Sierra"
+        n = f"{m.group(2)} {m.group(1)}"
+    n = re.sub(r"^(CR|EC|SE|CA|FC|SC|AC|CD|CF|SL|AD|AA|RB|SS)\s+", "", n)
+    sem_uf = re.sub(r"\s+(RJ|SP|MG|RS|PR|BA|PE|CE|GO|SC|MT|MS|PA|AM|DF|ES|AL|RN|PB|PI|MA|SE|TO|RO|AC|AP|RR|FC|SC|CF)$", "", n)
+    # "Atletico GO" fica com o estado: só "Atletico" pode ser o Mineiro/Paranaense (02/11 Fortaleza x Atletico GO)
+    if _norm(sem_uf) not in ("atletico", "america", "botafogo", "operario", "nacional", "ferroviario", "guarani"):
+        n = sem_uf
+    return n.strip() or (nome or "").strip()
+
+
+def _casa_da_tip(texto):
+    """Casa do 1º link/nome que aparece na mensagem (o principal); os seguintes são alternativas."""
+    # o link da calculadora do Lucxs ("lucxstips.com.br/stake#f=...") não é a casa da aposta
+    t = re.sub(r"https?://(?:www\.)?lucxstips\S*", " ", (texto or "").lower())
+    achadas = [(t.find(chave), nome) for chave, nome in CASAS.items() if chave in t]
+    return min(achadas)[1] if achadas else None
+
+
+def _casa_do_print(ocr):
+    """Casa pelo jeito do bilhete quando a legenda não diz: o da Cloudbet tem "Aposta máxima ... Retornos" (Max bet / Returns)."""
+    if re.search(r"aposta m[aá]xima.{0,120}?retorn|max bet.{0,120}?returns", ocr or "", re.I | re.S):
+        return "Cloudbet"
+    return None
+
+
+LINK_ESPORTE = {"basketball": "basketball", "ice-hockey": "hockey", "soccer": "soccer", "tennis": "tennis",
+                "volleyball": "volleyball", "handball": "handball", "american-football": "football", "mma": "mma"}
+
+
+def _esporte(texto):
+    # o link do bilhete diz o esporte (Stake/Cloudbet: ".../sports/basketball/...")
+    if m := re.search(r"/sports/(basketball|ice-hockey|soccer|tennis|volleyball|handball|american-football|mma)/", texto or ""):
+        return LINK_ESPORTE[m.group(1)]
+    t = _norm(texto)
+    # ("finalização" sozinha não: "Finalizações do jogador" é chute no futebol)
+    if "🥊" in texto or re.search(r"\bufc\b|\bmma\b|fight night|\bpfl\b|bellator|\bluta\b|lutador|nocaute|vence por finaliza", t):
+        return "mma"
+    if "🏐" in texto or re.search(r"volei|volleyball", t):  # antes do tênis: vôlei também tem "sets"
+        return "volleyball"
+    if "🎾" in texto or re.search(r"tenis|tennis|challenger|\batp\b|\bwta\b|\bitf\b|total sets|\bsets?\b|handicap de jogos", t):
+        return "tennis"
+    if re.search(r"handebol|handball|superliga", t):
+        return "handball"
+    if "🏒" in texto or re.search(r"\bnhl\b|\bkhl\b|\bmhl\b|hoquei|hockey", t):
+        return "hockey"
+    if "🏈" in texto or re.search(r"\bnfl\b|receptions|recep", t):
+        return "football"
+    if any(e in texto for e in ("🏀", "⛹")) or re.search(r"\bnba\b|\bwnba\b|basquete|rebot|assist|cestas", t):
+        return "basketball"
+    if "⚽" in texto or re.search(r"futebol|gols?|cantos|escanteios|cart(oes|ao)|cards|ambas|empate", t):
+        return "soccer"
+    return None
+
+
+LINHA = r"(\d+(?:[.,](?:25|75|5|0))?)(?![\d])(?!\s*(?:u\b|%))"  # linha: 2 / 2.5 / 5.75 (odd tem 2 casas; "1u" é unidade)
+
+
+def _linha_lado(t):
+    """'mais de 2.5' / 'Over 2,5' / 'Abaixo | 1.77 | De 0.5' / '-5.75' / '+165.5' / '5+' -> (lado, linha)"""
+    t = t.replace("|", " ")
+    for palavras, lado in ((r"mais|acima|over|más", "over"), (r"menos|abaixo|under", "under")):
+        # depois da palavra pode vir a odd do print antes da linha ("Abaixo 1.77 De 0.5")
+        if m := re.search(rf"\b({palavras})\b\s*(?:\d+[.,]\d{{2,3}}\s*)?(?:de\s*)?{LINHA}", t, re.I):
+            return lado, _num(m.group(2))
+    for palavras, lado in ((r"mais|acima|over", "over"), (r"menos|abaixo|under", "under")):
+        # linha antes da palavra: "Total 2.5 Over" / "2,5 mais"
+        if m := re.search(rf"(?<![\d.,]){LINHA}\s*\)?\s*\b({palavras})\b", t, re.I):
+            return lado, _num(m.group(1))
+    # abreviação da Cloudbet: "O 1.5" = Over 1.5, "U 2.5" = Under 2.5 (só com a linha .5 logo depois)
+    # (o OCR lê "O 1.5" como "O | 01.5": aceita espaços/barra e um 0 a mais grudado)
+    if m := re.search(r"(?<![\w.])([OU])\s{0,4}0?(\d+[.,]5)(?![\d.,])", t):
+        return ("over" if m.group(1) == "O" else "under"), _num(m.group(2))
+    # (não "Bidu - 2+": o traço separa o nome; "2+" é Over 1.5 — regra abaixo)
+    if m := re.search(r"(?<![\w.])([+-])\s*(\d+(?:[.,]\d+)?)\b(?!\s*\+)", t):
+        return ("over" if m.group(1) == "+" else "under"), _num(m.group(2))
+    if m := re.search(r"(?<![\d.,])(\d+[.,]5)\s*\+", t):  # "1.5+" (Cloudbet) = Over 1.5, não "5+"
+        return "over", _num(m.group(1))
+    if m := re.search(r"\b(\d+)\s*\+", t):
+        return "over", int(m.group(1)) - 0.5
+    return None, None
+
+
+PARCIAL = r"\b\d+\s*[oº°]?\s*quarto|quarter|\bq[1-4]\b|\b[1-4]q\b|\bper[ií]odo\b|1st period|(?:primeiro|segundo|terceiro|quarto)\s+quarto"
+QUARTOS = [(r"\b(?:1\s*[oº°]?|primeiro)\s*quarto\b|1st quarter|\bq1\b|\b1q\b", 1),
+           (r"\b(?:2\s*[oº°]?|segundo)\s*quarto\b|2nd quarter|\bq2\b|\b2q\b", 2),
+           (r"\b(?:3\s*[oº°]?|terceiro)\s*quarto\b|3rd quarter|\bq3\b|\b3q\b", 3),
+           (r"\b(?:4\s*[oº°]?|quarto)\s*quarto\b|4th quarter|\bq4\b|\b4q\b", 4)]
+
+
+def _pernas_combo(bruto):
+    """Kalshi combo: "| Pascal Siakam: 10+ rebotes 28% | Pascal Siakam duplo-duplo 29% |" -> pernas (tips de jogador)."""
+    pernas, vistas = [], set()
+    for seg in bruto.replace("\n", "|").split("|"):
+        seg = re.sub(r"\s+\d{1,2}%\s*$", "", seg.strip())
+        if not re.search(r"[A-ZÀ-Ú][\w'.-]+ [A-ZÀ-Ú][\w'.-]+", seg) or re.search(r"combo|eligible|\bnba\b|contra|pays|cost", seg, re.I):
+            continue
+        if m := re.match(r"(.+?)\s*:?\s*(duplo[- ]?duplo|double[- ]?double|triplo[- ]?duplo|triple[- ]?double)", seg, re.I):
+            dd = "TD" if re.search(r"tripl", m.group(2), re.I) else "DD"  # "Pascal Siakam duplo-duplo" = Sim
+            perna = {"tipo": "jogador", "jogador": m.group(1).strip(), "stat": dd, "lado": "over", "linha": 1.5 if dd == "DD" else 2.5}
+        else:
+            perna = entender(seg)
+        if perna.get("tipo") != "jogador":
+            continue
+        if perna["stat"] in ("DD", "TD") and perna.get("linha") is None or (perna["stat"] in ("DD", "TD") and perna["linha"] > 3):
+            perna.update(lado="over", linha=1.5 if perna["stat"] == "DD" else 2.5)  # "duplo-duplo" = Sim
+        chave = (_norm(perna["jogador"]), perna["stat"], perna["lado"], perna["linha"])
+        if chave not in vistas:
+            vistas.add(chave)
+            pernas.append({k: perna[k] for k in ("jogador", "stat", "lado", "linha", "tipo")})
+    return pernas
+
+
+def _pernas_criar_aposta(bruto):
+    """Cartão "criar aposta" da CopaWin (várias seleções): "Colo Colo vence sem sofrer gols | Colo Colo vence o 1º tempo |
+    Colo Colo: mais de 2.5 gols". Cada seleção vira uma perna (o jogo de cada uma é achado depois pelo time)."""
+    pernas, vistas = [], set()
+    for seg in re.split(r"\||\n", bruto):
+        # o OCR põe o ícone da seleção como "&", "*", "»" na frente ("& Al Nassr vence o 1º tempo"): sem tirar, a mesma
+        # seleção lida nas 2 passadas virava 2 pernas (02/11)
+        seg = re.sub(r"^[^\wÀ-ú]+|[^\wÀ-ú]+$", "", seg.strip())
+        perna = None
+        if m := re.match(r"(.{3,40}?) vence sem sofrer gols?$", seg, re.I):
+            perna = [{"tipo": "vencedor", "time": m.group(1)}, {"tipo": "sem_sofrer", "time": m.group(1)}]
+        elif m := re.match(r"(.{3,40}?) vence o 1[ºo°]? ?tempo$", seg, re.I):
+            perna = [{"tipo": "vencedor", "time": m.group(1), "periodo": "1t"}]
+        elif m := re.match(r"(.{3,40}?) vence$", seg, re.I):
+            perna = [{"tipo": "vencedor", "time": m.group(1)}]
+        elif m := re.match(r"(.{3,40}?):\s*(mais|menos) de (\d+[.,]5) gols?$", seg, re.I):
+            perna = [{"tipo": "time_total", "time": m.group(1), "lado": "over" if m.group(2).lower() == "mais" else "under",
+                      "linha": _num(m.group(3))}]
+        elif m := re.match(r"(mais|menos) de (\d+(?:[.,]5)?) (gols?|gois|escant\w+|cart[oõ0]es)$", seg, re.I):
+            # total do JOGO ("NO BOLSO" Juventus x Napoli: "Mais de 1.5 gols | Mais de 8 escanteios"; o OCR lê "gois"/"escantelos")
+            tipo = "total" if re.match(r"go", m.group(3), re.I) else "escanteios" if re.match(r"esc", m.group(3), re.I) else "cartoes"
+            mais, linha = m.group(1).lower() == "mais", _num(m.group(2))
+            if linha == int(linha):  # criar aposta não devolve: "mais de 8" = 9 ou mais (8.5); "menos de 8" = 7 ou menos (7.5)
+                linha = linha + 0.5 if mais else linha - 0.5
+            perna = [{"tipo": tipo, "lado": "over" if mais else "under", "linha": linha}]
+        elif m := re.match(r"ambas (?:as equipes )?marcam:?\s*(sim|n[aã]o)?$", seg, re.I):
+            perna = [{"tipo": "ambas", "sim": not (m.group(1) or "").lower().startswith("n")}]
+        for x in perna or []:
+            x.setdefault("periodo", "ft")
+            chave = json.dumps(x, sort_keys=True)
+            if chave not in vistas:
+                vistas.add(chave)
+                pernas.append(x)
+    # o ícone do escudo lido como letra ("O Internacional vence o 1º tempo" numa passada, "Internacional" na outra):
+    # fica a seleção sem a letra (03/11 Lemos 6460: "O Internacional" não achava o jogo e a múltipla não foi registrada)
+    sem_letra = lambda x: dict(x, time=re.sub(r"^[A-Za-z]\s+", "", x["time"])) if x.get("time") else x
+    pernas = [x for x in pernas if sem_letra(x) == x or sem_letra(x) not in pernas]
+    return [sem_letra(x) if sem_letra(x) not in pernas else x for x in pernas]
+
+
+def _jogo_do_time(time, tip, cartao=""):
+    """[casa, fora] do único jogo de futebol do dia (365scores) em que esse time joga; None se não achar ou se tiver 2.
+    cartao: texto do print — grafia diferente ("Al Qadsiah" x "Al-Qadisiya", 02/11) vale se o ADVERSÁRIO está escrito nele."""
+    achados = {}
+    no_cartao = " " + _norm(cartao) + " "
+    for dia in _dias(tip):
+        for g in _jogos365("soccer", dia):
+            casa, fora = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+            try:
+                ini = datetime.fromisoformat(g["startTime"])
+            except Exception:
+                continue
+            if not _na_janela(tip, ini) or _feminino(casa) or _feminino(fora):
+                continue
+            for nome in (casa, fora):
+                # time B / sub-23 / juvenil só se a tip disser ("Villarreal" não é "Villarreal B")
+                if re.search(r"\s(b|ii|u\d{2}|sub[- ]?\d{2})$", _norm(nome)) and not re.search(r"\s(b|ii|u\d{2}|sub[- ]?\d{2})$", _norm(time)):
+                    continue
+                if len(_norm(nome)) < 0.6 * len(_norm(time)):
+                    continue  # nome curto contido no da tip ("Villa" em "Villarreal") não serve
+                # nome exato ganha de nome contido ("Internacional" x "Nacional", 03/11 Lemos 6460)
+                nota = 1.01 if _norm(nome) == _norm(time) else max(_parecido(time, nome), _parecido(nome, time))
+                outro = _norm(fora if nome == casa else casa)
+                if 0.75 <= nota < 0.9 and len(outro) >= 5 and f" {outro} " in no_cartao:
+                    nota = 0.9  # as duas pistas juntas: nome parecido + adversário certo no cartão
+                if nota >= 0.9:
+                    achados[g["id"]] = max(achados.get(g["id"], (0, None)), (nota, [casa, fora]), key=lambda x: x[0])
+    if not achados:
+        return None
+    melhor = max(n for n, _ in achados.values())
+    bons = [j for n, j in achados.values() if n == melhor]
+    return bons[0] if len(bons) == 1 else None  # dois jogos igualmente bons: não escolhe
+
+
+MERCADOS_COPAWIN = r"VENCEDOR \(SEM EMPATE\)|CHANCE DUPLA|HANDICAP EUROPEU DE ESCANTEIOS|HANDICAP ASI[AÁ]TICO DE ESCANTEIOS|" \
+                   r"HANDICAP ASI[AÁ]TICO|HANDICAP EUROPEU|RESULTADO FINAL(?: \(90 MIN\))?"
+
+
+def _perna_copawin(sel, mercado, casa, fora):
+    """Uma seleção do cartão da CopaWin -> tip (sem odd/unidade). None se o mercado não for um destes."""
+    times = [_limpa_time(re.sub(r"^\W+", "", casa).strip()), _limpa_time(fora.strip())]
+    m, sel = _norm(mercado), sel.strip(" -·")
+    if re.search(r"\b[2-9]\s*[ºo°]?\s*tempo", m):
+        return None  # 2º tempo: não sei conferir com certeza
+    base = {"esporte": "soccer", "times": times, "periodo": "1t" if re.search(r"\b1\s*[ºo°]?\s*tempo", m) else "ft"}
+    hcap = re.search(r"\(\s*([+-−]?\s*\d+(?:[.,]\d+)?)\s*\)", sel)
+    nome_sel = re.sub(r"\s*\(.*$", "", sel).strip()
+    nome_sel = re.sub(r"\s*[^A-Za-zÀ-ú0-9 .'&/-].*$", "", nome_sel).strip()
+    if "sem empate" in m:  # "Vencedor (sem empate)": empate = aposta devolvida
+        return dict(base, tipo="dnb", time=_time_citado(nome_sel, times))
+    if "chance dupla" in m:
+        lados = [x.strip() for x in re.split(r"\s+ou\s+", sel, flags=re.I)]
+        com_empate = any(_norm(x) == "empate" for x in lados)
+        alvo = next((x for x in lados if _norm(x) != "empate"), "")
+        return dict(base, tipo="chance_dupla", com_empate=com_empate, time=_time_citado(alvo, times) if com_empate else None)
+    if "handicap" in m and hcap:
+        h = _num(hcap.group(1).replace("−", "-").replace(" ", ""))
+        tipo = "handicap_escanteios" if "escanteio" in m else "handicap"
+        return dict(base, tipo=tipo, time=_time_citado(nome_sel, times), handicap=h, europeu="europeu" in m)
+    if "resultado final" in m or "vencedor" in m:
+        if _norm(nome_sel) == "empate":
+            return dict(base, tipo="empate")
+        return dict(base, tipo="vencedor", time=_time_citado(nome_sel, times))
+    return None
+
+
+def _cartao_copawin(texto, ocr):
+    """Cartão da CopaWin (print): simples "VENCEDOR (SEM EMPATE) 1.91 | Sanjoanense | Uniao Lamas vs Sanjoanense" ou
+    múltipla "Odd combinada: 3.51 | Empate ou Entebbe UPPC | Chance Dupla - BUL vs Entebbe UPPC - 1.67 | ...".
+    Devolve a tip, ou None se não é um desses mercados (aí o leitor normal continua)."""
+    so_texto = re.sub(r"https?://\S+", " ", texto or "")
+    tip = {"casa": "CopaWin", "texto": " ".join(f"{texto or ''} {ocr or ''}".split())[:600], "alternativas": [],
+           "esporte": "soccer", "periodo": "ft"}
+    if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", so_texto):
+        tip["unidades"] = _num(m.group(1))
+    if re.search(r"sele[cç][oõ]es combinadas|aposta m[uú]ltipla", ocr, re.I):
+        pernas, vistas = [], set()
+        for m in re.finditer(r"\|\s*\W{0,4}\s*([^|]{2,60}?)\s*\|\s*([A-Za-zÀ-ú() ]{4,60}?)\s*[-·]\s*([^|]{2,40}?)\s+vs\s+"
+                             r"([^|]{2,40}?)\s*[-·]\s*\d+[.,]\d+", ocr):
+            p = _perna_copawin(m.group(1), m.group(2), m.group(3), m.group(4))
+            if not p:
+                return None
+            chave = json.dumps({k: v for k, v in p.items() if k != "times"} | {"casa": _norm(p["times"][0])},
+                               sort_keys=True, ensure_ascii=False)
+            if chave not in vistas:
+                vistas.add(chave)
+                pernas.append(p)
+        if len(pernas) < 2:
+            return None
+        tip.update(tipo="combo", pernas=pernas, times=pernas[0]["times"])
+        if m := re.search(r"odd combinada:?\s*(\d+[.,]\d+)", ocr, re.I):
+            tip["odd"] = _num(m.group(1))
+        return tip
+    mercado = re.search(MERCADOS_COPAWIN, ocr, re.I)
+    jogo = re.search(r"([A-Z0-9À-Ú][^|&@®]{1,40}?)\s+vs\s+([^|]{2,40}?)\s*(?:\||$)", ocr)
+    if not (mercado and jogo):
+        return None
+    segs = [s.strip() for s in ocr[mercado.end():].split("|")]
+    sel = next((s for s in segs[1:] if re.search(r"[A-Za-zÀ-ú]{3}", s) and not re.search(MERCADOS_COPAWIN + r"|aposta|\bvs\b", s, re.I)), None)
+    if not sel:
+        return None
+    p = _perna_copawin(re.sub(r"^\W+", "", sel), mercado.group(0), jogo.group(1), jogo.group(2))
+    if not p:
+        return None
+    # "HANDICAP ASIÁTICO (1º TEMPO)": a aposta é do 1º tempo (01/11: Corinthians W +0 / -0.5 foram liquidadas pelo jogo todo)
+    if per := re.match(r"\s*\(\s*(\d)\s*[ºo°]?\s*tempo\s*\)", ocr[mercado.end():], re.I):
+        if per.group(1) != "1":
+            return None  # 2º tempo: não sei conferir com certeza
+        p["periodo"] = "1t"
+    tip.update(p)
+    odds = [_num(o) for o in re.findall(r"(?<![\d.,(-])(\d{1,2}[.,]\d{2})(?![\d.,)])", ocr) if 1.01 <= _num(o) <= 50]
+    if odds:
+        tip["odd"] = odds[0]
+    return tip
+
+
+def entender(texto, ocr=""):
+    """Tip -> dict com o que é preciso para conferir. O botão azul do print (1win) é SEMPRE a odd da aposta."""
+    odd_overtime = None
+    if "overtimemarkets" in (texto or "").lower() and ocr:
+        # bilhete da Overtime: "Sucesso | Grayson Allen | Pontos | Mais de 26.5 | ... | Cota total: Pago: Pagamento: |
+        # 35.00 USDC 73.43 USDC" -> "Grayson Allen Pontos Mais de 26.5" (a cota sai sem vírgula: odd = pagamento/pago)
+        if p := re.search(r"Pago:?\s*\|?\s*Pagamento:?\s*\|?\s*(\d+[.,]\d{2})\s*USDC\s*\|?\s*(\d+[.,]\d{2})\s*USDC", ocr):
+            if _num(p.group(1)) > 0 and 1.01 <= _num(p.group(2)) / _num(p.group(1)) <= 50:
+                odd_overtime = round(_num(p.group(2)) / _num(p.group(1)), 2)
+        if m := re.search(r"\|\s*([A-Z][\w.'-]+(?: [A-Z][\w.'-]+){1,3})\s*\|\s*([A-Za-zÀ-ú ]{3,30}?)\s*\|\s*"
+                          r"((?:Mais|Menos) de \d+(?:[.,]\d+)?)", ocr):
+            ocr = f"{m.group(1)} {m.group(2)} {m.group(3)}"
+    tip = _entender(texto, ocr)
+    if odd_overtime:
+        tip["odd"] = odd_overtime
+    # linha do texto errada, a do bilhete certa: Lemos "Kuminga -5.5 Assists" + print da Cloudbet "U 2.5 | 2.25 | Kuminga,
+    # Jonathan - Total de assistências" (02/11: ficou Under 5.5 e não viu que era a mesma aposta do Lucxs, Under 2.5)
+    if tip.get("tipo") == "jogador" and tip.get("linha") is not None and ocr:
+        vistas = {(("over" if l == "O" else "under"), _num(n), s) for l, n, nome, s in
+                  re.findall(r"\b([OU]) ?(\d+[.,]5)\s*\|\s*\W{0,3}\s*\d+[.,]\d+\s*\|\s*([^|]+?)\s*-\s*Total de ([^|]+)", ocr)
+                  if _norm(tip["jogador"]).split()[-1] in _norm(nome).split()}
+        vistas = {(l, n) for l, n, s in vistas
+                  if next((k for p, k in STATS_JOGADOR if re.search(p, _norm(s))), None) == tip.get("stat")}
+        if len(vistas) == 1 and (v := vistas.pop())[0] == tip.get("lado") and v[1] != tip["linha"]:
+            tip["linha"] = v[1]
+    # 99play "Criar Aposta": "Liverpool total de impedimentos | Mais de 1,5 | Arsenal total de impedimentos | Menos de 2,5"
+    # = UMA aposta com as duas seleções (01/11: só a 1ª entrou e deu green; a do Arsenal perdeu)
+    if tip.get("tipo") == "estat_time" and tip.get("times") and ocr:
+        sels = list(dict.fromkeys(re.findall(r"([A-ZÀ-Ú][\wÀ-ú .'-]{2,30}?) total de ([a-zà-ú ]{4,30}?)\s*\|\s*((?:Mais|Menos) de \d+(?:[.,]\d+)?)", ocr)))
+        if len(sels) >= 2:
+            pernas = []
+            for time_sel, stat, linha in sels:
+                p = _estat_do_time(f"{time_sel} total de {stat} {linha}", tip)
+                if not p or p.get("tipo") != "estat_time" or not p.get("time"):
+                    return dict(tip, tipo=None)  # alguma seleção não entendida: não registra pela metade
+                pernas.append(dict(p, times=tip["times"], esporte="soccer"))
+            tip = dict(tip, tipo="combo", pernas=pernas)
+    # vôlei/tênis "1st set - total pontos Mais de 45.5": é o total DO SET, não do jogo (01/11: liquidou pelos sets 1 x 3)
+    if tip.get("tipo") in ("total", "time_total", "handicap", "vencedor") and \
+            (m := re.search(r"\b(?:([1-5])\s*(?:st|nd|rd|th|[ºo°])?|primeiro|segundo|terceiro)\s*set\b",
+                            _norm(f"{texto or ''} {ocr or ''}"))) and \
+            (tip.get("esporte") in ("volleyball", "tennis") or re.search(r"volei|volleyball|tenis|tennis", _norm(texto or ""))):
+        n = m.group(1) or {"primeiro": "1", "segundo": "2", "terceiro": "3"}[re.search(r"primeiro|segundo|terceiro", m.group(0)).group(0)]
+        tip["set"] = int(n)
+    botoes = list(dict.fromkeys(_num(o) for o in re.findall(r"ODD_BOTAO (\d+\.\d+)", ocr or "")))
+    if botoes:  # (múltipla: o botão da odd total é o maior; simples: o de cima)
+        tip["odd"] = max(botoes) if tip.get("tipo") == "combo" else botoes[0]
+    return tip
+
+
+# estatística de TIME no 365scores (id do /game/stats). Mais específica antes ("faltas sofridas" antes de "faltas")
+STATS_TIME = [(r"faltas? sofridas?", 37, "Faltas sofridas"), (r"faltas?", 12, "Faltas"), (r"impedimentos?", 9, "Impedimentos"),
+              (r"(?:chutes?|finaliza\w*|remates?) (?:no|ao|a) gol|chutes? no alvo", 4, "Chutes no gol"),
+              (r"(?:chutes?|finaliza\w*) (?:de )?fora da area", 147, "Chutes de fora da área"),
+              (r"(?:chutes?|finaliza\w*) (?:de )?dentro da area", 146, "Chutes de dentro da área"),
+              (r"chutes?|finaliza\w*|remates?", 3, "Chutes"), (r"desarmes?", 51, "Desarmes"),
+              (r"defesas?", 23, "Defesas do goleiro"), (r"tiros? de meta", 14, "Tiros de meta"), (r"laterais", 15, "Laterais")]
+NOME_ESTAT = {i: nome for _, i, nome in STATS_TIME}
+
+
+def _estat_do_time(t, tip):
+    """1x2 de estatística ("Alavés 1x2 Faltas": o Alavés tem MAIS faltas que o adversário; empate = red) e total da
+    estatística do time ("RB Leipzig total de impedimentos Menos de 1,5"). Só com o time citado sem dúvida."""
+    n = unicodedata.normalize("NFKD", t.lower()).encode("ascii", "ignore").decode()
+    n = n.replace("\u00d7", "x")
+    padroes = "|".join(f"(?:{p})" for p, _, _ in STATS_TIME)
+    if m := re.search(r"\b1\s*[x\u00d7]\s*2\s*[-:.]?\s*(" + padroes + r")\b", n):
+        sid = next(i for p, i, _ in STATS_TIME if re.fullmatch(p, m.group(1)))
+        antes = re.split(r"\||\n|·|•|💰", t[:m.start()])[-1].strip(" -:")
+        depois = re.split(r"\||\n|·|•|💰", t[m.end():].strip(" |-:"))[0].strip()
+        for trecho in (antes, depois):
+            if re.search(r"\bempate\b", _norm(trecho)):
+                return {"tipo": "estat_1x2", "estat": sid, "empate": True, "time": None}
+            if trecho and (alvo := _time_citado(trecho, tip["times"])):
+                return {"tipo": "estat_1x2", "estat": sid, "time": alvo}
+        return None
+    lado, linha = _linha_lado(t)
+    if not lado or linha is None:
+        return None
+    for nome in tip["times"]:
+        nn = re.escape(unicodedata.normalize("NFKD", nome.lower()).encode("ascii", "ignore").decode())
+        # "RB Leipzig total de impedimentos" / "Impedimentos. RB Leipzig total," (1win)
+        if m := (re.search(nn + r"\s+total\s+de\s+(" + padroes + r")\b", n) or
+                 re.search(r"\b(" + padroes + r")\.\s*" + nn + r"\s+total\b(?!\.)", n)):
+            sid = next(i for p, i, _ in STATS_TIME if re.fullmatch(p, m.group(1)))
+            return {"tipo": "estat_time", "estat": sid, "time": nome, "lado": lado, "linha": linha}
+    # 99play: "Total (mais/menos) Chutes Inter | Mais de 13,5" (do time) / "Totais chutes | Mais de 26,5" (do jogo)
+    for nome in tip["times"]:
+        nn = re.escape(unicodedata.normalize("NFKD", nome.lower()).encode("ascii", "ignore").decode())
+        if m := re.search(r"\btotal \(mais/menos\) (" + padroes + r") " + nn + r"\b", n):
+            sid = next(i for p, i, _ in STATS_TIME if re.fullmatch(p, m.group(1)))
+            return {"tipo": "estat_time", "estat": sid, "time": nome, "lado": lado, "linha": linha}
+    if (m := re.search(r"\btotais (" + padroes + r")\s*(?:\||$|\n)", n)) and not re.search(r"jogador", n):
+        sid = next(i for p, i, _ in STATS_TIME if re.fullmatch(p, m.group(1)))
+        return {"tipo": "estat_time", "estat": sid, "time": None, "lado": lado, "linha": linha}
+    if m := re.search(r"\btotal\.?\s+(?:de\s+)?(" + padroes + r")\b", n):  # do jogo: "Total de impedimentos Over 3.5"
+        sid = next(i for p, i, _ in STATS_TIME if re.fullmatch(p, m.group(1)))
+        if sid in (12, 9, 51, 23, 14, 15):  # (chutes do jogo: confunde com prop de jogador; fica de fora)
+            return {"tipo": "estat_time", "estat": sid, "time": None, "lado": lado, "linha": linha}
+    return None
+
+
+MERCADO_99 = r"handicap|total|1\s*x\s*2|chance dupla|resultado|ambas|escanteios|cart[oõ]es|chutes|impedimentos|marcador|gols|tempo|vencedor|empate"
+
+
+def _sem_lixo(parte):
+    """Tira o lixo do escudo/ícone que o OCR põe na frente ("6 Handicap", "@® Chance dupla", "iii LASK", "Wi) Atlético")."""
+    w = parte.split()
+    while w and (len(w[0]) == 1 or re.fullmatch(r"[^\wÀ-ú]+", w[0]) or re.search(r"[^\wÀ-úº°/.'-]", w[0]) and len(w[0]) <= 3
+                 or re.fullmatch(r"[a-zà-ú]{2,3}", w[0]) and w[0] not in ("de", "do", "da")):
+        w.pop(0)
+    return " ".join(w)
+
+
+def _perna_completa(p):
+    """Seleção com tudo o que é preciso para conferir (sem isso o bilhete não é registrado pela metade)."""
+    tipo = p.get("tipo")
+    if tipo in ("vencedor", "chance_dupla", "dnb", "sem_sofrer"):
+        return bool(p.get("time"))
+    if tipo in ("handicap",):
+        return bool(p.get("time")) and p.get("handicap") is not None
+    if tipo in ("estat_1x2", "escanteios_1x2"):
+        return bool(p.get("time") or p.get("empate"))
+    if tipo in ("ambas", "empate"):
+        return True
+    if tipo == "jogador":
+        return bool(p.get("stat")) and p.get("lado") is not None and p.get("linha") is not None
+    return tipo in ("total", "time_total", "escanteios", "cartoes", "estat_time") and p.get("lado") is not None \
+        and p.get("linha") is not None
+
+
+def _multipla_99play(texto, ocr):
+    """Bilhete da 99play ("Simples"/"Múltipla", com ou sem "CRIAR APOSTA"): cada jogo é
+    "Time A x Time B [odd] | mercado | seleção [| mercado | seleção ...] | 03/11 « 14:45"; a odd do bilhete é
+    ganho possível ÷ valor (= "Cotações totais"). (CR7 VIP 6028/6395/6414/6427, 02-03/11: viravam simples da 1ª seleção.)
+    Simples com uma seleção -> a própria tip; senão, combo (cada seleção com o próprio jogo). Uma seleção que não der
+    para entender -> None (não registra pela metade)."""
+    if not re.search(r"\b(?:m[uú]ltipla|simples)\b", ocr or "", re.I) or not re.search(r"cota[cç][oõ]es totais", ocr or "", re.I):
+        return None
+    corpo = re.split(r"cota[cç][oõ]es totais", ocr, flags=re.I)[0]
+    corpo = re.sub(r"^.*?\b(?:m[uú]ltipla|simples)\b[^|]*\|", "", corpo, count=1, flags=re.I | re.S)  # (o OCR lê o cartão 2x)
+    blocos = re.split(r"\|\s*(\d{2})/(\d{2})\s*\W{0,2}\s*(\d{1,2}):(\d{2})\s*(?:\||$)", corpo)
+    agora = datetime.now(BRT)
+    pernas, unica = [], None
+    for i in range(0, len(blocos) - 4, 5):
+        partes = [_sem_lixo(p) for p in blocos[i].split("|")]
+        # a odd da seleção e o "CRIAR APOSTA 1,58" não são time nem mercado
+        partes = [p for p in (re.sub(r"criar aposta|(?<![\w+-])\d+[.,]\d{2}(?![\d)])", " ", x, flags=re.I).strip() for x in partes) if p]
+        k = next((j for j, p in enumerate(partes) if re.search(MERCADO_99, p, re.I)), None)
+        if not k or (len(partes) - k) % 2:
+            return None
+        limpos = [" ".join(w for w in p.split() if re.fullmatch(r"[A-Za-zÀ-ú][\wÀ-ú.'/-]*", w) and (len(w) > 1 or w == "x"))
+                  for p in partes[:k]]
+        times = [x.strip() for x in " x ".join(x for x in limpos if x).split(" x ") if x.strip()]
+        if len(times) != 2 or "/" in " ".join(partes[:k]) and len(partes[:k]) > 2:
+            return None
+        dd, mm, hh, mi = (int(x) for x in blocos[i + 1:i + 5])
+        quando = datetime(agora.year + (mm < agora.month - 6), mm, dd, hh, mi).isoformat()
+        for j in range(k, len(partes), 2):
+            mercado, sel = partes[j].replace("°", "º"), partes[j + 1]
+            if not re.search(MERCADO_99, mercado, re.I):
+                return None
+            if re.search(r"escanteios?\s*1\s*x\s*2|1\s*x\s*2\s*(?:de\s+)?escanteios?", mercado, re.I):
+                emp = bool(re.fullmatch(r"\s*empate\s*", sel, re.I))
+                dono = None if emp else _time_citado(sel, times)
+                if not emp and not dono:
+                    return None
+                p = {"tipo": "escanteios_1x2", "time": dono, "empate": emp,
+                     "periodo": "1t" if re.search(r"1\s*[º°o]?\s*tempo|1\s*[º°]", mercado, re.I) else "ft"}
+            else:
+                p = entender("99play", f"{times[0]} x {times[1]} | {mercado} | {sel}")
+            # "1º tempo - Barcelona total | Mais de 0,5" = gols do Barcelona (não do jogo)
+            if p.get("tipo") == "total" and (dono := _time_citado(re.sub(r"total.*", "", mercado, flags=re.I), times)):
+                p.update(tipo="time_total", time=dono)
+            if not p.get("tipo") or p["tipo"] == "combo" or not _perna_completa(p):
+                return None
+            unica = p
+            perna = {c: v for c, v in p.items() if c in ("tipo", "estat", "time", "lado", "linha", "handicap", "periodo", "sim",
+                                                         "amarelos", "com_empate", "empate", "europeu", "jogador", "candidatos", "stat")}
+            perna.update(esporte="soccer", times=times, inicio=quando)
+            pernas.append(perna)
+    if not pernas:
+        return None
+    so_texto = re.sub(r"https?://\S+", " ", texto or "")
+    if len(pernas) == 1:  # Simples de uma seleção: a própria tip
+        tip = dict(unica, esporte="soccer", casa="99play", times=pernas[0]["times"], inicio=pernas[0]["inicio"],
+                   texto=" ".join(f"{texto or ''} {ocr}".split())[:600])
+        tip.pop("odd", None)
+        tip.pop("unidades", None)
+    else:
+        tip = {"esporte": "soccer", "casa": "99play", "texto": " ".join(f"{texto or ''} {ocr}".split())[:600], "alternativas": [],
+               "tipo": "combo", "pernas": pernas, "periodo": "ft", "times": pernas[0]["times"], "inicio": pernas[0]["inicio"]}
+    if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", so_texto):
+        tip["unidades"] = _num(m.group(1))
+    # "Valor total de aposta R$ 75,00 | Ganho possível R$ 187,50" -> 2.50 (o "Cotações totais 2,90" desse print estava errado)
+    din = lambda x: _num(x.replace(".", "").replace(",", "."))
+    achar = lambda rotulo: (re.search(rotulo + r"\s*\|?\s*R[$S]\s*([\d.]+,\d{2})", ocr, re.I)
+                            or re.search(r"R[$S]\s*([\d.]+,\d{2})\s*\|\s*" + rotulo, ocr, re.I))
+    valor, ganho = achar(r"valor total de aposta"), achar(r"ganho poss[ií]vel")
+    if valor and ganho and din(valor.group(1)):
+        tip["odd"] = round(din(ganho.group(1)) / din(valor.group(1)), 2)
+    elif m := re.search(r"cota[cç][oõ]es totais\s*\|?\s*(\d+[.,]\d{2})|(\d+[.,]\d{2})\s*\|\s*cota[cç][oõ]es totais", ocr, re.I):
+        tip["odd"] = _num(m.group(1) or m.group(2))
+    return tip
+
+
+def _multipla_girocerto(texto, ocr):
+    """Bilhete da GiroCerto ("Multipla - 9 seleções | Gols no 1° tempo 0.5 1.17 | Mais de 0.5 | Galatasaray x VfB Stuttgart
+    | ... | Cotacao total 5.323"): cada seleção é "mercado [odd] | seleção | Time A x Time B" (CR7 VIP 6407, 03/11).
+    Uma seleção que não der para entender -> None."""
+    if not re.search(r"m[uú]ltipla\s*-\s*\d+\s*sele", ocr or "", re.I) or not re.search(r"cota[cç][aã]o total", ocr or "", re.I):
+        return None
+    corpo = re.split(r"cota[cç][aã]o total", ocr, flags=re.I)[0].replace("1°", "1º").replace("2°", "2º")
+    sels = re.findall(r"([^|]+?)\s*(?:\d+\.\d{2})?\s*\|\s*((?:mais|menos) de \d+[.,]\d+)\s*\|\s*([^|]+?\sx\s[^|]+?)\s*(?=\||$)", corpo, re.I)
+    m = re.search(r"m[uú]ltipla\s*-\s*(\d+)\s*sele", ocr, re.I)
+    if len(sels) < 2 or int(m.group(1)) != len(sels):
+        return None
+    pernas = []
+    for mercado, sel, jogo in sels:
+        mercado = re.sub(r"^.*?(?:em aberto|sele[cç][oõ]es)\s*", "", mercado.strip(), flags=re.I)
+        times = [x.strip() for x in jogo.split(" x ")]
+        p = entender("", f"{times[0]} x {times[1]} | {mercado} | {sel}")
+        if not p.get("tipo") or p["tipo"] == "combo" or not _perna_completa(p) or len(times) != 2:
+            return None
+        if re.search(r"1º tempo", mercado) and p.get("periodo") != "1t":
+            return None
+        perna = {c: v for c, v in p.items() if c in ("tipo", "estat", "time", "lado", "linha", "handicap", "periodo", "sim",
+                                                     "amarelos", "com_empate", "empate", "europeu", "jogador", "candidatos", "stat")}
+        perna.update(esporte="soccer", times=times)
+        pernas.append(perna)
+    tip = {"esporte": "soccer", "casa": "GiroCerto", "texto": " ".join(f"{texto or ''} {ocr}".split())[:600], "alternativas": [],
+           "tipo": "combo", "pernas": pernas, "periodo": "ft", "times": pernas[0]["times"]}
+    if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", re.sub(r"https?://\S+", " ", texto or "")):
+        tip["unidades"] = _num(m.group(1))
+    if m := re.search(r"cota[cç][aã]o total\s*\|?\s*(\d+[.,]\d+)|(\d+[.,]\d+)\s*\|\s*cota[cç][aã]o total", ocr, re.I):
+        tip["odd"] = _num(m.group(1) or m.group(2))
+    return tip
+
+
+def _entender(texto, ocr=""):
+    """Tip -> dict com o que é preciso para conferir. Sem dado suficiente, devolve parcial (vai para 'conferir')."""
+    # o nome do canal encaminhado ("📍 2% - Alts · ver original 👤 Andershow") não é unidade: "2%" ≠ 2u
+    texto = re.sub(r"\b2\s*%\s*-\s*Alts\b|👤\s*\S+", " ", texto or "", flags=re.I)  # "👤 2%" = autor, não unidade
+    bruto = f"{texto or ''}\n{ocr or ''}"
+    if re.search(r"copawn|copawin", bruto, re.I) and ocr and (cartao := _cartao_copawin(texto, ocr)):
+        return cartao
+    if re.search(r"copawn|copawin", bruto, re.I) and len(pernas := _pernas_criar_aposta(bruto)) >= 2:
+        tip = {"esporte": "soccer", "casa": "CopaWin", "texto": " ".join(bruto.split())[:600], "alternativas": [],
+               "tipo": "combo", "pernas": pernas, "periodo": "ft"}
+        if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", texto or ""):
+            tip["unidades"] = _num(m.group(1))
+        # "27.342 PESSOAS APOSTARAM NESSA TURBINADA" é quantidade de gente, não odd (Lemos 5360 saiu @27.342)
+        ocr = re.sub(r"\d+[.,]\d{3}(?=[\s|()O@®©]*(?:pessoas|apost))", " ", ocr or "", flags=re.I)
+        if m := re.search(r"@\s*(\d+[.,]\d+)", texto or ""):
+            tip["odd"] = _num(m.group(1))
+        elif m := re.search(r"\bodd\s*:?\s*(\d{1,2}[.,]\d{2})(?![\d.,])", texto or "", re.I):
+            tip["odd"] = _num(m.group(1))  # legenda "Odd 2.55 pro bragantino": o OCR leu a odd grande como 2.99/2.95
+        elif m := re.search(r"(\d{1,2}[.,]\d{2})\s*\|?\s*(?:turbinada|exclusiva|super ?odd)", ocr or "", re.I):
+            tip["odd"] = _num(m.group(1))  # a odd nova (a riscada vem antes)
+        elif m := re.search(r"(?:turbinada|exclusiva|super ?odd)\s*\|?\s*(\d{1,2}[.,]\d{2})(?![\d.,])", ocr or "", re.I):
+            tip["odd"] = _num(m.group(1))  # "ODD TURBINADA 6.34"
+        elif odds := [_num(o) for o in re.findall(r"(?<![\d.,:/$])(\d{1,2}[.,]\d{2,3})(?![\d.,:/])", ocr or "")
+                      if 1.01 <= _num(o) <= 50 and not cupula._parece_data(o)]:
+            tip["odd"] = odds[-1]  # "NO BOLSO": "1.99 › 2.22" (riscada antes da nova); sem riscada, a única do cartão
+        # os jogos do cartão: "Pakhtakor vs Al Nassr || Fortaleza vs Atletico GO" (cada perna procura o seu)
+        tip["jogos"] = []
+        for a, b in re.findall(r"([A-ZÀ-Ú][\wÀ-ú.'-]*(?: [\wÀ-ú.'-]+){0,3}?)\s+(?:vs\.?|[x×«])\s+([A-ZÀ-Ú][\wÀ-ú.'-]*(?: [\wÀ-ú.'-]+){0,3}?)"
+                               r"(?=\s*(?:\|\||\||$))", ocr or ""):
+            jogo = [a.strip(), b.strip()]  # "Atletico GO": a UF ajuda a achar o clube (_canon)
+            if jogo not in tip["jogos"]:
+                tip["jogos"].append(jogo)
+        return tip
+    # (só futebol: 2% 6326 "Basketball Lowen Braunschweig | 1° tempo - handicap" é basquete e segue a leitura de sempre)
+    if re.search(r"99play", bruto, re.I) and _esporte(bruto) in (None, "soccer") and not re.search(r"basket|basquete", bruto, re.I):
+        if tip := _multipla_99play(texto, ocr):
+            return tip
+        # bilhete de várias seleções que não deu para entender inteiro: não registra (a leitura antiga pegava só um
+        # pedaço: CR7 VIP 6378 "Yamal / Kane" virou Under 3 gols; 6381/6395 viraram simples da 1ª seleção)
+        cab = re.search(r"\b(m[uú]ltipla|simples)\b(.*?)cota[cç][oõ]es totais", ocr or "", re.I | re.S)
+        if cab and (cab.group(1).lower().startswith("m") or re.search(r"criar aposta|\sx\s[^|]+/", cab.group(2), re.I)):
+            return {"esporte": "soccer", "casa": "99play", "texto": " ".join(bruto.split())[:600], "alternativas": []}
+    if re.search(r"girocerto|giro", bruto, re.I) and (tip := _multipla_girocerto(texto, ocr)):
+        return tip
+    # "MÚLTIPLA (mesmo jogo)" / "criar aposta" com as seleções em tópicos:
+    # "Dallas Mavericks x Houston Rockets\n • Tari Eason Acima 6.5 Rebotes\n • Tari Eason Acima 11.5 Pontos\n💰 1,5u @ 3,55"
+    # -> UMA aposta (combo), não simples
+    so_txt = re.sub(r"https?://\S+", " ", texto or "")
+    topicos = [l.strip(" •·-\t") for l in so_txt.splitlines() if re.match(r"\s*[•·]\s*\S", l)]
+    if len(topicos) >= 2 and re.search(r"m[uú]ltipla|criar aposta|mesmo jogo|bet ?builder|combinada", so_txt, re.I):
+        jogo = re.search(r"^\s*([^\n•·💰]+?)\s+(?:x|vs\.?)\s+([^\n•·💰]+?)\s*$", so_txt, re.M)
+        pernas = []
+        for sel in topicos:
+            p = entender(sel, "")
+            if p.get("tipo") != "jogador":
+                pernas = []
+                break
+            pernas.append({k: p[k] for k in ("tipo", "jogador", "candidatos", "stat", "lado", "linha") if k in p})
+        if pernas:
+            tip = {"esporte": _esporte(bruto) or "basketball", "casa": _casa_da_tip(bruto), "texto": " ".join(bruto.split())[:600],
+                   "alternativas": [], "tipo": "combo", "pernas": pernas, "periodo": "ft"}
+            if jogo:
+                tip["times"] = [_limpa_time(jogo.group(1)), _limpa_time(jogo.group(2))]
+            if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", so_txt):
+                tip["unidades"] = _num(m.group(1))
+            if m := re.search(r"@\s*(\d+[.,]\d+)", so_txt):
+                tip["odd"] = _num(m.group(1))
+            return tip
+    # criar aposta de jogador (99play): "Pope PHI mais 2,5 + Pope PHI mais 7,5" e no print, para cada seleção,
+    # "Rebotes (incluindo Prorrogação) | Kentavious Caldwell-Pope (PHI) mais | 2,5" -> combo de props
+    if re.search(r"(?:mais|menos|over|under)\s*\d+[.,]?\d*\s*\+\s*\S", texto or "", re.I) or \
+            len(re.findall(r"\([A-Z]{2,4}\)\s*(?:mais|menos)", ocr or "")) >= 2 or \
+            (re.search(r"\s\+\s[A-ZÀ-Ú]", texto or "") and len(re.findall(r"\b(?:mais|menos)\b", texto or "", re.I)) >= 2):
+        pernas, vistas = [], set()
+        for m in re.finditer(r"([A-Za-zÀ-ú0-9 +-]{4,40}?)\s*(?:\(incluindo[^)|]*\)?)?\s*\|\s*(?:\S{1,2}\s*\|\s*)?"
+                             r"([A-ZÀ-Ú][\w'.-]+(?: [A-ZÀ-Ú][\w'.-]+){1,3})\s*\([A-Z]{2,4}\)\s*(mais|menos)\s*\|?\s*(\d+(?:[.,]\d+)?)",
+                             ocr or ""):
+            stat = next((k for padrao, k in STATS_JOGADOR if re.search(padrao, _norm(m.group(1)))), None)
+            if not stat:
+                continue
+            perna = {"tipo": "jogador", "jogador": m.group(2), "stat": stat,
+                     "lado": "over" if m.group(3).lower() == "mais" else "under", "linha": _num(m.group(4))}
+            # o OCR lê o print 2 vezes ("Georges Niang" e "Genes Niang"): mesmo mercado e mesmo sobrenome = a mesma seleção
+            # (02/11: aposta simples da 99play virou "combo" de 2 pernas iguais e não foi registrada)
+            chave = (_norm(perna["jogador"]).split()[-1], stat, perna["lado"], perna["linha"])
+            if chave not in vistas:
+                vistas.add(chave)
+                pernas.append(perna)
+        if len(pernas) < 2:
+            # sem as seleções no print: pelo texto, "Dean Wade mais 4,5 pontos incluindo prorrogação + Dean Wade mais 4,5
+            # rebotes incluindo prorrogação" -> cada lado do " + " é uma seleção (precisa ter jogador e mercado nos dois)
+            linha1 = re.sub(r"https?://\S+", " ", texto or "").strip().splitlines()[0] if (texto or "").strip() else ""
+            lados = re.split(r"\s\+\s(?=[A-ZÀ-Ú])", linha1)
+            if len(lados) >= 2:
+                pernas = []
+                for lado_txt in lados:
+                    # cada seleção vai só até o fim dela (o resto da mensagem/print tem outros mercados)
+                    lado_txt = re.split(r"\s(?:basquete|futebol|h[oó]quei|t[eê]nis|v[oô]lei)\s*·|💰|\||🔗|🔒|criar aposta",
+                                        lado_txt, flags=re.I)[0]
+                    p = entender(lado_txt.strip(" 🏀⛹️‍♂️"), "")
+                    if p.get("tipo") != "jogador" or p.get("lado") is None or p.get("linha") is None:
+                        pernas = []
+                        break
+                    pernas.append({k: p[k] for k in ("tipo", "jogador", "candidatos", "stat", "lado", "linha") if k in p})
+        if len(pernas) >= 2:
+            tip = {"esporte": _esporte(bruto) or "basketball", "casa": _casa_da_tip(bruto), "texto": " ".join(bruto.split())[:600],
+                   "alternativas": [], "tipo": "combo", "pernas": pernas, "periodo": "ft"}
+            so_texto = re.sub(r"https?://\S+", " ", texto or "")
+            if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", so_texto):
+                tip["unidades"] = _num(m.group(1))
+            if m := re.search(r"@\s*(\d+[.,]\d+)", so_texto):
+                tip["odd"] = _num(m.group(1))
+            if m := re.search(r"·\s*([\wÀ-ú.' -]{3,40}?)\s+(?:x|vs\.?)\s+([\wÀ-ú.'-]+(?: [\wÀ-ú.'-]+){0,3}?)\s*(?:💰|\||$)", so_texto):
+                tip["times"] = [m.group(1).strip(), m.group(2).strip()]
+            return tip
+    # múltipla da 1win ("dupla"): um bloco "Esporte • País • Liga | Time A | Time B | data | mercado | odd" por seleção
+    blocos = re.split(r"(?=(?:^|\|)\s*[A-ZÀ-Ú][\wÀ-ú]+\s*[•«]\s*[^|]{2,40}[•«][^|]{2,60}\|)", ocr or "")
+    blocos = [b.strip(" |") for b in blocos if re.match(r"\s*\|?\s*[A-ZÀ-Ú][\wÀ-ú]+\s*[•«]", b)]
+    if len(blocos) >= 2:
+        pernas = []
+        for b in blocos:
+            p = entender("", b)
+            if not p.get("tipo") or p.get("tipo") == "combo" or not p.get("times"):
+                pernas = []
+                break
+            perna = {k: v for k, v in p.items() if k in ("tipo", "esporte", "times", "time", "lado", "linha", "handicap",
+                                                         "periodo", "jogador", "stat", "sim", "amarelos", "inicio")}
+            # o OCR repete o mesmo cartão (02/11: Al Quwa Al Jawiya escanteios U2.5, simples, virou "combo" de 2 pernas iguais)
+            if perna not in pernas:
+                pernas.append(perna)
+        if len(pernas) >= 2:
+            tip = {"esporte": pernas[0].get("esporte"), "casa": _casa_da_tip(bruto), "texto": " ".join(bruto.split())[:600],
+                   "alternativas": [], "tipo": "combo", "pernas": pernas, "periodo": "ft", "times": pernas[0]["times"]}
+            so_texto = re.sub(r"https?://\S+", " ", texto or "")
+            if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", so_texto):
+                tip["unidades"] = _num(m.group(1))
+            if m := re.search(r"(?:odd|@)\s*(\d+[.,]\d+)", so_texto, re.I):  # "dupla odd 3.86"
+                tip["odd"] = _num(m.group(1))
+            return tip
+    if re.search(r"markets? combo|kalshi\.com/combos", bruto, re.I):
+        tip = {"esporte": _esporte(bruto) or "basketball", "casa": "Kalshi", "texto": " ".join(bruto.split())[:600],
+               "alternativas": [], "tipo": "combo", "pernas": _pernas_combo(bruto), "periodo": "ft"}
+        if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", texto or ""):
+            tip["unidades"] = _num(m.group(1))
+        if m := re.search(r"@\s*(\d+[.,]\d+)", texto or ""):
+            tip["odd"] = _num(m.group(1))
+        if m := re.search(r"\|\s*(?:NBA|NHL|NFL)?\s*\|?\s*([A-Z]{2,3} [A-Z][\w.]+(?: [A-Z][\w.]+)?) (?:contra|vs\.?|at|@) ([A-Z]{2,3} [A-Z][\w.]+(?: [A-Z][\w.]+)?)", bruto):
+            tip["times"] = [m.group(1), m.group(2)]
+        elif m := re.search(r"kalshi\.com/combos/games/([a-z-]+?)-at-([a-z-]+?)/", bruto):
+            tip["times"] = [m.group(1).replace("-", " ").title(), m.group(2).replace("-", " ").title()]
+        if len(tip["pernas"]) < 2:
+            tip["tipo"] = None  # combo sem as pernas entendidas: não registra
+        return tip
+    # regra do usuário (30/10): o LINK só serve para achar o jogo quando os times não aparecem na tip (e para saber a casa
+    # e o esporte). Mercado, lado, linha, sinal, jogador, odd e data saem SÓ do texto e do print — nunca do link
+    # ("ligue-1" virou handicap -1; o link do Lucxs traz "&side=under&line=1.5")
+    original = texto or ""
+    tip = {"esporte": _esporte(bruto), "casa": _casa_da_tip(bruto) or _casa_do_print(ocr), "texto": " ".join(bruto.split())[:600],
+           "alternativas": _alternativas(original)}
+    texto = re.sub(r"https?://\S+", " ", original)
+    bruto = f"{texto}\n{ocr or ''}"
+    t = " ".join(bruto.split())
+    quarto = next((q for padrao, q in QUARTOS if re.search(padrao, t, re.I)), None)
+    if re.search(PARCIAL, t, re.I) and not quarto:
+        return tip  # mercado de período sem saber qual: não dá para conferir com certeza
+    if quarto:
+        # pontos / cestas de 3 de JOGADOR num quarto: a ESPN dá o lance a lance (quem marcou e em que quarto)
+        tip["quarto"] = quarto
+    # unidades: "1,25u" / "1.5%" / "Entrada: 1,45u"
+    if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*([uU]\b|%)", texto or ""):  # "1U" também
+        tip["unidades"] = _num(m.group(1))
+    # odd principal: "Entrada: 1,45u @2,02" (Lucxs) > odd do print > 1ª "@x" do texto
+    if m := re.search(r"Entrada:\s*[\d.,]+\s*u\s*@\s*([\d.,]+)", texto or ""):
+        tip["odd"] = _num(m.group(1))
+    elif m := re.search(r"\d+(?:[.,]\d+)?\s*u\s*@\s*(\d+[.,]\d+)", texto or ""):
+        tip["odd"] = _num(m.group(1))  # "💰 3u @ 1,50" (Oca do índio): a odd principal vem colada nas unidades
+    elif ocr and (od := cupula.ler_imagem("", ocr)) and od.get("odd_tip"):
+        tip["odd"] = od["odd_tip"]
+    elif m := next((x for x in re.finditer(r"@\s*(\d+[.,]\d+)", texto or "")
+                    # "@1.71" de "ou stake 0.75% @1.71" é da casa ALTERNATIVA: não é a odd principal
+                    if not any(a["odd"] == _num(x.group(1)) for a in tip["alternativas"])), None):
+        tip["odd"] = _num(m.group(1))
+    # jogo: "NBA — X @ Y" / "X x Y" / "X vs Y" (texto) ou times no print
+    if m := re.search(r"(?:NBA|NHL|NFL|WNBA)\s*[—–-]\s*(.+?)\s+(?:@|vs\.?|x)\s+([^\n|👌📌⚠🔗💰]+)", bruto):
+        tip["times"] = [m.group(1).strip(), m.group(2).strip()]
+    elif m := re.search(r"·\s*([\wÀ-ú.' -]{3,40}?)\s+(?:x|vs\.?)\s+([\wÀ-ú.'-]+(?: [\wÀ-ú.'-]+){0,3}?)(?=\s*(?:$|\n|[^\wÀ-ú.' -]))",
+                        texto or "", re.M):
+        tip["times"] = [m.group(1).strip(), m.group(2).strip()]  # Oca do índio: "Basquete · Pelicans x Kings"
+    elif m := re.search(r"^\s*([^\n|@]{3,40}?)\s+(?:x|vs\.?|v)\s+([^\n|]{3,40})$", texto or "", re.M):
+        tip["times"] = [re.sub(r"[^\w .'-]", "", m.group(1)).strip(), re.sub(r"[^\w .'-]", "", m.group(2)).strip()]
+    leitura = ocr or (texto if (texto or "").count("|") >= 3 else "")  # às vezes o texto do print veio junto da legenda
+    if not tip.get("times") and leitura:
+        # print: "Futebol • Espanha • Taça do Rei | Atlético Calatayud | Osasuna | 29 de outubro..." (o OCR às vezes lê • como «)
+        partes = [p.strip().replace("«", "•") for p in leitura.split("|") if p.strip()]
+        # o "•" da liga ("Futebol • Espanha"), não o da data/hora ("29/10 • 23:00" da 99play)
+        i = next((k for k, p in enumerate(partes) if "•" in p and not re.search(r"\d{1,2}/\d{1,2}|\d{1,2}:\d{2}", p)), None)
+        nomes = [re.sub(r"[^\w .'-]", "", x).strip() for x in partes[i + 1:i + 3]] if i is not None else []
+        if (len(nomes) != 2 or not all(_parece_time(x) for x in nomes)) and ocr and not _jogo_do_link(original):
+            # 99play (link "shareCode", sem o jogo): "@ ® LAGalaxy x AustinFC @ x | Total cartoes" — o pedaço do print
+            # é SÓ "Time x Time" (o OCR gruda as palavras e põe símbolos em volta)
+            separa = lambda x: re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", x).strip()
+            for p in [p.strip() for p in ocr.split("|")]:
+                pal = re.sub(r"[^\w .'-]", " ", p).split()
+                while pal and len(pal[0]) <= 2 and not pal[0][:1].isupper():
+                    pal.pop(0)
+                while pal and len(pal[-1]) <= 2 and not pal[-1][:1].isupper():
+                    pal.pop()
+                if m := re.fullmatch(r"([A-Z][\w.'-]*(?: [A-Z][\w.'-]*){0,2}) (?:x|vs\.?) ([A-Z][\w.'-]*(?: [A-Z][\w.'-]*){0,2})",
+                                     " ".join(pal)):
+                    nomes = [separa(m.group(1)), separa(m.group(2))]
+                    break
+        if len(nomes) == 2 and all(_parece_time(x) for x in nomes):
+            tip["times"] = nomes
+            liga = partes[i] if i is not None else ""
+            tip["esporte"] = tip["esporte"] or ("soccer" if re.search(r"futebol|soccer", liga, re.I) else
+                                                "basketball" if re.search(r"basquete", liga, re.I) else
+                                                "hockey" if re.search(r"h[oó]quei", liga, re.I) else None)
+    if not tip.get("odd") and ocr:  # odd do print: número com 2-3 casas que não é data
+        odds = [_num(o) for o in re.findall(r"(?<![\d.,:/$])(\d{1,2}[.,]\d{2,3})(?![\d.,:/])", ocr)
+                if 1.01 <= _num(o) <= 50 and not cupula._parece_data(o)]
+        if odds:
+            tip["odd"] = odds[0]
+        # odd aumentada (regra do SharkTrack): "4.20 › 5.32" / "1,20 → 1,50" — a riscada vem antes; vale a nova
+        if m := re.search(r"(\d{1,2}[.,]\d{2})\s*[›>→»⇒➜]\s*(\d{1,2}[.,]\d{2})", ocr):
+            if 1.01 <= _num(m.group(2)) <= 50:
+                tip["odd"] = _num(m.group(2))
+    if not tip.get("odd") and tip["alternativas"]:
+        tip["odd"] = tip["alternativas"][0]["odd"]  # sem odd da casa principal (nem texto nem print): a da alternativa
+    tip["slug"] = _jogo_do_link(original)  # o link do bilhete diz o jogo: ".../46977765-vasco-da-gama-flamengo" (só o jogo)
+    times_do_link = False
+    if not tip.get("times") and tip["slug"] and " x " in tip["slug"]:
+        tip["times"] = tip["slug"].split(" x ", 1)
+        times_do_link = True
+    if not tip.get("inicio") and (dh := _data_do_print(f"{texto or ''} {ocr or ''}")):
+        tip["inicio"] = dh
+    if tip.get("times"):  # apelidos ("Galão x Raposa") -> nome do clube; tira "CR ... RJ" e o "..." do print cortado
+        tip["times"] = [APELIDOS.get(_norm(_limpa_time(x)), _limpa_time(x)) for x in tip["times"]]
+    if m := re.search(r"Jogo:\s*(\d{2})/(\d{2})/(\d{4})\s*às\s*(\d{1,2}):(\d{2})", texto or ""):
+        tip["inicio"] = datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)), int(m.group(4)), int(m.group(5))).isoformat()
+
+    # mercado de JOGADOR: Lucxs "👌 Fulano — Rebotes: Over 4,5" / Lemos "Holiday +3.5 Assists" / print "Fulano - Mais de 6.5"
+    if m := re.search(r"👌\s*(.+?)\s*[—–]\s*(.+?):\s*([^\n]+)", texto or ""):
+        jogador, stat_txt, resto = m.group(1), m.group(2), m.group(3)
+    elif m := re.match(r"\s*([A-Za-zÀ-ú'.\- ]{3,40}?)\s*([+-])\s*(\d+(?:[.,]\d+)?)\s+([A-Za-zÀ-ú0-9+ ]+)", (texto or "").splitlines()[0] if texto else ""):
+        jogador, stat_txt, resto = m.group(1), m.group(4), f"{m.group(2)}{m.group(3)}"
+        if any(p in _norm(stat_txt) for p in ("gol", "canto", "escanteio", "cart", "card", "handicap")) and not re.search(r"[a-z]{3,} [a-z]{3,}", _norm(jogador)):
+            jogador = None  # "-5.75 Gols" é total do jogo, não jogador
+    elif (m := re.search(r"\b([A-Z][A-Z0-9 +&-]{2,30}?)\s+-\s+([A-Z][A-Z'.-]+(?: [A-Z][A-Z'.-]+){0,2}),\s*([A-Z])\b(?![a-z])(.*)", bruto, re.S)) \
+            and next((k for p, k in STATS_JOGADOR if re.search(p, _norm(m.group(1)))), None):
+        jogador = f"{m.group(3)} {m.group(2).title()}"
+        stat_txt, resto = m.group(1), m.group(4)
+    else:
+        jogador, stat_txt, resto = None, t, t
+    stat = next((k for p, k in STATS_JOGADOR if re.search(p, _norm(stat_txt).replace(" + ", "+"))), None)
+    lado, linha = _linha_lado(resto)
+    if jogador and stat and lado:
+        tip.update(tipo="jogador", jogador=jogador.strip(), stat=stat, lado=lado, linha=linha)
+        return tip
+    # outros formatos (prints e texto corrido): "Mitchell, Donovan - Total de rebotes" / "Isaiah Stewart Total Rebounds"
+    # / "Jrue Holiday POR mais 3,5 rebotes" / "Abaixo 4.5 Rebotes | 2,21 | Desmond Bane" / "U 10.5 @ 2.06"
+    stat = next((k for p, k in STATS_JOGADOR if re.search(p, _norm(t).replace(" + ", "+"))), None)
+    lado, linha = _linha_lado(t)
+    if not lado and (c := cupula.odd_do_print(t)):
+        lado, linha = c["lado"], c["linha"]
+    # print da Cloudbet: "MIN Timberwolves v LA Clippers" / "TB Buccaneers | dom 1 nov | ATL Falcons"
+    # (o print vale mais que o link: o tipster às vezes cola o link de OUTRO jogo)
+    if not tip.get("times") or times_do_link:
+        if m := re.search(r"\b([A-Z]{2,3} [A-Z][\w.]+(?: [A-Z][\w.]+)?) v ([A-Z]{2,3} [A-Z][\w.]+(?: [A-Z][\w.]+)?)", bruto):
+            tip["times"] = [m.group(1), m.group(2)]
+        elif m := re.search(r"\b([A-Z]{2,3} [A-Z][\w.]+) \| (?:seg|ter|qua|qui|sex|s[aá]b|dom)\w* \d{1,2} \w{3,4}\.? \|\s*(?:\S{1,3} )?([A-Z]{2,3} [A-Z][\w.]+)", bruto):
+            tip["times"] = [m.group(1), m.group(2)]
+        elif re.search(r"cloudbet|cldbt", bruto, re.I):
+            # bilhete compartilhado da Cloudbet: "MIN Timberwolves Tomorrow | 4 MIL Bucks 10:00 PM" / "LALakers 11:00 PM |
+            # TOR Raptors Today" (sem o "v"; 02/11 McDaniels ficou sem jogo e o painel não mostrava a tip no dia do jogo)
+            vistos = []
+            for sig, nome in re.findall(r"(?<![A-Za-z])([A-Z]{2,3}) ?([A-Z][a-z]{2,}(?: (?!Today|Tomorrow|Starting)[A-Z][a-z]+)?)"
+                                        r"(?=\s*(?:\||Today|Tomorrow|Starting|\d{1,2}:\d{2}|$))", bruto):
+                time = f"{sig} {nome}"
+                if time not in vistos:
+                    vistos.append(time)
+            if len(vistos) == 2:
+                tip["times"] = vistos
+    if not tip.get("times") and (m := re.search(r"\d{1,2}:\d{2}[^|\d]{0,6}\|\s*([A-ZÀ-Ú][\w .'-]{2,40}?)\s*\|\s*([A-ZÀ-Ú][\w .'-]{2,40}?)\s*(?:\||$)",
+                                                  re.sub(r"https?://\S+", " ", bruto))):
+        # bilhete da Stake: "Sex., 30 De Out. 21:00 | Minnesota Timberwolves | Los Angeles Clippers |"
+        if all(_parece_time(x) for x in (m.group(1), m.group(2))):
+            tip["times"] = [_limpa_time(m.group(1)), _limpa_time(m.group(2))]
+    if not tip.get("times") and (m := re.search(r"(?:^|\||@|\s)\s*([A-ZÀ-Ú][\wÀ-ú.'-]+(?: [A-ZÀ-Ú][\wÀ-ú.'-]+){0,3})\s+(?:x|vs)\s+"
+                                                  r"([A-ZÀ-Ú][\wÀ-ú.'-]+(?: [A-ZÀ-Ú][\wÀ-ú.'-]+){0,3})\s*(?:\d{1,2}:\d{2}|\||$)",
+                                                  re.sub(r"https?://\S+", " ", leitura or ""))):
+        # print de casa: "Corinthians x Mirassol 20:00" / "Newcastle Jets vs Wellington Phoenix"
+        if all(_parece_time(x) for x in (m.group(1), m.group(2))):
+            tip["times"] = [_limpa_time(m.group(1)), _limpa_time(m.group(2))]
+    if not tip.get("times") and leitura:  # print "CR Vasco da Gama RJ - CR Flamen..." (Stake; às vezes com o "x" de fechar)
+        # (tênis: "Julia Riera - Sierra, Solana x" — sobrenome, nome com vírgula)
+        # (o print pode vir logo depois da unidade da legenda: "0.75u Krueger, Mitchell - Darwin Blanch | x |")
+        if m := re.search(r"(?:^|\||\d{1,2}h|\d(?:[.,]\d+)?u)\s*([A-ZÀ-Ú][\w .,'-]{2,40}?)\s+-\s+([A-ZÀ-Ú][\w .,'-]{2,40}?)(?:\.{2,}|…)?\s*(?:x\s*)?(?:\||$)",
+                          re.sub(r"https?://\S+", " ", leitura)):
+            nomes = [_limpa_time(m.group(1)), _limpa_time(m.group(2))]
+            if all(_parece_time(x) for x in nomes):  # "Acima de Abaixo de" não é time
+                tip["times"] = nomes
+    # nome invertido da Cloudbet ("Mitchell, Davion Total de rebotes") -> "Davion Mitchell"
+    desinvertido = re.sub(r"\b([A-ZÀ-Ú][\w'.-]+(?: Jr\.?)?),\s*([A-ZÀ-Ú][a-zà-ú'.-]+)\b(?=\s+(?:-\s*)?(?:Total|Pontos|Rebotes|Assist|\d))",
+                          r"\2 \1", bruto)
+    candidatos = _nomes(desinvertido, tip.get("times"))
+    # 99play: "Cooper Flagg (DAL) mais 34,5" — o jogador é o nome antes da sigla do time entre parênteses
+    if m := re.search(r"([A-ZÀ-Ú][\w'.-]+(?: [A-ZÀ-Ú][\w'.-]+){1,3})\s*\([A-Z]{2,4}\)\s*(?:mais|menos|over|under|acima|abaixo)", bruto):
+        candidatos = [m.group(1)] + [c for c in candidatos if c != m.group(1)]
+    if stat in ("DD", "TD") and (lado is None or linha is None or linha > 3):
+        # "Caleb Wilson para fazer um Duplo Duplo": é sim/não, sem linha -> Sim = 2 (ou 3) estatísticas com 10+
+        nao = re.search(r"\bn[aã]o\b|\bno\b|não fazer", t, re.I)
+        lado, linha = ("under" if nao else "over"), (1.5 if stat == "DD" else 2.5)
+    if tip.get("esporte") == "soccer" and stat == "SOG":
+        stat = "SOT"  # "chutes ao gol" no futebol = chutes no alvo
+    if stat in STATS_365_SO:
+        tip["esporte"] = "soccer"
+    if stat in ("SH", "SOT") and tip.get("esporte") in (None, "hockey") and not re.search(r"hoquei|nhl|🏒", _norm(bruto) + bruto):
+        tip["esporte"] = "soccer"
+    # estatística de TIME (1x2 de faltas, impedimentos do time...) antes de prop de jogador
+    if tip.get("times") and (est := _estat_do_time(re.sub(r"https?://\S+", " ", t), tip)):
+        tip.update(est)
+        return tip
+    if stat and lado and candidatos and tip.get("esporte") in ("basketball", "hockey", "football", "soccer", None) and \
+            (tip.get("esporte") != "soccer" or stat in ("SH", "SOT", "G", "AST") + tuple(STATS_365_SO)):
+        # "Anthony Davis WAS" / "Jrue Holiday POR": a sigla do time no fim não é parte do nome (III, IV, Jr ficam)
+        candidatos = [re.sub(r"\s(?!(?:II|III|IV|JR|SR)$)[A-Z]{2,3}$", "", c) for c in candidatos]
+        # o nome de um dos times não é jogador ("Caicedo desarmes ... Chelsea x Manchester United")
+        candidatos = [c for c in candidatos if not any(_parecido(c, x) >= 0.85 or _norm(c) == _norm(x) for x in tip.get("times") or [])
+                      and not re.search(r"\s[x×]\s\W{0,3}" + re.escape(c) + r"|" + re.escape(c) + r"\W{0,3}\s[x×]\s", bruto)
+                      and not re.search(r"\b[A-Z]{2,3} " + re.escape(c) + r"\b", bruto)]  # "POR Trail Blazers" = time
+        if not candidatos:
+            return tip
+        if tip.get("quarto") and stat not in ("PTS", "3PM"):
+            tip.pop("quarto")
+            return tip  # rebote/assistência num quarto: o lance a lance não dá com certeza -> não registra
+        tip.update(tipo="jogador", jogador=candidatos[0], candidatos=candidatos, stat=stat, lado=lado, linha=linha)
+        return tip
+    # estatística (de jogador) que o bot não confere: "Chutes - fora da área (Matheus Cunha)" NÃO é total de gols.
+    # Sem certeza do mercado -> não registra
+    if re.search(r"\bchutes?\b|finaliza|remate|fora da area|dentro da area|desarme|\bfaltas?\b|impedimento|\bpasses?\b|"
+                 r"cruzamento|drible|intercepta|\btoques?\b|tackle|\bfouls?\b|offside", _norm(bruto)):
+        return tip
+
+    # mercados de TIME / JOGO
+    n = _norm(t)
+    # (Stake/Shuffle: "1ª parte - cantos handicap" = 1º tempo; 02/11 Benfica -1.5 foi conferido pelo jogo todo)
+    periodo = "1t" if re.search(r"\b(ht|1 ?t|1o tempo|1º tempo|primeiro tempo|1st half|first half)\b|\b1\s*[ªºa°]?\s*parte\b|"
+                                r"\bprimeira parte\b", t, re.I) else "ft"
+    if periodo == "ft" and re.search(r"\b2\s*[ªºa°]?\s*parte\b|\bsegunda parte\b|\b2[ºo]? tempo\b|\bsegundo tempo\b|2nd half|second half",
+                                     t, re.I):
+        return tip  # 2º tempo: não sei conferir com certeza -> não registra
+    tip["periodo"] = periodo
+    # "All Boys marca primeiro" / 1win "O time que marcar o primeiro gol, CA Todos os Meninos" (= All Boys traduzido)
+    if periodo == "ft" and (tip.get("esporte") in ("soccer", None)) and \
+            (m := re.search(r"([A-ZÀ-Ú][\wÀ-ú.' -]{2,40}?)\s+(?:marca primeiro|marca o primeiro gol|faz o primeiro gol)\b", t)):
+        tip["esporte"] = "soccer"
+        alvo = _time_citado(m.group(1), tip.get("times")) if tip.get("times") else None
+        if not alvo:  # nome traduzido no print (1win): o jogo do time pelo 365scores
+            jogo = _jogo_do_time(m.group(1).strip(), dict(tip, recebida=datetime.now(timezone.utc).isoformat()))
+            if jogo:
+                tip["times"], alvo = jogo, max(jogo, key=lambda x: _parecido(m.group(1), x))
+        if alvo:
+            tip["tipo"], tip["time"] = "primeiro_gol", alvo
+        return tip
+    # MMA, método de vitória: "Renato Moicano By Submission | Winning method" / "Erosa, Julian por submissão | Método vencedor"
+    if re.search(r"winning method|metodo (?:de )?vit|metodo vencedor", n) and \
+            (m := re.search(r"([A-Za-zÀ-ú.,' -]{3,40}?)\s+(?:by|por)\s+(submission|submiss\w*|finaliza\w*|ko|tko|ko/tko|"
+                            r"nocaute|decision|decis\w*|pontos)\b", t, re.I)):
+        bruto_metodo = _norm(m.group(2))
+        metodo = "finalização" if re.match(r"submiss|finaliza", bruto_metodo) else \
+            "decisão" if re.match(r"decis|pontos", bruto_metodo) else "KO/TKO"
+        nome = m.group(1).strip(" ,|")
+        if "," in nome:  # "Erosa, Julian" -> "Julian Erosa"
+            nome = " ".join(reversed([x.strip() for x in nome.split(",", 1)]))
+        tip["esporte"] = "mma"
+        if not tip.get("times") and (v := re.search(r"([A-Z][\w.'-]+(?: [A-Z][\w.'-]+){1,3}) v ([A-Z][\w.'-]+(?: [A-Z][\w.'-]+){1,3})", t)):
+            tip["times"] = [v.group(1), v.group(2)]  # Cloudbet: "Renato Moicano v Tom Nolan"
+        tip["tipo"], tip["time"], tip["metodo"] = "metodo", (_time_citado(nome, tip["times"]) if tip.get("times") else None) or nome, metodo
+        return tip
+    if tip.get("esporte") == "mma":
+        if re.search(r"\btotal\b|rounds?|assaltos?", n):
+            tip["tipo"], tip["lado"], tip["linha"] = "rounds", *_linha_lado(t)
+            return tip
+        if re.search(r"venc|vencedor|winner|moneyline|resultado", n):
+            antes = re.search(r"([A-Za-zÀ-ú.' -]{3,40}?)\s+vence\b", t, re.I)
+            trecho = antes.group(1) if antes else re.split(r"venc\w*|vencedor|resultado", t, flags=re.I)[-1]
+            tip["tipo"], tip["time"] = "vencedor", _time_citado(trecho, tip.get("times"))
+            return tip
+    # 1xBet e parecidas (regra do SharkTrack): "1"/"2" = mandante/visitante. W1/W2 (P1/P2) = vencedor;
+    # "Total 1 Over 21.5" / "Individual Total 2 (25.5) Under" / "Time 1 - Mais de 1.5" = total DO TIME; "Handicap 2 (-1.5)"
+    if tip.get("times") and len(tip["times"]) == 2:
+        num = r"([12])(?![\d.,ºo°])"
+        if m := re.search(r"\bhandicap\s*" + num + r"\s*\(?\s*([+-]?\d+(?:[.,]\d+)?)", t, re.I):
+            tip["tipo"], tip["time"], tip["handicap"] = "handicap", tip["times"][int(m.group(1)) - 1], _num(m.group(2))
+            return tip
+        if m := re.search(r"\b(?:individual\s+)?total\s*" + num + r"|\b(?:time|equipe|team)\s*" + num, t, re.I):
+            tip["time"] = tip["times"][int(m.group(1) or m.group(2)) - 1]
+            if not re.search(r"escanteio|cantos?\b|corners?|cart(oes|ao)|cards?\b", n):
+                resto = t[m.end():]
+                tip["tipo"], (tip["lado"], tip["linha"]) = "time_total", _linha_lado(resto + " " + t[:m.start()])
+                if p := re.match(r"\s*\(\s*(\d+(?:[.,]\d+)?)\s*\)", resto):  # "Total 1 (110.5) Over": a linha é a do parêntese
+                    tip["linha"] = _num(p.group(1))
+                return tip
+        elif m := re.search(r"(?<![\w-])[WP]([12])(?![\w.,])", t):
+            tip["tipo"], tip["time"] = "vencedor", tip["times"][int(m.group(1)) - 1]
+            return tip
+    if tip.get("esporte") in ("tennis", "volleyball") and (m := re.search(r"haver[aá] (?:um )?(\d)\s*[ºo°]? set", t, re.I)):
+        # "Haverá um 4º set: não" = o jogo acaba antes do 4º set (Under 3.5); "sim" = Over 3.5
+        nao = re.search(r"\bn[aã]o\b", t, re.I)
+        tip["tipo"], tip["lado"], tip["linha"] = "total_sets", "under" if nao else "over", int(m.group(1)) - 0.5
+        return tip
+    if tip.get("esporte") in ("tennis", "volleyball") and re.search(r"sets? exatos?|n[uú]mero exato de sets|exact sets", n + " " + _norm(t)):
+        # Stake: "3 1,89 | Sets exatos" = o jogo termina com exatamente 3 sets
+        m = re.search(r"(?:^|\|)\s*(\d)\s+\d+[.,]\d{2}\s*\|\s*sets? exatos?", t, re.I) or re.search(r"sets? exatos?\D{0,6}(\d)\b", t, re.I)
+        tip["tipo"], tip["lado"], tip["linha"] = "total_sets", "exato", int(m.group(1)) if m else None
+        return tip
+    if tip.get("esporte") in ("tennis", "volleyball") and re.search(r"total (de )?sets|sets", n):
+        tip["tipo"], tip["lado"], tip["linha"] = "total_sets", *_linha_lado(t)
+        return tip
+    if tip.get("esporte") == "tennis" and re.search(r"handicap de (jogos|games)|games handicap", n):
+        if m := re.search(r"\(\s*([+-]?\d+(?:[.,]\d+)?)\s*\)", t):
+            tip["tipo"], tip["handicap"] = "handicap_games", _num(m.group(1))
+            # o jogador escrito logo antes do "(": "Krueger, Mitchell - Darwin Blanch | x | Krueger, Mitchell (4.5)"
+            colado = _limpa_time(re.split(r"\||\s[x×]\s|\s-\s", t[:m.start()])[-1].strip())
+            tip["time"] = (_time_citado(colado, tip.get("times")) if tip.get("times") and colado else None) \
+                or _time_citado(t[:m.start()], tip.get("times")) or _time_citado(t, tip.get("times"))
+        return tip
+    if tip.get("esporte") == "tennis" and re.search(r"total (de )?(jogos|games)", n):
+        tip["tipo"], tip["lado"], tip["linha"] = "total_games", *_linha_lado(t)
+        return tip
+    if re.search(r"booking|pontos de cart", n) and tip.get("times"):
+        # Cloudbet "10-25 Booking Match odds": qual time leva mais PONTOS DE CARTÃO (amarelo 10, vermelho 25); empate perde
+        if re.search(r"match odds|1x2|vencedor|resultado|winner", n):
+            sigla = re.search(r"(?:^|\|)\s*([A-Z]{2,4}|Draw|Empate)\s*(?:\||\d)", leitura or t)
+            alvo = None
+            if sigla and sigla.group(1).lower() in ("draw", "empate"):
+                alvo = "empate"
+            elif sigla:  # "NFO" = Nottingham Forest: as letras da sigla aparecem em ordem no nome, começando pela 1ª
+                s = sigla.group(1).lower()
+                cabem = [x for x in tip["times"] if _norm(x).startswith(s[0]) and re.search(".*".join(s), _norm(x).replace(" ", ""))]
+                alvo = cabem[0] if len(cabem) == 1 else None
+            if alvo:
+                tip["tipo"], tip["time"] = "booking_vencedor", alvo
+        else:
+            tip["tipo"], (tip["lado"], tip["linha"]) = "booking_total", _linha_lado(t)
+        return tip
+    if re.search(r"escanteio|cantos?\b|corners?", n) or re.search(r"cart(oes|ao)|cards?\b", n):
+        tip["tipo"] = "escanteios" if re.search(r"escanteio|cantos?\b|corners?", n) else "cartoes"
+        if re.search(r"handicap|\bhcap\b|\bah\b", n) and tip.get("times") and \
+                (m := re.search(r"(?<![\w.])([+-]\s*\d+(?:[.,]\d+)?)", t)):
+            # HANDICAP de escanteios/cartões: (do time) − (do adversário) + handicap. Não é total!
+            tip["tipo"] = "handicap_" + tip["tipo"]
+            tip["handicap"] = _num(m.group(1).replace(" ", ""))
+            antes = re.split(r"\||\n|\s[x×]\s|\s-\s|[^\w\s().'-]", t[:m.start()])[-1]
+            tip["time"] = (_time_citado(antes, tip["times"]) if antes.strip(" (") else None) or _time_citado(t, tip["times"])
+            return tip
+        tip["lado"], tip["linha"] = _linha_lado(t)
+        if tip["tipo"] == "cartoes" and re.search(r"amarel|yellow", n):
+            tip["amarelos"] = True  # "Cartões amarelos": o vermelho não conta
+        # do TIME, não do jogo: "Escanteios. Al-Shamal SC total, Abaixo De 3.5" (1win) / "Escanteios do Flamengo"
+        if tip.get("times") and (m := re.search(r"(?:escanteios?|cantos?|corners?|cart[õo]es|cards?)\.?\s*(?:d[oa]\s+)?"
+                                                r"([A-Za-zÀ-ú0-9.' -]{3,40}?)\s*(?:total|,|\||over|under|mais|menos|acima|abaixo)",
+                                                t, re.I)):
+            alvo = max(tip["times"], key=lambda x: _parecido(x, m.group(1)))
+            if _parecido(alvo, m.group(1)) >= 0.85 or _parecido(m.group(1), alvo) >= 0.85:
+                tip["time"] = alvo
+        # "Manchester City total, Acima De 1.5" (o OCR quebrou "Cartões amarelos. Manchester | City total" em duas linhas)
+        if tip.get("times") and not tip.get("time"):
+            citados = [x for x in tip["times"] if re.search(re.escape(x) + r"\s+total\b(?!\.)", t, re.I)]
+            if len(citados) == 1:
+                tip["time"] = citados[0]
+    elif re.search(r"ambas", n):
+        tip["tipo"], tip["sim"] = "ambas", not re.search(r"\bnao\b|\bno\b", n)
+    elif re.search(r"handicap|\(\s*[+-]\d", n + t):
+        sem_link = re.sub(r"https?://\S+", " ", t)  # "ligue-1" do link não é handicap -1
+        # Stake: "Le Havre AC (2)" = Le Havre +2 (sem sinal é positivo); "(-1.5)" / "(+0.5)"
+        def perto(trecho):  # o nome colado no "(" ("Krueger, Mitchell (4.5)" -> Mitchell Krueger)
+            trecho = _limpa_time(re.split(r"\||\s[x×]\s|\s-\s", trecho)[-1])
+            notas = {x: max(_parecido(x, trecho), _parecido(trecho, x)) for x in tip["times"]}
+            melhor = max(notas, key=notas.get)
+            return melhor if notas[melhor] >= 0.6 and list(notas.values()).count(notas[melhor]) == 1 else None
+        # 1win: "Handicap, FC Zhenys 0" (o OCR lê o zero como "O"); handicap 0 = empate devolve
+        if tip.get("times") and (m := re.search(r"handicap,\s*([^|]{2,40}?)\s+([+-]?\d+(?:[.,]\d+)?|O)\s*(?:\||$)", sem_link, re.I)) \
+                and (alvo := perto(m.group(1))):
+            tip["tipo"], tip["handicap"], tip["time"] = "handicap", 0.0 if m.group(2) == "O" else _num(m.group(2)), alvo
+        elif tip.get("times") and (m := re.search(r"([A-Za-zÀ-ú][\w .,'-]{2,40}?)\s*\(\s*([+-]?\d+(?:[.,]\d+)?)\s*\)", sem_link)) \
+                and (alvo := perto(m.group(1))):
+            tip["tipo"], tip["handicap"], tip["time"] = "handicap", _num(m.group(2)), alvo
+        elif m := re.search(r"(?<![\w.])([+-]\s*\d+(?:[.,]\d+)?)", sem_link):
+            t = sem_link
+            tip["tipo"], tip["handicap"] = "handicap", _num(m.group(1).replace(" ", ""))
+            # o time é o escrito logo antes da linha ("Goyang x Samsung Thunders Samsung (+2.5)" -> Samsung),
+            # não o primeiro do jogo
+            antes = re.split(r"\||\n|\s[x×]\s|\s-\s|🇰🇷|[^\w\s().'-]", t[:m.start()])[-1]
+            tip["time"] = _time_citado(antes, tip.get("times")) if antes.strip(" (") else None
+            tip["time"] = tip["time"] or _time_citado(t, tip.get("times"))
+    elif re.search(r"nao marc", n):
+        tip["tipo"], tip["lado"], tip["linha"], tip["time"] = "time_total", "under", 0.5, _time_citado(t, tip.get("times"))
+    elif re.search(r"\btotal\b|gols?\b|pontos\b|over|under|mais de|menos de|acima|abaixo", n):
+        lado, linha = _linha_lado(t)
+        tip["tipo"], tip["lado"], tip["linha"] = "total", lado, linha
+        # total de UM time só quando o nome vem colado no "total" ("Atlético Calatayud total, Abaixo de 0.5");
+        # "Auriense x La Coruña | -5.75 Gols" é o total do JOGO
+        # (com a vírgula da 1win: "Palmeiras\nTotal de gols" é o 2º time do jogo seguido do mercado do JOGO)
+        antes = re.search(r"([A-Za-zÀ-ú.' -]{3,40}?)\s+total\s*,", t, re.I)
+        alvo = None
+        if antes and tip.get("times"):
+            cand = max(tip["times"], key=lambda x: _parecido(x, antes.group(1)))
+            alvo = cand if _parecido(cand, antes.group(1)) >= 0.85 else None
+        if alvo:
+            tip["tipo"], tip["time"] = "time_total", alvo
+    elif re.search(r"chance dupla|dupla chance|double chance", n) and tip.get("times"):
+        sel = re.search(r"(empate|[A-ZÀ-Ú][\wÀ-ú.' -]{2,40}?)\s+ou\s+(empate|[A-ZÀ-Ú][\wÀ-ú.' -]{2,40}?)\s*(?:\||\d|$)", t, re.I)
+        if sel:
+            lados = [x.strip() for x in sel.groups()]
+            com_empate = any(x.lower() == "empate" for x in lados)
+            time_sel = next((x for x in lados if x.lower() != "empate"), None)
+            tip["tipo"], tip["com_empate"] = "chance_dupla", com_empate
+            tip["time"] = _time_citado(time_sel, tip["times"]) if com_empate else None  # sem empate: os dois times
+    elif re.search(r"\bempate\b|\bdraw\b", n):
+        tip["tipo"] = "empate"
+    elif re.search(r"venc|resultado final|resultado do tempo regulamentar|resultado da partida|moneyline|\bml\b|winner|"
+                   r"vencedor|match odds|\b1x2\b", n):  # (1win: "Resultado do tempo regulamentar, União Omaha")
+        antes = re.search(r"([A-Za-zÀ-ú.' -]{3,40}?)\s+vence\b", t, re.I)  # "Sacramento Kings vence"
+        trecho = antes.group(1) if antes else re.split(r"venc\w*|resultado final|resultado do tempo regulamentar", t, flags=re.I)[-1]  # "Vencerá a partida, X"
+        tip["tipo"], tip["time"] = "vencedor", _time_citado(trecho, tip.get("times"))
+        if not tip["time"] and tip.get("times") and "|" in t:
+            # print: "Hamilton Hammers 1,97 | Vencedor (incluindo..." / "Resultado do tempo regulamentar, | FC Brest"
+            partes = [x.strip() for x in t.split("|")]
+            for i, x in enumerate(partes):
+                if re.search(r"venc|resultado|moneyline|winner", _norm(x)):
+                    for viz in partes[i + 1:i + 2] + partes[max(i - 1, 0):i]:
+                        tip["time"] = _time_citado(re.sub(r"\d+[.,:]\d+", "", viz), tip["times"])
+                        if tip["time"]:
+                            break
+                    break
+    return tip
+
+
+NAO_NOME = {"total", "mais", "menos", "over", "under", "acima", "abaixo", "pontos", "rebotes", "assistencias", "simples",
+            "primeiro", "segundo", "terceiro", "quarto", "tempo", "periodo",
+            "aberto", "futebol", "basquete", "hoquei", "nba", "nhl", "nfl", "jogadores", "jogador", "resumo", "apostas",
+            "aposta", "maxima", "para", "ganhar", "retornar", "selecoes", "pendente", "cotacoes", "valor", "ganho",
+            "possivel", "stake", "cloudbet", "play", "rebounds", "points", "assists", "made", "pointers", "concluido",
+            "incluindo", "prorrogacao", "qui", "qua", "out", "de", "do", "da", "entrada", "fair", "jogo", "brt",
+            "tres", "convertidos", "convertidas",  # Stake: "Abaixo 2.5 Três Convertidos" (cestas de 3)
+            "chutes", "chute", "gol"}  # CopaWin: "O CHUTES NO GOL DO JOGADOR — 4.50 | Agustin Giay 1+"
+
+
+def _nomes(texto, times=None):
+    """Possíveis nomes de jogador no texto/print (conferidos depois no box score). "Sobrenome, Nome" vira "Nome Sobrenome"."""
+    achados = []
+    for m in re.finditer(r"\b([A-ZÀ-Ú][\w'.-]+),\s*([A-ZÀ-Ú][\w'.-]+)\b(?=\s*(?:-|\d|\||$))", texto):
+        achados.append(f"{m.group(2)} {m.group(1)}")
+    for m in re.finditer(r"\b([A-ZÀ-Ú][a-zà-ú'.]*(?:[A-Z][a-zà-ú'.]+)?(?:[- ][A-ZÀ-Ú][\w'.]+){1,2})", texto):  # DeAndre, De'Andre
+        nome = m.group(1).strip()
+        partes = re.split(r"(?<=\S)[ ](?=\S)", nome)
+        # "Karlo Matkovic Total Rebounds": o nome vai até a 1ª palavra que não é de nome ("Total")
+        corte = next((i for i, p in enumerate(partes) if _norm(p) in NAO_NOME), len(partes))
+        if corte < len(partes):
+            if corte < 2:
+                continue
+            nome = " ".join(partes[:corte])
+        palavras = [_norm(p) for p in re.split(r"[ -]", nome)]
+        if any(p in NAO_NOME for p in palavras):
+            continue
+        if times and any(_parecido(nome, x) >= 0.8 or _parecido(_ultimo(x), nome) >= 0.9 for x in times):
+            continue  # é nome de time
+        achados.append(nome)
+    vistos, saida = set(), []
+    for n in achados:
+        if _norm(n) not in vistos:
+            vistos.add(_norm(n))
+            saida.append(n)
+    return saida[:6]
+
+
+def _time_citado(trecho, times):
+    """Qual dos dois times aparece no trecho (aproximado)."""
+    if not times:
+        return _norm(trecho).strip()[:40] or None
+    melhor = max(times, key=lambda x: _parecido(x, trecho))
+    return melhor if _parecido(melhor, trecho) >= 0.6 else None
+
+
+def _parecido(nome, texto):
+    a, t = _norm(nome).replace(" ", ""), _norm(texto).replace(" ", "")
+    if not a or not t:
+        return 0
+    # "America MG" = "América Mineiro" / "Atletico GO" = "Atlético Goianiense" (o estado fica no nome ambíguo)
+    if m := re.match(r"(.+\s)(mg|go|pr)$", _norm(nome)):
+        extenso = (m.group(1) + {"mg": "mineiro", "go": "goianiense", "pr": "paranaense"}[m.group(2)]).replace(" ", "")
+        if extenso in t:
+            return 1.0
+    if a in t:
+        return 1.0
+    if len(t) >= 6 and a.startswith(t):
+        return 0.95  # 'Grêmio FBPA' na tip, 'Grêmio' na fonte (o nome da fonte é o começo do da tip)
+    n = len(a)
+    return max((difflib.SequenceMatcher(None, a, t[i:i + n]).ratio() for i in range(0, max(1, len(t) - n + 1))), default=0)
+
+
+def _registrar_combo(tipster, chave_msg, pernas, unidades, odd, texto, recebida):
+    """Grava a múltipla de várias simples (de jogos diferentes) como uma tip combo."""
+    with cupula._trava:
+        d = _ler()
+        chave = f"{tipster}:{chave_msg}"
+        if chave in d["tips"]:
+            return
+        d["tips"][chave] = {"tipo": "combo", "pernas": pernas, "times": pernas[0].get("times"),
+                            "esporte": pernas[0].get("esporte"), "unidades": unidades, "odd": odd, "periodo": "ft",
+                            "casa": _casa_da_tip(texto or ""), "texto": " ".join((texto or "").split())[:600],
+                            "alternativas": [], "tipster": tipster, "msg_id": chave_msg, "status": "aberta",
+                            "recebida": recebida or datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        _gravar(d)
+    log.info(f"Resultados: múltipla registrada {chave} -> {len(pernas)} seleções @{odd}")
+    _marcar_registrada(tipster, chave_msg)
+    if recebida is None and any(p.get("tipo") == "jogador" for p in pernas):
+        import threading
+        threading.Thread(target=avisar_lesao, args=(chave,), daemon=True).start()
+
+
+def _multipla_1win(ocr):
+    """Bilhete de múltipla da 1win (jogos diferentes no mesmo print):
+    "Manchester City - Brighton e Hove Albion x | Cartões amarelos. Manchester City total, Acima De 1.5 | ODD_BOTAO 2.47 |
+    AFC Bournemouth - Leeds United x | ... | ODD_BOTAO 6.93" (ou a aba Eventos: "Futebol • ... | Hull City | Cidade de
+    Ipswich | 31 de outubro, 12:00 | ..."). -> (pernas, odd final, nº de jogos). Só vale se o produto das odds das seleções
+    bater com a odd final; senão pernas = None (é múltipla, mas sem certeza)."""
+    o = ocr or ""
+    nome = r"([A-ZÀ-Ú][\wÀ-ú .'&-]{2,45}?)"
+    cabecas = sorted([(m.start(), m.end(), m.group(1), m.group(2)) for m in re.finditer(
+        r"(?:^|\|)\s*" + nome + r"\s+-\s+" + nome + r"\s*(?:\.{2,}|…)?\s*[xX]{1,2}\s*(?=\||$)", o)] +
+        [(m.start(), m.end(), m.group(1), m.group(2)) for m in re.finditer(
+            r"(?:futebol|basquete|t[eê]nis|h[oó]quei)[^|]{0,60}\|\s*" + nome + r"\s*\|\s*" + nome +
+            r"\s*\|\s*\d{1,2} de \w+,\s*\d{1,2}:\d{2}", o, re.I)])
+    # ("Cidade de Ipswich" = Ipswich Town traduzido pela 1win; "lpswich" = I lido como l)
+    limpa = lambda x: re.sub(r"^Cidade de\s+", "", re.sub(r"\bl(?=[bcdfghjkmnpqrstvwxz])", "I",
+                                                         _limpa_time(re.sub(r"\s+[xX]{1,2}$", "", x.strip()))))
+    jogos = {}
+    for i, (ini, fim, a, b) in enumerate(cabecas):
+        a, b = limpa(a), limpa(b)
+        if not (_parece_time(a) and _parece_time(b)):
+            continue
+        seg = o[fim:cabecas[i + 1][0] if i + 1 < len(cabecas) else len(o)]
+        seg = re.split(r"cota[cç][oõ]es finais|adicione \d|poss[ií]vel vit|quantia|b[oô]nus|valor da aposta", seg, flags=re.I)[0]
+        chave = tuple(sorted((_norm(a), _norm(b))))
+        botao = re.search(r"ODD_BOTAO (\d+\.\d+)", seg)
+        mercado = re.sub(r"ODD_BOTAO \d+\.\d+|\b(?:aberto|ganhou|perdeu|devolvid\w*|evento \d*)\b", " ", seg, flags=re.I)
+        if botao:
+            mercado = mercado.replace(botao.group(1), " ")
+        mercado = " ".join(mercado.replace("|", " ").split())
+        if chave not in jogos or (not jogos[chave][3] and botao):
+            jogos[chave] = ([a, b], mercado, ini, _num(botao.group(1)) if botao else None)
+    if len(jogos) < 2:
+        return None, None, len(jogos)
+    botoes = [_num(x) for x in re.findall(r"ODD_BOTAO (\d+\.\d+)", o)]
+    final = (_num(m.group(1)) if (m := re.search(r"(\d+[.,]\d{2})\s*\|?\s*cota[cç][oõ]es finais", o, re.I)) else
+             max(botoes) if botoes else None)
+    pernas, produto = [], 1.0
+    for times, mercado, _, odd in sorted(jogos.values(), key=lambda j: j[2]):
+        p = entender(f"{mercado} · {times[0]} x {times[1]}", "")
+        if not p.get("tipo") or p["tipo"] in ("combo", "jogador") or not odd or \
+                (p["tipo"] in ("total", "time_total", "escanteios", "cartoes", "estat_time")
+                 and (p.get("lado") is None or p.get("linha") is None)):
+            return None, final, len(jogos)
+        produto *= odd
+        pernas.append(dict({k: v for k, v in p.items() if k in (
+            "tipo", "time", "lado", "linha", "handicap", "periodo", "sim", "amarelos", "estat", "empate",
+            "com_empate", "europeu")}, times=times, esporte=p.get("esporte") or "soccer"))
+    if not final or abs(produto - final) / final > 0.02:
+        return None, final, len(jogos)
+    return pernas, final, len(jogos)
+
+
+def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
+    """Guarda a tip (só mensagens que parecem tip: têm unidades/% ou odd + mercado).
+    tip_pronta: a tip já montada (leitura do print com visão, leitor_visao.py) — pula a leitura do texto/OCR."""
+    if not texto and not ocr:
+        return
+    # "🔁 Alternativa adicionada à entrada acima: Stake @2,17" (Lucxs) começa com 🔁 como o aviso do bot: vem ANTES do filtro
+    # (02/11: a alternativa do Kuminga foi descartada e não apareceu como a mesma aposta)
+    if re.search(r"alternativa adicionada", texto or "", re.I):
+        return _registrar_alternativa(tipster, msg_id, texto, recebida)
+    # mensagens do PRÓPRIO bot/da conta no tópico (📈 odd maior, 🔁 aposta repetida) não são tip
+    if re.search(r"essa bet voltou|aposta repetida", texto or "", re.I) or (texto or "").lstrip().startswith(("📈", "🔁")) \
+            or re.match(r"\s*(✅|❌|↩️)\s*(MEIO )?(GREEN|RED|DEVOLVIDA)\b", texto or ""):  # o resultado postado pelo bot/conta
+        return
+    # print da confirmação do bot de apostas ("✅ PEGOU: Fulano — Rebotes Over 6.5 | Casa: Fairpari | ... | Bilhete: 9000...")
+    # com comentário em cima é aviso, não tip (02/11: Lucxs "a bet ta on po..." virou tip do jogador "V PEGOU")
+    if re.search(r"\bPEGOU:.{0,300}?\bBilhete:", f"{texto or ''} {ocr or ''}", re.S):
+        return
+    # resumo do dia ("Lista de entradas — ... Total de entradas 65.15u / 36 entradas no total"): aviso, não tip
+    # (02/11: Lemos 5913 virou tip do "Davis O2.5")
+    if re.search(r"lista de entradas|total de entradas|entradas no total", texto or "", re.I):
+        return
+    partes = re.split(r"\s*([1-9])️?⃣\s*", texto or "")
+    if len(partes) >= 5 and "#" not in str(msg_id) and tip_pronta is None:
+        # "3 INDIVIDUAIS + MÚLTIPLA": 1️⃣ ... 2️⃣ ... 3️⃣ ... -> uma tip para cada aposta simples (a múltipla não entra)
+        cabeca = partes[0]
+        if re.search(r"m[uú]ltipla de \d+ jogos", cabeca, re.I) and not re.search(r"individua", cabeca, re.I):
+            # "MÚLTIPLA de 2 jogos: 1️⃣ A x B • Fulano mais 4,5 pontos + Fulano mais 4,5 rebotes 2️⃣ C x D • ... 💰 0,25u @ 26,10"
+            # -> UMA aposta (todas as seleções de todos os jogos); as partes NÃO são simples
+            pernas = []
+            for i in range(1, len(partes) - 1, 2):
+                seg = re.split(r"💰|🔗|🔒", partes[i + 1])[0]
+                # "Paris x Mónaco" / "Paris vs Mónaco" / "Paris - Mónaco" (1win, 01/11)
+                jogo = re.match(r"\s*([^\n•]+?)\s+(?:x|vs\.?|-)\s+([^\n•]+?)\s*(?:\n|•)", seg)
+                selecoes = " ".join(seg.split("•", 1)[-1].split()) if "•" in seg else ""
+                for sel in [s for s in re.split(r"\s\+\s?", selecoes) if s.strip()]:
+                    if not jogo:
+                        pernas = []
+                        break
+                    times = [jogo.group(1).strip(), jogo.group(2).strip()]
+                    p = entender(sel.strip(), "")
+                    if p.get("tipo") != "jogador":
+                        if not any(_norm(x) in _norm(sel) for x in times) and not re.match(r"\s*total\b", sel, re.I):
+                            pernas = []  # nem jogador nem cita o jogo: não sei o que é -> não registra
+                            break
+                        # mercado de jogo/time ("Southampton - QPR Total. Cartões amarelos, Acima De 3.5"): lê com o jogo junto
+                        p = entender(f"{sel.strip()} · {times[0]} x {times[1]}", "")
+                        if not p.get("tipo") or p["tipo"] in ("combo", "jogador") or \
+                                (p["tipo"] in ("total", "time_total", "escanteios", "cartoes", "estat_time")
+                                 and (p.get("lado") is None or p.get("linha") is None)):
+                            pernas = []  # alguma seleção não entendida: não registra a múltipla pela metade
+                            break
+                        pernas.append(dict({k: v for k, v in p.items() if k in (
+                            "tipo", "time", "lado", "linha", "handicap", "periodo", "sim", "amarelos", "estat", "empate",
+                            "com_empate", "europeu")}, times=times, esporte=p.get("esporte") or _esporte(texto) or "soccer"))
+                        continue
+                    pernas.append(dict({k: p[k] for k in ("tipo", "jogador", "candidatos", "stat", "lado", "linha") if k in p},
+                                       times=times, esporte=_esporte(texto) or "basketball"))
+                if not pernas:
+                    break
+            m = re.search(r"💰\s*(\d+(?:[.,]\d+)?)\s*u\s*@\s*(\d+(?:[.,]\d+)?)", texto or "")
+            if pernas and m:
+                _registrar_combo(tipster, f"{msg_id}#M", pernas, _num(m.group(1)), _num(m.group(2)), texto, recebida)
+            return
+        pernas = []
+        casa = (re.search(r"🔗[^🔒\n]*", texto or "") or [""])[0]  # "🔗 99play": a casa vale para cada simples
+        for i in range(1, len(partes) - 1, 2):
+            pedaco = re.split(r"🎯\s*m[uú]ltipla|🔗|🔒", partes[i + 1], flags=re.I)[0] + "\n" + casa
+            registrar(tipster, f"{msg_id}#{partes[i]}", f"{cabeca}\n{pedaco}", "", recebida)
+            p = entender(f"{cabeca}\n{pedaco}", "")
+            if p.get("tipo"):
+                pernas.append({k: v for k, v in p.items() if k in ("tipo", "esporte", "times", "time", "lado", "linha", "handicap",
+                                                                  "periodo", "jogador", "candidatos", "stat", "sim", "quarto",
+                                                                  "estat", "empate")})
+        # "🎯 Múltipla de 3 💰 0,5u @ 5,26": a múltipla das simples acima também é uma tip (green só se todas baterem)
+        if (m := re.search(r"m[uú]ltipla de \d+\s*💰?\s*(\d+(?:[.,]\d+)?)\s*u\s*@\s*(\d+(?:[.,]\d+)?)", partes[-1], re.I)) \
+                and len(pernas) >= 2 and len(pernas) == (len(partes) - 1) // 2:
+            _registrar_combo(tipster, f"{msg_id}#M", pernas, _num(m.group(1)), _num(m.group(2)), texto, recebida)
+        return
+    if ocr and re.search(r"ODD_BOTAO", ocr) and tip_pronta is None:
+        pernas, final, n_jogos = _multipla_1win(ocr)
+        if n_jogos >= 2:  # múltipla da 1win: UMA aposta; nunca a 1ª seleção como simples
+            m = re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", re.sub(r"https?://\S+", " ", texto or ""))
+            if pernas and m:
+                _registrar_combo(tipster, msg_id, pernas, _num(m.group(1)), final, f"{texto}\n{ocr}", recebida)
+            else:
+                log.info(f"Resultados: múltipla 1win {tipster}:{msg_id} sem certeza de todas as seleções: não registro")
+            return
+    if "#" not in str(msg_id) and ocr and tip_pronta is None and (sels := _varias_cloudbet(texto, ocr)) is not None:
+        if not sels:
+            log.info(f"Resultados: {tipster}:{msg_id} tem várias apostas no print e não consegui casar todas: não registro")
+            return
+        mult = sels.pop() if sels[-1][0] == "multipla" else None
+        pernas = []
+        for i, (txt_sel, u, odd) in enumerate(sels, 1):  # cada seleção do print vira uma tip (msg#1, #2...)
+            # (o print é da Cloudbet: se a legenda não tem o link — 02/11 2%:5708 ficou "sem casa" — a casa é ela)
+            casa_txt = "" if _casa_da_tip(texto) else "\n🔗 Cloudbet"
+            registrar(tipster, f"{msg_id}#{i}", f"{txt_sel}\n{u:g}u @{odd:g}\n{re.sub(r'(?s)ou stake.*', '', texto or '')}{casa_txt}",
+                      "", recebida)
+            p = entender(txt_sel, "")
+            if p.get("tipo") == "jogador":
+                pernas.append({k: p[k] for k in ("tipo", "esporte", "times", "jogador", "candidatos", "stat", "lado", "linha") if k in p})
+        if mult and len(pernas) == len(sels) >= 2:  # a múltipla das simples acima (green só se todas baterem)
+            _registrar_combo(tipster, f"{msg_id}#M", pernas, mult[1], mult[2], texto + ("" if _casa_da_tip(texto) else "\n🔗 Cloudbet"),
+                             recebida)
+        elif mult:
+            log.info(f"Resultados: múltipla {tipster}:{msg_id} sem certeza de todas as seleções: não registro")
+        return
+    tip = dict(tip_pronta) if tip_pronta else entender(texto, ocr)
+    if tip.get("tipo") == "combo" and tip.get("casa") == "CopaWin" and not tip_pronta:
+        base = dict(tip, recebida=recebida or datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        jogos = tip.pop("jogos", None) or []
+        for perna in tip["pernas"]:
+            if not perna.get("times"):
+                perna["times"] = _jogo_do_time(perna.get("time") or "", base, ocr) if perna.get("time") else None
+            if not perna.get("times") and perna.get("time"):
+                # o 365 não decidiu (02/11: "Fortaleza" = Brasil e Colômbia): o jogo escrito no próprio cartão
+                no_cartao = [j for j in jogos if any(_norm(x) == _norm(perna["time"]) or _parecido(perna["time"], x) >= 0.85
+                                                     for x in j)]
+                if len(no_cartao) == 1:
+                    perna["times"] = no_cartao[0]
+            if not perna.get("times") and not perna.get("time") and len(jogos) == 1:
+                perna["times"] = jogos[0]  # total do jogo ("Mais de 1.5 gols") num cartão de um jogo só
+            if perna.get("times") and perna.get("time") and _norm(perna["time"]) not in [_norm(x) for x in perna["times"]]:
+                # "Al Qadsiah vence" no jogo "Al Gharafa x Al-Qadisiya": o time com o nome da fonte (acha o lado certo)
+                perna["time"] = max(perna["times"], key=lambda x: max(_parecido(perna["time"], x), _parecido(x, perna["time"])))
+        if any(not p.get("times") for p in tip["pernas"]):
+            log.info(f"Resultados: combo {tipster}:{msg_id} sem o jogo de alguma seleção: não registro")
+            return
+        tip["times"] = tip["pernas"][0]["times"]
+    if not tip.get("times") and tip.get("tipo") not in (None, "jogador"):
+        tip.setdefault("times", None)
+    # só é tip se tem MERCADO reconhecido; resumo do dia ("Lemos Tips 28/10: -1,09u"), aviso, "bom dia" e link sozinho
+    # ficam de fora (e não vão para o "conferir" no privado)
+    # fechamento do mês ("Lemos Tips - RESULTADO FINAL OUTUBRO 2026 · 417 APOSTAS · +96.06u · 14.78% ROI") também não (02/11)
+    if not tip.get("tipo") or re.search(r"tips \d{2}/\d{2}|dia finalizado|greens?\b.*reds?\b|resultado final (?:de )?[a-z]+ \d{4}|\b\d+ apostas\b.*\broi\b",
+                                        t_norm := _norm(texto or ""), re.I):
+        return
+    if tip["tipo"] != "jogador" and not (tip.get("times") or tip.get("time")):
+        return  # mercado de time/jogo sem dizer qual jogo: não tem como conferir
+    if tip["tipo"] in ("total", "time_total", "escanteios", "cartoes", "total_sets", "total_games") and             (tip.get("linha") is None or tip.get("lado") is None):
+        return  # total sem linha/lado entendidos: não registra (evita conferir errado)
+    if tip.get("unidades") is None and not tip.get("odd"):
+        return
+    # "🚧 Limite da casa: aposte até R$ 50,00": a aposta é o limite, não a unidade indicada (pedido do usuário, 02/11:
+    # Oca "2u" no Parma só passava R$ 50 = 1u)
+    if tip.get("unidades") and (m := re.search(r"limite da casa:?\s*aposte at[eé]\s*R\$\s*(\d+(?:\.\d{3})*(?:,\d+)?)", texto or "", re.I)):
+        maximo = round(_num(m.group(1).replace(".", "")) / cupula.UNIDADE_BRL, 2)
+        if 0 < maximo < tip["unidades"]:
+            tip.update(unidades_tip=tip["unidades"], unidades=maximo)
+    if tip.get("unidades") is None and not tip.get("casa") and (texto or "").strip():
+        # legenda sem unidade e sem casa = conversa sobre a aposta, não bilhete ("ML na pinna 3.16 passando 200 euro" +
+        # print da Pinnacle com a linha inteira virou "Empate"; "pesquisem o nome do jogador..."). Print sozinho continua
+        log.info(f"Resultados: {tipster}:{msg_id} sem unidade e sem casa (comentário): não registro")
+        return
+    with cupula._trava:
+        d = _ler()
+        chave = f"{tipster}:{msg_id}"
+        rec_velha = None
+        if chave in d["tips"]:
+            velha = d["tips"][chave]
+            if ocr and velha["status"] == "aberta" and velha.get("tipo") == tip.get("tipo") == "jogador" \
+                    and velha.get("linha") != tip.get("linha") and velha.get("stat") == tip.get("stat") \
+                    and velha.get("lado") == tip.get("lado"):
+                rec_velha = d["tips"].pop(chave)["recebida"]  # 2ª passada: o bilhete corrigiu a linha do texto -> registra de novo (e vê se é repetida)
+            else:
+                if ocr and velha["status"] == "aberta" and tip.get("odd") and tip.get("odd") != velha.get("odd") \
+                        and tip.get("tipo") == velha.get("tipo"):
+                    velha["odd"] = tip["odd"]  # 2ª passada com o print: odd principal do print (a do texto era alternativa)
+                    _gravar(d)
+                return
+        # (handicap e período contam: Corinthians W +0 e -0.5 no 1º tempo são apostas diferentes; e as pernas da múltipla:
+        # 02/11 "Al Nassr + Fortaleza 1º tempo" sumiu como cópia de "Al Nassr + Atalanta + Benfica", mesmo 1º jogo)
+        pernas_ass = lambda x: tuple(sorted(json.dumps({c: p.get(c) for c in ("tipo", "time", "jogador", "stat", "lado", "linha",
+                                                                              "handicap", "periodo")}, sort_keys=True)
+                                            for p in x.get("pernas") or []))
+        assinatura = (tip.get("tipo"), _norm(tip.get("jogador") or ""), tip.get("stat"), tip.get("lado"), tip.get("linha"),
+                      tuple(sorted(_norm(x) for x in tip.get("times") or [])), _norm(tip.get("time") or ""),
+                      tip.get("handicap"), tip.get("periodo") or "ft", pernas_ass(tip))
+        rec = datetime.fromisoformat(recebida) if recebida else datetime.now(timezone.utc)
+        call = _call(texto)
+        # Oca: a mesma aposta com OUTRO "CALL #n" é uma call nova (ele conta as duas): registra e avisa como repetida (02/11:
+        # Benfica -1.5 1ª parte CALL #28 @1.89 Shuffle e CALL #66 @1.85 Stake — a #66 sumia como cópia)
+        outra_call = lambda o: bool(call and _call(o.get("texto")) and _call(o.get("texto")) != call)
+        for outra in d["tips"].values():  # mesma tip mandada de novo no tópico (cópia/encaminhada): não duplica
+            if outra_call(outra):
+                continue
+            mesma = (outra.get("tipo"), _norm(outra.get("jogador") or ""), outra.get("stat"), outra.get("lado"), outra.get("linha"),
+                     tuple(sorted(_norm(x) for x in outra.get("times") or [])), _norm(outra.get("time") or ""),
+                     outra.get("handicap"), outra.get("periodo") or "ft", pernas_ass(outra)) == assinatura
+            # prop de jogador: o mesmo jogador/mercado/linha basta (o 2º print pode ter os times escritos diferente)
+            mesma = mesma or (tip.get("tipo") == "jogador" and outra.get("tipo") == "jogador" and outra.get("stat") == tip.get("stat")
+                              and outra.get("lado") == tip.get("lado") and outra.get("linha") == tip.get("linha")
+                              and _mesmo_nome(outra.get("jogador") or "", tip.get("jogador") or ""))
+            if outra["tipster"] == tipster and abs((datetime.fromisoformat(outra["recebida"]) - rec).total_seconds()) < 12 * 3600 \
+                    and mesma:
+                if re.search(r"\balt\b|alternativ", texto or "", re.I):
+                    # "CloudBet alt quem quiser @1.72": outra casa para a MESMA tip — entra como alternativa, não muda a principal
+                    alt = {"casa": tip.get("casa") or "?", "odd": tip.get("odd"),
+                           "hora": rec.astimezone(BRT).strftime("%H:%M")}
+                    if alt["odd"] and alt not in (outra.get("alternativas") or []):
+                        outra.setdefault("alternativas", []).append(alt)
+                        _gravar(d)
+                        log.info(f"Resultados: alternativa {alt['casa']} @{alt['odd']:g} anexada a {outra['tipster']}:{outra['msg_id']}")
+                    return
+                if tip.get("odd") and (outra.get("odd") or 0) < tip["odd"] and outra["status"] == "aberta":
+                    outra["odd"] = tip["odd"]  # mandou de novo com odd maior (ex.: print da Cloudbet a 1.90): fica a maior
+                    if (not outra.get("times") or not all(_parece_time(x) for x in outra["times"])) and tip.get("times"):
+                        outra["times"] = tip["times"]
+                    _gravar(d)
+                return
+        repetidas = [o for o in d["tips"].values()
+                     if (o["tipster"] != tipster or outra_call(o))
+                     and 0 <= (rec - datetime.fromisoformat(o["recebida"])).total_seconds() < 24 * 3600
+                     and _mesma_aposta(o, tip)]
+        d["tips"][chave] = dict(tip, tipster=tipster, msg_id=msg_id, status="aberta",
+                                recebida=recebida or rec_velha or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                repetida_de=[f"{o['tipster']}:{o['msg_id']}" for o in repetidas] or None)
+        _gravar(d)
+    log.info(f"Resultados: tip registrada {chave} -> {tip.get('tipo')} {tip.get('jogador') or tip.get('times')}")
+    _marcar_registrada(tipster, msg_id)
+    if repetidas and recebida is None:  # só para tip nova (não nas recuperadas)
+        _avisar_repetida(tipster, msg_id, repetidas)
+    import threading  # já deixa a partida identificada em todas as fontes (sem atrasar o aviso de repetida)
+    threading.Thread(target=vincular, args=(chave,), daemon=True).start()
+    if recebida is None and tip.get("tipo") == "jogador":  # jogador questionável/fora: avisa na hora
+        threading.Thread(target=avisar_lesao, args=(chave,), daemon=True).start()
+
+
+# apelidos de jogador que os tipsters usam (03/11: "Wemby" não achava "Victor Wembanyama" no box score)
+APELIDOS_JOGADOR = {"wemby": "Victor Wembanyama", "sga": "Shai Gilgeous-Alexander", "kat": "Karl-Anthony Towns",
+                    "ad": "Anthony Davis", "jjj": "Jaren Jackson Jr.", "giannis": "Giannis Antetokounmpo"}
+
+
+def _mesmo_nome(a, b):
+    """'Zion' = 'Zion Williamson'; 'Holiday' = 'Jrue Holiday'; nomes completos têm que bater.
+    'Larry Nance' = 'Larry Nance Jr.' (Jr./Sr./II/III/IV no fim não contam)."""
+    a, b = APELIDOS_JOGADOR.get(_norm(a), a), APELIDOS_JOGADOR.get(_norm(b), b)
+    sufixo = {"jr", "sr", "ii", "iii", "iv"}
+    pa = [x for x in _norm(a).split() if x not in sufixo] or _norm(a).split()
+    pb = [x for x in _norm(b).split() if x not in sufixo] or _norm(b).split()
+    if not pa or not pb:
+        return False
+    if len(pa) == 1 or len(pb) == 1:
+        curto, longo = (pa, pb) if len(pa) == 1 else (pb, pa)
+        return curto[0] in (longo[0], longo[-1])
+    return pa[-1] == pb[-1] and pa[0][0] == pb[0][0]
+
+
+def _sobrenome_parecido(a, b):
+    """Só um sobrenome escrito e ele começa com o sobrenome do outro (ou o contrário): 'Camarada' ~ 'Toumani Camara'.
+    Só usado junto com outra prova (mesmo jogo / único no box score)."""
+    pa, pb = _norm(a).split(), _norm(b).split()
+    if not pa or not pb or (len(pa) != 1 and len(pb) != 1):
+        return False
+    x, y = pa[-1], pb[-1]
+    curto, longo = sorted((x, y), key=len)
+    return len(curto) >= 5 and longo.startswith(curto) and len(longo) - len(curto) <= 3
+
+
+def _mesma_aposta(a, b):
+    """Mesma aposta, na mesma linha, no mesmo jogo (tipsters diferentes, casas/odds podem ser diferentes)."""
+    if a.get("tipo") != b.get("tipo") or a.get("lado") != b.get("lado") or a.get("periodo", "ft") != b.get("periodo", "ft"):
+        return False
+    if a.get("tipo") == "combo":  # combo só é o mesmo com as mesmas pernas
+        pernas = lambda x: sorted(json.dumps({k: (_norm(v) if k in ("jogador", "time") else v) for k, v in p.items()
+                                              if k != "times"}, sort_keys=True) for p in x.get("pernas") or [])
+        return pernas(a) == pernas(b)
+    if (a.get("linha") is None) != (b.get("linha") is None) or (a.get("linha") is not None and abs(a["linha"] - b["linha"]) > 0.001):
+        return False
+    if a.get("times") and b.get("times") and len(a["times"]) == 2 and len(b["times"]) == 2:
+        if _nota_times(a, b["times"][0], b["times"][1]) < 0.8:
+            return False
+    if a["tipo"] == "jogador":
+        # no MESMO jogo (times dos dois batendo), "Camarada" (apelido/erro do tipster) = "Toumani Camara"
+        mesmo_jogo = bool(a.get("times") and b.get("times") and len(a["times"]) == 2 and len(b["times"]) == 2)
+        return a.get("stat") == b.get("stat") and (_mesmo_nome(a.get("jogador") or "", b.get("jogador") or "") or
+                                                  (mesmo_jogo and _sobrenome_parecido(a.get("jogador") or "", b.get("jogador") or "")))
+    if not (a.get("times") and b.get("times")):
+        return False
+    if a["tipo"] in ("escanteios", "cartoes") and bool(a.get("time")) != bool(b.get("time")):
+        return False  # escanteios do time ≠ escanteios do jogo
+    if a["tipo"] in ("vencedor", "time_total") or a["tipo"].startswith("handicap") or a.get("time"):
+        if _parecido(a.get("time") or "", b.get("time") or "") < 0.8:
+            return False
+        if a["tipo"].startswith("handicap") and a.get("handicap") != b.get("handicap"):
+            return False
+    if a["tipo"] == "ambas" and a.get("sim", True) != b.get("sim", True):
+        return False
+    return True
+
+
+CASAS_ALT = r"(99play|99|stake|cloudbet|shuffle|fairpari|dbbet|db-bet|melbet|polymarket|poly|kalshi|1win|granawin|betano|bet365|velvetspin|copawin|gurubets)"
+NOME_CASA = {"99": "99play", "99play": "99play", "poly": "Polymarket", "polymarket": "Polymarket", "db-bet": "Dbbet",
+             "dbbet": "Dbbet", "1win": "1win", "bet365": "Bet365", "copawin": "CopaWin"}
+
+
+def _alternativas(texto):
+    """Outras casas citadas na tip: "🔁 Alt: Stake @1,98 (1,1u) | Fairpari @3,90 (2,05u)" (Lucxs) /
+    "Stake @2.06 0,67u" e "99 @2.15 1,3u" (Lemos). A casa principal (a do 1º link/nome) fica de fora."""
+    t = texto or ""
+    principal = (_casa_da_tip(t) or "").lower()
+    saida = []
+    # (2%: "ou stake 0.75% @1.71" — as unidades antes da odd)
+    for m in re.finditer(CASAS_ALT + r"\s*(?:(\d+(?:[.,]\d+)?)\s*[u%]\s*)?@\s*(\d+[.,]\d+)\s*\(?\s*(\d+(?:[.,]\d+)?)?", t, re.I):
+        chave = m.group(1).lower()
+        nome = NOME_CASA.get(chave, m.group(1).title())
+        if nome.lower() == principal and not re.search(r"\balt\b", t[:m.start()], re.I):
+            continue
+        u = m.group(2) or m.group(4)
+        if not any(a["casa"] == nome for a in saida):
+            saida.append({"casa": nome, "odd": _num(m.group(3)), "unidades": _num(u) if u else None})
+    return saida
+
+
+def _registrar_alternativa(tipster, msg_id, texto, recebida=None):
+    """'🔁 Alternativa adicionada à entrada acima: Shuffle @1,89 (0,75u)' -> anexa a casa à tip original do mesmo tipster."""
+    m = re.search(r"alternativa adicionada[^:]*:\s*([\w-]+)\s*@\s*(\d+[.,]\d+)\s*\(?\s*(\d+(?:[.,]\d+)?)?", texto or "", re.I)
+    if not m:
+        return
+    linhas = (texto or "").splitlines()
+    corpo = "\n".join(linhas[1:]) if linhas else ""
+    tip = entender(corpo)
+    if not tip.get("tipo"):
+        return
+    rec = datetime.fromisoformat(recebida) if recebida else datetime.now(timezone.utc)
+    alt = {"casa": NOME_CASA.get(m.group(1).lower(), m.group(1).title()), "odd": _num(m.group(2)),
+           "unidades": _num(m.group(3)) if m.group(3) else None, "hora": rec.astimezone(BRT).strftime("%H:%M")}
+    with cupula._trava:
+        d = _ler()
+        for o in sorted(d["tips"].values(), key=lambda o: o["recebida"], reverse=True):
+            if o["tipster"] == tipster and 0 <= (rec - datetime.fromisoformat(o["recebida"])).total_seconds() < 24 * 3600 \
+                    and _mesma_aposta(o, tip):
+                alts = o.get("alternativas") or []
+                if not any(a["casa"].lower() == alt["casa"].lower() for a in alts):
+                    alts.append(alt)
+                    o["alternativas"] = alts
+                    _gravar(d)
+                    log.info(f"Resultados: alternativa {alt['casa']} @{alt['odd']} anexada a {tipster}:{o['msg_id']}")
+                return
+
+
+def repetida_texto(tipster, msg_id):
+    """Para o aviso da Cloudbet no privado: "🔁 Aposta repetida — Lucxs às 15:55 (Stake @2.07)" ou "" se não é repetida."""
+    d = _ler()
+    t = d["tips"].get(f"{tipster}:{msg_id}")
+    if not t:
+        return ""
+    rec = datetime.fromisoformat(t["recebida"])
+    outras = [o for o in d["tips"].values() if o is not t and o["tipster"] != tipster
+              and abs((rec - datetime.fromisoformat(o["recebida"])).total_seconds()) < 24 * 3600 and _mesma_aposta(o, t)]
+    if not outras:
+        return ""
+    partes = []
+    for o in sorted(outras, key=lambda o: o["recebida"]):
+        hora = datetime.fromisoformat(o["recebida"]).astimezone(BRT).strftime("%H:%M")
+        casa = " ".join(x for x in (o.get("casa") or "", f"@{o['odd']:g}" if o.get("odd") else "") if x)
+        unid = f", aposta feita com {o['unidades']:g}u" if o.get("unidades") is not None else ""
+        partes.append(f"{o['tipster']} às {hora}" + (f" ({casa}{unid})" if casa else (f" ({unid[2:]})" if unid else "")))
+    return "🔁 <b>Aposta repetida</b> — também mandada por: " + "; ".join(partes)
+
+
+# ---------------- Lesões (ESPN): jogador da tip questionável / fora -> aviso no tópico na hora ----------------
+LIGA_LESAO = {"basketball": "basketball/nba", "hockey": "hockey/nhl", "football": "football/nfl"}
+STATUS_LESAO = {"out": "🚫 FORA DO JOGO", "injured reserve": "🚫 FORA (lista de lesionados)", "suspension": "🚫 SUSPENSO",
+                "doubtful": "⚠️ DUVIDOSO", "questionable": "⚠️ QUESTIONÁVEL", "day-to-day": "⚠️ DIA A DIA (pode não jogar)"}
+
+
+def _lesao(jogador, times, esporte):
+    """(status em português, data, comentário) se o jogador está na lista de lesões da ESPN; None se não está/sem certeza."""
+    liga = LIGA_LESAO.get(esporte or "basketball")
+    if not liga or not jogador:
+        return None
+    lista = _get(f"{ESPN}/{liga}/injuries", None, validade=600).get("injuries") or []
+    achados = []
+    for time in lista:
+        for i in time.get("injuries") or []:
+            nome = (i.get("athlete") or {}).get("displayName") or ""
+            if _mesmo_nome(jogador, nome):
+                achados.append((time.get("displayName") or "", nome, i))
+    if times and len(times) == 2:  # o jogador tem que ser de um dos times do jogo (nome igual em outro time não conta)
+        achados = [a for a in achados if any(_parecido(x, a[0]) >= 0.6 or _ultimo(x) == _ultimo(a[0]) or
+                                             _norm(x) in _norm(a[0]) for x in times)]
+    if len({a[1] for a in achados}) != 1:
+        return None
+    _, nome, i = achados[0]
+    status = STATUS_LESAO.get((i.get("status") or "").lower())
+    if not status:
+        return None
+    quando = ""
+    if i.get("date"):
+        quando = datetime.fromisoformat(i["date"].replace("Z", "+00:00")).astimezone(BRT).strftime("%d/%m %H:%M")
+    return nome, status, quando, (i.get("shortComment") or "").strip()
+
+
+def avisar_lesao(chave):
+    """Tip de jogador (ou múltipla com jogador) que acabou de chegar: se algum jogador está questionável/fora na ESPN,
+    responde a tip no tópico."""
+    import html
+    t = _ler()["tips"].get(chave)
+    if not t:
+        return
+    pernas = [t] if t.get("tipo") == "jogador" else [dict(p, times=p.get("times") or t.get("times"), esporte=p.get("esporte") or t.get("esporte"))
+                                                   for p in t.get("pernas") or [] if p.get("tipo") == "jogador"]
+    import lesoes
+    ini = (t.get("vinculo") or {}).get("inicio")  # dia do jogo nos EUA ("listed out Saturday" = jogo de sábado)
+    dia = datetime.fromisoformat(ini).astimezone(timezone(timedelta(hours=-5))).strftime("%A") if ini else None
+    antes = t.get("lesao_avisada") or ""
+    linhas, marcas, liberados = [], [], 0
+    for p in pernas:
+        try:
+            r = _lesao(p.get("jogador"), p.get("times"), p.get("esporte"))
+        except Exception as ex:
+            log.error(f"lesões ESPN: {ex}")
+            r = None
+        # canais @NBAInjuries e @nba_injurynews: só com nome completo (sobrenome sozinho pode ser outro)
+        c = lesoes.status_canal(_mesmo_nome, p["jogador"], p.get("times"), dia) \
+            if (p.get("esporte") or "basketball") == "basketball" and len((p.get("jogador") or "").split()) >= 2 else None
+        if c and c[1] in ("probable", "disponivel", "titular"):
+            # o canal é do dia e mais novo que a ESPN: liberado. Só fala se já tinha avisado esse jogador
+            nome = c[0]
+            marcas.append(f"{_norm(nome)}=ok")
+            if any(_mesmo_nome(m.split("=")[0], nome) for m in antes.split("|") if "=" in m and not m.endswith("=ok")):
+                st = {"titular": "✅ TITULAR CONFIRMADO", "probable": "✅ PROVÁVEL (deve jogar)"}.get(c[1], "✅ LIBERADO para jogar")
+                linhas.append(f"<b>{html.escape(nome)}</b>: {st} ({c[3]})")
+                liberados += 1
+            continue
+        if not r and not c:
+            continue
+        nome = (r or c)[0]
+        # curto (pedido do usuário): uma situação só (a do canal, que é a do dia; senão a da ESPN) + as fontes
+        status = STATUS_LESAO.get(c[1], c[1]) if c else r[1]
+        fontes = " e ".join(f for f, ok in ((c and c[3], c), ("ESPN", r)) if ok)
+        linhas.append(f"<b>{html.escape(nome)}</b>: {status} ({fontes})")
+        marcas.append(f"{_norm(nome)}={c[1] if c else ''}/{r[1] if r else ''}")
+    if not linhas:
+        if marcas and antes and "|".join(marcas) != antes and all(m.endswith("=ok") for m in marcas):
+            with cupula._trava:
+                d = _ler()
+                if chave in d["tips"]:
+                    d["tips"][chave]["lesao_avisada"] = "|".join(marcas)
+                    _gravar(d)
+        return
+    marca = "|".join(marcas)
+    with cupula._trava:  # já avisou com essa mesma situação: não repete (só avisa de novo se mudar)
+        d = _ler()
+        if chave not in d["tips"] or d["tips"][chave].get("lesao_avisada") == marca:
+            return
+        d["tips"][chave]["lesao_avisada"] = marca
+        _gravar(d)
+    tipster, msg_id = t["tipster"], t["msg_id"]
+    if "#" in str(msg_id):
+        msg_id = int(str(msg_id).split("#")[0])
+    cab = "✅ <b>Atualização — jogador liberado</b>" if liberados == len(linhas) else "🚑 <b>Atenção — jogador questionável/fora</b>"
+    texto = (f"{cab}: {html.escape(descricao(t))}\n" + "\n".join(linhas))
+    topico = next((tid for tid, nome in cupula.TOPICOS.items() if nome == tipster), None)
+    dados = {"chat_id": cupula.GRUPO, "parse_mode": "HTML", "disable_web_page_preview": True, "text": texto,
+             "reply_parameters": {"message_id": msg_id, "allow_sending_without_reply": True}}
+    if topico:
+        dados["message_thread_id"] = topico
+    try:
+        enviada = cupula._api("sendMessage", **dados)
+        if (enviada.get("reply_to_message") or {}).get("message_id") != msg_id:
+            # tip postada por outro bot: o bot não consegue responder -> vai pela conta, como resposta à tip
+            if pela_conta := cupula.responder_no_grupo(msg_id, texto):
+                try:
+                    cupula._api("deleteMessage", chat_id=cupula.GRUPO, message_id=enviada["message_id"])
+                except Exception:
+                    pass
+                enviada = {"message_id": pela_conta}
+        with cupula._trava:  # guarda o nº do aviso (para editar/apagar depois)
+            d = _ler()
+            if chave in d["tips"]:
+                d["tips"][chave]["msg_lesao"] = enviada.get("message_id")
+                _gravar(d)
+        log.info(f"Resultados: aviso de lesão em {chave}: {len(linhas)} jogador(es)")
+    except Exception as ex:
+        log.error(f"aviso de lesão {chave}: {ex}")
+
+
+def checar_lesoes_abertas():
+    """Notícia/relatório novo de lesão: confere as tips de jogador abertas de HOJE com jogo ainda não começado."""
+    agora = datetime.now(timezone.utc)
+    hoje = agora.astimezone(BRT).date()
+    for chave, t in list(_ler()["tips"].items()):
+        if t["status"] != "aberta" or datetime.fromisoformat(t["recebida"]).astimezone(BRT).date() != hoje:
+            continue
+        if t.get("tipo") != "jogador" and not any(p.get("tipo") == "jogador" for p in t.get("pernas") or []):
+            continue
+        ini = (t.get("vinculo") or {}).get("inicio")
+        if ini and datetime.fromisoformat(ini).astimezone(timezone.utc) <= agora:
+            continue  # jogo já começou
+        avisar_lesao(chave)
+
+
+def _call(texto):
+    """Nº da call do Oca ("CALL #66") ou None."""
+    m = re.search(r"\bCALL\s*#\s*(\d+)", texto or "", re.I)
+    return int(m.group(1)) if m else None
+
+
+def _cabecalho_repetida(tipster, msg_id):
+    """'🔁 Aposta repetida: Darius Garland – Assistências Under 7.5 (Timberwolves x Clippers)\n' — diz QUAL é a aposta."""
+    import html
+    t = _ler()["tips"].get(f"{tipster}:{msg_id}") or {}
+    aposta = descricao(t) if t.get("tipo") else ""
+    jogo = " x ".join(t.get("times") or [])
+    return ("🔁 <b>Aposta repetida</b>" + (f": <b>{html.escape(aposta)}</b>" if aposta else "")
+            + (f" ({html.escape(jogo)})" if jogo else "") + "\n")
+
+
+STATS_CLOUDBET = ["Total de pontos", "Total de rebotes", "Total de assistências", "Total de arremessos de 3 pontos convertidos",
+                  "Total de recepções", "Total de jardas de recepção", "Total de roubos de bola", "Total de tocos"]
+
+
+def _varias_cloudbet(texto, ocr):
+    """2%: legenda "1.5% 2.00% 1.25%" + print da Cloudbet com 3 apostas ("U 2.5 2.35 | Jase Richardson - Total de rebotes |
+    ... | U 1.5 1.97 | Franz Wagner - Total de arremessos de 3 pontos convertidos | ... | 03.5 2.25 | Jordan Walsh - ...").
+    None = não é esse caso (1 unidade só); [] = várias, mas sem casar uma a uma; senão [(texto da aposta, unidades, odd)]."""
+    # (sem o cabeçalho do encaminhamento "📍 2% - Alts · ver original / 👤 2%": o "2%" ali é o nome, não unidade)
+    sem_cab = "\n".join(l for l in (texto or "").splitlines() if not l.lstrip().startswith(("📍", "👤")))
+    principal = re.split(r"\bou stake\b|\balt\b|\bstake\b", re.sub(r"https?://\S+", " ", sem_cab), flags=re.I)[0]
+    # "0.25% - Tripla @10": a múltipla de todas as apostas do print, não mais uma simples (02/11: 4 unidades x 3 apostas
+    # e nada foi registrado)
+    multipla = None
+    # (sem a odd — "0.25% - Múltipla", 02/11 2%:5765 — a odd é o produto das seleções)
+    if m := re.search(r"(?<![\d.,@])(\d+(?:[.,]\d+)?)\s*%\s*[-–—]?\s*(?:dupla|tripla|qu[aá]drupla|m[uú]ltipla)(?:\s*@\s*(\d+(?:[.,]\d+)?))?",
+                      principal, re.I):
+        multipla = (_num(m.group(1)), _num(m.group(2)) if m.group(2) else None)
+        principal = principal[:m.start()] + principal[m.end():]
+    # as unidades JUNTAS, uma atrás da outra ("1.5% 2.00% 1.25%"); "Stake @1.95 / 1.25%" é alternativa, não conta
+    seq = re.search(r"(?<![\d.,@])((?:\d+(?:[.,]\d+)?\s*%\s+){1,5}\d+(?:[.,]\d+)?\s*%)", principal)
+    if not seq:
+        return None
+    unidades = [_num(x) for x in re.findall(r"(\d+(?:[.,]\d+)?)\s*%", seq.group(1))]
+    # (o OCR lê "Hornets" como "Homets": o jogo não era achado — 02/11, 2%:5633)
+    ocr = re.sub(r"\bHomets\b", "Hornets", ocr)
+    # cada aposta é do jogo escrito LOGO ACIMA dela (02/11 2%:5825: 4 apostas de 3 jogos ficaram todas em DEN x POR)
+    jogos = [(j.start(), j.group(1), j.group(2)) for j in re.finditer(
+        r"([A-Z]{2,3} ?[A-Z][\w.'-]+(?: [A-Z][\w.'-]+)?) v ([A-Z]{2,3} [A-Z][\w.'-]+(?: [A-Z][\w.'-]+)?)", ocr)]
+    vistos, sels = set(), []
+    for m in re.finditer(r"(?:^|\|)\s*([OU0])?\s*\|?\s*0?(\d+[.,]5|\d{1,2}5(?=\s))\s+(\d{1,2}[.,]\d{2})\s*\|\s*([A-Z][\w.'-]+(?:,? [A-Z][\w.'-]+){1,3})"
+                         r"\s+-\s+(Total de [^|]+?)\s*(?:\bf\w?\b|\||$)", ocr):
+        lado, linha, odd, nome, stat = m.groups()
+        if not re.search(r"[.,]", linha):  # o OCR comeu o ponto: "025 1.88" = O 2.5 (a linha da prop sempre termina em .5)
+            linha = f"{linha[:-1]}.5"
+        nome = re.sub(r"^([^,]+),\s*(.+)$", r"\2 \1", nome)  # Cloudbet: "Mitchell, Donovan" -> "Donovan Mitchell"
+        if nome in vistos:
+            continue  # o OCR repete o print
+        vistos.add(nome)
+        if not lado:
+            return []
+        # o OCR estraga o mercado ("Total de assisiindas $F", "Total de botes"): o nome da Cloudbet mais parecido
+        limpo = " ".join(re.findall(r"[A-Za-zÀ-ú]{2,}|\b3\b", stat))
+        certo = difflib.get_close_matches(_norm(limpo), [_norm(s) for s in STATS_CLOUDBET], n=1, cutoff=0.75)
+        if certo:
+            stat = next(s for s in STATS_CLOUDBET if _norm(s) == certo[0])
+        jogo = next(((a, b) for pos, a, b in reversed(jogos) if pos < m.start()), None)
+        texto_sel = f"{nome} - {stat} {'mais' if lado in 'O0' else 'menos'} de {linha}" + (f" · {jogo[0]} x {jogo[1]}" if jogo else "")
+        if entender(texto_sel, "").get("tipo") != "jogador":
+            return []  # alguma aposta não entendida como prop de jogador: não registra nenhuma (sem chute)
+        sels.append((texto_sel, _num(odd)))
+    if len(vistos) < 2:
+        return None  # o print tem UMA aposta: caminho normal
+    if len(sels) != len(unidades):
+        return []
+    if multipla and multipla[1] is None:
+        multipla = (multipla[0], round(math.prod(o for _, o in sels), 2))
+    # (+ ("multipla", unidades, odd) no fim, quando a legenda tem "0.25% - Tripla @10")
+    return [(t, u, o) for (t, o), u in zip(sels, unidades)] + ([("multipla",) + multipla] if multipla else [])
+
+
+REACAO_REGISTRO = "👾"  # pedido do usuário (31/10): marca silenciosa na tip = "o bot leu e está no painel"
+
+
+def _marcar_registrada(tipster, msg_id):
+    """Reage 👾 na mensagem da tip (sem mensagem nova no grupo: não notifica os membros). Tip de outro bot (2%): o bot
+    não enxerga a mensagem -> reage pela conta."""
+    base = str(msg_id).split("#")[0]
+    if not base.isdigit():
+        return
+    import threading
+
+    def reagir():
+        try:
+            cupula._api("setMessageReaction", chat_id=cupula.GRUPO, message_id=int(base),
+                        reaction=[{"type": "emoji", "emoji": REACAO_REGISTRO}])
+        except Exception:
+            topico = next((tid for tid, nome in cupula.TOPICOS.items() if nome == tipster), None)
+            cupula.reagir_no_grupo(int(base), REACAO_REGISTRO, topico)  # só depois que o usuário ler
+    threading.Thread(target=reagir, daemon=True).start()
+
+
+def _avisar_repetida(tipster, msg_id, repetidas):
+    """O @CupulaTips_Bot responde a tip no tópico: já foi enviada por outro tipster (com as casas alternativas)."""
+    linhas = []
+    for o in sorted(repetidas, key=lambda o: o["recebida"]):
+        hora = datetime.fromisoformat(o["recebida"]).astimezone(BRT).strftime("%H:%M")
+        principal = " ".join(x for x in (o.get("casa") or "", (f"@{o['odd']:g}" if o.get("odd") else "")) if x)
+        alts = [f"{a['casa']} @{a['odd']:g}" + (f" ({a['hora']})" if a.get("hora") else "") for a in (o.get("alternativas") or [])]
+        # a unidade que o outro tipster mandou: dá para ver se ainda "sobra" para completar a aposta
+        unid = f" · aposta feita com <b>{o['unidades']:g}u</b>" if o.get("unidades") is not None else ""
+        linhas.append(f"• <b>{o['tipster']}</b> às {hora}" + (f" — {principal}" if principal else "") + unid
+                      + (f" · <b>alternativa:</b> {', '.join(alts)}" if alts else ""))
+    topico = next((tid for tid, nome in cupula.TOPICOS.items() if nome == tipster), None)
+    resp = int(str(msg_id).split("#")[0])  # bilhete com várias apostas ("5722#1"): responde a mensagem 5722 (02/11: dava 400)
+    dados = {"chat_id": cupula.GRUPO, "parse_mode": "HTML", "disable_web_page_preview": True,
+             "text": _cabecalho_repetida(tipster, msg_id) + "já enviada por:\n" + "\n".join(linhas),
+             "reply_parameters": {"message_id": resp, "allow_sending_without_reply": True}}
+    if topico:
+        dados["message_thread_id"] = topico
+    try:
+        enviada = cupula._api("sendMessage", **dados)
+        if (enviada.get("reply_to_message") or {}).get("message_id") != resp:
+            # a tip foi postada por OUTRO BOT (o "📍 2% - Alts"): o Telegram não deixa um bot responder mensagem de bot,
+            # e o aviso ficou solto no tópico. Manda de novo pela conta do usuário, como RESPOSTA à tip (mesmo padrão)
+            pela_conta = cupula.responder_no_grupo(resp, dados["text"])
+            if pela_conta:
+                try:
+                    cupula._api("deleteMessage", chat_id=cupula.GRUPO, message_id=enviada["message_id"])
+                except Exception:
+                    pass
+                enviada = {"message_id": pela_conta}
+        with cupula._trava:  # guarda o nº da mensagem: dá para editar/apagar o aviso se a tip for corrigida depois
+            d = _ler()
+            if f"{tipster}:{msg_id}" in d["tips"]:
+                d["tips"][f"{tipster}:{msg_id}"]["msg_repetida"] = enviada.get("message_id")
+                _gravar(d)
+        log.info(f"Resultados: {tipster}:{msg_id} é repetida de {[o['tipster'] for o in repetidas]}")
+    except Exception as ex:
+        log.error(f"Resultados: aviso de repetida falhou -> {ex}")
+
+
+# ---------------- ESPN ----------------
+
+_cache = {}
+
+
+def _get(url, params=None, validade=120):
+    chave = (url, json.dumps(params, sort_keys=True))
+    agora = datetime.now().timestamp()
+    if chave in _cache and agora - _cache[chave][0] < validade:
+        return _cache[chave][1]
+    r = requests.get(url, params=params, timeout=25)
+    r.raise_for_status()
+    _cache[chave] = (agora, r.json())
+    return _cache[chave][1]
+
+
+def _jogos(esporte, dia):
+    saida = []
+    for caminho in ESPORTES.get(esporte, []):
+        try:
+            params = {"dates": dia.strftime("%Y%m%d"), "limit": 400}
+            for e in _get(f"{ESPN}/{caminho}/scoreboard", params).get("events", []):
+                saida.append((caminho, e))
+        except Exception:
+            continue
+    return saida
+
+
+def _dias(tip):
+    base = datetime.fromisoformat(tip["inicio"]) if tip.get("inicio") else \
+        datetime.fromisoformat(tip["recebida"]).astimezone(timezone(timedelta(hours=-3))).replace(tzinfo=None)
+    if tip.get("esporte") == "football" and not tip.get("inicio"):
+        # NFL: tip de sexta para o jogo de domingo/segunda (o time só joga 1 vez por semana: 5 dias é seguro)
+        return [base + timedelta(days=i) for i in (0, 1, 2, 3, 4, -1)]
+    return [base, base + timedelta(days=1), base - timedelta(days=1)]  # o dia da tip primeiro (ESPN usa a data dos EUA)
+
+
+def _achar_jogo(tip):
+    """(caminho, evento, resumo) do jogo da tip; por times, ou procurando o jogador nos jogos do dia."""
+    v = tip.get("vinculo") or {}
+    if v.get("espn"):  # jogo já identificado quando a tip chegou
+        caminho, eid = v["espn"]
+        try:
+            resumo = _get(f"{ESPN}/{caminho}/summary", {"event": eid}, validade=60)
+            comp = resumo["header"]["competitions"][0]
+            e = {"id": eid, "status": comp["status"], "competitions": [comp], "date": comp.get("date", ""),
+                 "name": " x ".join(c["team"].get("displayName", "") for c in comp.get("competitors", []))}
+            tip.setdefault("_jogo_inicio", datetime.fromisoformat(comp["date"].replace("Z", "+00:00")).astimezone(BRT)
+                           .strftime("%d/%m %H:%M") if comp.get("date") else None)
+            return caminho, e, resumo
+        except Exception:
+            pass
+    return _achar_jogo_busca(tip)
+
+
+def _achar_jogo_busca(tip):
+    esportes = [tip["esporte"]] if tip.get("esporte") in ESPORTES else list(ESPORTES)
+    cands, vistos = [], set()
+    for esporte in esportes:
+        for dia in _dias(tip):
+            for caminho, e in _jogos(esporte, dia):
+                if e["id"] in vistos:
+                    continue
+                vistos.add(e["id"])
+                try:
+                    ini = datetime.fromisoformat(e["date"].replace("Z", "+00:00"))
+                except Exception:
+                    continue
+                if not _na_janela(tip, ini):
+                    continue  # nunca jogo que já passou há dias nem do mês que vem
+                nomes = [c["team"].get("displayName", "") + " " + c["team"].get("shortDisplayName", "")
+                         for c in e["competitions"][0]["competitors"]]
+                if ((tip.get("times") and len(tip["times"]) == 2) or tip.get("slug")) and len(nomes) == 2:
+                    cands.append(((caminho, e), nomes[0], nomes[1], ini))  # os DOIS times têm que bater
+                elif not tip.get("times") and tip.get("tipo") == "jogador" and esporte in ("basketball", "hockey", "football"):
+                    resumo = _get(f"{ESPN}/{caminho}/summary", {"event": e["id"]}, validade=300)
+                    if _stats_da_tip(resumo, tip):
+                        cands.append(((caminho, e, resumo), None, None, ini))
+    if tip.get("times") or tip.get("slug"):
+        escolhido, ini = _escolher(tip, cands)
+        if not escolhido:
+            return None, None, None
+        tip.setdefault("_jogo_inicio", ini.astimezone(BRT).strftime("%d/%m %H:%M"))
+        return escolhido[0], escolhido[1], None
+    if not cands:
+        return None, None, None
+    ref = _referencia(tip)[0]
+    cands.sort(key=lambda c: abs((c[3] - ref).total_seconds()))  # jogador em mais de um jogo: o mais próximo da tip
+    tip.setdefault("_jogo_inicio", cands[0][3].astimezone(BRT).strftime("%d/%m %H:%M"))
+    return cands[0][0]
+
+
+def _linha_jogador_futebol(resumo, nome):
+    """Futebol (ESPN 'rosters'): {SH, SOT, G, AST, _dnp} do jogador."""
+    achados = []
+    for time in resumo.get("rosters") or []:
+        for p in time.get("roster") or []:
+            nome_a = p["athlete"].get("displayName", "")
+            if _norm(nome_a) == _norm(nome) or _parecido(nome, nome_a) >= 0.9 or \
+                    (len(nome.split()) == 1 and _ultimo(nome_a) == _ultimo(nome)):
+                st = {x.get("name"): x.get("value") for x in p.get("stats") or []}
+                achados.append((nome_a, {"SH": st.get("totalShots"), "SOT": st.get("shotsOnTarget"), "G": st.get("totalGoals"),
+                                         "AST": st.get("goalAssists"),
+                                         "_dnp": not (p.get("starter") or (st.get("subIns") or 0) > 0 or (st.get("appearances") or 0) > 0),
+                                         # saiu de campo (substituído/expulso): os números dele não mudam mais
+                                         "_saiu": (("substituído aos " + next((pl["clock"]["displayValue"] for pl in p.get("plays") or []
+                                                                               if pl.get("substitution")), "")).strip()
+                                                   if p.get("subbedOut") else ("expulso" if (st.get("redCards") or 0) > 0 else None)),
+                                         # substituição segura: quem entrou no lugar dele (ESPN "subbedOutFor")
+                                         "_entrou": p.get("subbedOutFor") if p.get("subbedOut") else None}))
+    if len({a[0] for a in achados}) != 1:
+        return None
+    s = achados[0][1]
+    if isinstance(s.get("_entrou"), dict):  # {"athlete": {"displayName": ...}}
+        s["_entrou"] = (s["_entrou"].get("athlete") or {}).get("displayName") or s["_entrou"].get("displayName")
+    if s.get("_entrou"):
+        for time in resumo.get("rosters") or []:
+            for p in time.get("roster") or []:
+                if _norm(p["athlete"].get("displayName", "")) == _norm(s["_entrou"] if isinstance(s["_entrou"], str) else ""):
+                    st = {x.get("name"): x.get("value") for x in p.get("stats") or []}
+                    s["_sub"] = {"nome": p["athlete"]["displayName"], "SH": st.get("totalShots"), "SOT": st.get("shotsOnTarget"),
+                                 "G": st.get("totalGoals"), "AST": st.get("goalAssists")}
+    return s
+
+
+def _stats_da_tip(resumo, tip):
+    """Estatísticas do jogador da tip (tenta cada nome possível lido no print; fixa o que achar)."""
+    futebol = bool(resumo.get("rosters")) and not (resumo.get("boxscore") or {}).get("players")
+    for nome in [tip["jogador"]] + [c for c in tip.get("candidatos", []) if c != tip["jogador"]]:
+        nome = APELIDOS_JOGADOR.get(_norm(nome), nome)  # "Wemby" -> "Victor Wembanyama"
+        s = _linha_jogador_futebol(resumo, nome) if futebol else _linha_jogador(resumo, nome)
+        if s:
+            tip["jogador"] = nome
+            return _so_do_quarto(resumo, nome, s, tip["quarto"]) if tip.get("quarto") else s
+    # "Camarada" (escrito assim pelo tipster) -> o ÚNICO jogador do jogo com sobrenome parecido ("Toumani Camara")
+    nomes = {a["athlete"].get("displayName", "") for time in (resumo.get("boxscore") or {}).get("players", [])
+             for g in time.get("statistics", []) for a in g.get("athletes", [])} |             {p["athlete"].get("displayName", "") for time in resumo.get("rosters") or [] for p in time.get("roster") or []}
+    parecidos = [n for n in nomes if n and _sobrenome_parecido(tip["jogador"], n)]
+    if len(parecidos) == 1:
+        s = _linha_jogador_futebol(resumo, parecidos[0]) if futebol else _linha_jogador(resumo, parecidos[0])
+        if s:
+            tip["jogador"] = parecidos[0]
+            return _so_do_quarto(resumo, parecidos[0], s, tip["quarto"]) if tip.get("quarto") else s
+    return None
+
+
+def _so_do_quarto(resumo, nome, s, quarto):
+    """Pontos e cestas de 3 do jogador SÓ naquele quarto, pelo lance a lance da ESPN (quem marcou = 1º participante)."""
+    ids = {a["athlete"]["id"] for time in (resumo.get("boxscore") or {}).get("players", []) for g in time.get("statistics", [])
+           for a in g.get("athletes", []) if _norm(a["athlete"].get("displayName", "")) == _norm(nome)
+           or _parecido(nome, a["athlete"].get("displayName", "")) >= 0.9}
+    if len(ids) != 1:
+        return None
+    jid = ids.pop()
+    pts = tres = 0
+    for x in resumo.get("plays") or []:
+        if x.get("scoringPlay") and (x.get("period") or {}).get("number") == quarto and x.get("participants") \
+                and x["participants"][0].get("athlete", {}).get("id") == jid:
+            pts += x.get("scoreValue") or 0
+            tres += 1 if x.get("scoreValue") == 3 else 0
+    # quarto ainda não terminou: o número só pode subir (Over passou = green; Under só no fim do quarto/jogo)
+    # o resto da linha (minutos, se jogou) continua o do jogo; só pontos e cestas de 3 viram os do quarto
+    return dict(s, PTS=str(pts), **{"3PT": f"{tres}-0"})
+
+
+def _ultimo(nome):
+    p = _norm(nome).split()
+    return p[-1] if p else ""
+
+
+def _linha_jogador(resumo, nome):
+    """{rótulo: valor} das estatísticas do jogador no box score (nome completo ou sobrenome único)."""
+    achados = []
+    for time in (resumo.get("boxscore") or {}).get("players", []):
+        for grupo in time.get("statistics", []):
+            for a in grupo.get("athletes", []):
+                nome_a = a["athlete"].get("displayName", "")
+                if _norm(nome_a) == _norm(nome) or _parecido(nome, nome_a) >= 0.9 or \
+                        (len(nome.split()) == 1 and _ultimo(nome_a) == _ultimo(nome)):
+                    achados.append((nome_a, dict(zip(grupo.get("labels", []), a.get("stats", []))), a.get("didNotPlay")))
+    nomes = {x[0] for x in achados}
+    if not nomes:
+        # erro de leitura do print ("Anfemee" = "Anfernee": o OCR lê "rn" como "m"): mesmo sobrenome e mesma inicial,
+        # desde que seja UM jogador só no jogo
+        p = _norm(nome).split()
+        for time in (resumo.get("boxscore") or {}).get("players", []):
+            for grupo in time.get("statistics", []):
+                for a in grupo.get("athletes", []):
+                    q = _norm(a["athlete"].get("displayName", "")).split()
+                    if len(p) >= 2 and len(q) >= 2 and q[-1] == p[-1] and q[0][0] == p[0][0]:
+                        achados.append((a["athlete"]["displayName"], dict(zip(grupo.get("labels", []), a.get("stats", []))),
+                                        a.get("didNotPlay")))
+        nomes = {x[0] for x in achados}
+    if len(nomes) != 1:
+        return None
+    stats = {}
+    for _, s, dnp in achados:
+        stats.update(s)
+        stats["_dnp"] = stats.get("_dnp") or dnp
+    return stats
+
+
+def _valor_stat(stats, stat):
+    if "SH" in stats and "SOT" in stats:  # futebol (já vem com as chaves certas)
+        x = stats.get(stat)
+        return float(x) if x is not None else None
+
+    def v(rot):
+        x = stats.get(rot)
+        if x in (None, "", "--"):
+            return None
+        return float(str(x).split("-")[0]) if "-" in str(x) and rot in ("3PT", "FG", "FT") else float(x)
+    simples = {"PTS": "PTS", "REB": "REB", "AST": "AST", "STL": "STL", "BLK": "BLK", "3PM": "3PT",
+               "SOG": "S", "G": "G", "SV": "SV", "REC": "REC"}
+    # hóquei: a coluna "S" da ESPN é a de chutes ao gol (bate com a Stake: Dobson 2, Hutson 1); a "SOG" vem sempre 0
+    if stat in simples:
+        return v(simples[stat]) if v(simples[stat]) is not None else v({"SOG": "SOG", "REC": "R"}.get(stat, ""))
+    if stat in ("FTA", "FTM"):  # "FT": "5-7" = 5 convertidos de 7 tentados
+        x = stats.get("FT")
+        if x in (None, "", "--") or "-" not in str(x):
+            return None
+        feitos, tentados = str(x).split("-")[:2]
+        return float(tentados if stat == "FTA" else feitos)
+    if stat in ("DD", "TD"):  # duplo/triplo-duplo: quantas de pontos, rebotes, assistências, roubos e tocos chegaram a 10
+        vals = [v(p) for p in ("PTS", "REB", "AST", "STL", "BLK")]
+        return None if None in vals[:3] else float(sum(1 for x in vals if x is not None and x >= 10))
+    partes = {"PRA": ("PTS", "REB", "AST"), "PR": ("PTS", "REB"), "PA": ("PTS", "AST"), "RA": ("REB", "AST")}[stat]
+    vals = [v(p) for p in partes]
+    return None if None in vals else sum(vals)
+
+
+# ---------------- conferir ----------------
+
+def _liquidar(lado, linha, valor):
+    """over/under com linha (.25/.75 = metade em cada linha). Devolve fração ganha: 1, 0.5, 0, -0.5, -1."""
+    if valor is None or linha is None or lado is None:
+        return None
+    if lado == "exato":  # "sets exatos 3": só green se for exatamente esse número
+        return 1 if valor == linha else -1
+    frac = round(linha * 4) % 4
+    linhas = [linha - 0.25, linha + 0.25] if frac in (1, 3) else [linha]
+    total = 0
+    for l in linhas:
+        if valor == l:
+            r = 0
+        else:
+            r = 1 if (valor > l) == (lado == "over") else -1
+        total += r
+    return total / len(linhas)
+
+
+def _placar(e, periodo, caminho):
+    comp = e["competitions"][0]
+    times = {}
+    for c in comp["competitors"]:
+        if periodo == "1t":
+            ls = c.get("linescores") or []
+            if not ls:
+                return None
+            v = float(ls[0].get("value", 0)) if "soccer" in caminho else sum(float(x.get("value", 0)) for x in ls[:2])
+        else:
+            v = float(c.get("score", 0))
+        times[c["team"].get("displayName", "")] = v
+    return times
+
+
+# ---------------- 365scores (placar, períodos, sets, escanteios e cartões de quase todos os esportes) ----------------
+
+S365 = "https://webws.365scores.com/web"
+H365 = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36"}
+SPORT365 = {"soccer": [1], "basketball": [2], "tennis": [3], "hockey": [4], "handball": [5], "volleyball": [8],
+            None: [1, 2, 3, 4, 5, 6, 7, 8]}
+P365 = "appTypeId=5&langId=31&timezoneName=America/Sao_Paulo&userCountryId=21"
+
+
+def _jogos365(esporte, dia):
+    saida = []
+    for sid in SPORT365.get(esporte, SPORT365[None]):
+        d = dia.strftime("%d/%m/%Y")
+        try:
+            j = _get(f"{S365}/games/allscores/?{P365}&sports={sid}&startDate={d}&endDate={d}", None)
+            saida += j.get("games", [])
+        except Exception:
+            continue
+    return saida
+
+
+BRT = timezone(timedelta(hours=-3))
+
+
+def _referencia(tip):
+    """(horário de referência, folga antes, folga depois): com horário do jogo na tip, ±3 h; senão, o jogo tem que
+    começar entre 4 h antes da tip (tip ao vivo) e 36 h depois. Nunca jogo de dias atrás nem do mês que vem."""
+    if tip.get("inicio"):
+        return datetime.fromisoformat(tip["inicio"]).replace(tzinfo=BRT), timedelta(hours=3), timedelta(hours=3)
+    if tip.get("esporte") == "football":
+        return datetime.fromisoformat(tip["recebida"]), timedelta(hours=4), timedelta(days=4, hours=12)  # NFL: 1 jogo/semana
+    return datetime.fromisoformat(tip["recebida"]), timedelta(hours=4), timedelta(hours=36)
+
+
+def _na_janela(tip, inicio_jogo):
+    if inicio_jogo is None:
+        return False
+    ref, antes, depois = _referencia(tip)
+    return ref - antes <= inicio_jogo <= ref + depois
+
+
+SIGLAS_UF = {"mg": "mineiro", "pr": "paranaense", "go": "goianiense", "rj": "", "sp": "", "rs": "", "ba": "", "pe": "",
+             "ce": "", "sc": "", "mt": "", "ms": "", "pa": "", "am": "", "df": ""}
+
+
+def _canon(nome):
+    """'Atlético-MG' = 'Atletico Mineiro'; 'Athletico-PR' = 'Athletico Paranaense'; tira 'Futebol', 'Basquete'..."""
+    n = _norm(re.sub(r"^\s*(futebol|basquete|hoquei|hóquei|tenis|tênis|handebol|volei|vôlei)\s+", "", nome or "", flags=re.I))
+    p = n.split()
+    if len(p) >= 2 and p[-1] in SIGLAS_UF:
+        p = p[:-1] + ([SIGLAS_UF[p[-1]]] if SIGLAS_UF[p[-1]] else [])
+    n = " ".join(p)
+    return SIGLAS_CLUBES.get(n, n)
+
+
+# nome curto que as fontes usam -> nome completo (as duas formas viram a mesma coisa na comparação)
+SIGLAS_CLUBES = {"psg": "paris saint germain", "paris sg": "paris saint germain", "man utd": "manchester united",
+                 "man united": "manchester united", "man city": "manchester city", "inter": "inter milan",
+                 "internazionale": "inter milan", "bayern": "bayern munich", "bayern munchen": "bayern munich",
+                 "atletico madrid": "atletico de madrid", "atl madrid": "atletico de madrid", "spurs": "tottenham",
+                 "wolves": "wolverhampton", "newcastle utd": "newcastle", "nottm forest": "nottingham forest",
+                 "sporting cp": "sporting", "sporting lisbon": "sporting", "rb leipzig": "leipzig"}
+
+
+GENERICAS = {"club", "clube", "city", "united", "real", "sport", "sporting", "atletico", "esporte", "women", "region",
+             "team", "dinamo", "dynamo", "fc", "sc", "ac", "cd", "ec", "afc", "cf", "fk", "sk", "hc", "bc", "vc", "volley"}
+
+
+def _palavra_no_link(nome, slug):
+    """1 se uma palavra própria do time (3+ letras, não genérica) está no link — com erro de grafia ('Yugra'/'Ugra')."""
+    import difflib
+    palavras = slug.split()
+    for w in _norm(nome).split():
+        if len(w) < 3 or w in GENERICAS:
+            continue
+        if w in palavras or (len(w) >= 4 and any(difflib.SequenceMatcher(None, w, p).ratio() >= 0.85 for p in palavras)):
+            return 1.0
+    return 0
+
+
+def _feminino(s):
+    """Time/jogo feminino: "(F)" no fim do nome (365scores/Flashscore), "W", "Women", "Feminino", "Femenino"."""
+    return bool(re.search(r"\(\s*[fw]\s*\)|\bwomen\b|\bfemini|\bfemeni|\bladies\b|\s[wf]$", (s or "").strip(), re.I))
+
+
+def _nota_times(tip, casa, fora):
+    # dica do usuário (30/10): "(F)" no fim do time = time feminino. Jogo feminino só serve para tip feminina e vice-versa
+    tip_fem = _feminino(" ".join(tip.get("times") or [])) or _feminino(tip.get("texto")) or \
+        any(_feminino(x) for x in (tip.get("times") or [])) or bool(re.search(r"\bwomen|femini", tip.get("slug") or ""))
+    # (tênis não: jogadora é uma pessoa só, e as fontes não marcam "(F)" — o link da Stake diz "women-singles")
+    if tip.get("esporte") != "tennis" and (_feminino(casa) or _feminino(fora)) != tip_fem:
+        return 0
+    # tênis: duplas ("Podoroska N./Gomez M.") só para tip de duplas — a tip de simples não pode cair no jogo de duplas
+    # (futebol não: "Bodo/Glimt" no print, "Bodo Glimt" no 365scores — CR7 VIP 6407/6414, 03/11)
+    if tip.get("esporte") != "soccer" and ("/" in casa or "/" in fora) != any("/" in x for x in (tip.get("times") or [])):
+        return 0
+    casa, fora = _canon(casa), _canon(fora)
+    tip = dict(tip, times=[_canon(x) for x in tip["times"]]) if tip.get("times") else tip
+    nota = lambda t, n: max(_parecido(_ultimo(t), n) if len(_ultimo(t)) > 3 else 0, _parecido(t, n))
+    n = 0
+    if tip.get("times") and len(tip["times"]) == 2:
+        n = max(min(nota(tip["times"][0], casa), nota(tip["times"][1], fora)),
+                min(nota(tip["times"][0], fora), nota(tip["times"][1], casa)))
+    elif tip.get("slug"):
+        n = 0.6  # só o link: ele decide abaixo
+    if tip.get("slug") and " x " not in tip["slug"]:
+        # link da Stake ("vasco da gama flamengo"): os dois times do jogo têm que estar no link
+        # (só palavra com 4+ letras: "(F)" de time feminino virava "f" e batia com qualquer link)
+        ult = lambda x: _parecido(u, tip["slug"]) if len(_norm(u := _limpa_time(x.split(" ")[-1]))) >= 4 else 0
+        no_link = min(max(ult(casa), _parecido(casa, tip["slug"]), _palavra_no_link(casa, tip["slug"])),
+                      max(ult(fora), _parecido(fora, tip["slug"]), _palavra_no_link(fora, tip["slug"])))
+        # o link é da própria aposta: com os DOIS times do jogo nele, vale mesmo se o nome do print for outro
+        # ("Ural Ufa" no print, "Dinamo Ural" no 365scores; link "dinamo-ural-ufa-gazprom-ugra-surgut")
+        n = max(n, no_link) if n >= 0.6 or no_link >= 1 else n
+    return n
+
+
+def _jogo_do_link(texto):
+    """Times pelo link do bilhete. Stake: '/46977765-vasco-da-gama-flamengo' -> 'vasco da gama flamengo' (sem saber onde
+    termina um time); 1win: 'union-omaha-vs-chattanooga-red-wolves-42298732' -> 'union omaha x chattanooga red wolves';
+    Cloudbet: o nº do evento -> nome do jogo na própria Cloudbet ('NO Pelicans x SAC Kings')."""
+    t = texto or ""
+    if m := re.search(r"1win\.\w+/\S*?match/\S*?/([a-z0-9-]+?)-vs-([a-z0-9-]+?)-\d+", t):
+        return f"{m.group(1).replace('-', ' ')} x {m.group(2).replace('-', ' ')}"
+    if m := re.search(r"stake\.\w+(?:/\S*?)?/sports/\S+?/\d+-([a-z0-9-]+)", t):
+        return m.group(1).replace("-", " ")
+    if m := re.search(r"cloudbet\.com/\S*?/(\d{6,})", t):
+        try:
+            nome = cupula._detalhe(int(m.group(1))).get("name") or ""
+            if " v " in nome:
+                return nome.replace(" v ", " x ")
+        except Exception:
+            pass
+    return None
+
+
+def _escolher(tip, candidatos):
+    """candidatos: [(jogo, casa, fora, início)]. Os dois times batendo (≥ 0,8), dentro da janela; o mais parecido e,
+    empatando, o de horário mais próximo da tip. Dois jogos igualmente bons em horários diferentes: não escolhe."""
+    ref = _referencia(tip)[0]
+    # jogo de base/feminino/reserva só se a tip disser (03/11: Barcelona x Aston Villa da Champions foi para o Sub-19 das 12:00)
+    base = r"\b(?:sub|u)[- ]?(?:1\d|2[0-3])\b|femin|women|reserv"
+    if not re.search(base, f"{' '.join(tip.get('times') or [])} {tip.get('texto') or ''}", re.I):
+        candidatos = [x for x in candidatos if not re.search(base, f"{x[1]} {x[2]}", re.I)]
+    bons = [(round(_nota_times(tip, c, f), 2), abs((ini - ref).total_seconds()), j, ini)
+            for j, c, f, ini in candidatos if _na_janela(tip, ini)]
+    bons = [b for b in bons if b[0] >= 0.8]
+    if not bons:
+        return None, None
+    bons.sort(key=lambda b: (-b[0], b[1]))
+    if len(bons) > 1 and bons[0][0] == bons[1][0] and abs(bons[0][1] - bons[1][1]) > 3600 and \
+            bons[0][2] is not bons[1][2] and bons[1][1] < 6 * 3600:
+        log.info(f"Resultados: dois jogos possíveis para {tip.get('times')}, não escolho")
+        return None, None
+    return bons[0][2], bons[0][3]
+
+
+def _achar365(tip):
+    if (tip.get("vinculo") or {}).get("365"):  # jogo já identificado quando a tip chegou
+        try:
+            g = _get(f"{S365}/game/?{P365}&gameId={tip['vinculo']['365']}", None, validade=60)["game"]
+            tip.setdefault("_jogo_inicio", datetime.fromisoformat(g["startTime"]).astimezone(BRT).strftime("%d/%m %H:%M"))
+            return g
+        except Exception:
+            pass
+    if not (tip.get("times") and len(tip["times"]) == 2) and not tip.get("slug"):
+        return None
+    vistos, cands = set(), []
+    for dia in _dias(tip):
+        for g in _jogos365(tip.get("esporte"), dia):
+            if g["id"] in vistos:
+                continue
+            vistos.add(g["id"])
+            try:
+                ini = datetime.fromisoformat(g["startTime"])
+            except Exception:
+                ini = None
+            cands.append((g, g["homeCompetitor"]["name"], g["awayCompetitor"]["name"], ini))
+    jogo, ini = _escolher(tip, cands)
+    if jogo:
+        tip["_jogo_inicio"] = ini.astimezone(BRT).strftime("%d/%m %H:%M")
+    return jogo
+
+
+def _cedo(lado, linha, valor):
+    """Decidido antes do fim? Over que já passou da linha = green; Under que já estourou = red (o número só sobe)."""
+    if None in (lado, linha, valor):
+        return None
+    if lado == "exato":
+        return -1 if valor > linha else None  # passou do número exato: não volta
+    teto = linha + 0.25 if round(linha * 4) % 4 in (1, 3) else linha
+    if valor > teto:
+        return 1 if lado == "over" else -1
+    return None
+
+
+def _do_time365(tip, g, estat):
+    """Estatística do 365scores conta para a tip? Escanteios/cartões DO TIME: só a linha do time da tip."""
+    if not tip.get("time"):
+        return True  # do jogo: os dois times
+    casa, fora = g["homeCompetitor"], g["awayCompetitor"]
+    alvo = casa if _parecido(tip["time"], casa["name"]) >= _parecido(tip["time"], fora["name"]) else fora
+    return estat.get("competitorId") == alvo["id"]
+
+
+def _primeiro_gol(tip, g, fim=True):
+    """"X marca o primeiro gol" pelos eventos do 365scores (gols em ordem). 0 x 0 no fim / gol contra primeiro = conferir."""
+    gols = sorted((e for e in g.get("events") or [] if (e.get("eventType") or {}).get("id") == 1), key=lambda e: e.get("order") or 0)
+    if not gols:
+        return ("conferir", "terminou sem gols: confira a regra da casa para 'primeiro gol'") if fim else None
+    e = gols[0]
+    if re.search(r"own|contra", _norm((e.get("eventType") or {}).get("subTypeName") or "")):
+        return "conferir", f"o 1º gol foi contra ({e.get('gameTimeDisplay')}): confira na casa"
+    casa, fora = g["homeCompetitor"], g["awayCompetitor"]
+    alvo = casa if _parecido(tip.get("time") or "", casa["name"]) >= _parecido(tip.get("time") or "", fora["name"]) else fora
+    quem = casa if e.get("competitorId") == casa["id"] else fora if e.get("competitorId") == fora["id"] else None
+    if not quem:
+        return "conferir", "não deu para saber quem marcou o 1º gol"
+    return (1 if quem["id"] == alvo["id"] else -1), f"1º gol: {quem['name']} aos {e.get('gameTimeDisplay')}"
+
+
+def _cedo365(tip, g):
+    """Jogo ao vivo no 365scores: liquida o que já não tem volta."""
+    if tip.get("periodo") == "1t" or tip.get("set"):
+        return None
+    tipo = tip.get("tipo")
+    if tipo == "primeiro_gol":  # saiu o 1º gol: já está decidido
+        r = _primeiro_gol(tip, g, fim=False)
+        return r if r and isinstance(r[0], (int, float)) else None
+    h, a = g["homeCompetitor"].get("score"), g["awayCompetitor"].get("score")
+    if h is None or a is None or h < 0 or a < 0:
+        return None
+    home, away = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+    txt = f"{home} {h:g} x {a:g} {away} (ao vivo)"
+    if tipo == "total":
+        d = _cedo(tip.get("lado"), tip.get("linha"), h + a)
+    elif tipo == "time_total":
+        alvo_home = _parecido(tip.get("time") or "", home) >= _parecido(tip.get("time") or "", away)
+        d = _cedo(tip.get("lado"), tip.get("linha"), h if alvo_home else a)
+    elif tipo == "ambas":
+        d = (1 if tip.get("sim", True) else -1) if h > 0 and a > 0 else None
+    elif tipo == "sem_sofrer":  # "X vence sem sofrer gols": o adversário marcou = já perdeu
+        alvo_home = _parecido(tip.get("time") or "", home) >= _parecido(tip.get("time") or "", away)
+        d = -1 if (a if alvo_home else h) > 0 else None
+    elif tipo in ("escanteios", "cartoes"):
+        st = _get(f"{S365}/game/stats/?{P365}&games={g['id']}", None, validade=60).get("statistics", [])
+        nomes = ("Escanteios",) if tipo == "escanteios" else \
+            ("Cartões amarelos",) if tip.get("amarelos") else ("Cartões amarelos", "Cartões vermelhos")
+        vals = [float(x["value"]) for x in st if x.get("name") in nomes and str(x.get("value", "")).replace(".", "").isdigit()
+                and _do_time365(tip, g, x)]
+        if not vals:
+            return None
+        d, txt = _cedo(tip.get("lado"), tip.get("linha"), sum(vals)), f"{sum(vals):g} {tipo} (ao vivo)"
+    elif tipo in ("total_sets", "total_games"):
+        sets = [(s["homeCompetitorScore"], s["awayCompetitorScore"]) for s in g.get("stages") or []
+                if re.match(r"\d+º set", s.get("name") or "") and (s.get("homeCompetitorScore") or -1) >= 0]
+        # sets que JÁ EXISTEM: os terminados + o que está em andamento com ponto marcado (o 4º set começou = o jogo tem
+        # pelo menos 4 sets: "Sets exatos 3"/Under 3.5 já perderam; Over 3.5 já ganhou)
+        v = len([s for s in g.get("stages") or [] if re.match(r"\d+º set", s.get("name") or "")
+                 and (s.get("isEnded") or (s.get("homeCompetitorScore") or 0) + (s.get("awayCompetitorScore") or 0) > 0)]) \
+            if tipo == "total_sets" else sum(x + y for x, y in sets)
+        d, txt = _cedo(tip.get("lado"), tip.get("linha"), v), f"{v:g} {'sets' if tipo == 'total_sets' else 'games'} (ao vivo)"
+    else:
+        return None
+    return (d, txt) if d is not None else None
+
+
+def _resultado365(tip):
+    """Mercados de jogo/time pelo 365scores. None = não achou o jogo (tenta a ESPN); ('aguardar',) = não acabou."""
+    g = _achar365(tip)
+    if not g:
+        return None
+    g = _get(f"{S365}/game/?{P365}&gameId={g['id']}", None, validade=120)["game"]
+    if g.get("statusGroup") != 4:
+        if re.search(r"adiad|cancel|abandon", (g.get("statusText") or ""), re.I):
+            return 0, "jogo cancelado/adiado"
+        if g.get("statusGroup") == 3:  # ao vivo: Over que passou da linha / Under que estourou já está decidido
+            return _cedo365(tip, g) or ("aguardar",)
+        return ("aguardar",)
+    home, away = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+    estagio = {s.get("name"): (s.get("homeCompetitorScore"), s.get("awayCompetitorScore")) for s in g.get("stages") or []}
+    ft = estagio.get("Fim dos 90 Minutos") or (g["homeCompetitor"].get("score"), g["awayCompetitor"].get("score"))
+    if tip.get("periodo") == "1t":
+        ft = estagio.get("Intervalo") or (estagio.get("Q1") and estagio.get("Q2") and
+                                           (estagio["Q1"][0] + estagio["Q2"][0], estagio["Q1"][1] + estagio["Q2"][1]))
+        if not ft:
+            return "conferir", "placar do 1º tempo não disponível"
+    if tip.get("set"):  # "1st set - total pontos": o placar (em pontos/games) daquele set
+        s = estagio.get(f"{tip['set']}º set")
+        if not s or s[0] is None or s[0] < 0:
+            return "conferir", f"placar do {tip['set']}º set não disponível"
+        ft = s
+    placar = {home: float(ft[0]), away: float(ft[1])}
+    txt = f"{home} {ft[0]:g} x {ft[1]:g} {away}" + (f" ({tip['set']}º set)" if tip.get("set") else "")
+    tipo = tip.get("tipo")
+    sets = [(s["homeCompetitorScore"], s["awayCompetitorScore"]) for s in g.get("stages") or []
+            if re.match(r"\d+º set", s.get("name") or "") and (s.get("homeCompetitorScore") or -1) >= 0]
+    if _abandonado(tip, float(ft[0]), float(ft[1])):
+        frac, motivo = _liquidar_abandonado(tip, float(ft[0]) + float(ft[1]), sum(x + y for x, y in sets))
+        return frac, f"{motivo} ({txt})" if frac != "conferir" else motivo
+    if tipo == "total_sets":
+        return _liquidar(tip.get("lado"), tip.get("linha"), len(sets)), f"{len(sets)} sets ({txt})"
+    if tipo in ("total_games", "handicap_games"):
+        if not sets:
+            return "conferir", "games dos sets não disponíveis"
+        gh, ga = sum(s[0] for s in sets), sum(s[1] for s in sets)
+        if tipo == "total_games":
+            return _liquidar(tip.get("lado"), tip.get("linha"), gh + ga), f"{gh + ga:g} games"
+        alvo_home = _parecido(tip.get("time") or "", home) >= _parecido(tip.get("time") or "", away)
+        dif = (gh - ga) if alvo_home else (ga - gh)
+        return _liquidar("over", -tip["handicap"], dif), f"games {gh:g} x {ga:g}"
+    if tipo in ("booking_vencedor", "booking_total"):
+        # pontos de cartão: amarelo 10, vermelho 25 (por time, no 365scores)
+        st = _get(f"{S365}/game/stats/?{P365}&games={g['id']}", None, validade=300).get("statistics", [])
+        casa, fora = g["homeCompetitor"], g["awayCompetitor"]
+        pts = {casa["id"]: 0.0, fora["id"]: 0.0}
+        achou = False
+        for x in st:
+            if x.get("name") in ("Cartões amarelos", "Cartões vermelhos") and x.get("competitorId") in pts \
+                    and str(x.get("value", "")).replace(".", "").isdigit():
+                pts[x["competitorId"]] += float(x["value"]) * (10 if x["name"] == "Cartões amarelos" else 25)
+                achou = True
+        if not achou:
+            return "conferir", "cartões por time não disponíveis"
+        resumo = f"pontos de cartão: {casa['name']} {pts[casa['id']]:g} x {pts[fora['id']]:g} {fora['name']} ({txt})"
+        if tipo == "booking_total":
+            return _liquidar(tip.get("lado"), tip.get("linha"), sum(pts.values())), resumo
+        if tip.get("time") == "empate":
+            return (1 if pts[casa["id"]] == pts[fora["id"]] else -1), resumo
+        alvo, outro = (casa, fora) if _parecido(tip.get("time") or "", casa["name"]) >= _parecido(tip.get("time") or "", fora["name"]) \
+            else (fora, casa)
+        return (1 if pts[alvo["id"]] > pts[outro["id"]] else -1), resumo
+    if tipo in ("handicap_escanteios", "handicap_cartoes"):
+        st = _get(f"{S365}/game/stats/?{P365}&games={g['id']}", None, validade=300).get("statistics", [])
+        nome = "Escanteios" if tipo == "handicap_escanteios" else "Cartões amarelos"
+        por_time = {x.get("competitorId"): float(x["value"]) for x in st
+                    if x.get("name") == nome and str(x.get("value", "")).replace(".", "").isdigit()}
+        casa, fora = g["homeCompetitor"], g["awayCompetitor"]
+        if casa["id"] not in por_time or fora["id"] not in por_time:
+            return "conferir", f"{nome.lower()} por time não disponíveis"
+        alvo, outro = (casa, fora) if _parecido(tip.get("time") or "", casa["name"]) >= _parecido(tip.get("time") or "", fora["name"]) \
+            else (fora, casa)
+        dif = por_time[alvo["id"]] - por_time[outro["id"]]
+        if tip.get("europeu") and dif + tip["handicap"] == 0:
+            return -1, f"{nome.lower()}: {alvo['name']} {por_time[alvo['id']]:g} x {por_time[outro['id']]:g} {outro['name']} (empate no handicap europeu)"
+        return _liquidar("over", -tip["handicap"], dif), \
+            f"{nome.lower()}: {alvo['name']} {por_time[alvo['id']]:g} x {por_time[outro['id']]:g} {outro['name']} ({txt})"
+    if tipo in ("escanteios", "cartoes"):
+        st = _get(f"{S365}/game/stats/?{P365}&games={g['id']}", None, validade=300).get("statistics", [])
+        nomes = ("Escanteios",) if tipo == "escanteios" else \
+            ("Cartões amarelos",) if tip.get("amarelos") else ("Cartões amarelos", "Cartões vermelhos")
+        vals = [float(x["value"]) for x in st if x.get("name") in nomes and str(x.get("value", "")).replace(".", "").isdigit()
+                and _do_time365(tip, g, x)]
+        if not vals:
+            return "conferir", f"{tipo} não disponíveis"
+        rot = "escanteios" if tipo == "escanteios" else "cartões"
+        por_time = {}  # de cada time, para não confundir com o placar de gols
+        for x in st:
+            if x.get("name") in nomes and str(x.get("value", "")).replace(".", "").isdigit():
+                por_time[x.get("competitorId")] = por_time.get(x.get("competitorId"), 0) + float(x["value"])
+        ch, cf = g["homeCompetitor"]["id"], g["awayCompetitor"]["id"]
+        fs = _cantos_cartoes_fs_jogo(tip, g)
+        if fs and ch in por_time and cf in por_time and (por_time[ch], por_time[cf]) != fs:
+            # 365 e Flashscore discordam: logo após o apito um deles ainda não atualizou -> espera (até 3 h do início)
+            inicio = (tip.get("vinculo") or {}).get("inicio")
+            if not inicio or datetime.now(timezone.utc) - datetime.fromisoformat(inicio) < timedelta(hours=3):
+                log.info(f"Resultados: {tipo} 365 {por_time[ch]:g}x{por_time[cf]:g} ≠ Flashscore {fs[0]:g}x{fs[1]:g}: aguardando")
+                return ("aguardar",)
+            return "conferir", f"{rot}: 365scores {por_time[ch]:g} x {por_time[cf]:g} e Flashscore {fs[0]:g} x {fs[1]:g}"
+        detalhe =f"{home} {por_time[ch]:g} x {por_time[cf]:g} {away} · " if ch in por_time and cf in por_time else ""
+        return _liquidar(tip.get("lado"), tip.get("linha"), sum(vals)), \
+            f"{sum(vals):g} {rot} ({detalhe}placar {ft[0]:g} x {ft[1]:g})"
+    if tipo == "primeiro_gol":
+        r = _primeiro_gol(tip, g)
+        return (r[0], f"{r[1]} ({txt})") if isinstance(r[0], (int, float)) else r
+    return _liquidar_placar(tip, placar, txt)
+
+
+# ---------------- Flashscore (3ª fonte: ligas pequenas, juvenis, ITF...) ----------------
+
+FS = "https://local-global.flashscore.ninja/2/x/feed/f_{esporte}_{dia}_3_pt_1"
+SPORTFS = {"soccer": [1], "tennis": [2], "basketball": [3], "hockey": [4], "handball": [7], "volleyball": [12],
+           None: [1, 3, 4, 2, 7, 12]}
+
+
+def _jogosFS(esporte, dia):
+    """Jogos do dia no Flashscore: [{id, casa, fora, fim, placar, partes}] (partes = 1º/2º tempo ou sets)."""
+    hoje = datetime.now(timezone(timedelta(hours=-3))).date()
+    desloc = (dia.date() - hoje).days
+    if not -7 <= desloc <= 7:
+        return []
+    saida = []
+    for sid in SPORTFS.get(esporte, SPORTFS[None]):
+        try:
+            texto = _feed_fs(sid, desloc)
+        except Exception:
+            continue
+        for rec in texto.split("~"):
+            if not rec.startswith("AA÷"):
+                continue
+            c = dict(p.split("÷", 1) for p in rec.split("¬") if "÷" in p)
+            partes = [(c.get(a), c.get(b)) for a, b in (("BA", "BB"), ("BC", "BD"), ("BE", "BF"), ("BG", "BH"), ("BI", "BJ"))]
+            inicio = datetime.fromtimestamp(int(c["AD"]), tz=timezone.utc) if c.get("AD", "").isdigit() else None
+            saida.append({"id": c.get("AA"), "casa": c.get("AE", ""), "fora": c.get("AF", ""), "fim": c.get("AB") == "3",
+                          "inicio": inicio,
+                          "placar": (c.get("AG"), c.get("AH")), "partes": partes, "esporte": sid})
+    return saida
+
+
+_cache_fs = {}
+
+
+def _feed_fs(sid, desloc):
+    """Lista do dia no Flashscore (~1 MB): baixada no máximo a cada 2 min e compartilhada por todas as tips."""
+    chave = (sid, desloc)
+    agora = datetime.now().timestamp()
+    if chave not in _cache_fs or agora - _cache_fs[chave][0] > 120:
+        r = requests.get(FS.format(esporte=sid, dia=desloc), headers={"User-Agent": H365["User-Agent"], "x-fsign": "SW9D1eZo"},
+                         timeout=25)
+        _cache_fs[chave] = (agora, r.text)
+    return _cache_fs[chave][1]
+
+
+def _acharFS(tip):
+    """(jogo, início) no Flashscore; com vínculo, procura só o jogo guardado (no dia dele)."""
+    v = tip.get("vinculo") or {}
+    if v.get("fs") and v.get("inicio"):
+        dia = datetime.fromisoformat(v["inicio"]).astimezone(BRT).replace(tzinfo=None)
+        for g in _jogosFS(tip.get("esporte"), dia):
+            if g["id"] == v["fs"]:
+                if g.get("inicio"):  # o post do resultado mostra "📅 Jogo dd/mm hh:mm"
+                    tip.setdefault("_jogo_inicio", g["inicio"].astimezone(BRT).strftime("%d/%m %H:%M"))
+                return g, g["inicio"]
+    if not (tip.get("times") and len(tip["times"]) == 2) and not tip.get("slug"):
+        return None, None
+    vistos, cands = set(), []
+    for dia in _dias(tip):
+        for g in _jogosFS(tip.get("esporte"), dia):
+            if g["id"] in vistos:
+                continue
+            vistos.add(g["id"])
+            cands.append((g, g["casa"], g["fora"], g["inicio"]))
+    return _escolher(tip, cands)
+
+
+def _resultadoFS(tip):
+    jogo, ini = _acharFS(tip)
+    if not jogo:
+        return None
+    tip.setdefault("_jogo_inicio", ini.astimezone(BRT).strftime("%d/%m %H:%M"))
+    if not jogo["fim"]:
+        return ("aguardar",)
+    if None in jogo["placar"]:
+        return "conferir", "placar não disponível"
+    h, a = float(jogo["placar"][0]), float(jogo["placar"][1])
+    tipo = tip.get("tipo")
+    if tipo in ("total_sets", "total_games", "handicap_games") or jogo["esporte"] == 2:
+        sets = [(float(x), float(y)) for x, y in jogo["partes"] if x not in (None, "") and y not in (None, "")]
+        if _abandonado(tip, h, a):
+            return _liquidar_abandonado(tip, h + a, sum(x + y for x, y in sets))
+        if tipo == "total_sets":
+            return _liquidar(tip.get("lado"), tip.get("linha"), len(sets)), f"{len(sets)} sets"
+        if tipo in ("total_games", "handicap_games"):
+            gh, ga = sum(s[0] for s in sets), sum(s[1] for s in sets)
+            if tipo == "total_games":
+                return _liquidar(tip.get("lado"), tip.get("linha"), gh + ga), f"{gh + ga:g} games"
+            alvo_casa = _parecido(tip.get("time") or "", jogo["casa"]) >= _parecido(tip.get("time") or "", jogo["fora"])
+            return _liquidar("over", -tip["handicap"], (gh - ga) if alvo_casa else (ga - gh)), f"games {gh:g} x {ga:g}"
+    if tip.get("periodo") == "1t":
+        p1 = jogo["partes"][0]
+        if None in p1:
+            return "conferir", "placar do 1º tempo não disponível"
+        h, a = float(p1[0]), float(p1[1])
+    if tipo in ("escanteios", "cartoes", "handicap_escanteios", "handicap_cartoes", "booking_vencedor", "booking_total"):
+        return None  # o Flashscore (lista) não tem escanteios/cartões
+    return _liquidar_placar(tip, {jogo["casa"]: h, jogo["fora"]: a}, f"{jogo['casa']} {h:g} x {a:g} {jogo['fora']}")
+
+
+def _abandonado(tip, sets_casa, sets_fora):
+    """Tênis/vôlei "terminado" sem ninguém ganhar os sets necessários = desistência / W.O. / abandono."""
+    precisa = 3 if tip.get("esporte") == "volleyball" else 2
+    return tip.get("esporte") in ("tennis", "volleyball") and max(sets_casa, sets_fora) < precisa
+
+
+def _liquidar_abandonado(tip, sets_completos, games):
+    """Jogo abandonado (regra da Stake/casas): aposta já decidida antes do abandono vale; o resto é ANULADO (devolvida).
+    Vencedor: cada casa tem uma regra -> conferir."""
+    tipo, lado, linha = tip.get("tipo"), tip.get("lado"), tip.get("linha")
+    aviso = f"jogo abandonado (desistência/W.O.) com {sets_completos:g} set(s) completo(s)"
+    if tipo == "total_sets" and linha is not None and sets_completos > linha:
+        return (1 if lado == "over" else -1), aviso + " — já estava decidida"
+    if tipo == "total_games" and linha is not None and games > linha:
+        return (1 if lado == "over" else -1), aviso + " — já estava decidida"
+    if tipo == "vencedor":
+        return "conferir", aviso + ": confira a regra da casa para o vencedor"
+    return 0, aviso + " — anulada pela casa"
+
+
+def _liquidar_placar(tip, placar, txt):
+    """Vencedor, empate, handicap, total, total do time, ambas — a partir do placar {time: gols/pontos}."""
+    tipo, nomes = tip.get("tipo"), list(placar)
+    total = sum(placar.values())
+    if tip.get("tipo") == "sem_sofrer":  # "X vence sem sofrer gols": o adversário não marcou
+        alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n))
+        outro = [n for n in nomes if n != alvo][0]
+        return (1 if placar[outro] == 0 else -1), txt
+    if tipo == "total":
+        return _liquidar(tip.get("lado"), tip.get("linha"), total), txt
+    if tipo == "dnb":  # vencedor (sem empate): empate devolve
+        alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n))
+        outro = [n for n in nomes if n != alvo][0]
+        frac = 1 if placar[alvo] > placar[outro] else 0 if placar[alvo] == placar[outro] else -1
+        return frac, " x ".join(f"{v:g}" for v in placar.values())
+    if tipo == "chance_dupla":
+        a, b = list(placar.values())
+        if not tip.get("com_empate"):  # "Time A ou Time B": só perde no empate
+            return (1 if a != b else -1), " x ".join(f"{v:g}" for v in placar.values())
+        alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n))
+        outro = [n for n in nomes if n != alvo][0]
+        return (1 if placar[alvo] >= placar[outro] else -1), " x ".join(f"{v:g}" for v in placar.values())
+    if tipo == "ambas":
+        return (1 if all(v > 0 for v in placar.values()) == tip.get("sim", True) else -1), txt
+    if tipo == "empate":
+        v = list(placar.values())
+        return (1 if v[0] == v[1] else -1), txt
+    alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n)) if tip.get("time") else None
+    if not alvo or _parecido(tip["time"], alvo) < 0.6:
+        return "conferir", "não sei de qual time é a aposta"
+    outro = next(n for n in nomes if n != alvo)
+    if tipo == "vencedor":
+        return (1 if placar[alvo] > placar[outro] else -1), txt
+    if tipo == "time_total":
+        return _liquidar(tip.get("lado"), tip.get("linha"), placar[alvo]), txt
+    if tipo == "handicap":
+        if tip.get("europeu") and placar[alvo] - placar[outro] + tip["handicap"] == 0:
+            return -1, txt  # europeu: "empate no handicap" é outra opção da casa -> perde
+        return _liquidar("over", -tip["handicap"], placar[alvo] - placar[outro]), txt
+    return "conferir", "mercado não reconhecido"
+
+
+def _achar_luta(tip):
+    """(evento, luta) no card do UFC (ESPN): os dois lutadores da tip, na janela de horário."""
+    if not (tip.get("times") and len(tip["times"]) == 2):
+        return None, None
+    cands = []
+    for dia in _dias(tip):
+        try:
+            sb = _get(f"{ESPN}/mma/ufc/scoreboard", {"dates": dia.strftime("%Y%m%d")})
+        except Exception:
+            continue
+        for ev in sb.get("events", []):
+            for c in ev.get("competitions", []):
+                nomes = [x.get("athlete", {}).get("displayName", "") for x in c.get("competitors", [])]
+                if len(nomes) != 2:
+                    continue
+                try:
+                    ini = datetime.fromisoformat((c.get("date") or ev["date"]).replace("Z", "+00:00"))
+                except Exception:
+                    continue
+                cands.append(((ev, c), nomes[0], nomes[1], ini))
+    vistos, unicos = set(), []
+    for x in cands:
+        if x[0][1].get("id") not in vistos:
+            vistos.add(x[0][1].get("id"))
+            unicos.append(x)
+    escolhido, ini = _escolher(tip, unicos)
+    if not escolhido:
+        return None, None
+    tip.setdefault("_jogo_inicio", ini.astimezone(BRT).strftime("%d/%m %H:%M"))
+    return escolhido
+
+
+def _resultado_luta(tip):
+    """UFC: vencedor e total de rounds (Under 2.5 = acabou antes de 2:30 do 3º round). Ao vivo: Over já batido."""
+    ev, c = _achar_luta(tip)
+    if not c:
+        return None
+    tip["_fonte"] = "ESPN"
+    st = c.get("status", {})
+    tipo_st = st.get("type", {})
+    rnd = int(st.get("period") or 0)
+    m = re.match(r"(\d+):(\d{2})", st.get("displayClock") or "")
+    seg = int(m.group(1)) * 60 + int(m.group(2)) if m else 0
+    rounds = (rnd - 1) + seg / 300 if rnd else 0  # tempo de luta em rounds (5 min cada)
+    lut = {x.get("athlete", {}).get("displayName", ""): x for x in c.get("competitors", [])}
+    nomes = list(lut)
+    if not tipo_st.get("completed"):
+        if tip.get("tipo") == "rounds" and tipo_st.get("state") == "in":
+            d = _cedo(tip.get("lado"), tip.get("linha"), rounds)
+            if d is not None:
+                return d, f"round {rnd} {st.get('displayClock', '')} (ao vivo)"
+        return None
+    vencedor = next((n for n, x in lut.items() if x.get("winner")), None)
+    fim = f"{tipo_st.get('detail') or tipo_st.get('shortDetail') or ''} · round {rnd} {st.get('displayClock', '')}".strip(" ·")
+    if tip.get("tipo") == "rounds":
+        return _liquidar(tip.get("lado"), tip.get("linha"), rounds), fim
+    if tip.get("tipo") == "vencedor":
+        if not vencedor:
+            return 0, f"sem vencedor (empate/sem resultado) · {fim}"
+        alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n))
+        if _parecido(tip.get("time") or "", alvo) < 0.6:
+            return "conferir", "não sei qual lutador é a aposta"
+        return (1 if alvo == vencedor else -1), f"venceu {vencedor} · {fim}"
+    return "conferir", "mercado de luta não reconhecido"
+
+
+def _resultado_combo(tip):
+    """Combo: red assim que UMA perna perde (mesmo ao vivo); green quando TODAS batem; perna devolvida -> conferir."""
+    res, textos = [], []
+    for perna in tip["pernas"]:
+        p = dict(tip, **perna)
+        p.pop("pernas", None)
+        if perna.get("times") and perna["times"] != tip.get("times"):
+            p.pop("vinculo", None)  # outro jogo (múltipla de 2 jogos): procura o jogo da perna
+        r = _resultado(p)
+        if r and r[0] == -1:
+            return -1, f"{descricao(p)}: {r[1]}"
+        res.append(r)
+        if not (r and isinstance(r[0], (int, float))):
+            textos.append("")
+        elif perna.get("stat") in ("DD", "TD"):
+            textos.append(f"{perna['jogador']} {NOME_STAT[perna['stat']].lower()} {'✅' if r[0] > 0 else '❌'}")
+        elif perna.get("tipo") == "jogador":
+            textos.append(f"{perna['jogador']} {NOME_STAT.get(perna['stat'], perna['stat']).lower()} {r[1]}")
+        else:  # perna de time/jogo (múltipla): "Total de gols Under 57.5: 52 (A 27 x 25 B)"
+            textos.append(f"{descricao(p)}: {r[1]}")
+    if any(r is None or not isinstance(r[0], (int, float)) for r in res):
+        conferir = next((r for r in res if r and r[0] == "conferir"), None)
+        return conferir if conferir and all(r is not None for r in res) else None
+    if all(r[0] == 1 for r in res):
+        return 1, " · ".join(textos)
+    return "conferir", "perna devolvida no combo (conferir a regra da Kalshi)"
+
+
+# estatísticas do jogador no 365scores (tipo -> chave nossa); SH_FORA/SH_DENTRO saem do mapa de chutes
+STATS_365 = {"SH": 3, "SOT": 4, "SH_OFF": 5, "FC": 42, "FS": 37, "TKL": 39, "OFF": 9, "SV": 23, "G": 27, "AST": 26}
+STATS_365_SO = ("SH_FORA", "SH_DENTRO", "SH_OFF", "FC", "FS", "TKL", "OFF")  # só o 365 tem (a ESPN não)
+# área no mapa de chutes do 365 (% do campo; "side" = distância do próprio gol, o gol atacado é 100; "line" = largura):
+# 16,5 m de fundo em 105 m -> 84,3; 40,3 m de largura em 68 m -> 20,4 a 79,6. Chute perto da linha da área = conferir
+AREA_FUNDO, AREA_LADOS, AREA_MARGEM = 84.3, (20.4, 79.6), 1.5
+
+
+def _jogador_365(tip):
+    """Prop de jogador de futebol pelo 365scores. None = ainda não dá; ('conferir', motivo) se não tem certeza."""
+    g = _achar365(tip)
+    if not g:
+        return None
+    g = _get(f"{S365}/game/?{P365}&gameId={g['id']}", None, validade=60)["game"]
+    if re.search(r"adiad|cancel|abandon", (g.get("statusText") or ""), re.I):
+        return 0, "jogo cancelado/adiado"
+    if g.get("statusGroup") not in (3, 4):
+        return None
+    achados = [m for m in g.get("members") or [] if _mesmo_nome(tip["jogador"], m.get("name") or "")
+               or any(_mesmo_nome(c, m.get("name") or "") for c in tip.get("candidatos") or [])]
+    if len({m["id"] for m in achados}) != 1:
+        return ("conferir", f"jogador {tip['jogador']} não encontrado no 365scores") if g["statusGroup"] == 4 else None
+    jid, nome = achados[0]["id"], achados[0]["name"]
+    tip["jogador"] = nome
+    linha_up = next((x for lado in ("homeCompetitor", "awayCompetitor")
+                     for x in (g[lado].get("lineups") or {}).get("members") or [] if x.get("id") == jid), None)
+    st = {s.get("type"): s.get("value") for s in (linha_up or {}).get("stats") or []}
+    minutos = str(st.get(30) or "").strip("'")
+    if g["statusGroup"] == 4 and (not linha_up or minutos in ("", "0")):
+        return 0, f"{nome} não jogou (devolvida)"
+    stat = tip["stat"]
+    if stat in ("SH_FORA", "SH_DENTRO"):
+        chutes = [e for e in (g.get("chartEvents") or {}).get("events") or [] if e.get("playerId") == jid]
+        dentro = lambda e: e["side"] >= AREA_FUNDO and AREA_LADOS[0] <= e["line"] <= AREA_LADOS[1]
+        na_linha = [e for e in chutes if abs(e["side"] - AREA_FUNDO) < AREA_MARGEM and AREA_LADOS[0] - AREA_MARGEM <= e["line"] <= AREA_LADOS[1] + AREA_MARGEM
+                    or e["side"] >= AREA_FUNDO - AREA_MARGEM and min(abs(e["line"] - AREA_LADOS[0]), abs(e["line"] - AREA_LADOS[1])) < AREA_MARGEM]
+        certos = [e for e in chutes if e not in na_linha]
+        valor = sum(1 for e in certos if dentro(e) == (stat == "SH_DENTRO"))
+        total = st.get(3)
+        if g["statusGroup"] == 4 and total is not None and float(total) != len(chutes):
+            return "conferir", f"mapa de chutes incompleto ({len(chutes)} no mapa, {total} chutes de {nome})"
+        if na_linha:
+            if g["statusGroup"] == 3:
+                return None
+            # chute em cima da linha da área: só decide se o resultado é o mesmo contando ele de qualquer jeito
+            if len({_liquidar(tip["lado"], tip["linha"], valor + k) for k in range(len(na_linha) + 1)}) > 1:
+                return "conferir", f"chute de {nome} em cima da linha da área (mapa do 365scores)"
+        valor += sum(1 for e in na_linha if dentro(e) == (stat == "SH_DENTRO"))
+    else:
+        if STATS_365.get(stat) is None or (v := st.get(STATS_365[stat])) is None:
+            return ("conferir", f"estatística {stat} não disponível no 365scores") if g["statusGroup"] == 4 else None
+        valor = float(v)
+    if g["statusGroup"] == 3:  # ao vivo: Over que já passou da linha está decidido
+        d = _cedo(tip["lado"], tip["linha"], valor)
+        return (d, f"{valor:g} (ao vivo)") if d is not None else None
+    return _liquidar(tip["lado"], tip["linha"], valor), f"{valor:g}"
+
+
+# ---------------- Goal.com (3ª fonte de placar do futebol: quando 365scores e Flashscore não acham o jogo) ----------------
+GOAL = "https://www.goal.com/br"
+TIPOS_SO_PLACAR = ("vencedor", "empate", "dnb", "chance_dupla", "handicap", "total", "time_total", "ambas", "sem_sofrer")
+
+
+def _goal_dados(url, validade=120):
+    """__NEXT_DATA__ da página do Goal.com (o site é Next.js: os dados do jogo vêm em JSON dentro do HTML)."""
+    chave = ("goal", url)
+    agora = datetime.now().timestamp()
+    if chave in _cache and agora - _cache[chave][0] < validade:
+        return _cache[chave][1]
+    r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=25)
+    r.raise_for_status()
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', r.text, re.S)
+    dados = json.loads(m.group(1))["props"]["pageProps"]["content"] if m else {}
+    _cache[chave] = (agora, dados)
+    return dados
+
+
+def _achar_goal(tip):
+    """O jogo da tip no Goal.com (página de resultados do dia, horário de Brasília). Só se for um jogo, sem dúvida."""
+    if len(tip.get("times") or []) != 2:
+        return None
+    ref = _referencia(tip)[0].astimezone(BRT)
+    dias = sorted({(ref + timedelta(days=k)).strftime("%Y-%m-%d") for k in (-1, 0, 1)})
+    achados = {}
+    for dia in dias:
+        try:
+            jogos = [m for c in _goal_dados(f"{GOAL}/resultados/{dia}", 300).get("liveScores") or [] for m in c.get("matches") or []]
+        except Exception as ex:
+            log.error(f"Goal.com {dia}: {ex}")
+            continue
+        for m in jogos:
+            nomes = [m["teamA"].get("name") or "", m["teamB"].get("name") or ""]
+            bate = lambda a, b: _norm(a) == _norm(b) or _parecido(a, b) >= 0.85 or _parecido(b, a) >= 0.85
+            if all(any(bate(x, n) for n in nomes) for x in tip["times"]) and \
+                    _na_janela(tip, datetime.fromisoformat(m["startDate"].replace("Z", "+00:00"))):
+                achados[m["id"]] = m
+    return list(achados.values())[0] if len(achados) == 1 else None
+
+
+def _resultadoGoal(tip):
+    """Placar pelo Goal.com, só para mercados que dependem só do placar. None = não achou / não acabou."""
+    if tip.get("esporte") not in ("soccer", None) or tip.get("tipo") not in TIPOS_SO_PLACAR:
+        return None
+    m = _achar_goal(tip)
+    if not m:
+        return None
+    if m.get("status") in ("POSTPONED", "CANCELLED", "CANCELED", "ABANDONED", "SUSPENDED"):
+        return 0, "jogo cancelado/adiado (Goal.com)"
+    if m.get("status") != "RESULT":
+        return None
+    j = _goal_dados(f"{GOAL}/partida/{m['link']['slug']}/{m['id']}", 600).get("match") or {}
+    p = j.get("halfTime") if tip.get("periodo") == "1t" else (j.get("fullTime") or j.get("score"))
+    if not p or p.get("teamA") is None or p.get("teamB") is None:
+        return None
+    casa, fora = m["teamA"]["name"], m["teamB"]["name"]
+    h, a = float(p["teamA"]), float(p["teamB"])
+    return _liquidar_placar(tip, {casa: h, fora: a}, f"{casa} {h:g} x {a:g} {fora}")
+
+
+def _estat365(tip):
+    """Estatística de time pelo 365scores (/game/stats): total do time/jogo ou 1x2 (quem tem mais)."""
+    if tip.get("periodo") == "1t":
+        return None
+    g = _achar365(tip)
+    if not g:
+        return None
+    g = _get(f"{S365}/game/?{P365}&gameId={g['id']}", None, validade=60)["game"]
+    if re.search(r"adiad|cancel|abandon", (g.get("statusText") or ""), re.I):
+        return 0, "jogo cancelado/adiado"
+    if g.get("statusGroup") not in (3, 4):
+        return None
+    fim = g["statusGroup"] == 4
+    casa, fora = g["homeCompetitor"], g["awayCompetitor"]
+    st = _get(f"{S365}/game/stats/?{P365}&games={g['id']}", None, validade=60).get("statistics", [])
+    val = {}
+    for s in st:
+        if s.get("id") == tip["estat"] and s.get("competitorId") in (casa["id"], fora["id"]):
+            try:
+                val[s["competitorId"]] = float(re.sub(r"[^\d.]", "", str(s.get("value"))) or "x")
+            except ValueError:
+                pass
+    nome = NOME_ESTAT.get(tip["estat"], "estatística")
+    if len(val) != 2:
+        return ("conferir", f"{nome.lower()} por time não disponíveis no 365scores") if fim else None
+    return _liquidar_estat(tip, casa["name"], fora["name"], val[casa["id"]], val[fora["id"]], fim)
+
+
+# mesma estatística no Flashscore (feed df_st_1_<jogo>: "SD" = id da estatística; SH = casa, SI = fora)
+ESTAT_FS = {12: "21", 9: "17", 3: "34", 4: "13", 147: "463", 146: "461", 23: "19", 14: "20", 15: "18"}
+
+
+def _estatFS(tip):
+    """Estatística de time pelo Flashscore (jogo inteiro ou 1º tempo). Só com o jogo terminado."""
+    sd = ESTAT_FS.get(tip.get("estat"))
+    if not sd:
+        return None
+    jogo, _ = _acharFS(tip)
+    if not jogo or not jogo["fim"]:
+        return None
+    r = requests.get(f"https://local-global.flashscore.ninja/2/x/feed/df_st_1_{jogo['id']}",
+                     headers={"User-Agent": H365["User-Agent"], "x-fsign": "SW9D1eZo"}, timeout=25)
+    secao = "1st Half" if tip.get("periodo") == "1t" else "Match"
+    for bloco in re.split(r"(?:^|~)SE÷", r.text)[1:]:
+        if not bloco.startswith(secao + "¬"):
+            continue
+        for rec in bloco.split("~"):
+            c = dict(x.split("÷", 1) for x in rec.split("¬") if "÷" in x)
+            if c.get("SD") == sd and re.fullmatch(r"\d+", c.get("SH", "")) and re.fullmatch(r"\d+", c.get("SI", "")):
+                return _liquidar_estat(tip, jogo["casa"], jogo["fora"], float(c["SH"]), float(c["SI"]), True)
+        return "conferir", f"{NOME_ESTAT.get(tip['estat'], 'estatística').lower()} não disponível no Flashscore"
+    return None
+
+
+def _cantos_cartoes_1t(tip):
+    """Escanteios/cartões do 1º TEMPO (total, do time ou handicap) pelo Flashscore ("1st Half" do df_st_1).
+    O 365scores e a ESPN só têm o jogo inteiro: NÃO servem para o 1º tempo. Só com o 1º tempo terminado."""
+    jogo, _ = _acharFS(tip)
+    if not jogo and (tip.get("vinculo") or {}).get("365"):  # "United" -> nome completo do 365 ("Manchester United")
+        g = _get(f"{S365}/game/?{P365}&gameId={tip['vinculo']['365']}", None, validade=600)["game"]
+        jogo, _ = _acharFS(dict(tip, times=[g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]]))
+    if not jogo:
+        return None
+    partes = jogo.get("partes") or []
+    t1 = tip.get("periodo") == "1t"
+    if not jogo["fim"] and not (t1 and len(partes) > 1 and None not in partes[1]):
+        return None  # o 1º tempo (ou o jogo) ainda não acabou
+    secao = "1st Half" if t1 else "Match"  # (1x2 de escanteios do jogo inteiro também vem daqui)
+    r = requests.get(f"https://local-global.flashscore.ninja/2/x/feed/df_st_1_{jogo['id']}",
+                     headers={"User-Agent": H365["User-Agent"], "x-fsign": "SW9D1eZo"}, timeout=25)
+    tipo = tip["tipo"]
+    escanteio = tipo in ("escanteios", "handicap_escanteios", "escanteios_1x2")
+    sds = ("16",) if escanteio else ("23",) if tip.get("amarelos") or tipo == "handicap_cartoes" else ("23", "22")
+    nome = "escanteios" if escanteio else "cartões"
+    val = {}
+    for bloco in re.split(r"(?:^|~)SE÷", r.text)[1:]:
+        if not bloco.startswith(secao + "¬"):
+            continue
+        for rec in bloco.split("~"):
+            c = dict(x.split("÷", 1) for x in rec.split("¬") if "÷" in x)
+            if c.get("SD") in sds and re.fullmatch(r"\d+", c.get("SH", "")) and re.fullmatch(r"\d+", c.get("SI", "")):
+                val[c["SD"]] = (float(c["SH"]), float(c["SI"]))
+    if "16" not in val and "23" not in val:
+        return ("conferir", f"{nome}{' do 1º tempo' if t1 else ''} não disponíveis no Flashscore") if jogo["fim"] else None
+    if "22" in sds and "22" not in val:
+        val["22"] = (0.0, 0.0)  # vermelho não aparece quando não teve
+    h, a = sum(v[0] for v in val.values()), sum(v[1] for v in val.values())
+    txt = f"{nome}{' no 1º tempo' if t1 else ''}: {jogo['casa']} {h:g} x {a:g} {jogo['fora']}"
+    alvo_casa = _parecido(tip.get("time") or "", jogo["casa"]) >= _parecido(tip.get("time") or "", jogo["fora"])
+    if tipo == "escanteios_1x2":  # quem cobra mais escanteios (empate = só quem apostou no empate ganha)
+        if tip.get("empate"):
+            return (1 if h == a else -1), txt
+        return (1 if (h > a if alvo_casa else a > h) else -1), txt
+    if tipo in ("handicap_escanteios", "handicap_cartoes"):
+        dif = (h - a) if alvo_casa else (a - h)
+        if tip.get("europeu") and dif + tip["handicap"] == 0:
+            return -1, txt + " (empate no handicap europeu)"
+        return _liquidar("over", -tip["handicap"], dif), txt
+    v = (h if alvo_casa else a) if tip.get("time") else h + a
+    return _liquidar(tip.get("lado"), tip.get("linha"), v), txt
+
+
+def _cantos_cartoes_fs_jogo(tip, g):
+    """(casa, fora) de escanteios/cartões do JOGO INTEIRO no Flashscore, para conferir o 365scores (que no apito
+    final às vezes ainda não tem o último escanteio). None = Flashscore sem o jogo/sem a estatística."""
+    try:
+        jogo, _ = _acharFS(dict(tip, times=[g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]]))
+        if not jogo or not jogo["fim"]:
+            return None
+        r = requests.get(f"https://local-global.flashscore.ninja/2/x/feed/df_st_1_{jogo['id']}",
+                         headers={"User-Agent": H365["User-Agent"], "x-fsign": "SW9D1eZo"}, timeout=25)
+    except Exception:
+        return None
+    sds = ("16",) if tip["tipo"] == "escanteios" else ("23",) if tip.get("amarelos") else ("23", "22")
+    val = {}
+    for bloco in re.split(r"(?:^|~)SE÷", r.text)[1:]:
+        if not bloco.startswith("Match¬"):
+            continue
+        for rec in bloco.split("~"):
+            c = dict(x.split("÷", 1) for x in rec.split("¬") if "÷" in x)
+            if c.get("SD") in sds and re.fullmatch(r"\d+", c.get("SH", "")) and re.fullmatch(r"\d+", c.get("SI", "")):
+                val[c["SD"]] = (float(c["SH"]), float(c["SI"]))
+    if sds[0] not in val:
+        return None
+    return sum(v[0] for v in val.values()), sum(v[1] for v in val.values())
+
+
+def _liquidar_estat(tip, casa, fora, h, a, fim):
+    nome = NOME_ESTAT.get(tip["estat"], "estatística")
+    txt = f"{nome.lower()}{' (1º tempo)' if tip.get('periodo') == '1t' else ''}: {casa} {h:g} x {a:g} {fora}"
+    casa = {"name": casa}
+    fora = {"name": fora}
+    if tip["tipo"] == "estat_time":
+        if tip.get("time"):
+            alvo_casa = _parecido(tip["time"], casa["name"]) >= _parecido(tip["time"], fora["name"])
+            v = h if alvo_casa else a
+        else:
+            v = h + a
+        if not fim:
+            d = _cedo(tip["lado"], tip["linha"], v)
+            return (d, f"{txt} (ao vivo)") if d is not None else None
+        return _liquidar(tip["lado"], tip["linha"], v), txt
+    if not fim:
+        return None  # 1x2: só no fim
+    if tip.get("empate"):
+        return (1 if h == a else -1), txt
+    alvo_casa = _parecido(tip["time"], casa["name"]) >= _parecido(tip["time"], fora["name"])
+    meu, outro = (h, a) if alvo_casa else (a, h)
+    return (1 if meu > outro else -1), txt  # empate na estatística = perde (1x2 tem o "X")
+
+
+CASAS_SUB_SEGURA = {"Cloudbet", "CopaWin"}  # props de jogador com "substituição segura" (usuário, 01/11)
+
+
+def _sub_segura(tip, stats):
+    """(valor de quem entrou, nome) se a casa tem substituição segura e o jogador foi substituído; senão None."""
+    sub = (stats or {}).get("_sub")
+    if tip.get("casa") not in CASAS_SUB_SEGURA or not sub:
+        return None
+    v = _valor_stat(sub, tip["stat"])
+    return (v, sub["nome"]) if v is not None else None
+
+
+def _metodo_espn(tip):
+    """Método da vitória na ESPN (UFC): o lance "Unofficial Winner Kotko/Submission/Decision" da luta. None = não achou."""
+    try:
+        dia = datetime.fromisoformat(tip["recebida"]).astimezone(timezone(timedelta(hours=-5)))
+        for d in (dia, dia + timedelta(days=1)):
+            for e in _get(f"{ESPN}/mma/ufc/scoreboard", {"dates": d.strftime("%Y%m%d")}, validade=600).get("events") or []:
+                for c in e.get("competitions") or []:
+                    nomes = [(x.get("athlete") or {}).get("displayName") or "" for x in c.get("competitors") or []]
+                    if not any(_mesmo_nome(tip.get("time") or "", n) for n in nomes):
+                        continue
+                    for det in c.get("details") or []:
+                        txt = _norm((det.get("type") or {}).get("text") or "")
+                        if txt.startswith("unofficial winner"):
+                            return "KO/TKO" if re.search(r"kotko|ko|tko|knockout", txt) else \
+                                "finalização" if re.search(r"submission", txt) else \
+                                "decisão" if re.search(r"decision", txt) else None
+    except Exception as ex:
+        log.error(f"Resultados: método MMA na ESPN -> {ex}")
+    return None
+
+
+def _resultado(tip):
+    """(fração, texto) quando o jogo acabou; None se ainda não dá; ('conferir', motivo) se não tem como."""
+    if tip.get("tipo") == "metodo":
+        # MMA "vence por finalização/KO/decisão": as fontes só dizem quem venceu. Perdeu (ou empate) = red;
+        # venceu = você confere o método (não liquida sem certeza)
+        r = _resultado(dict(tip, tipo="vencedor"))
+        if not isinstance(r, tuple) or len(r) != 2 or not isinstance(r[0], (int, float)):
+            return r
+        if r[0] <= 0:
+            return -1, f"{tip.get('time')} não venceu ({r[1]})"
+        metodo = _metodo_espn(tip)
+        if metodo:
+            return (1 if metodo == tip.get("metodo") else -1), f"{tip.get('time')} venceu por {metodo}"
+        return "conferir", f"{tip.get('time')} venceu ({r[1]}): confira se foi por {tip.get('metodo')}"
+    if tip.get("tipo") == "primeiro_gol":  # quem marcou primeiro: só o 365scores tem os gols em ordem
+        tip["_fonte"] = "365scores"
+        r = _resultado365(tip)
+        return None if r in (None, ("aguardar",)) else r
+    if tip.get("set"):  # total/handicap/vencedor de UM set: só o 365scores tem o placar de cada set
+        tip["_fonte"] = "365scores"
+        r = _resultado365(tip)
+        return None if r in (None, ("aguardar",)) else r
+    if tip.get("tipo") in ("estat_time", "estat_1x2"):
+        # 365scores e Flashscore: as duas têm que bater; se só uma tem o jogo/estatística, vale ela
+        decidido = lambda x: isinstance(x, tuple) and len(x) == 2 and isinstance(x[0], (int, float))
+        rs = []
+        for fonte, f in (("365scores", _estat365), ("Flashscore", _estatFS)):
+            try:
+                rs.append((fonte, f(dict(tip))))
+            except Exception as ex:
+                log.error(f"{fonte} estatística: {ex}")
+                rs.append((fonte, None))
+        (f1, r1), (f2, r2) = rs
+        if decidido(r1) and decidido(r2):
+            if r1[0] != r2[0]:
+                return "conferir", f"as fontes não batem (365scores: {r1[1]} / Flashscore: {r2[1]})"
+            tip["_fonte"] = "365scores + Flashscore"
+            return r1
+        for fonte, r in ((f1, r1), (f2, r2)):
+            if decidido(r):
+                tip["_fonte"] = fonte
+                return r
+        return r1 if r1 is not None and r2 is None else r2 if r2 is not None and r1 is None else \
+            (r1 if r1 and r1[0] == "conferir" and r2 and r2[0] == "conferir" else None)
+    if tip.get("tipo") == "jogador" and tip.get("stat") in STATS_365_SO:
+        tip["_fonte"] = "365scores"
+        return _jogador_365(tip)
+    if tip.get("tipo") == "escanteios_1x2" or             tip.get("periodo") == "1t" and tip.get("tipo") in ("escanteios", "cartoes", "handicap_escanteios", "handicap_cartoes"):
+        tip["_fonte"] = "Flashscore"  # 365scores/ESPN contam o jogo inteiro
+        return _cantos_cartoes_1t(tip)
+    if tip.get("esporte") == "mma":
+        return _resultado_luta(tip)
+    if tip.get("tipo") == "combo":
+        return _resultado_combo(tip)
+    if tip.get("tipo") != "jogador":
+        try:
+            r = _resultado365(tip)
+        except Exception as ex:
+            log.error(f"365scores: {ex}")
+            r = None
+        tip["_fonte"] = "365scores" if r is not None else None
+        decidido = lambda x: isinstance(x, tuple) and len(x) == 2 and isinstance(x[0], (int, float))
+        r2 = None
+        if r is None or decidido(r):  # 2ª fonte: confirma o 365scores (ou substitui, se ele não achou o jogo)
+            try:
+                r2 = _resultadoFS(dict(tip))
+            except Exception as ex:
+                log.error(f"Flashscore: {ex}")
+        if r is None:
+            r, tip["_fonte"] = r2, ("Flashscore" if r2 is not None else None)
+        if r is None:  # nem 365scores nem Flashscore acharam o jogo: tenta o Goal.com (só placar)
+            try:
+                r = _resultadoGoal(tip)
+            except Exception as ex:
+                log.error(f"Goal.com: {ex}")
+                r = None
+            tip["_fonte"] = "Goal.com" if r is not None else None
+        elif decidido(r) and decidido(r2):
+            if r[0] != r2[0]:
+                log.error(f"Resultados: fontes divergem {tip.get('times')}: 365 {r[1]} / Flashscore {r2[1]}")
+                return "conferir", f"as fontes não batem (365scores: {r[1]} / Flashscore: {r2[1]})"
+            tip["_fonte"] = "365scores + Flashscore"
+        if r is not None:
+            return None if r == ("aguardar",) else r
+        if tip.get("esporte") in ("tennis", "handball"):
+            return None  # a ESPN não tem esses
+    caminho, e, resumo = _achar_jogo(tip)
+    tip["_fonte"] = "ESPN"
+    if not e:
+        return None  # ainda não está na ESPN (ou não achou): tenta de novo; em 48 h vai para conferir
+    estado = e["status"]["type"]
+    if not estado.get("completed"):
+        if estado.get("state") == "in" and tip.get("tipo") == "jogador":  # ao vivo: prop que já passou da linha
+            resumo = _get(f"{ESPN}/{caminho}/summary", {"event": e["id"]}, validade=60)
+            stats = _stats_da_tip(resumo, tip)
+            valor = _valor_stat(stats, tip["stat"]) if stats else None
+            saiu = (stats or {}).get("_saiu")
+            if not saiu and "basketball" in caminho and str((stats or {}).get("PF")) == "6":
+                saiu = "excluído com 6 faltas"
+            if saiu and valor is not None and (sub := _sub_segura(tip, stats)):
+                valor, saiu = valor + sub[0], None  # quem entrou ainda está jogando: segue ao vivo com a soma
+            if saiu and valor is not None:
+                # jogador fora do jogo (Stake não tem substituição segura em props): resultado já é final
+                return _liquidar(tip["lado"], tip["linha"], valor), f"{valor:g} ({saiu})"
+            # a ESPN corrige estatística no meio do jogo (31/10: Markkanen 7 rebotes ao vivo -> 6 no final): só decide
+            # ao vivo com folga de 1 além da linha; no fim do jogo reconferir_ao_vivo() confere de novo
+            d = _cedo(tip["lado"], tip["linha"], valor - 1) if valor is not None else None
+            if d is not None:
+                return d, f"{valor:g} (ao vivo)"
+        return None
+    if estado.get("name") in ("STATUS_CANCELED", "STATUS_POSTPONED"):
+        return 0, "jogo cancelado/adiado"
+    tipo = tip.get("tipo")
+    if tipo == "jogador":
+        resumo = resumo or _get(f"{ESPN}/{caminho}/summary", {"event": e["id"]}, validade=300)
+        stats = _stats_da_tip(resumo, tip)
+        if not stats:
+            return "conferir", "jogador não encontrado no box score"
+        # não jogou = devolvida. Basquete: minutos (MIN); hóquei: tempo de gelo (TOI); futebol americano: só o "didNotPlay"
+        if "basketball" in caminho:
+            nao_jogou = stats.get("MIN") in ("0", "--", None)
+        elif "hockey" in caminho:
+            nao_jogou = stats.get("TOI") in ("0:00", "--", None)
+        else:
+            nao_jogou = False
+        if stats.get("_dnp") or nao_jogou:
+            return 0, "jogador não jogou (devolvida)"
+        valor = _valor_stat(stats, tip["stat"])
+        if valor is None:
+            return "conferir", f"estatística {tip['stat']} não disponível"
+        if sub := _sub_segura(tip, stats):  # substituição segura: soma quem entrou no lugar dele
+            return _liquidar(tip["lado"], tip["linha"], valor + sub[0]), \
+                f"{valor + sub[0]:g} ({tip['jogador']} {valor:g} + {sub[1]} {sub[0]:g}, substituição segura)"
+        return _liquidar(tip["lado"], tip["linha"], valor), f"{valor:g}"
+    placar = _placar(e, tip.get("periodo", "ft"), caminho)
+    if not placar:
+        return "conferir", "placar do período não disponível"
+    nomes = list(placar)
+    total = sum(placar.values())
+    if tipo == "total":
+        return _liquidar(tip.get("lado"), tip.get("linha"), total), f"{' x '.join(f'{v:g}' for v in placar.values())}"
+    if tipo in ("escanteios", "cartoes"):
+        resumo = _get(f"{ESPN}/{caminho}/summary", {"event": e["id"]}, validade=300)
+        chaves = ("wonCorners",) if tipo == "escanteios" else ("yellowCards",) if tip.get("amarelos") else ("yellowCards", "redCards")
+        try:
+            v = sum(float(x["displayValue"]) for t in resumo["boxscore"]["teams"] for x in t["statistics"] if x["name"] in chaves
+                    and (not tip.get("time") or _parecido(tip["time"], t["team"]["displayName"]) >= 0.8))  # do time
+        except Exception:
+            return "conferir", f"{tipo} não disponíveis"
+        return _liquidar(tip.get("lado"), tip.get("linha"), v), f"{v:g} {tipo}"
+    if tipo == "dnb":  # vencedor (sem empate): empate devolve
+        alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n))
+        outro = [n for n in nomes if n != alvo][0]
+        frac = 1 if placar[alvo] > placar[outro] else 0 if placar[alvo] == placar[outro] else -1
+        return frac, " x ".join(f"{v:g}" for v in placar.values())
+    if tipo == "chance_dupla":
+        a, b = list(placar.values())
+        if not tip.get("com_empate"):  # "Time A ou Time B": só perde no empate
+            return (1 if a != b else -1), " x ".join(f"{v:g}" for v in placar.values())
+        alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n))
+        outro = [n for n in nomes if n != alvo][0]
+        return (1 if placar[alvo] >= placar[outro] else -1), " x ".join(f"{v:g}" for v in placar.values())
+    if tipo == "ambas":
+        ambas = all(v > 0 for v in placar.values())
+        return (1 if ambas == tip.get("sim", True) else -1), " x ".join(f"{v:g}" for v in placar.values())
+    if tipo == "empate":
+        vals = list(placar.values())
+        return (1 if vals[0] == vals[1] else -1), " x ".join(f"{v:g}" for v in vals)
+    alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n)) if tip.get("time") else None
+    if not alvo or _parecido(tip["time"], alvo) < 0.6:
+        return "conferir", "não sei de qual time é a aposta"
+    outro = next(n for n in nomes if n != alvo)
+    if tipo == "vencedor":
+        return (1 if placar[alvo] > placar[outro] else -1), f"{placar[alvo]:g} x {placar[outro]:g}"
+    if tipo == "time_total":
+        return _liquidar(tip.get("lado"), tip.get("linha"), placar[alvo]), f"{alvo} {placar[alvo]:g}"
+    if tipo == "handicap":
+        dif = placar[alvo] - placar[outro]
+        # handicap +h no time = ganha se dif + h > 0; vira over/under de (−h) na diferença
+        if tip.get("europeu") and dif + tip["handicap"] == 0:
+            return -1, f"{placar[alvo]:g} x {placar[outro]:g} (empate no handicap europeu)"
+        return _liquidar("over", -tip["handicap"], dif), f"{placar[alvo]:g} x {placar[outro]:g}"
+    return "conferir", "mercado não reconhecido"
+
+
+NOME_STAT = {"PTS": "Pontos", "REB": "Rebotes", "AST": "Assistências", "3PM": "Cestas de 3", "SOG": "Chutes ao gol",
+             "SH": "Finalizações (remates)", "SOT": "Chutes no gol",
+             "G": "Gols", "PRA": "Pontos + Rebotes + Assistências", "PR": "Pontos + Rebotes", "PA": "Pontos + Assistências",
+             "RA": "Rebotes + Assistências", "STL": "Roubos de bola", "BLK": "Tocos", "REC": "Recepções", "SV": "Defesas",
+             "DD": "Duplo-duplo", "TD": "Triplo-duplo",
+             "SH_FORA": "Chutes de fora da área", "SH_DENTRO": "Chutes de dentro da área", "SH_OFF": "Chutes para fora",
+             "FC": "Faltas cometidas", "FS": "Faltas sofridas", "TKL": "Desarmes", "OFF": "Impedimentos", "FTA": "Tentativas de lance livre", "FTM": "Lances livres convertidos"}
+
+
+def descricao(t):
+    """A aposta em português, curta: "Jrue Holiday – Assistências Over 3.5" / "Total de gols Under 5.75" """
+    lado = {"over": "Over", "under": "Under"}.get(t.get("lado"), "")
+    linha = f" {lado} {t['linha']:g}" if t.get("linha") is not None and lado else ""
+    per = " (1º tempo)" if t.get("periodo") == "1t" else f" ({t['set']}º set)" if t.get("set") else ""
+    tipo = t.get("tipo")
+    # futebol: linha inteira (3.0) ou de quarto (2.25/2.75) é ASIÁTICA (no número exato devolve/meio) — tem que ficar claro
+    asiatica = lambda x: x is not None and (x % 0.5 != 0 or x % 1 == 0)
+    if t.get("esporte") in ("soccer", None) and tipo in ("total", "time_total", "escanteios", "cartoes") and \
+            linha and asiatica(t.get("linha")):
+        linha += " (asiática)"
+    if t.get("esporte") in ("soccer", None) and tipo == "handicap" and not t.get("europeu") and asiatica(t.get("handicap", 0)):
+        per += " (asiático)"
+    if tipo == "combo":
+        return "Combo: " + " + ".join(descricao(dict(p, esporte=p.get("esporte") or t.get("esporte"))) for p in t.get("pernas") or [])
+    if tipo == "sem_sofrer":
+        return f"{t.get('time')} sem sofrer gols"
+    if tipo == "jogador":
+        if t.get("quarto"):
+            return f"{t['jogador']} – {NOME_STAT.get(t['stat'], t['stat'])} no {t['quarto']}º quarto{linha}"
+        if t.get("stat") in ("DD", "TD"):
+            return f"{t['jogador']} – {NOME_STAT[t['stat']]}"
+        return f"{t['jogador']} – {NOME_STAT.get(t['stat'], t['stat'])}{linha}"
+    total = {"soccer": "Total de gols", "basketball": "Total de pontos", "hockey": "Total de gols",
+             "handball": "Total de gols", "tennis": "Total"}.get(t.get("esporte"), "Total")
+    return {
+        "total": f"{total}{linha}{per}",
+        "time_total": f"{total} – {t.get('time') or ''}{linha}{per}",
+        "escanteios": f"Escanteios{' – ' + t['time'] if t.get('time') else ''}{linha}{per}",
+        "cartoes": f"Cartões{' amarelos' if t.get('amarelos') else ''}{' – ' + t['time'] if t.get('time') else ''}{linha}{per}",
+        "ambas": f"Ambas marcam: {'Sim' if t.get('sim', True) else 'Não'}{per}",
+        "empate": f"Empate{per}", "vencedor": f"Vencedor: {t.get('time') or ''}{per}",
+        "primeiro_gol": f"{t.get('time') or ''} marca o 1º gol",
+        "metodo": f"{t.get('time') or ''} vence por {t.get('metodo') or '?'}",
+        "dnb": f"Vencedor (sem empate): {t.get('time') or ''}{per}",
+        "escanteios_1x2": f"1x2 Escanteios: {'Empate' if t.get('empate') else t.get('time') or ''}{per}",
+        "estat_1x2": f"1x2 {NOME_ESTAT.get(t.get('estat'), '')}: {'Empate' if t.get('empate') else t.get('time') or ''}",
+        "estat_time": f"{NOME_ESTAT.get(t.get('estat'), '')}{' – ' + t['time'] if t.get('time') else ' (jogo)'}{linha}",
+        "chance_dupla": (f"Chance dupla: {t.get('time') or ''} ou empate{per}" if t.get("com_empate")
+                         else f"Chance dupla: sem empate{per}"),
+        "handicap": f"Handicap {t.get('time') or ''} {t.get('handicap', 0):+g}{per}",
+        "booking_vencedor": f"Mais pontos de cartão: {t.get('time') or ''}" if t.get("time") != "empate" else "Pontos de cartão: empate",
+        "booking_total": f"Pontos de cartão{linha}",
+        "handicap_escanteios": f"Handicap de escanteios {t.get('time') or ''} {t.get('handicap', 0):+g}{per}",
+        "handicap_cartoes": f"Handicap de cartões {t.get('time') or ''} {t.get('handicap', 0):+g}{per}",
+        "total_sets": f"Sets exatos: {t.get('linha')}" if t.get("lado") == "exato" else f"Total de sets{linha}", "total_games": f"Total de games{linha}",
+        "handicap_games": f"Handicap de games {t.get('time') or ''} {t.get('handicap', 0):+g}",
+        "rounds": f"Total de rounds{linha}",
+    }.get(tipo, (t.get("texto") or "")[:80])
+
+
+def _texto_resultado(t):
+    emoji = {"green": "✅ GREEN", "red": "❌ RED", "devolvida": "↩️ DEVOLVIDA", "meio_green": "✅ MEIO GREEN",
+             "meio_red": "❌ MEIO RED"}[t["status"]]
+    aposta = descricao(t)
+    u = t.get("unidades")
+    pl = t.get("pl_u")
+    import html
+    return (f"{emoji} · <b>{html.escape(t['tipster'])}</b>\n"
+            + (f"{html.escape(' x '.join(t['times']))}\n" if t.get("times") else "")
+            + f"<b>{html.escape(aposta)}</b>\n"
+            + f"Resultado: <b>{html.escape(str(t.get('placar', '')))}</b>\n"
+            + ((f"📅 Jogo {t['jogo_inicio']}" + (f" · {t['fonte']}" if t.get("fonte") else "") + "\n") if t.get("jogo_inicio") else "")
+            + (f"@{t['odd']:g}" if t.get("odd") else "") + (f" · {t['casa']}" if t.get("casa") else "")
+            + (f" · {u:g}u → <b>{pl:+.2f}u</b>" if u is not None and pl is not None else ""))
+
+
+def _status(frac):
+    return {1: "green", 0.5: "meio_green", 0: "devolvida", -0.5: "meio_red", -1: "red"}[frac]
+
+
+def _pl(t, frac):
+    u, odd = t.get("unidades"), t.get("odd")
+    if u is None:
+        return None
+    if frac > 0:
+        return round(u * frac * ((odd or 1) - 1), 2) if odd else None
+    return round(u * frac, 2)
+
+
+RESULTADO_NA_TIP = False  # 30/10 noite: o grupo preferiu o tópico 📊 Resultados separado (não responder a tip)
+
+
+def _postar(t):
+    """Green/red no tópico 📊 Resultados. (Com RESULTADO_NA_TIP=True: como RESPOSTA à mensagem da tip, no tópico do
+    tipster; tip postada por outro bot (2%) vai pela conta do usuário — o Telegram não deixa bot responder bot.)"""
+    msg = int(str(t["msg_id"]).split("#")[0]) if str(t.get("msg_id", "")).split("#")[0].isdigit() else None
+    if not RESULTADO_NA_TIP:
+        msg = None  # vai para o tópico 📊 Resultados (abaixo)
+    topico = next((tid for tid, nome in cupula.TOPICOS.items() if nome == t.get("tipster")), None)
+    if not msg:  # tip sem mensagem no grupo (ex.: registrada à mão): vai para o tópico 📊 Resultados, como antes
+        d = _ler()
+        if not d.get("topico"):
+            return False
+        r = cupula._api("sendMessage", chat_id=cupula.GRUPO, message_thread_id=d["topico"], text=_texto_resultado(t),
+                        parse_mode="HTML", disable_web_page_preview=True)
+        return r.get("message_id")
+    dados = {"chat_id": cupula.GRUPO, "text": _texto_resultado(t), "parse_mode": "HTML", "disable_web_page_preview": True,
+             "reply_parameters": {"message_id": msg, "allow_sending_without_reply": True}}
+    if topico:
+        dados["message_thread_id"] = topico
+    r = cupula._api("sendMessage", **dados)
+    if (r.get("reply_to_message") or {}).get("message_id") != msg:
+        pela_conta = cupula.responder_no_grupo(msg, dados["text"])
+        if pela_conta:
+            try:
+                cupula._api("deleteMessage", chat_id=cupula.GRUPO, message_id=r["message_id"])
+            except Exception:
+                pass
+            return pela_conta
+    return r.get("message_id")
+
+
+def criar_topico():
+    """Cria o tópico "📊 Resultados" (o @CupulaTips_Bot precisa ser admin com 'Gerenciar tópicos')."""
+    d = _ler()
+    if d.get("topico"):
+        return d["topico"]
+    r = cupula._api("createForumTopic", chat_id=cupula.GRUPO, name="📊 Resultados")
+    d["topico"] = r["message_thread_id"]
+    _gravar(d)
+    cupula._api("sendMessage", chat_id=cupula.GRUPO, message_thread_id=d["topico"], parse_mode="HTML",
+                text="📊 <b>Resultados das tips da Cúpula</b>\nAqui entram só as tips liquidadas (green/red), "
+                     "conferidas na casa e na odd em que foram enviadas.")
+    return d["topico"]
+
+
+_lesoes = {"em": 0, "fora": {}}
+
+
+def _fora_nba():
+    """{nome normalizado: comentário} dos jogadores da NBA marcados como OUT na ESPN (atualiza a cada 5 min).
+    (O RotoWire bloqueia acesso automático; a ESPN traz o mesmo status: Out / Day-To-Day / Questionable.)"""
+    import time as _t
+    if _t.time() - _lesoes["em"] > 300:
+        fora = {}
+        for time in _get(f"{ESPN}/basketball/nba/injuries", None, validade=300).get("injuries") or []:
+            for i in time.get("injuries") or []:
+                comentario = i.get("shortComment") or ""
+                # "Out" com comentário dizendo que vai jogar ("expected to play", Cameron Johnson 30/10) não conta
+                if (i.get("status") or "").lower() == "out" and not re.search(
+                        r"expected to play|will play|is available|cleared to play|probable|questionable|game-time|"
+                        r"will return|set to return|expected to return", comentario, re.I):
+                    fora[_norm(i.get("athlete", {}).get("displayName", ""))] = comentario
+        _lesoes.update(em=_t.time(), fora=fora)
+    return _lesoes["fora"]
+
+
+def anular_fora_do_jogo():
+    """Tip de jogador da NBA cujo jogador está OUT na ESPN, a partir de 45 min antes do jogo: devolvida já (sem esperar
+    o fim do jogo). Questionable/Day-To-Day não mexe — só 'Out'."""
+    agora = datetime.now(timezone.utc)
+    try:
+        fora = _fora_nba()
+    except Exception as ex:
+        log.error(f"Resultados: lesões da ESPN -> {ex}")
+        return
+    if not fora:
+        return
+    for chave, t in list(_ler()["tips"].items()):
+        if t["status"] != "aberta" or t.get("tipo") != "jogador" or t.get("esporte") != "basketball":
+            continue
+        ini = (t.get("vinculo") or {}).get("inicio")
+        if not ini or datetime.fromisoformat(ini).astimezone(timezone.utc) - agora > timedelta(minutes=45):
+            continue
+        # nome completo tem que ser IGUAL ("Jarace Walker" ≠ "Jabari Walker"); só sobrenome ("Sengun"): um único jogador fora
+        sufixo = {"jr", "sr", "ii", "iii", "iv"}
+        limpo = lambda s: " ".join(x for x in _norm(s).split() if x not in sufixo)
+        nome = limpo(t.get("jogador") or "")
+        if len(nome.split()) >= 2:
+            achados = [n for n in fora if limpo(n) == nome]
+        else:
+            achados = [n for n in fora if nome and nome in limpo(n).split()]
+        if len(achados) != 1:
+            continue
+        achado = achados[0]
+        with cupula._trava:
+            d = _ler()
+            t2 = d["tips"].get(chave)
+            if not t2 or t2["status"] != "aberta":
+                continue
+            t2.update(status="devolvida", placar=f"{t2.get('jogador')} fora do jogo (ESPN: Out) — aposta anulada",
+                      pl_u=0.0, liquidada_em=agora.isoformat(timespec="seconds"), fonte="ESPN (lesões)",
+                      jogo_inicio=datetime.fromisoformat(ini).astimezone(BRT).strftime("%d/%m %H:%M"))
+            _gravar(d)
+        log.info(f"Resultados: {chave} devolvida — {t.get('jogador')} OUT na ESPN ({fora[achado][:80]})")
+    postar_fila()
+
+
+def conferir():
+    """Confere as tips abertas cujo jogo já deve ter acabado."""
+    anular_fora_do_jogo()
+    agora = datetime.now(timezone.utc)
+    d = _ler()
+    for chave, t in list(d["tips"].items()):
+        if t["status"] != "aberta":
+            continue
+        try:  # volta longa (muitos jogos acabando juntos): mostra ao vigia que está andando, senão ele reinicia o serviço
+            (cupula.PASTA / "batimento.txt").write_text(datetime.now().isoformat(timespec="seconds"))
+        except Exception:
+            pass
+        recebida = datetime.fromisoformat(t["recebida"])
+        v = t.get("vinculo") or {}
+        # tip sem jogo ligado (o servidor reiniciou no meio, fonte fora do ar...): tenta de novo a cada 10 min,
+        # mesmo antes do jogo — não espera a hora do jogo para descobrir que não achou
+        if not v and (not t.get("vinculo_tentado") or agora - datetime.fromisoformat(t["vinculo_tentado"]) > timedelta(minutes=10)):
+            vincular(chave)
+        if t.get("inicio") and datetime.fromisoformat(t["inicio"]).replace(tzinfo=timezone(timedelta(hours=-3))) > agora:
+            continue  # jogo ainda não começou
+        if v.get("inicio") and datetime.fromisoformat(v["inicio"]) > agora:
+            continue  # jogo (já identificado) ainda não começou
+        if t.get("conferida_em") and agora - datetime.fromisoformat(t["conferida_em"]) < timedelta(seconds=25):
+            continue
+        if not t.get("tipo"):
+            continue  # (antigo) sem mercado: não é tip
+        try:
+            r = _resultado(t)
+        except Exception as ex:
+            log.error(f"Resultados {chave}: {ex}")
+            r = None
+        with cupula._trava:
+            d2 = _ler()
+            t2 = d2["tips"][chave]
+            t2["conferida_em"] = agora.isoformat(timespec="seconds")
+            if r is None:
+                # 48 h depois do INÍCIO do jogo (se conhecido): tip de NFL mandada na quinta para o jogo de domingo
+                # virava "não encontrada" antes de o jogo acontecer (01/11)
+                base = datetime.fromisoformat(v.get("inicio_ultimo") or v["inicio"]) if v.get("inicio") else recebida
+                if agora - base > timedelta(hours=48):
+                    t2["status"] = "nao_encontrada"  # jogo não achado na ESPN: fica fora, sem te incomodar
+                    _gravar(d2)
+                    continue
+                _gravar(d2)
+                continue
+            frac, info = r
+            if frac == "conferir":
+                _gravar(d2)
+                _mandar_conferir(chave, t2, info)
+                continue
+            t2.update(status=_status(frac), placar=info, pl_u=_pl(t2, frac), liquidada_em=agora.isoformat(timespec="seconds"),
+                      jogo_inicio=t.get("_jogo_inicio"), fonte=t.get("_fonte"))
+            _gravar(d2)
+        log.info(f"Resultados: {chave} {t2['status']} ({info})")
+        postar_fila()  # posta (com intervalo seguro); o que não sair agora fica na fila
+    try:
+        reconferir_ao_vivo()
+    except Exception as ex:
+        log.error(f"Resultados: reconferência falhou ({ex})")
+
+
+def reconferir_ao_vivo():
+    """Tip decidida ANTES do fim do jogo ("(ao vivo)", jogador excluído/saiu): com o jogo terminado, confere de novo
+    com o número final (a fonte corrige estatística: 31/10 Markkanen 7 rebotes ao vivo, 6 no final). Se mudou, corrige
+    a tip e edita a mensagem do resultado."""
+    agora = datetime.now(timezone.utc)
+    for chave, t in list(_ler()["tips"].items()):
+        if t["status"] in ("aberta", "nao_encontrada") or t.get("reconferida") or not t.get("liquidada_em") \
+                or not re.search(r"\(ao vivo\)|excluído|substituído|\(saiu|lesionad", str(t.get("placar") or "")):
+            continue
+        if agora - datetime.fromisoformat(t["liquidada_em"]) > timedelta(hours=12):
+            continue
+        if t.get("reconferida_em") and agora - datetime.fromisoformat(t["reconferida_em"]) < timedelta(minutes=5):
+            continue
+        try:
+            (cupula.PASTA / "batimento.txt").write_text(datetime.now().isoformat(timespec="seconds"))
+        except Exception:
+            pass
+        tip = {k: v for k, v in t.items() if not k.startswith("_")}
+        tip.update(status="aberta")
+        try:
+            r = _resultado(tip)
+        except Exception as ex:
+            log.error(f"Resultados: reconferir {chave}: {ex}")
+            r = None
+        final = r is not None and r[0] != "conferir" and not re.search(r"\(ao vivo\)|excluído|substituído|\(saiu|lesionad", str(r[1]))
+        with cupula._trava:
+            d = _ler()
+            t2 = d["tips"].get(chave)
+            if not t2:
+                continue
+            t2["reconferida_em"] = agora.isoformat(timespec="seconds")
+            if not final:  # jogo ainda não acabou (ou sem número final): tenta na próxima volta
+                _gravar(d)
+                continue
+            t2["reconferida"] = True
+            mudou = _status(r[0]) != t2["status"]
+            if mudou:
+                log.error(f"Resultados: {chave} CORRIGIDA {t2['status']} -> {_status(r[0])} ({t2['placar']} -> {r[1]})")
+                t2.update(status=_status(r[0]), placar=r[1], pl_u=_pl(t2, r[0]))
+            _gravar(d)
+        if mudou and t2.get("msg_resultado") not in (None, True):
+            try:
+                cupula._api("editMessageText", chat_id=cupula.GRUPO, message_id=t2["msg_resultado"], parse_mode="HTML",
+                            text=_texto_resultado(t2), disable_web_page_preview=True)
+            except Exception as ex:
+                log.error(f"Resultados: não consegui editar o resultado corrigido de {chave} -> {ex}")
+
+
+def postar_fila():
+    """Posta no tópico os resultados ainda não postados, 1 a cada 3 s; se o Telegram limitar (429), espera e tenta
+    na próxima rodada — nenhum green/red se perde."""
+    import time
+    d = _ler()
+    recente = (datetime.now(timezone.utc) - timedelta(hours=6)).isoformat()
+    # devolvida também vai (jogador fora do jogo, jogo abandonado), mas só as recentes: as antigas não viram spam no grupo
+    pendentes = sorted((k for k, t in d["tips"].items() if t["status"] not in ("aberta", "nao_encontrada")
+                        and (t["status"] != "devolvida" or (t.get("liquidada_em") or "") >= recente)
+                        and not t.get("msg_resultado") and t.get("liquidada_em")),
+                       key=lambda k: d["tips"][k]["liquidada_em"])
+    for chave in pendentes:
+        t = _ler()["tips"][chave]
+        try:
+            (cupula.PASTA / "batimento.txt").write_text(datetime.now().isoformat(timespec="seconds"))
+        except Exception:
+            pass
+        try:
+            msg = _postar(t)
+        except requests.HTTPError as ex:
+            espera = 30
+            try:
+                espera = int(ex.response.json().get("parameters", {}).get("retry_after", 30))
+            except Exception:
+                pass
+            log.error(f"Resultados: Telegram pediu para esperar {espera} s ({len(pendentes)} na fila)")
+            time.sleep(min(espera, 60))
+            return
+        except Exception as ex:
+            log.error(f"Resultados: não consegui postar {chave} -> {ex}")
+            return
+        with cupula._trava:
+            d3 = _ler()
+            d3["tips"][chave]["msg_resultado"] = msg or True
+            _gravar(d3)
+        time.sleep(3)
+
+
+def _mandar_conferir(chave, t, motivo):
+    """Não deu para conferir sozinho: manda para você no privado do AUTOMAÇÃO (03/11: no @CupulaTips_Bot se perdia no
+    meio das ofertas da Cloudbet); você responde g / r / d."""
+    with cupula._trava:
+        d = _ler()
+        if d["tips"][chave].get("pedido_conferir"):
+            return
+        d["tips"][chave]["pedido_conferir"] = True
+        d["tips"][chave]["motivo_conferir"] = motivo
+        _gravar(d)
+    try:
+        import privado
+        privado.avisar_pendencia(chave, d["tips"][chave], motivo)
+        with privado._trava:
+            e = privado._ler()
+            e["avisadas"][f"pend:{chave}"] = {"quando": datetime.now(timezone.utc).isoformat(timespec="seconds"), "vezes": 1}
+            privado._gravar(e)
+        return
+    except Exception as ex:
+        log.error(f"Resultados: conferir {chave} no AUTOMAÇÃO falhou ({ex}); vai pelo @CupulaTips_Bot")
+    curto = uuid.uuid5(uuid.NAMESPACE_URL, chave).hex[:10]
+    with cupula._trava:
+        d = _ler()
+        d.setdefault("curtos", {})[curto] = chave
+        _gravar(d)
+    cupula._mandar(f"📝 <b>Conferir tip – {t['tipster']}</b> ({motivo})\n{t.get('texto', '')[:300]}",
+                   [{"text": "✅ Green", "callback_data": f"rs:green:{curto}"},
+                    {"text": "❌ Red", "callback_data": f"rs:red:{curto}"},
+                    {"text": "↩️ Devolvida", "callback_data": f"rs:devolvida:{curto}"}])
+
+
+def tratar_botao(cq):
+    """Botões ✅ ❌ ↩️ do 'conferir': liquida e posta no tópico Resultados."""
+    dados = cq.get("data") or ""
+    _, status, curto = dados.split(":", 2)
+    d = _ler()
+    chave = d.get("curtos", {}).get(curto)
+    if not chave or d["tips"][chave]["status"] != "aberta":
+        cupula._api("answerCallbackQuery", callback_query_id=cq["id"], text="Já resolvida.")
+        return
+    frac = {"green": 1, "red": -1, "devolvida": 0}[status]
+    t = d["tips"][chave]
+    t.update(status=status, placar="conferido manualmente", pl_u=_pl(t, frac),
+             liquidada_em=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    _gravar(d)
+    cupula._api("answerCallbackQuery", callback_query_id=cq["id"], text=f"Marcada como {status}")
+    if status != "devolvida":
+        try:
+            _postar(t)
+        except Exception as ex:
+            log.error(f"Resultados: não consegui postar {chave} -> {ex}")
+    msg = cq.get("message") or {}
+    try:
+        cupula._api("editMessageText", chat_id=cupula._chat(), message_id=msg["message_id"], parse_mode="HTML",
+                    text=(msg.get("text") or "") + f"\n\n→ {status.upper()}")
+    except Exception:
+        pass
+
+
+def ao_vivo_dados():
+    """{chave da tip: situação agora} das tips abertas com jogo em andamento (painel público, aba "Ao vivo")."""
+    saida = {}
+    agora_utc = datetime.now(timezone.utc)
+    for chave, t in _ler()["tips"].items():
+        if t["status"] != "aberta":
+            continue
+        ini = (t.get("vinculo") or {}).get("inicio")
+        if ini and datetime.fromisoformat(ini).astimezone(timezone.utc) > agora_utc:
+            continue  # ainda não começou: nem consulta as fontes
+        situacao = _situacao_ao_vivo(dict(t))
+        if situacao:
+            saida[chave] = situacao
+    return saida
+
+
+def _estat_ao_vivo(t, g):
+    """Escanteios/cartões/faltas... de cada time agora (365scores): 'faltas: Rayo Vallecano 10 x 12 Celta Vigo'.
+    Aposta do 1º tempo: o 365 só tem o jogo inteiro -> diz 'no jogo'."""
+    tipo = t.get("tipo")
+    if tipo in ("escanteios", "handicap_escanteios"):
+        nomes, rotulo = ("Escanteios",), "escanteios"
+    elif tipo in ("cartoes", "handicap_cartoes"):
+        nomes, rotulo = (("Cartões amarelos",), "amarelos") if t.get("amarelos") or tipo == "handicap_cartoes" else \
+            (("Cartões amarelos", "Cartões vermelhos"), "cartões")
+    elif tipo in ("estat_time", "estat_1x2"):
+        nomes, rotulo = None, NOME_ESTAT.get(t.get("estat"), "estatística").lower()
+    else:
+        return None
+    casa, fora = g["homeCompetitor"], g["awayCompetitor"]
+    val = {casa["id"]: 0.0, fora["id"]: 0.0}
+    achou = False
+    for s in _get(f"{S365}/game/stats/?{P365}&games={g['id']}", None, validade=30).get("statistics", []):
+        if s.get("competitorId") in val and (s.get("name") in nomes if nomes else s.get("id") == t.get("estat")):
+            try:
+                val[s["competitorId"]] += float(re.sub(r"[^\d.]", "", str(s.get("value"))) or "x")
+                achou = True
+            except ValueError:
+                pass
+    if not achou:
+        return None
+    h, a = val[casa["id"]], val[fora["id"]]
+    no_jogo = " no jogo" if t.get("periodo") == "1t" else ""
+    return f"{rotulo}{no_jogo}: {casa['name']} {h:g} x {a:g} {fora['name']} (total {h + a:g})"
+
+
+def _situacao_ao_vivo(t):
+    """'3 até agora · Q3 5:21' / 'Flamengo 1 x 0 Palmeiras · 67'' — ou None se o jogo não está em andamento."""
+    agora = None
+    try:
+        if t.get("tipo") == "jogador":
+            caminho, e, _ = _achar_jogo(t)
+            if e and e["status"]["type"].get("state") == "in":
+                s = _stats_da_tip(_get(f"{ESPN}/{caminho}/summary", {"event": e["id"]}, validade=30), t)
+                v = _valor_stat(s, t["stat"]) if s else None
+                if s and s.get("_dnp") and v is None:
+                    situacao = "não entrou em jogo até agora (se não jogar, a aposta é devolvida)"
+                elif s and s.get("_saiu"):
+                    situacao = f"{v:g} — {s['_saiu']} (final para ele)" if v is not None else s["_saiu"]
+                else:
+                    situacao = f"{v:g} até agora" if v is not None else "sem estatística ainda"
+                agora = situacao + f" · {e['status']['type'].get('shortDetail', '')}"
+        else:
+            g = _achar365(t)
+            if g and g.get("statusGroup") == 3:
+                agora = (f"{g['homeCompetitor']['name']} {g['homeCompetitor'].get('score', 0):g} x "
+                         f"{g['awayCompetitor'].get('score', 0):g} {g['awayCompetitor']['name']} · {g.get('gameTimeDisplay') or ''}")
+                # tênis/vôlei: o placar de cada set ("sets 6-4, 2-3 · 2º set")
+                sets = [f"{s['homeCompetitorScore']:g}-{s['awayCompetitorScore']:g}" for s in g.get("stages") or []
+                        if re.match(r"\d+º set", s.get("name") or "") and (s.get("homeCompetitorScore") or -1) >= 0]
+                if sets:
+                    agora = agora.rstrip(" ·") + f" · sets {', '.join(sets)}" + (f" · {g['statusText']}" if g.get("statusText") else "")
+                if est := _estat_ao_vivo(t, g):
+                    agora = agora.rstrip(" ·") + f" · {est}"
+            elif not g:  # jogo só no Flashscore (ligas menores): começou, não acabou e tem placar = ao vivo
+                j, ini = _acharFS(t)
+                if j and not j.get("fim") and ini and ini <= datetime.now(timezone.utc) and None not in j.get("placar", (None,)):
+                    agora = f"{j['casa']} {j['placar'][0]} x {j['placar'][1]} {j['fora']} · ao vivo (Flashscore)"
+    except Exception as ex:
+        log.error(f"ao vivo: {ex}")
+    return agora.rstrip(" ·") if agora else agora
+
+
+def ao_vivo_texto():
+    """Comando "ao vivo" no @CupulaTips_Bot: tips abertas com jogo em andamento, por grupo, com o placar/estatística."""
+    linhas = []
+    for t in [dict(x) for x in _ler()["tips"].values() if x["status"] == "aberta"]:
+        agora = _situacao_ao_vivo(t)
+        if agora:
+            extra = " · ".join(x for x in ((f"@{t['odd']:g}" if t.get("odd") else ""), t.get("casa") or "",
+                                           (f"{t['unidades']:g}u" if t.get("unidades") else "")) if x)
+            import html
+            jogo = " x ".join(t.get("times") or [])
+            linhas.append((t["tipster"], f"• <b>{html.escape(descricao(t))}</b>" + (f"\n   {html.escape(jogo)}" if jogo else "")
+                           + f"\n   {html.escape(agora)}" + (f"\n   {html.escape(extra)}" if extra else "")))
+    if not linhas:
+        return ["📺 Nenhuma tip da Cúpula com jogo em andamento agora."]
+    # padrão do usuário: UMA mensagem por grupo, com o nome do grupo no topo (divide se passar do limite do Telegram)
+    import html
+    por_grupo = {}
+    for grupo, l in linhas:
+        por_grupo.setdefault(grupo, []).append(l)
+    partes = []
+    for grupo in sorted(por_grupo):
+        cab = f"📺 <b>{html.escape(grupo)}</b> — {len(por_grupo[grupo])} ao vivo"
+        atual = cab
+        for l in por_grupo[grupo]:
+            if len(atual) + len(l) + 2 > 3800:
+                partes.append(atual)
+                atual = cab + " (continuação)"
+            atual += "\n\n" + l
+        partes.append(atual)
+    return partes
+
+
+def relatorio_noturno():
+    """Todo dia ~00:30: lista no privado (sem som) as tips com mais de 8 h ainda sem resultado — nada fica parado calado."""
+    agora = datetime.now(BRT)
+    if not (agora.hour == 0 and agora.minute >= 30):
+        return
+    d = _ler()
+    if d.get("relatorio_dia") == agora.date().isoformat():
+        return
+    pendentes = []
+    for t in d["tips"].values():
+        if t["status"] != "aberta":
+            continue
+        if datetime.now(timezone.utc) - datetime.fromisoformat(t["recebida"]) < timedelta(hours=8):
+            continue
+        if t.get("inicio") and datetime.fromisoformat(t["inicio"]).replace(tzinfo=BRT) > agora - timedelta(hours=3):
+            continue  # jogo ainda vai acontecer / acabou de acontecer
+        jogo = " x ".join(t.get("times") or []) or "jogo não identificado"
+        pendentes.append(f"• <b>{t['tipster']}</b> · {descricao(t)} ({jogo})")
+    with cupula._trava:
+        d = _ler()
+        d["relatorio_dia"] = agora.date().isoformat()
+        _gravar(d)
+    if pendentes:
+        cupula._mandar(f"🗒️ <b>Tips ainda sem resultado ({len(pendentes)})</b>\nNão achei o jogo ou o resultado nas fontes. "
+                       "Se quiser, confira estas na mão:\n\n" + "\n".join(pendentes[:60]))
+
+
+
+def vincular(chave):
+    """Assim que a tip chega: acha a partida em TODAS as fontes e guarda os códigos (365scores, Flashscore, ESPN) e o
+    horário. Na hora do jogo o bot vai direto nela, sem procurar de novo."""
+    d = _ler()
+    t = d["tips"].get(chave)
+    if not t or t.get("vinculo") or t["status"] != "aberta":
+        return
+    tip = dict(t)
+    v = {}
+    if tip.get("tipo") == "jogador" and not tip.get("times"):
+        # tip sem o jogo ("1️⃣ Josh Cuevas 1.5+ recepções"): outra tip do MESMO jogador, mandada perto (2 dias), já tem o jogo
+        rec = datetime.fromisoformat(tip["recebida"])
+        def mesmo_jogador(a, b):  # "Pope" = "Kentavious Caldwell-Pope" (sobrenome, até com hífen); "Maluach" = "Khaman Maluach"
+            a, b = _norm(a), _norm(b)
+            if not a or not b:
+                return False
+            if a == b:
+                return True
+            curto, longo = sorted((a, b), key=len)
+            return " " not in curto and len(curto) >= 4 and curto in longo.split()
+        # só jogo que ainda não começou quando a tip chegou (ou começou há pouco: ao vivo): o de ONTEM do mesmo jogador
+        # não serve (31/10: "Simons -2.5 rebotes" pegou 76ers x Knicks de ontem em vez de 76ers @ Hornets de hoje)
+        irmas = [o for o in d["tips"].values() if o is not t and o.get("times") and (o.get("vinculo") or {}).get("inicio")
+                 and mesmo_jogador(o.get("jogador") or "", tip.get("jogador") or "")
+                 and abs((datetime.fromisoformat(o["recebida"]) - rec).total_seconds()) < 2 * 86400
+                 and datetime.fromisoformat(o["vinculo"]["inicio"]) > rec - timedelta(hours=3)]
+        irma = min(irmas, key=lambda o: datetime.fromisoformat(o["vinculo"]["inicio"])) if irmas else None
+        if irma:
+            with cupula._trava:
+                d2 = _ler()
+                if chave in d2["tips"]:
+                    d2["tips"][chave].update(times=irma["times"], vinculo=irma["vinculo"],
+                                             vinculo_tentado=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                    _gravar(d2)
+            log.info(f"Resultados: {chave} sem jogo -> mesmo jogo da tip {irma['tipster']}:{irma['msg_id']} ({irma['times']})")
+            return
+    try:
+        if tip.get("times") or tip.get("slug"):
+            g = _achar365(tip)
+            if g:
+                v["365"], v["inicio"] = g["id"], g.get("startTime")
+                # nome cortado no print ("Los Ang..."): usa o nome completo do jogo achado (senão a ESPN não acha)
+                cheios = [g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]]
+                novos = list(tip["times"]) if len(tip.get("times") or []) == 2 else None
+                for i, nome in enumerate(novos or []):
+                    pref = _norm(nome).strip()
+                    alvo = next((c for c in cheios if len(pref) >= 3 and _norm(c).startswith(pref) and len(_norm(c)) > len(pref)
+                                 and re.search(re.escape(nome.strip()) + r"\s*(\.\.\.|…)", tip.get("texto") or "")), None)
+                    if alvo:
+                        novos[i] = alvo
+                if novos and novos != tip["times"]:
+                    tip = dict(tip, times=novos)
+                    v["_cheios"] = novos
+                v["_esporte"] = {1: "soccer", 2: "basketball", 3: "tennis", 4: "hockey", 5: "handball", 8: "volleyball"}.get(g.get("sportId"))
+            jogo, ini = _acharFS(tip)
+            if jogo:
+                v["fs"] = jogo["id"]
+                v.setdefault("inicio", ini.isoformat() if ini else None)
+                v["_esporte"] = v.get("_esporte") or {1: "soccer", 2: "tennis", 3: "basketball", 4: "hockey", 7: "handball",
+                                                      12: "volleyball"}.get(jogo.get("esporte"))
+        if tip.get("esporte") in ESPORTES or tip.get("tipo") == "jogador":
+            caminho, e, _ = _achar_jogo_busca(tip)
+            if e:
+                v["espn"] = [caminho, e["id"]]
+                v.setdefault("inicio", datetime.fromisoformat(e["date"].replace("Z", "+00:00")).isoformat())
+                if not tip.get("times"):  # achou pelo jogador: os times vêm do próprio jogo (painel mostra a partida)
+                    nomes = [c.get("team", {}).get("displayName") for c in (e.get("competitions") or [{}])[0].get("competitors", [])]
+                    if len(nomes) == 2 and all(nomes):
+                        v["_times"] = nomes
+        if tip.get("tipo") == "combo" and v.get("inicio"):
+            # múltipla com perna em OUTRO jogo: guarda o início do último jogo — o prazo de 48 h para "não encontrada" conta
+            # dele (02/11: BUL x Entebbe de 31/10 + Fortaleza de 02/11 virou "não encontrada" antes de o Fortaleza jogar)
+            inis = [datetime.fromisoformat(v["inicio"])]
+            for p in tip.get("pernas") or []:
+                if p.get("times") and p["times"] != tip.get("times"):
+                    g = _achar365({k: x for k, x in dict(tip, **p).items() if k not in ("pernas", "vinculo")})
+                    if g and g.get("startTime"):
+                        inis.append(datetime.fromisoformat(g["startTime"]))
+            if max(inis) > inis[0]:
+                v["inicio_ultimo"] = max(inis).isoformat()
+    except Exception as ex:
+        log.error(f"Resultados: vincular {chave} -> {ex}")
+    with cupula._trava:
+        d = _ler()
+        if chave in d["tips"]:
+            d["tips"][chave]["vinculo_tentado"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            if v.get("inicio"):
+                if v.get("_times") and not d["tips"][chave].get("times"):
+                    d["tips"][chave]["times"] = v["_times"]
+                if v.get("_cheios"):
+                    d["tips"][chave]["times"] = v["_cheios"]
+                v.pop("_times", None)
+                v.pop("_cheios", None)
+                d["tips"][chave]["vinculo"] = v
+                if not d["tips"][chave].get("esporte") and v.get("_esporte"):
+                    d["tips"][chave]["esporte"] = v["_esporte"]  # link genérico: o esporte vem da fonte que achou o jogo
+                v.pop("_esporte", None)
+                if tip.get("jogador") and tip["jogador"] != d["tips"][chave].get("jogador"):
+                    d["tips"][chave]["jogador"] = tip["jogador"]  # nome confirmado no box score
+            _gravar(d)
+    if v.get("inicio"):
+        log.info(f"Resultados: {chave} vinculada -> {v}")

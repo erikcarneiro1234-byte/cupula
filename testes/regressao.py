@@ -1,0 +1,39 @@
+"""
+Teste de regressão da leitura das tips (roda NO SERVIDOR): relê todas as tips guardadas com o código de uma pasta e grava
+o que entendeu de cada uma. O atualizar_servidor.sh roda com o código atual (/opt/cupula) e com o novo, e compara.
+Uso: python regressao.py <pasta do código> <saída.json>
+"""
+import json
+import os
+import sys
+
+sys.path.insert(0, sys.argv[1])
+sys.path.append("/opt/cupula")
+import resultados as r  # noqa: E402
+
+DADOS = "/opt/cupula/cupula_tips.json"
+PRINTS = "/opt/cupula/cupula_prints"
+
+tips = json.load(open(DADOS, encoding="utf-8"))["tips"]
+saida = {}
+for chave, t in tips.items():
+    texto = t.get("texto") or ""
+    try:  # 1) só o texto guardado
+        n = r.entender(texto, "")
+        saida[f"{chave} [texto]"] = [r.descricao(n), n.get("odd")] if n.get("tipo") else None
+    except Exception as ex:
+        saida[f"{chave} [texto]"] = f"ERRO {ex}"
+    base = str(t.get("msg_id")).split("#")[0]
+    arq = f"{PRINTS}/{base}.jpg.txt"
+    if "#" in str(t.get("msg_id")) or not os.path.exists(arq):
+        continue
+    ocr = open(arq, encoding="utf-8").read()
+    i = texto.find(ocr[:30])
+    legenda = texto[:i].strip() if i > 0 else ""
+    try:  # 2) legenda + OCR do print (como chega do Telegram)
+        n = r.entender(legenda, ocr)
+        saida[f"{chave} [print]"] = [r.descricao(n), n.get("odd"), n.get("times"), n.get("casa")] if n.get("tipo") else None
+    except Exception as ex:
+        saida[f"{chave} [print]"] = f"ERRO {ex}"
+
+json.dump(saida, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
