@@ -504,6 +504,12 @@ def entender(texto, ocr=""):
     botoes = list(dict.fromkeys(_num(o) for o in re.findall(r"ODD_BOTAO (\d+\.\d+)", ocr or "")))
     if botoes:  # (múltipla: o botão da odd total é o maior; simples: o de cima)
         tip["odd"] = max(botoes) if tip.get("tipo") == "combo" else botoes[0]
+    # e-sports ("🎮 Invictus Gaming vence o mapa 1 E-sports"): nenhuma fonte do bot cobre -> vai como pendência para
+    # você ~3 h depois do início (03/11 Oca 6549 ficou "Vencedor" do jogo inteiro e nunca ia fechar)
+    if re.search(r"e-?sports?|🎮|\b(?:lol|cs2?|csgo|dota|valorant)\b", f"{texto or ''} {ocr or ''}", re.I):
+        tip["esporte"] = "esports"
+        if mapa := re.search(r"\bmapa\s*(\d)|\bmap\s*(\d)", f"{texto or ''} {ocr or ''}", re.I):
+            tip["mapa"] = int(mapa.group(1) or mapa.group(2))
     if tip.get("tipo") in ("cartoes", "escanteios") and tip.get("linha") is None and tip.get("times"):
         tip = _um_x_dois(tip, texto, ocr)
     return tip
@@ -3533,7 +3539,7 @@ def descricao(t):
         "escanteios": f"Escanteios{' – ' + t['time'] if t.get('time') else ''}{linha}{per}",
         "cartoes": f"Cartões{' amarelos' if t.get('amarelos') else ''}{' – ' + t['time'] if t.get('time') else ''}{linha}{per}",
         "ambas": f"Ambas marcam: {'Sim' if t.get('sim', True) else 'Não'}{per}",
-        "empate": f"Empate{per}", "vencedor": f"Vencedor: {t.get('time') or ''}{per}",
+        "empate": f"Empate{per}", "vencedor": f"Vencedor{' do mapa ' + str(t['mapa']) if t.get('mapa') else ''}: {t.get('time') or ''}{per}",
         "primeiro_gol": f"{t.get('time') or ''} marca o 1º gol",
         "metodo": f"{t.get('time') or ''} vence por {t.get('metodo') or '?'}",
         "dnb": f"Vencedor (sem empate): {t.get('time') or ''}{per}",

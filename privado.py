@@ -242,6 +242,9 @@ def _motivo_pendente(t, agora):
     if t.get("pedido_conferir"):
         return t.get("motivo_conferir") or "não deu para conferir sozinho"
     ini = _inicio_jogo(t)
+    if t.get("esporte") == "esports":  # nenhuma fonte confere e-sports: pergunta ~3 h depois do início (ou da tip)
+        desde = ini or datetime.fromisoformat(t["recebida"])
+        return "e-sports: o bot não tem fonte para conferir" if agora - desde > timedelta(hours=3) else None
     if ini and agora - ini > timedelta(hours=6):
         return f"jogo começou {ini.astimezone(r.BRT):%d/%m %H:%M} e ainda não saiu resultado"
     if not ini and agora - datetime.fromisoformat(t["recebida"]) > timedelta(hours=24):
