@@ -97,5 +97,6 @@ echo "ok: serviço ativo, sem erros"
 
 echo "== 7. anotando"
 for f in "${ARQS[@]}"; do echo "$(md5 "$f") $f"; done > "$REG"
-git add -A >/dev/null 2>&1 && git commit -q -m "Servidor atualizado: ${MUDAR[*]}" && echo "commit feito" || echo "(nada novo para o git)"
+if git add -A && git commit -q -m "Servidor atualizado: ${MUDAR[*]}"; then echo "commit feito"
+else echo "(o commit no git não saiu — veja a mensagem acima; o servidor já está atualizado)"; fi
 echo "Pronto. Versão anterior guardada em $OPT/versoes/$TS"
