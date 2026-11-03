@@ -33,13 +33,30 @@ log = logging.getLogger("resultados")
 # ---------------- arquivo ----------------
 
 def _ler():
-    try:
-        return json.loads(ARQ.read_text(encoding="utf-8"))
-    except Exception:
-        return {"topico": None, "tips": {}}
+    """Lê as tips. Arquivo existe mas não deu para ler (sendo trocado bem nessa hora): tenta de novo; se não der, ERRO —
+    nunca devolve "nenhuma tip" (03/11: a leitura vazia foi gravada por cima e sobraram 8 tips de ~1050)."""
+    import time
+    for tentativa in range(6):
+        try:
+            return json.loads(ARQ.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            if tentativa == 5:
+                return {"topico": None, "tips": {}}  # (primeira vez: ainda não existe)
+        except Exception:
+            if tentativa == 5:
+                raise
+        time.sleep(0.3)
 
 
 def _gravar(d):
+    # trava: gravar MUITO menos tips do que tem no arquivo é sinal de leitura errada -> não grava (e avisa no log)
+    try:
+        no_arquivo = len(json.loads(ARQ.read_text(encoding="utf-8")).get("tips") or {})
+    except Exception:
+        no_arquivo = 0
+    if no_arquivo > 50 and len(d.get("tips") or {}) < no_arquivo * 0.9 - 20:
+        log.error(f"Resultados: NÃO gravei: ia ficar {len(d.get('tips') or {})} tips de {no_arquivo} (leitura incompleta?)")
+        raise RuntimeError("gravação das tips recusada: ia apagar muitas tips")
     __import__("seguro").gravar_json(ARQ, d, ensure_ascii=False, indent=1)
 
 
