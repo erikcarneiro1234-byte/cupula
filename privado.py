@@ -96,6 +96,9 @@ def _e(x):
 PARECE_APOSTA = re.compile(r"(?<![\w.,])\d+(?:[.,]\d+)?\s*(?:u\b|%|unidades?\b)|@\s*\d+[.,]\d+|\bodds?\b|cota[cç][aãoõ]|ganho poss|"
                            r"retorno|pagamento|potential|payout|to win|bet ?slip|m[uú]ltipla|\bsimples\b|aposta|"
                            r"\b(?:over|under|mais de|menos de|acima|abaixo)\b", re.I)
+UNIDADE = re.compile(r"(?<![\w.,])\d+(?:[.,]\d+)?\s*(?:u\b|%|unidades?\b)", re.I)
+NUMERO_DE_APOSTA = re.compile(r"(?<![\w.,])\d+(?:[.,]\d+)?\s*(?:u\b|%|unidades?\b)|@\s*\d+[.,]\d+|(?<![\d.,])[1-9]\d?[.,]\d{2}(?![\d.,])",
+                              re.I)
 # não é aposta: resultado/resumo/conversa do tipster
 NAO_E_APOSTA = re.compile(r"\bgreen\b|\bred\b|✅|❌|lucro|resultado|lista de entradas|total de entradas|entradas no total|"
                           r"\bbom dia\b|\bboa noite\b|(?<![\w.,])[+-]\s?\d+(?:[.,]\d+)?\s?u\b", re.I)
@@ -113,6 +116,13 @@ def checar_nao_entendida(tipster, msg_id, texto, ocr, recebida=None):
             return
         bruto = f"{texto or ''}\n{ocr or ''}"
         if not PARECE_APOSTA.search(bruto) or NAO_E_APOSTA.search(texto or "") or PRINT_NAO_E_APOSTA.search(ocr or ""):
+            return
+        # 03/11 (5 de 19 "não lidas" eram conversa): precisa de um número de aposta (unidade, @odd ou odd 1,95)...
+        if not NUMERO_DE_APOSTA.search(bruto):
+            return
+        # ...e não é pergunta curta sem unidade ("Vcs tem freebet tb?", "Isso é ml simples?") nem o "♻️ Essa bet voltou"
+        if re.search(r"essa bet voltou|^\s*♻", texto or "", re.I) or \
+                ((texto or "").strip().endswith("?") and len(texto) < 150 and not UNIDADE.search(texto)):
             return
         chave = f"{tipster}:{base}"
         with _trava:

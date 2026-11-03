@@ -79,7 +79,8 @@ STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     (r"bolas? de 3|cestas? de 3|arremessos? de 3|3\s*pt|3[- ]point|three|tres convertid", "3PM"),  # Stake: "Três Convertidos"
     (r"remates? (a|à) baliza|finaliza\w* (no|ao|a) gol|chutes? no gol", "SOT"),  # futebol: no gol
     (r"chutes? ao gol|chutes? a gol|shots? on (goal|target)|\bsog\b", "SOG"),
-    (r"remate|finaliza|total de chutes|\bshots?\b", "SH"),  # futebol: finalizações/remates (todas)
+    # futebol: finalizações/remates (todas); "chutes" sozinho também (03/11: Oca Alisson/Lisbie/Maximiliano não eram lidas)
+    (r"remate|finaliza|total de chutes|\bshots?\b|\bchutes?\b", "SH"),
     (r"rebot|rebound", "REB"), (r"assist", "AST"), (r"roubo|roubada|steal", "STL"), (r"toco|bloqueio|block", "BLK"),
     (r"\bgols?\b|goals?", "G"), (r"ponto|point|\bpts\b", "PTS"), (r"recep", "REC"), (r"defesa|save", "SV"),
 ]
@@ -474,6 +475,34 @@ def entender(texto, ocr=""):
     botoes = list(dict.fromkeys(_num(o) for o in re.findall(r"ODD_BOTAO (\d+\.\d+)", ocr or "")))
     if botoes:  # (múltipla: o botão da odd total é o maior; simples: o de cima)
         tip["odd"] = max(botoes) if tip.get("tipo") == "combo" else botoes[0]
+    if tip.get("tipo") in ("cartoes", "escanteios") and tip.get("linha") is None and tip.get("times"):
+        tip = _um_x_dois(tip, texto, ocr)
+    return tip
+
+
+def _um_x_dois(tip, texto, ocr):
+    """"Cartões 1x2 | Portsmouth" (99play) / "Gremio FB Porto Alegrense RS 1,86 | Cartão 1x2" (Stake): quem leva MAIS
+    cartões (ou escanteios). O time é a seleção logo antes ou logo depois do mercado (não o cabeçalho com os dois times).
+    03/11: Oca 6376 e 2% 6466 ficaram "Cartões" sem linha e não foram registradas."""
+    bruto = f"{ocr or ''} | {texto or ''}"
+    m = re.search(r"(cart[aãoõ]+e?s?|escanteios?)\s*1\s*x\s*2|1\s*x\s*2\s*(?:de\s+)?(cart[aãoõ]+e?s?|escanteios?)", bruto, re.I)
+    if not m:
+        return tip
+    segs = [x.strip() for x in bruto.split("|")]
+    pos = len(bruto[:m.start()].split("|")) - 1
+    for i in (pos + 1, pos - 1, pos + 2, pos - 2):
+        if not 0 <= i < len(segs):
+            continue
+        seg = re.sub(r"\d+[.,]\d+", " ", segs[i])
+        if re.search(r"\bempate\b", seg, re.I):
+            dono, empate = None, True
+        else:
+            citados = [x for x in tip["times"] if _time_citado(seg, [x])]
+            if len(citados) != 1:
+                continue
+            dono, empate = citados[0], False
+        mercado = (m.group(1) or m.group(2)).lower()
+        return dict(tip, tipo="escanteios_1x2" if mercado.startswith("esc") else "cartoes_1x2", time=dono, empate=empate)
     return tip
 
 
@@ -548,7 +577,7 @@ def _perna_completa(p):
         return bool(p.get("time"))
     if tipo in ("handicap",):
         return bool(p.get("time")) and p.get("handicap") is not None
-    if tipo in ("estat_1x2", "escanteios_1x2"):
+    if tipo in ("estat_1x2", "escanteios_1x2", "cartoes_1x2"):
         return bool(p.get("time") or p.get("empate"))
     if tipo in ("ambas", "empate"):
         return True
@@ -994,6 +1023,17 @@ def _entender(texto, ocr=""):
         # bilhete da Stake: "Sex., 30 De Out. 21:00 | Minnesota Timberwolves | Los Angeles Clippers |"
         if all(_parece_time(x) for x in (m.group(1), m.group(2))):
             tip["times"] = [_limpa_time(m.group(1)), _limpa_time(m.group(2))]
+    # (só bilhete da Stake: no cartão da CopaWin "17:15/20:00 | BRASIL - COPA DO BRASIL | FRANÇA - LIGUE 1" virava jogo)
+    if not tip.get("times") and re.search(r"stake", bruto, re.I) and not re.search(r"copawn|copawin", bruto, re.I) and \
+            (m := re.search(r"\d{1,2}:\d{2}[^|\d]{0,6}\|\s*[^|A-ZÀ-Ú]{0,6}([A-ZÀ-Ú][\wÀ-ú .,'-]{2,40}?)\s*\|"
+                                                  r"\s*[^|A-ZÀ-Ú]{0,6}([A-ZÀ-Ú][\wÀ-ú .,'-]{2,40}?)\s*(?:\||$)",
+                                                  re.sub(r"https?://\S+", " ", bruto))):
+        # Stake (tênis) com o ícone/bandeira lido como lixo antes do nome e "Sobrenome, Nome":
+        # "Qua., 04 De Nov. 07:10 a | 53 Mdlulwa, Wozuko | (=) Noma Akugue Noha |" (03/11: 2% 6506/6509 sem jogo)
+        desvira = lambda x: " ".join(reversed([y.strip() for y in x.split(",", 1)])) if "," in x else x
+        nomes = [_limpa_time(desvira(m.group(1))), _limpa_time(desvira(m.group(2)))]
+        if all(_parece_time(x) for x in nomes):
+            tip["times"] = nomes
     if not tip.get("times") and (m := re.search(r"(?:^|\||@|\s)\s*([A-ZÀ-Ú][\wÀ-ú.'-]+(?: [A-ZÀ-Ú][\wÀ-ú.'-]+){0,3})\s+(?:x|vs)\s+"
                                                   r"([A-ZÀ-Ú][\wÀ-ú.'-]+(?: [A-ZÀ-Ú][\wÀ-ú.'-]+){0,3})\s*(?:\d{1,2}:\d{2}|\||$)",
                                                   re.sub(r"https?://\S+", " ", leitura or ""))):
@@ -1134,7 +1174,10 @@ def _entender(texto, ocr=""):
             tip["time"] = (_time_citado(colado, tip.get("times")) if tip.get("times") and colado else None) \
                 or _time_citado(t[:m.start()], tip.get("times")) or _time_citado(t, tip.get("times"))
         return tip
-    if tip.get("esporte") == "tennis" and re.search(r"total (de )?(jogos|games)", n):
+    # "Total jogos" (Stake em português) sem esporte identificado = total de games do tênis (03/11: 2% 6506 ficou "Total")
+    if (tip.get("esporte") == "tennis" or tip.get("esporte") is None and re.search(r"\btotal jogos\b", n)) and \
+            re.search(r"total (de )?(jogos|games)", n):
+        tip["esporte"] = "tennis"
         tip["tipo"], tip["lado"], tip["linha"] = "total_games", *_linha_lado(t)
         return tip
     if re.search(r"booking|pontos de cart", n) and tip.get("times"):
@@ -3133,10 +3176,18 @@ def _cantos_cartoes_1t(tip):
     h, a = sum(v[0] for v in val.values()), sum(v[1] for v in val.values())
     txt = f"{nome}{' no 1º tempo' if t1 else ''}: {jogo['casa']} {h:g} x {a:g} {jogo['fora']}"
     alvo_casa = _parecido(tip.get("time") or "", jogo["casa"]) >= _parecido(tip.get("time") or "", jogo["fora"])
-    if tipo == "escanteios_1x2":  # quem cobra mais escanteios (empate = só quem apostou no empate ganha)
-        if tip.get("empate"):
-            return (1 if h == a else -1), txt
-        return (1 if (h > a if alvo_casa else a > h) else -1), txt
+    if tipo in ("escanteios_1x2", "cartoes_1x2"):  # quem leva mais (empate = só quem apostou no empate ganha)
+        def ganhou(h, a):
+            if tip.get("empate"):
+                return 1 if h == a else -1
+            return 1 if (h > a if alvo_casa else a > h) else -1
+        r1 = ganhou(h, a)
+        if tipo == "cartoes_1x2" and val.get("22", (0, 0)) != (0.0, 0.0):
+            # teve vermelho: cada casa conta de um jeito (vermelho = 1 ou 2 cartões; o amarelo antes do vermelho...).
+            # Só decide se só os amarelos dão o mesmo resultado.
+            if ganhou(*val.get("23", (0.0, 0.0))) != r1:
+                return "conferir", txt + " (teve cartão vermelho: confira a regra da casa)"
+        return r1, txt
     if tipo in ("handicap_escanteios", "handicap_cartoes"):
         dif = (h - a) if alvo_casa else (a - h)
         if tip.get("europeu") and dif + tip["handicap"] == 0:
@@ -3275,7 +3326,7 @@ def _resultado(tip):
     if tip.get("tipo") == "jogador" and tip.get("stat") in STATS_365_SO:
         tip["_fonte"] = "365scores"
         return _jogador_365(tip)
-    if tip.get("tipo") == "escanteios_1x2" or             tip.get("periodo") == "1t" and tip.get("tipo") in ("escanteios", "cartoes", "handicap_escanteios", "handicap_cartoes"):
+    if tip.get("tipo") in ("escanteios_1x2", "cartoes_1x2") or             tip.get("periodo") == "1t" and tip.get("tipo") in ("escanteios", "cartoes", "handicap_escanteios", "handicap_cartoes"):
         tip["_fonte"] = "Flashscore"  # 365scores/ESPN contam o jogo inteiro
         return _cantos_cartoes_1t(tip)
     if tip.get("esporte") == "mma":
@@ -3458,6 +3509,7 @@ def descricao(t):
         "metodo": f"{t.get('time') or ''} vence por {t.get('metodo') or '?'}",
         "dnb": f"Vencedor (sem empate): {t.get('time') or ''}{per}",
         "escanteios_1x2": f"1x2 Escanteios: {'Empate' if t.get('empate') else t.get('time') or ''}{per}",
+        "cartoes_1x2": f"1x2 Cartões: {'Empate' if t.get('empate') else t.get('time') or ''}{per}",
         "estat_1x2": f"1x2 {NOME_ESTAT.get(t.get('estat'), '')}: {'Empate' if t.get('empate') else t.get('time') or ''}",
         "estat_time": f"{NOME_ESTAT.get(t.get('estat'), '')}{' – ' + t['time'] if t.get('time') else ' (jogo)'}{linha}",
         "chance_dupla": (f"Chance dupla: {t.get('time') or ''} ou empate{per}" if t.get("com_empate")
