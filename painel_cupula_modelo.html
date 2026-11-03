@@ -85,7 +85,7 @@
     </div>
     <div class="filtros">
       <select id="fPeriodo">
-        <option value="hoje">Hoje</option><option value="ontem">Ontem</option><option value="7">Últimos 7 dias</option>
+        <option value="amanha">Amanhã</option><option value="hoje">Hoje</option><option value="ontem">Ontem</option><option value="7">Últimos 7 dias</option>
         <option value="30" selected>Últimos 30 dias</option><option value="tudo">Tudo</option>
         <option value="dia">📅 Escolher no calendário…</option>
       </select>
@@ -188,6 +188,7 @@ function filtradas(semPeriodo) {
   const hoje = hojeISO();
   let desde = null, ate = null;
   if (p === "hoje") desde = ate = hoje;
+  else if (p === "amanha") { const d = new Date(hoje); d.setDate(d.getDate() + 1); desde = ate = d.toISOString().slice(0, 10); }  // jogos de amanhã (tips já mandadas)
   else if (p === "ontem") { const d = new Date(hoje); d.setDate(d.getDate() - 1); desde = ate = d.toISOString().slice(0, 10); }
   else if (p === "dia") { desde = $("#fDe").value || hoje; ate = $("#fAte").value || desde; if (ate < desde) [desde, ate] = [ate, desde]; }
   else if (p !== "tudo") { const d = new Date(hoje); d.setDate(d.getDate() - (+p - 1)); desde = d.toISOString().slice(0, 10); }
