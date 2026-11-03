@@ -28,7 +28,7 @@ SIM=0; FORCAR=0
 for a in "$@"; do
   case "$a" in --sim) SIM=1 ;; --forcar) FORCAR=1 ;; *) echo "opção desconhecida: $a"; exit 2 ;; esac
 done
-ssh_() { ssh -i "$CHAVE" -o ConnectTimeout=15 "$SRV" "$@"; }
+ssh_() { ssh -n -i "$CHAVE" -o ConnectTimeout=15 "$SRV" "$@"; }
 md5() { md5sum < "$1" | cut -c1-32; }
 
 echo "== 1. sintaxe"

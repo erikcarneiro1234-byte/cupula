@@ -385,6 +385,25 @@ def _cartao_copawin(texto, ocr):
         if m := re.search(r"odd combinada:?\s*(\d+[.,]\d+)", ocr, re.I):
             tip["odd"] = _num(m.group(1))
         return tip
+    # "ESCANTEIOS — JUVENTUS 2.10 | Menos 4.5 | AZ Alkmaar vs Juventus": escanteios SÓ do time do cabeçalho
+    # (03/11 Envios 6544 virou escanteios do jogo); "CARTÕES — TIME" do mesmo jeito
+    if m := re.search(r"\b(escanteios|cart[oõ]es(?: amarelos)?)\s*[—–-]+\s*([^|]+?)(?:\s+\d+[.,]?\d*)?\s*\|\s*(mais|menos)\s*(?:de\s*)?"
+                      r"(\d+(?:[.,]\d+)?)\s*\|\s*\W{0,3}\s*([^|]+?)\s+vs\.?\s+([^|]+?)\s*(?:\||$)", ocr, re.I):
+        times = [_limpa_time(m.group(5).strip()), _limpa_time(m.group(6).strip())]
+        dono = max(times, key=lambda x: max(_parecido(m.group(2), x), _parecido(x, m.group(2))))
+        if max(_parecido(m.group(2), dono), _parecido(dono, m.group(2))) < 0.8:
+            return None
+        cartoes = m.group(1).lower().startswith("cart")
+        tip.update(tipo="cartoes" if cartoes else "escanteios", time=dono, times=times, linha=_num(m.group(4)),
+                   lado="over" if m.group(3).lower() == "mais" else "under")
+        if cartoes and "amarel" in m.group(1).lower():
+            tip["amarelos"] = True
+        din = lambda x: _num(x.replace(".", "").replace(",", "."))
+        ap = re.search(r"aposta:?\s*R\$\s*([\d.]+,\d{2})", ocr, re.I)
+        ret = re.search(r"retorno(?: potencial)?:?\s*R\$\s*([\d.]+,\d{2})", ocr, re.I)
+        if ap and ret and din(ap.group(1)):
+            tip["odd"] = round(din(ret.group(1)) / din(ap.group(1)), 2)
+        return tip
     mercado = re.search(MERCADOS_COPAWIN, ocr, re.I)
     jogo = re.search(r"([A-Z0-9À-Ú][^|&@®]{1,40}?)\s+vs\s+([^|]{2,40}?)\s*(?:\||$)", ocr)
     if not (mercado and jogo):
@@ -647,11 +666,52 @@ def _multipla_girocerto(texto, ocr):
     return tip
 
 
+def _multipla_copawin_lista(texto, ocr):
+    """Múltipla da CopaWin em lista ("Aposta Múltipla | Odd combinada: 2.14 | 2 SELEÇÕES COMBINADAS | Lion City |
+    Vencedor (sem empate) - Lion City vs Adelaide United - 1.53 | Empate ou Flamengo W | Chance Dupla (1º Tempo) - Bahia W
+    vs Flamengo W - 1.40 | Aposta R$ 225,00 | Retorno Potencial R$ 481,95"). Envios Cúpula 6534, 03/11.
+    Uma seleção que não der para entender -> None (não registra pela metade)."""
+    if not re.search(r"odd combinada", ocr or "", re.I):
+        return None
+    corpo = re.split(r"\|\s*(?:aposta\s*)?R\$", ocr, maxsplit=1, flags=re.I)[0]  # (o OCR lê o cartão 2x: fica a 1ª)
+    sels = re.findall(r"\|\s*[^\w|]{0,3}\s*([^|]+?)\s*\|\s*([^|]+?)\s+-\s+([^|]+?)\s+vs\.?\s+([^|]+?)\s+-\s+(\d+[.,]\d+)\s*(?=\||$)", corpo)
+    m = re.search(r"(\d+)\s*sele[cç][oõ]es", corpo, re.I)
+    if len(sels) < 2 or (m and int(m.group(1)) != len(sels)):
+        return None
+    pernas = []
+    for sel, mercado, a, b, _ in sels:
+        mercado = mercado.replace("°", "º")
+        times = [a.strip(), b.strip()]
+        if re.search(r"vencedor\s*\(?sem empate|empate anula", mercado, re.I):
+            # "Vencedor (sem empate) | Lion City": a palavra "empate" fazia virar aposta no empate
+            dono = _time_citado(sel, times)
+            p = {"tipo": "dnb", "time": dono, "periodo": "ft"} if dono else {}
+        else:
+            p = entender("copawin", f"{times[0]} x {times[1]} | {mercado} | {sel.strip()}")
+        if not p.get("tipo") or p["tipo"] == "combo":
+            return None
+        if re.search(r"1º\s*tempo|1\s*tempo", mercado, re.I):
+            p["periodo"] = "1t"
+        perna = {k: v for k, v in p.items() if k in ("tipo", "estat", "time", "lado", "linha", "handicap", "periodo", "sim",
+                                                     "amarelos", "com_empate", "empate", "europeu", "jogador", "candidatos", "stat")}
+        perna.update(esporte="soccer", times=times)
+        pernas.append(perna)
+    tip = {"esporte": "soccer", "casa": "CopaWin", "texto": " ".join(f"{texto or ''} {ocr}".split())[:600], "alternativas": [],
+           "tipo": "combo", "pernas": pernas, "periodo": "ft", "times": pernas[0]["times"]}
+    if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", re.sub(r"https?://\S+", " ", texto or "")):
+        tip["unidades"] = _num(m.group(1))
+    if m := re.search(r"odd combinada:?\s*(\d+[.,]\d+)", ocr, re.I):
+        tip["odd"] = _num(m.group(1))
+    return tip
+
+
 def _entender(texto, ocr=""):
     """Tip -> dict com o que é preciso para conferir. Sem dado suficiente, devolve parcial (vai para 'conferir')."""
     # o nome do canal encaminhado ("📍 2% - Alts · ver original 👤 Andershow") não é unidade: "2%" ≠ 2u
     texto = re.sub(r"\b2\s*%\s*-\s*Alts\b|👤\s*\S+", " ", texto or "", flags=re.I)  # "👤 2%" = autor, não unidade
     bruto = f"{texto or ''}\n{ocr or ''}"
+    if re.search(r"copawn|copawin", bruto, re.I) and ocr and (lista := _multipla_copawin_lista(texto, ocr)):
+        return lista
     if re.search(r"copawn|copawin", bruto, re.I) and ocr and (cartao := _cartao_copawin(texto, ocr)):
         return cartao
     if re.search(r"copawn|copawin", bruto, re.I) and len(pernas := _pernas_criar_aposta(bruto)) >= 2:
@@ -2118,9 +2178,20 @@ def _so_do_quarto(resumo, nome, s, quarto):
     return dict(s, PTS=str(pts), **{"3PT": f"{tres}-0"})
 
 
+# palavra final que muitos clubes têm: sozinha não identifica o time ("Lion City" ≠ "Polokwane City", 03/11 Envios 6534)
+SUFIXOS_COMUNS = {"city", "united", "town", "fc", "sc", "cf", "club", "clube", "athletic", "atletico", "sport", "sporting",
+                  "rovers", "wanderers", "county", "albion", "esporte", "futebol", "esportivo", "real", "deportivo", "w", "f"}
+
+
 def _ultimo(nome):
     p = _norm(nome).split()
     return p[-1] if p else ""
+
+
+def _ultimo_time(nome):
+    """Última palavra do nome do TIME, se ela identifica o clube (não "City", "United", "FC"...)."""
+    u = _ultimo(nome)
+    return "" if u in SUFIXOS_COMUNS else u
 
 
 def _linha_jogador(resumo, nome):
@@ -2245,12 +2316,13 @@ BRT = timezone(timedelta(hours=-3))
 
 def _referencia(tip):
     """(horário de referência, folga antes, folga depois): com horário do jogo na tip, ±3 h; senão, o jogo tem que
-    começar entre 4 h antes da tip (tip ao vivo) e 36 h depois. Nunca jogo de dias atrás nem do mês que vem."""
+    começar entre 4 h antes da tip (tip ao vivo) e 60 h depois. Nunca jogo de dias atrás nem do mês que vem."""
     if tip.get("inicio"):
         return datetime.fromisoformat(tip["inicio"]).replace(tzinfo=BRT), timedelta(hours=3), timedelta(hours=3)
     if tip.get("esporte") == "football":
         return datetime.fromisoformat(tip["recebida"]), timedelta(hours=4), timedelta(days=4, hours=12)  # NFL: 1 jogo/semana
-    return datetime.fromisoformat(tip["recebida"]), timedelta(hours=4), timedelta(hours=36)
+    # 60 h: tip mandada à noite para jogo da Ásia de depois de amanhã de manhã (03/11 Envios 6534: Lion City x Adelaide, 05/11)
+    return datetime.fromisoformat(tip["recebida"]), timedelta(hours=4), timedelta(hours=60)
 
 
 def _na_janela(tip, inicio_jogo):
@@ -2317,7 +2389,7 @@ def _nota_times(tip, casa, fora):
         return 0
     casa, fora = _canon(casa), _canon(fora)
     tip = dict(tip, times=[_canon(x) for x in tip["times"]]) if tip.get("times") else tip
-    nota = lambda t, n: max(_parecido(_ultimo(t), n) if len(_ultimo(t)) > 3 else 0, _parecido(t, n))
+    nota = lambda t, n: max(_parecido(_ultimo_time(t), n) if len(_ultimo_time(t)) > 3 else 0, _parecido(t, n))
     n = 0
     if tip.get("times") and len(tip["times"]) == 2:
         n = max(min(nota(tip["times"][0], casa), nota(tip["times"][1], fora)),
