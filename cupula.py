@@ -8,7 +8,7 @@ Fluxo:
   4. Manda a oferta no Telegram com os botões. Nada é apostado sem você apertar ✅.
   5. apostar(oferta): quando você aperta ✅, confere a odd de novo e aposta pela API oficial da Cloudbet.
 
-1 unidade = US$10 (R$50). Valor = unidades da tip × US$10.
+1 unidade = 1% = R$100 (UNIDADE_BRL, desde 03/11/2026). Valor = unidades da tip × R$100, em USDC pela cotação da Cloudbet.
 Os mercados de jogador não vêm na API de odds oficial, só nos dados públicos do site
 (/sports-api/c/v6/sports/events/{id}); a aposta em si vai pela API oficial (/v4/bets/place/straight).
 """
@@ -38,7 +38,7 @@ ESTADO = PASTA / "cupula_estado.json"
 SESSAO = PASTA / "sessao_cupula"  # cópia do login do leitor_tips (os dois podem rodar ao mesmo tempo)
 GRUPO = -1004331145790
 TOPICOS = {54: "Lucxs", 44: "Lemos", 47: "2%", 53: "Envios Cúpula"}
-UNIDADE_BRL = 50.0  # 1u = 1% = R$50 (1.5% = R$75; 2u = R$100)
+UNIDADE_BRL = 100.0  # 1u = 1% = stake = R$100 desde 03/11/2026 (antes R$50); 1.5u = R$150, 0.5u = R$50
 COTACAO = "https://www.cloudbet.com/sports-data/currency-service/v2/exchange-rate.json"  # a mesma do site
 JANELA_MIN = 120  # tip com até 2 h (o bot estava desligado/atrasado) ainda é avaliada; as travas barram odd velha
 POSTAR_NO_TOPICO = None  # odd maior na Cloudbet: responde a tip no tópico (None = TODOS os tópicos de tips)
@@ -522,7 +522,7 @@ def unidades(tip, odd):
 
 
 def _valor_brl(tip, odd=None):
-    """Valor em reais = unidades × R$50 (1u = 1% = R$50); com LIMITE_APOSTA, limitado por ele."""
+    """Valor em reais = unidades × UNIDADE_BRL (1u = 1% = R$100); com LIMITE_APOSTA, limitado por ele."""
     u = unidades(tip, odd)
     if LIMITE_APOSTA:
         u = min(u, math.floor(LIMITE_APOSTA * reais_por_usdc() / UNIDADE_BRL * 20) / 20)  # trava, em 0,05u
