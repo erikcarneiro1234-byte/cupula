@@ -373,6 +373,14 @@ def _perna_copawin(sel, mercado, casa, fora):
         if _norm(nome_sel) == "empate":
             return dict(base, tipo="empate")
         return dict(base, tipo="vencedor", time=_time_citado(nome_sel, times))
+    # "Menos 11 | Total de Escanteios - Internacional vs Coritiba" (03/11 Envios 6553); linha ilegível ("Menos Ti") volta
+    # sem linha e o cartão usa a outra leitura do OCR
+    if re.search(r"\btotal\b", m) and (lado := re.match(r"(mais|menos)\b", _norm(sel))):
+        tipo = "escanteios" if "escanteio" in m else "cartoes" if "cart" in m else "total" if re.search(r"\bgols?\b|^total$", m) else None
+        if not tipo:
+            return None
+        num = re.search(r"\d+(?:[.,]\d+)?", sel)
+        return dict(base, tipo=tipo, lado="over" if lado.group(1) == "mais" else "under", linha=_num(num.group(0)) if num else None)
     return None
 
 
@@ -392,6 +400,8 @@ def _cartao_copawin(texto, ocr):
             p = _perna_copawin(m.group(1), m.group(2), m.group(3), m.group(4))
             if not p:
                 return None
+            if p.get("tipo") in ("total", "escanteios", "cartoes", "time_total") and p.get("linha") is None:
+                continue  # "Menos Ti" (OCR): a outra leitura do cartão ("Menos 11") vale (03/11 Envios 6553)
             chave = json.dumps({k: v for k, v in p.items() if k != "times"} | {"casa": _norm(p["times"][0])},
                                sort_keys=True, ensure_ascii=False)
             if chave not in vistas:
@@ -399,6 +409,8 @@ def _cartao_copawin(texto, ocr):
                 pernas.append(p)
         if len(pernas) < 2:
             return None
+        if (qtd := re.search(r"(\d+)\s*sele[cç][oõ]es", ocr, re.I)) and int(qtd.group(1)) != len(pernas):
+            return None  # não leu todas as seleções com certeza: não registra pela metade
         tip.update(tipo="combo", pernas=pernas, times=pernas[0]["times"])
         if m := re.search(r"odd combinada:?\s*(\d+[.,]\d+)", ocr, re.I):
             tip["odd"] = _num(m.group(1))
@@ -734,8 +746,8 @@ def _multipla_copawin_lista(texto, ocr):
             p = {"tipo": "dnb", "time": dono, "periodo": "ft"} if dono else {}
         else:
             p = entender("copawin", f"{times[0]} x {times[1]} | {mercado} | {sel.strip()}")
-        if not p.get("tipo") or p["tipo"] == "combo":
-            return None
+        if not p.get("tipo") or p["tipo"] == "combo" or not _perna_completa(p):
+            return None  # ("Menos Ti" lido pelo OCR: o leitor do cartão usa a 2ª leitura, "Menos 11")
         if re.search(r"1º\s*tempo|1\s*tempo", mercado, re.I):
             p["periodo"] = "1t"
         perna = {k: v for k, v in p.items() if k in ("tipo", "estat", "time", "lado", "linha", "handicap", "periodo", "sim",
