@@ -207,7 +207,7 @@
     </div>
     <div class="acoes">
       <button class="btn" id="bUnidade" title="Quanto vale a sua unidade (fica só neste aparelho)">💰 <span class="txt" id="txtUnidade">Minha unidade</span></button>
-      <button class="btn" id="bResumo" title="Imagem com o resultado de hoje">📸 <span class="txt">Resumo do dia</span></button>
+      <button class="btn" id="bResumo" title="Imagem com o resultado do dia do filtro (Hoje, Ontem ou um dia escolhido)">📸 <span class="txt">Resumo do dia</span></button>
       <button class="btn" id="bInstalar" title="Adicionar à tela inicial do celular">📲 <span class="txt">Instalar</span></button>
       <button class="btn" id="bTema" title="Tema claro / escuro">🌙</button>
     </div>
@@ -743,7 +743,9 @@ function simulador() {
 
 // ---------- resumo do dia (imagem para compartilhar) ----------
 $("#bResumo").onclick = async () => {
-  const hoje = hojeISO(), itens = filtradas(true).filter(t => diaDa(t) === hoje && t.status !== "aberta");
+  // dia do filtro de período ("Ontem", um dia escolhido...); período de vários dias = hoje (04/11)
+  const [de, ate] = periodo(), hoje = de && de === ate ? de : hojeISO(), ehHoje = hoje === hojeISO();
+  const itens = filtradas(true).filter(t => diaDa(t) === hoje && t.status !== "aberta");
   const linhas = tipsters.map(n => ({nome: n, ...resumo(itens.filter(t => t.tipster === n))})).filter(x => x.liq).sort((a, b) => b.lucro - a.lucro);
   const total = resumo(itens);
   const W = 1080, H = 380 + Math.max(1, linhas.length) * 120 + 170, c = document.createElement("canvas");
@@ -763,7 +765,7 @@ $("#bResumo").onclick = async () => {
     g.fillStyle = x.lucro >= 0 ? "#00e676" : "#ff4d6d"; g.font = fonte(44, 800); g.textAlign = "right"; g.fillText(u(x.lucro, true), W - 95, y + 64); g.textAlign = "left";
     y += 120;
   });
-  if (!linhas.length) { g.fillStyle = "#8b949c"; g.font = fonte(34, 600); g.fillText("Nenhuma aposta liquidada hoje ainda.", 70, y + 50); }
+  if (!linhas.length) { g.fillStyle = "#8b949c"; g.font = fonte(34, 600); g.fillText(ehHoje ? "Nenhuma aposta liquidada hoje ainda." : "Nenhuma aposta liquidada nesse dia.", 70, y + 50); }
   g.fillStyle = "#5b646c"; g.font = fonte(26, 600); g.fillText("Painel da Cúpula · lucro em unidades", 70, H - 60);
   const blob = await new Promise(r => c.toBlob(r, "image/png"));
   const arq = new File([blob], `cupula-${hoje}.png`, {type: "image/png"});
