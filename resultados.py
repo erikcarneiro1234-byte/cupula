@@ -2702,7 +2702,9 @@ def _cedo365(tip, g):
         # acabar (04/11 Envios 6451: Seoul 0x0 no 1º tempo e o red só sairia no fim do jogo)
         est = {st.get("name"): (st.get("homeCompetitorScore"), st.get("awayCompetitorScore")) for st in g.get("stages") or []}
         iv = est.get("Intervalo")
-        segundo = (g.get("gameTime") or 0) >= 47 and not re.search(r"interv|1º tempo", g.get("statusText") or "", re.I)
+        # decide assim que o 1º tempo ACABA: status "Intervalo" ou já no 2º tempo (pedido do usuário, 04/11)
+        segundo = re.search(r"interv", g.get("statusText") or "", re.I) or \
+            ((g.get("gameTime") or 0) >= 47 and not re.search(r"1º tempo", g.get("statusText") or "", re.I))
         if iv and None not in iv and min(iv) >= 0 and segundo:
             home, away = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
             r = _liquidar_placar(tip, {home: float(iv[0]), away: float(iv[1])},
