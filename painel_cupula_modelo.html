@@ -432,7 +432,7 @@ function quedas(lista) {
 function hero() {
   const hoje = hojeISO(), lista = filtradas(true).filter(t => diaDa(t) === hoje), s = resumo(lista);
   const abertas = lista.filter(t => t.status === "aberta"), emJogo = abertas.filter(t => t.u != null).reduce((x, t) => x + t.u, 0);
-  const vivas = abertas.filter(t => AO_VIVO.situacao[t.id]).length;
+  const vivas = filtradas(true).filter(t => t.status === "aberta" && AO_VIVO.situacao[t.id]).length;
   $("#hero").innerHTML = `
     <div class="card"><div class="rotulo">Lucro de hoje</div><div class="numero ${cls(s.lucro)}">${u(s.lucro, true)}</div>
       <div class="reais">${reais(s.lucro, true) || `${s.g} green · ${s.r} red`}</div></div>
@@ -607,7 +607,8 @@ function lista(id, itens, aberta) {
 let AO_VIVO = {situacao: {}, barras: {}, atualizado: ""};
 function tabAoVivo(itens) {
   const hoje = $("#fPeriodo").value === "hoje";  // só no filtro "Hoje" (pedido do usuário, 03/11)
-  const vivas = hoje ? itens.filter(t => t.status === "aberta" && AO_VIVO.situacao[t.id]) : [];
+  // jogo em andamento é sempre "hoje", mesmo tendo começado ontem (virada da meia-noite, 04/11)
+  const vivas = hoje ? ordenar(filtradas(true)).filter(t => t.status === "aberta" && AO_VIVO.situacao[t.id]) : [];
   $("#nAoVivo").textContent = vivas.length ? `(${vivas.length})` : "";
   $("#aoVivoInfo").textContent = !hoje ? "Os jogos ao vivo aparecem no filtro “Hoje”." : AO_VIVO.atualizado
     ? `${vivas.length} tip(s) com jogo em andamento · atualizado ${AO_VIVO.atualizado} (a cada 20 s)` : "Carregando os jogos em andamento…";
