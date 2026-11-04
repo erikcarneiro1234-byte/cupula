@@ -512,6 +512,15 @@ def entender(texto, ocr=""):
             tip["mapa"] = int(mapa.group(1) or mapa.group(2))
     if tip.get("tipo") in ("cartoes", "escanteios") and tip.get("linha") is None and tip.get("times"):
         tip = _um_x_dois(tip, texto, ocr)
+    # Oca: "🏀 Tainan TSG GhostHawks 8.5" + print "Handicap (inc OT), Tainan TSG GhostHawks 8.5" = handicap do time
+    # (sem sinal = positivo; 04/11 Oca 6783 ficou não lida)
+    if not tip.get("tipo") and len(tip.get("times") or []) == 2 and re.search(r"\bhandicap\b", ocr or "", re.I) and \
+            not re.search(r"\b(?:total|mais de|menos de|over|under|escanteio|cart[aã]o|cart[oõ]es|games|sets)\b", ocr or "", re.I) and \
+            (m := re.match(r"\W*([A-Za-zÀ-ú][^\n\d]{1,50}?)\s+([+-]?\d+(?:[.,]5))\s*$", (texto or "").strip().split("\n")[0])):
+        dono = _time_citado(m.group(1), tip["times"])
+        if dono and _parecido(dono, m.group(1)) >= 0.9:
+            tip.update(tipo="handicap", time=dono, handicap=_num(m.group(2)), periodo=tip.get("periodo") or "ft",
+                       lado=None, linha=None)
     # "3 unidades" / "1 unidade" escrito por extenso (04/11 Envios 6740 ficou sem unidade)
     if tip.get("tipo") and tip.get("unidades") is None and \
             (m := re.search(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*unidades?\b", re.sub(r"https?://\S+", " ", texto or ""), re.I)):
