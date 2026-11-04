@@ -2299,6 +2299,23 @@ def _nota_nome(time, nome):
                _parecido(limpo(nome), limpo(time)) if len(limpo(nome).replace(" ", "")) >= 4 else 0)
 
 
+def _alvo_do_placar(tip, nomes):
+    """Nome (da fonte) do time da aposta; por eliminação quando a fonte usa o nome do patrocinador
+    (04/11: "Aquila Basket Trento" = "Dolomiti Energia Trento", adversário "Napoli" = "Napoli Basket")."""
+    time = tip.get("time")
+    if not time or len(nomes) != 2:
+        return None
+    alvo = max(nomes, key=lambda n: _nota_nome(time, n))
+    if _nota_nome(time, alvo) >= 0.6:
+        return alvo
+    outros = [x for x in (tip.get("times") or []) if _nota_nome(time, x) < 0.9]
+    if len(outros) == 1 and len(tip.get("times") or []) == 2:
+        notas = [_nota_nome(outros[0], n) for n in nomes]
+        if max(notas) >= 0.8 and min(notas) < 0.6:
+            return nomes[notas.index(min(notas))]
+    return None
+
+
 def _ultimo(nome):
     p = _norm(nome).split()
     return p[-1] if p else ""
@@ -2877,6 +2894,9 @@ def _resultadoFS(tip):
             return _liquidar("over", -tip["handicap"], (gh - ga) if alvo_casa else (ga - gh)), f"games {gh:g} x {ga:g}"
     if tip.get("periodo") == "1t":
         p1 = jogo["partes"][0]
+        if jogo.get("esporte") == 3:  # basquete vem em quartos: 1º tempo = Q1 + Q2 (04/11 Trento pegou só o Q1)
+            q1, q2 = jogo["partes"][0], jogo["partes"][1]
+            p1 = (None, None) if None in q1 or None in q2 else (float(q1[0]) + float(q2[0]), float(q1[1]) + float(q2[1]))
         if None in p1:
             return "conferir", "placar do 1º tempo não disponível"
         h, a = float(p1[0]), float(p1[1])
@@ -2932,8 +2952,8 @@ def _liquidar_placar(tip, placar, txt):
     if tipo == "empate":
         v = list(placar.values())
         return (1 if v[0] == v[1] else -1), txt
-    alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n)) if tip.get("time") else None
-    if not alvo or _nota_nome(tip["time"], alvo) < 0.6:
+    alvo = _alvo_do_placar(tip, nomes)
+    if not alvo:
         return "conferir", "não sei de qual time é a aposta"
     outro = next(n for n in nomes if n != alvo)
     if tipo == "vencedor":
@@ -3520,8 +3540,8 @@ def _resultado(tip):
     if tipo == "empate":
         vals = list(placar.values())
         return (1 if vals[0] == vals[1] else -1), " x ".join(f"{v:g}" for v in vals)
-    alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n)) if tip.get("time") else None
-    if not alvo or _nota_nome(tip["time"], alvo) < 0.6:
+    alvo = _alvo_do_placar(tip, nomes)
+    if not alvo:
         return "conferir", "não sei de qual time é a aposta"
     outro = next(n for n in nomes if n != alvo)
     if tipo == "vencedor":
