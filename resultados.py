@@ -3840,9 +3840,15 @@ def conferir():
         # mesmo antes do jogo — não espera a hora do jogo para descobrir que não achou
         if not v and (not t.get("vinculo_tentado") or agora - datetime.fromisoformat(t["vinculo_tentado"]) > timedelta(minutes=10)):
             vincular(chave)
-        if t.get("inicio") and datetime.fromisoformat(t["inicio"]).replace(tzinfo=timezone(timedelta(hours=-3))) > agora:
+        # múltipla de jogos diferentes: o vínculo/início é só do 1º jogo; a outra perna pode acabar antes e já dar red
+        # (04/11 Envios 6451: Seoul perdeu o 1º tempo às 7h e o bot esperava o Tlaxcala das 22h). Confere a cada 2 min.
+        varios_jogos = t.get("tipo") == "combo" and len({tuple(p.get("times") or []) for p in t.get("pernas") or []}) > 1
+        if varios_jogos:
+            if t.get("conferida_em") and agora - datetime.fromisoformat(t["conferida_em"]) < timedelta(minutes=2):
+                continue
+        elif t.get("inicio") and datetime.fromisoformat(t["inicio"]).replace(tzinfo=timezone(timedelta(hours=-3))) > agora:
             continue  # jogo ainda não começou
-        if v.get("inicio") and datetime.fromisoformat(v["inicio"]) > agora:
+        elif v.get("inicio") and datetime.fromisoformat(v["inicio"]) > agora:
             continue  # jogo (já identificado) ainda não começou
         if t.get("conferida_em") and agora - datetime.fromisoformat(t["conferida_em"]) < timedelta(seconds=25):
             continue
