@@ -523,8 +523,10 @@ def entender(texto, ocr=""):
     # rebotes" (o OCR lê o "O" como "0": "03.5"). 04/11 Envios 6932/6941 e 2% 7535 viravam "Total de pontos".
     cb = re.search(r"(?:^|\|)\s*([OU0])\s?(\d{1,2}[.,]5)\s+(\d{1,2}[.,]\d{2})\s*\|\s*([A-Z][\w.'’-]+(?:,? [A-Z][\w.'’-]+){1,3})\s*-?\s*"
                    r"Total (?:de )?(Assists|assist[eê]ncias|Rebounds|rebotes|Points|pontos|3-Pointers Made|"
-                   r"arremessos de 3 pontos convertidos|Steals|roubos de bola|Blocks|tocos)\b", ocr or "")
-    if cb and tip.get("tipo") in (None, "total", "jogador") and len(tip.get("times") or []) == 2:
+                   r"arremessos de 3 pontos convertidos|Steals|roubos de bola|Blocks|tocos)\b(?!\s*(?:,|&|\+|e\s|and\s))",
+                   ocr or "")
+    # só quando a leitura normal não achou jogador (5468/5977 "Points, Rebounds & Assists"; 7494 print com várias)
+    if cb and tip.get("tipo") in (None, "total") and len(tip.get("times") or []) == 2:
         stat = {"assists": "AST", "assistências": "AST", "assistencias": "AST", "rebounds": "REB", "rebotes": "REB",
                 "points": "PTS", "pontos": "PTS", "3-pointers made": "3PM", "arremessos de 3 pontos convertidos": "3PM",
                 "steals": "STL", "roubos de bola": "STL", "blocks": "BLK", "tocos": "BLK"}[cb.group(5).lower()]
