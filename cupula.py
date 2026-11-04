@@ -243,8 +243,27 @@ def ler_lemos(texto):
             "evento_cloudbet": int(evento.group(1)) if evento else None}
 
 
-LEITORES = {"Lucxs": ler_lucxs, "Lemos": ler_lemos}
-LEITOR_PADRAO = lambda texto: ler_lucxs(texto) or ler_lemos(texto)  # tópicos novos: tenta os dois formatos
+def ler_sniper(texto):
+    """Chimpa Sniper (filtro de apostas do Lucxs, tópico 7401): "🎯 PASSOU O FILTRO — NBA · Ivica Zubac
+    Indiana Pacers @ Memphis Grizzlies | Rebotes · Under 8,5 | odd @1.98 · fair @1.7747 · EV +11.6% | stake 1.8u · Stake"."""
+    if not texto or "PASSOU O FILTRO" not in texto:
+        return None
+    import resultados
+    tm = "|".join(resultados.NBA_TIMES)
+    m = re.search(r"PASSOU O FILTRO\s*[—-]\s*(NBA)\s*·\s*(.+?)\s+(" + tm + r")\s*@\s*(" + tm + r")\s+([A-Za-zÀ-ú +]+?)\s*·\s*"
+                  r"(under|over|menos de|mais de)\s*(\d+(?:[.,]\d+)?)\s*odd\s*@\s*(\d+(?:[.,]\d+)?)", texto, re.I | re.S)
+    un = re.search(r"stake\s*(\d+(?:[.,]\d+)?)\s*u\b\s*·\s*([\w.]+)", texto, re.I)
+    if not (m and un):
+        return None
+    fair = re.search(r"fair\s*@\s*(\d+(?:[.,]\d+)?)", texto, re.I)
+    return {"liga": m.group(1).upper(), "fora": m.group(3), "casa": m.group(4), "jogador": m.group(2).strip(),
+            "mercado": m.group(5).strip(), "lado": "under" if m.group(6).lower() in ("under", "menos de") else "over",
+            "linha": _num(m.group(7)), "unidades": _num(un.group(1)), "odd_tip": _num(m.group(8)),
+            "tip_na_cloudbet": un.group(2).lower() in ("cloudbet", "cldbt"), "fair": _num(fair.group(1)) if fair else None}
+
+
+LEITORES = {"Lucxs": ler_lucxs, "Lemos": ler_lemos, "Chimpa Sniper": ler_sniper}
+LEITOR_PADRAO = lambda texto: ler_lucxs(texto) or ler_lemos(texto) or ler_sniper(texto)  # tópicos novos: tenta todos
 MESMO_TIPSTER = {"oca do indio": "Oca do indio"}  # tópicos diferentes, mesmo tipster: o nome que aparece no painel/resultados
 COM_IMAGEM = {"2%", "Envios Cúpula"}  # o mercado vem num print da casa (1win, Stake, 99play, Cloudbet...)
 
