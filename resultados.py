@@ -3942,7 +3942,7 @@ def ao_vivo_dados(barras=None):
             saida[chave] = situacao
             if barras is not None and copia.get("_valor") is not None and t.get("linha") is not None and t.get("lado") in ("over", "under"):
                 rotulo = NOME_STAT.get(t.get("stat"), t.get("stat")) if t.get("tipo") == "jogador" else \
-                    {"total": "Gols" if t.get("esporte") in ("soccer", None) else "Pontos", "time_total": "Gols do time",
+                    {"total": "Gols" if t.get("esporte") in ("soccer", None) else "Pontos", "time_total": "Gols do time" if t.get("esporte") in ("soccer", None) else "Pontos do time",
                      "escanteios": "Escanteios", "cartoes": "Cartões"}.get(t["tipo"], NOME_ESTAT.get(t.get("estat"), ""))
                 barras[chave] = {"valor": copia["_valor"], "linha": t["linha"], "lado": t["lado"], "rotulo": rotulo}
     return saida
