@@ -758,6 +758,50 @@ def _multipla_girocerto(texto, ocr):
     return tip
 
 
+def _multipla_luckvolt(texto, ocr, recebida=None):
+    """Bilhete da LuckVolt ("Multipla - 3 seleções | 04/11/2026, 09:21 | o Real Madrid 1.22 | Resultado final |
+    AEK Athens FC x Real Madrid Hoje, 14:45 | ... | Apostado Odd Retorno possível | R$ 150,00 1.75 R$ 263,06").
+    A data do topo é quando a APOSTA foi feita; o jogo é o "Hoje, 14:45". (CR7 VIP 6812, 04/11: virou simples
+    "AEK vence" e foi ligada ao jogo Sub-19 das 9h.) Uma seleção que não der para entender -> None."""
+    if not re.search(r"m[uú]ltipla\s*-\s*\d+\s*sele", ocr or "", re.I) or not re.search(r"retorno poss[ií]vel", ocr or "", re.I):
+        return None
+    corpo = re.split(r"aposte tamb[eé]m|apostado\s+odd", ocr, maxsplit=1, flags=re.I)[0]  # (o OCR lê o cartão 2x)
+    sels = re.findall(r"\|\s*\W{0,2}\w?\s+([^|]+?)\s+(\d+[.,]\d{2})\s*\|\s*([^|]+?)\s*\|\s*([^|]+?\s+x\s+[^|]+?)\s+"
+                      r"(hoje|amanh[ãa]|\d{2}/\d{2}(?:/\d{2,4})?),?\s*(\d{1,2}:\d{2})", corpo, re.I)
+    m = re.search(r"m[uú]ltipla\s*-\s*(\d+)\s*sele", ocr, re.I)
+    if len(sels) < 2 or int(m.group(1)) != len(sels):
+        return None
+    base = datetime.fromisoformat(recebida).astimezone(BRT) if recebida else datetime.now(BRT)
+    pernas = []
+    for sel, odd, mercado, jogo, dia, hora in sels:
+        times = [x.strip() for x in re.split(r"\s+x\s+", jogo, maxsplit=1)]
+        p = entender("", f"{times[0]} x {times[1]} | {mercado} | {sel}")
+        if not p.get("tipo") or p["tipo"] == "combo" or not _perna_completa(p) or len(times) != 2:
+            return None
+        if p.get("time") and _nota_nome(p["time"], sel) < 0.8:
+            return None  # o time escolhido tem que ser o da seleção
+        d = base.date() + timedelta(days=1) if dia.lower().startswith("amanh") else base.date() if dia.lower() == "hoje" else \
+            datetime(int(dia[6:]) if len(dia) > 5 else base.year, int(dia[3:5]), int(dia[:2])).date()
+        perna = {c: v for c, v in p.items() if c in ("tipo", "estat", "time", "lado", "linha", "handicap", "periodo", "sim",
+                                                     "amarelos", "com_empate", "empate", "europeu", "jogador", "candidatos", "stat")}
+        perna.update(esporte="soccer", times=times, odd=_num(odd),
+                     inicio=datetime.combine(d, datetime.strptime(hora, "%H:%M").time()).isoformat())
+        pernas.append(perna)
+    tip = {"esporte": "soccer", "casa": "LuckVolt", "texto": " ".join(f"{texto or ''} {ocr}".split())[:600], "alternativas": [],
+           "tipo": "combo", "pernas": pernas, "periodo": "ft", "times": pernas[0]["times"], "inicio": pernas[0]["inicio"]}
+    if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", re.sub(r"https?://\S+", " ", texto or "")):
+        tip["unidades"] = _num(m.group(1))
+    produto = 1.0
+    for x in pernas:
+        produto *= x["odd"]
+    if m := re.search(r"R\$\s*[\d.,]+\s+(\d+[.,]\d{2,3})\s+R\$", ocr):
+        tip["odd"] = _num(m.group(1))
+    tip["odd"] = tip.get("odd") or round(produto, 2)
+    if abs(tip["odd"] - produto) > 0.05 * produto:
+        return None  # odd total não bate com as seleções: leitura duvidosa
+    return tip
+
+
 def _multipla_copawin_lista(texto, ocr):
     """Múltipla da CopaWin em lista ("Aposta Múltipla | Odd combinada: 2.14 | 2 SELEÇÕES COMBINADAS | Lion City |
     Vencedor (sem empate) - Lion City vs Adelaide United - 1.53 | Empate ou Flamengo W | Chance Dupla (1º Tempo) - Bahia W
@@ -843,6 +887,10 @@ def _entender(texto, ocr=""):
             return {"esporte": "soccer", "casa": "99play", "texto": " ".join(bruto.split())[:600], "alternativas": []}
     if re.search(r"girocerto|giro", bruto, re.I) and (tip := _multipla_girocerto(texto, ocr)):
         return tip
+    if re.search(r"luckvolt|luck visit", bruto, re.I) and re.search(r"m[uú]ltipla\s*-\s*\d+\s*sele", ocr or "", re.I):
+        # múltipla da LuckVolt: ou entende todas as seleções, ou não registra (nada de simples da 1ª seleção)
+        return _multipla_luckvolt(texto, ocr) or \
+            {"esporte": "soccer", "casa": "LuckVolt", "texto": " ".join(bruto.split())[:600], "alternativas": []}
     # "MÚLTIPLA (mesmo jogo)" / "criar aposta" com as seleções em tópicos:
     # "Dallas Mavericks x Houston Rockets\n • Tari Eason Acima 6.5 Rebotes\n • Tari Eason Acima 11.5 Pontos\n💰 1,5u @ 3,55"
     # -> UMA aposta (combo), não simples
@@ -1631,6 +1679,10 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         tip.setdefault("times", None)
     # só é tip se tem MERCADO reconhecido; resumo do dia ("Lemos Tips 28/10: -1,09u"), aviso, "bom dia" e link sozinho
     # ficam de fora (e não vão para o "conferir" no privado)
+    # promoção da casa ("Super odd na LuckVolt: Manchester City vence a 10.00! Aposte R$ 1,00 e receba R$ 10,00"): não é tip
+    # (CR7 VIP 6792, 04/11)
+    if re.search(r"super\s*odd|promo[cç][aã]o rel[aâ]mpago|aposta m[aá]xima de R\$\s*1[,.]00", f"{texto or ''} {ocr or ''}", re.I):
+        return
     # fechamento do mês ("Lemos Tips - RESULTADO FINAL OUTUBRO 2026 · 417 APOSTAS · +96.06u · 14.78% ROI") também não (02/11)
     if not tip.get("tipo") or re.search(r"tips \d{2}/\d{2}|dia finalizado|greens?\b.*reds?\b|resultado final (?:de )?[a-z]+ \d{4}|\b\d+ apostas\b.*\broi\b",
                                         t_norm := _norm(texto or ""), re.I):
@@ -2578,12 +2630,15 @@ def _jogo_do_link(texto):
     return None
 
 
+BASE_RE = r"\b(?:sub|u)[- ]?(?:1\d|2[0-3])\b|femin|women|reserv"
+
+
 def _escolher(tip, candidatos):
     """candidatos: [(jogo, casa, fora, início)]. Os dois times batendo (≥ 0,8), dentro da janela; o mais parecido e,
     empatando, o de horário mais próximo da tip. Dois jogos igualmente bons em horários diferentes: não escolhe."""
     ref = _referencia(tip)[0]
     # jogo de base/feminino/reserva só se a tip disser (03/11: Barcelona x Aston Villa da Champions foi para o Sub-19 das 12:00)
-    base = r"\b(?:sub|u)[- ]?(?:1\d|2[0-3])\b|femin|women|reserv"
+    base = BASE_RE
     if not re.search(base, f"{' '.join(tip.get('times') or [])} {tip.get('texto') or ''}", re.I):
         candidatos = [x for x in candidatos if not re.search(base, f"{x[1]} {x[2]}", re.I)]
     bons = [(round(_nota_times(tip, c, f), 2), abs((ini - ref).total_seconds()), j, ini)
@@ -3215,8 +3270,11 @@ def _achar_goal(tip):
         except Exception as ex:
             log.error(f"Goal.com {dia}: {ex}")
             continue
+        so_base = re.search(BASE_RE, f"{' '.join(tip.get('times') or [])} {tip.get('texto') or ''}", re.I)
         for m in jogos:
             nomes = [m["teamA"].get("name") or "", m["teamB"].get("name") or ""]
+            if not so_base and re.search(BASE_RE, " ".join(nomes), re.I):
+                continue  # 04/11 CR7 VIP 6812: AEK x Real Madrid foi para o "AEK Athens U19" pelo Goal.com
             bate = lambda a, b: _norm(a) == _norm(b) or _parecido(a, b) >= 0.85 or _parecido(b, a) >= 0.85
             if all(any(bate(x, n) for n in nomes) for x in tip["times"]) and \
                     _na_janela(tip, datetime.fromisoformat(m["startDate"].replace("Z", "+00:00"))):
