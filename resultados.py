@@ -4178,3 +4178,29 @@ def vincular(chave):
             _gravar(d)
     if v.get("inicio"):
         log.info(f"Resultados: {chave} vinculada -> {v}")
+
+
+def aplicar_votos(ids, votos):
+    """Reações na tip: mais 👎 que 👍 depois de 5 min = a odd caiu abaixo da justa e ninguém pegou -> a tip sai do painel
+    e não é conferida (status "descartada"; pedido do usuário, 03/11). Se depois os 👍 passarem, ela volta.
+    ids: {nº da mensagem: [chaves]}; votos: {nº da mensagem: (👍, 👎)}."""
+    with cupula._trava:
+        d = _ler()
+        mudou = False
+        for mid, chaves in ids.items():
+            gostei, nao = votos.get(mid, (0, 0))
+            for k in chaves:
+                t = d["tips"].get(k)
+                if not t:
+                    continue
+                if t["status"] == "aberta" and nao > gostei:
+                    t.update(status="descartada", motivo_descarte=f"{nao} 👎 x {gostei} 👍")
+                    mudou = True
+                    log.info(f"Resultados: {k} descartada ({nao} 👎 x {gostei} 👍)")
+                elif t["status"] == "descartada" and t.get("motivo_descarte") and nao <= gostei:
+                    t["status"] = "aberta"
+                    t.pop("motivo_descarte", None)
+                    mudou = True
+                    log.info(f"Resultados: {k} voltou ({nao} 👎 x {gostei} 👍)")
+        if mudou:
+            _gravar(d)

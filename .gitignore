@@ -19,3 +19,5 @@ __pycache__/
 cupula_prints/
 prints_bookmaker/
 exemplos_prints/
+*.baixando
+*.tmp

@@ -1223,6 +1223,29 @@ async def _escutar_async():
     if res_id and ult["resultados"] is None:
         ult["resultados"] = await _ultimo(grupo, reply_to=res_id)
 
+    async def checar_votos():
+        """👍/👎 nas tips (5 min a 3 h depois de postadas): mais 👎 = ninguém pegou -> sai do painel (03/11)."""
+        agora_utc = datetime.now(timezone.utc)
+        ids = {}
+        for k, t in res_mod._ler()["tips"].items():
+            if t.get("status") not in ("aberta", "descartada") or not t.get("recebida"):
+                continue
+            rec = datetime.fromisoformat(t["recebida"])
+            if rec.tzinfo is None:
+                rec = rec.replace(tzinfo=timezone.utc)
+            base = str(t.get("msg_id", "")).split("#")[0]
+            if base.isdigit() and timedelta(minutes=5) <= agora_utc - rec <= timedelta(hours=3):
+                ids.setdefault(int(base), []).append(k)
+        if not ids:
+            return
+        votos = {}
+        for m in await cliente.get_messages(grupo, ids=list(ids)):
+            if not m or not m.reactions:
+                continue
+            c = {getattr(rc.reaction, "emoticon", None): rc.count for rc in m.reactions.results}
+            votos[m.id] = (c.get("👍", 0), c.get("👎", 0))
+        await laco.run_in_executor(None, res_mod.aplicar_votos, ids, votos)
+
     async def ler_respostas():
         if bot_auto:
             novas = [m async for m in cliente.iter_messages(bot_auto, limit=20, min_id=ult["privado"] or 0)]
@@ -1279,6 +1302,11 @@ async def _escutar_async():
                 await ler_respostas()
             except Exception as ex:
                 log.error(f"Privado: respostas falharam ({ex})")
+        if volta % 30 == 20:  # ~1 min: 👍/👎 nas tips (mais 👎 depois de 5 min = sai do painel)
+            try:
+                await checar_votos()
+            except Exception as ex:
+                log.error(f"Cúpula: votos falharam ({ex})")
         if volta % 300 == 120:  # ~10 min: pendências (⏳) e o backup diário
             try:
                 await laco.run_in_executor(None, privado.pendencias)
