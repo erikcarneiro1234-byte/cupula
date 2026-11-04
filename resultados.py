@@ -1016,7 +1016,9 @@ def _entender(texto, ocr=""):
     if not tip.get("times") and tip["slug"] and " x " in tip["slug"]:
         tip["times"] = tip["slug"].split(" x ", 1)
         times_do_link = True
-    if not tip.get("inicio") and (dh := _data_do_print(f"{texto or ''} {ocr or ''}")):
+    # "🔒 Fecha hoje às 22:00" (Oca) é quando a CALL fecha, não o início do jogo (04/11 Oca 6316: NFL do dia 05)
+    sem_fecha = re.sub(r"🔒?\s*fecha[^|\r\n]*", " ", f"{texto or ''} {ocr or ''}", flags=re.I)
+    if not tip.get("inicio") and (dh := _data_do_print(sem_fecha)):
         tip["inicio"] = dh
     if tip.get("times"):  # apelidos ("Galão x Raposa") -> nome do clube; tira "CR ... RJ" e o "..." do print cortado
         tip["times"] = [APELIDOS.get(_norm(_limpa_time(x)), _limpa_time(x)) for x in tip["times"]]

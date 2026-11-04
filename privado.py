@@ -318,6 +318,12 @@ def comando(texto):
         c["status"] = "red"
     elif re.search(r"\b(?:devolvida|devolveu|void|anulada|anulou|reembolso|d)\b", n):
         c["status"] = "devolvida"
+    # "jogo é dia 05" / "o jogo é 05/11" / "dia 5": o jogo ainda não aconteceu (04/11 Oca 6316, NFL do dia 05)
+    if m := re.search(r"\b(?:dia|jogo e|e so|so)\s*(\d{1,2})(?:\s*/\s*(\d{1,2}))?\b", n):
+        c["dia_jogo"] = (int(m.group(1)), int(m.group(2)) if m.group(2) else None)
+        if m2 := re.search(r"\b(\d{1,2})\s*/\s*(\d{1,2})\b", texto):  # o _norm tira a "/"
+            c["dia_jogo"] = (int(m2.group(1)), int(m2.group(2)))
+        c.pop("status", None)
     if m := re.search(r"(?:\bodd\s*|@\s*)(\d+[.,]\d+)", texto, re.I):
         c["odd"] = r._num(m.group(1))
     if m := re.search(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(?:u|un|unidades?)\b", texto, re.I):
@@ -372,6 +378,35 @@ def aplicar(chave, c):
             + pl)
 
 
+def adiar_jogo(chave, dia, mes=None):
+    """"jogo é dia 05": a tip fica com o jogo naquele dia (o bot procura nas fontes perto dessa data) e a pendência só
+    volta se não sair resultado até a manhã seguinte."""
+    hoje = datetime.now(r.BRT)
+    mes = mes or (hoje.month if dia >= hoje.day - 3 else hoje.month % 12 + 1)
+    ano = hoje.year + (1 if mes < hoje.month - 6 else 0)
+    try:
+        quando = datetime(ano, mes, dia, 23, 0)
+    except ValueError:
+        return "😕 data inválida"
+    with cupula._trava:
+        d = r._ler()
+        t = d["tips"].get(chave)
+        if not t:
+            return "essa tip não existe mais"
+        t["inicio"] = quando.isoformat()
+        for k in ("vinculo", "vinculo_tentado", "conferida_em", "pedido_conferir", "motivo_conferir"):
+            t.pop(k, None)
+        if t["status"] == "nao_encontrada":
+            t["status"] = "aberta"
+        r._gravar(d)
+    with _trava:
+        e = _ler()
+        e["avisadas"].setdefault(f"pend:{chave}", {})["adiar"] = \
+            (quando.replace(tzinfo=r.BRT) + timedelta(hours=8)).astimezone(timezone.utc).isoformat(timespec="seconds")
+        _gravar(e)
+    return f"📅 ok, jogo dia {dia:02d}/{mes:02d}: {r.descricao(t)}. Confiro sozinho quando acabar."
+
+
 def resposta_privado(texto_respondido, texto):
     """Você respondeu uma mensagem minha no AUTOMAÇÃO. Devolve o texto da confirmação (ou None se não era minha)."""
     m = re.search(r"ref #([0-9a-f]{6})", texto_respondido or "")
@@ -411,10 +446,13 @@ def resposta_privado(texto_respondido, texto):
                 e["avisadas"].setdefault(f"pend:{chave}", {})["adiar"] = (datetime.now(timezone.utc) + timedelta(hours=20)).isoformat(timespec="seconds")
                 _gravar(e)
             return "⏰ ok, pergunto de novo amanhã."
+        if c.get("dia_jogo"):
+            return _e(adiar_jogo(chave, *c["dia_jogo"]))
         if c.get("ignorar"):
             c = {"apagar": True}
         if not (c.get("status") or c.get("apagar") or "odd" in c or "unidades" in c):
-            return "😕 Não entendi. Responda <code>g</code>, <code>r</code>, <code>d</code>, <code>mg</code>, <code>mr</code>, <code>apagar</code> ou <code>esperar</code>."
+            return ("😕 Não entendi. Responda <code>g</code>, <code>r</code>, <code>d</code>, <code>mg</code>, <code>mr</code>, "
+                    "<code>apagar</code>, <code>esperar</code> ou <code>jogo dia 05</code> (se o jogo ainda não aconteceu).")
         if r._ler()["tips"].get(chave, {}).get("status") == "nao_encontrada" and not c.get("status") and not c.get("apagar"):
             return "😕 Diga também o resultado (<code>g</code>, <code>r</code> ou <code>d</code>)."
         return _e(aplicar(chave, c))
