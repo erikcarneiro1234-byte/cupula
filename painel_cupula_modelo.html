@@ -672,6 +672,7 @@ function calendario() {
   for (let i = 0; i < 42; i++) {
     const d = somaDias(inicio, i), doMes = d.slice(0, 7) === mesCal, x = porDia[d];
     if (i >= 35 && !doMes) break;
+    if (!doMes) { celulas += '<div class="dia fora"></div>'; continue; }  // só os dias do mês (o mês vizinho não aparece)
     if (doMes && x) { lucroMes += x.pl; nMes += x.n; }
     const cor = x ? (x.pl > 0.0001 ? "verde" : x.pl < -0.0001 ? "vermelho" : "") : "";
     celulas += `<div class="dia ${doMes ? "" : "fora"} ${x ? "tem " + cor : ""} ${d === hoje ? "hoje" : ""}" data-dia="${d}">${+d.slice(8)}${
