@@ -2453,7 +2453,8 @@ def _valor_stat(stats, stat):
     if stat in ("DD", "TD"):  # duplo/triplo-duplo: quantas de pontos, rebotes, assistências, roubos e tocos chegaram a 10
         vals = [v(p) for p in ("PTS", "REB", "AST", "STL", "BLK")]
         return None if None in vals[:3] else float(sum(1 for x in vals if x is not None and x >= 10))
-    partes = {"PRA": ("PTS", "REB", "AST"), "PR": ("PTS", "REB"), "PA": ("PTS", "AST"), "RA": ("REB", "AST")}[stat]
+    partes = {"PRA": ("PTS", "REB", "AST"), "PR": ("PTS", "REB"), "PA": ("PTS", "AST"), "RA": ("REB", "AST"),
+              "SB": ("STL", "BLK")}[stat]
     vals = [v(p) for p in partes]
     return None if None in vals else sum(vals)
 
@@ -3395,6 +3396,8 @@ def _cantos_cartoes_1t(tip):
         def ganhou(h, a):
             if tip.get("empate"):
                 return 1 if h == a else -1
+            if tip.get("com_empate"):  # dupla chance "Empate ou Arsenal" (04/11 Lemos 7013/7017/7020)
+                return 1 if (h >= a if alvo_casa else a >= h) else -1
             return 1 if (h > a if alvo_casa else a > h) else -1
         r1 = ganhou(h, a)
         if tipo == "cartoes_1x2" and val.get("22", (0, 0)) != (0.0, 0.0):
@@ -3685,7 +3688,7 @@ def _resultado(tip):
 NOME_STAT = {"PTS": "Pontos", "REB": "Rebotes", "AST": "Assistências", "3PM": "Cestas de 3", "SOG": "Chutes ao gol",
              "SH": "Finalizações (remates)", "SOT": "Chutes no gol",
              "G": "Gols", "PRA": "Pontos + Rebotes + Assistências", "PR": "Pontos + Rebotes", "PA": "Pontos + Assistências",
-             "RA": "Rebotes + Assistências", "STL": "Roubos de bola", "BLK": "Tocos", "REC": "Recepções", "SV": "Defesas",
+             "RA": "Rebotes + Assistências", "STL": "Roubos de bola", "BLK": "Tocos", "SB": "Roubos + Tocos", "REC": "Recepções", "SV": "Defesas",
              "DD": "Duplo-duplo", "TD": "Triplo-duplo",
              "SH_FORA": "Chutes de fora da área", "SH_DENTRO": "Chutes de dentro da área", "SH_OFF": "Chutes para fora",
              "FC": "Faltas cometidas", "FS": "Faltas sofridas", "TKL": "Desarmes", "OFF": "Impedimentos", "FTA": "Tentativas de lance livre", "FTM": "Lances livres convertidos"}
@@ -3728,7 +3731,8 @@ def descricao(t):
         "metodo": f"{t.get('time') or ''} vence por {t.get('metodo') or '?'}",
         "dnb": f"Vencedor (sem empate): {t.get('time') or ''}{per}",
         "escanteios_1x2": f"1x2 Escanteios: {'Empate' if t.get('empate') else t.get('time') or ''}{per}",
-        "cartoes_1x2": f"1x2 Cartões: {'Empate' if t.get('empate') else t.get('time') or ''}{per}",
+        "cartoes_1x2": (f"Dupla chance Cartões{' amarelos' if t.get('amarelos') else ''}: {t.get('time') or ''} ou empate{per}"
+                        if t.get("com_empate") else f"1x2 Cartões: {'Empate' if t.get('empate') else t.get('time') or ''}{per}"),
         "estat_1x2": f"1x2 {NOME_ESTAT.get(t.get('estat'), '')}: {'Empate' if t.get('empate') else t.get('time') or ''}",
         "estat_time": f"{NOME_ESTAT.get(t.get('estat'), '')}{' – ' + t['time'] if t.get('time') else ' (jogo)'}{linha}",
         "chance_dupla": (f"Chance dupla: {t.get('time') or ''} ou empate{per}" if t.get("com_empate")
