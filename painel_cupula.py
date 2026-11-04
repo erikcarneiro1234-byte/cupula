@@ -43,6 +43,20 @@ def _odd_cloudbet(t, por_msg):
 def _dia(t, jogo, rec):
     """Dia em que o resultado conta no painel: o do jogo. Jogo da NBA que começa de 00:00 a 03:59 (Brasília) é da rodada
     da noite anterior e conta no dia anterior, junto com o resto (pedido do usuário, 03/11)."""
+    if t.get("tipo") == "combo" and jogo:
+        # múltipla com jogos em dias diferentes (pedido do usuário, 04/11): conta no dia do ÚLTIMO jogo; se uma perna perdeu
+        # antes, conta no dia em que deu red
+        for p in t.get("pernas") or []:
+            try:
+                d = datetime.fromisoformat(p["inicio"]) if p.get("inicio") else None
+            except ValueError:
+                d = None
+            if d:
+                jogo = max(jogo, (d if d.tzinfo else d.replace(tzinfo=BRT)).astimezone(BRT))
+        if t.get("status") in ("red", "meio_red") and t.get("liquidada_em"):
+            fim = datetime.fromisoformat(t["liquidada_em"]).astimezone(BRT)
+            if fim.date() < jogo.date():
+                jogo = fim
     if not jogo:
         return rec.strftime("%Y-%m-%d")
     espn = ((t.get("vinculo") or {}).get("espn") or [""])[0]
