@@ -239,13 +239,13 @@
   <div class="kpis" id="kpis"></div>
 
   <nav class="abas" id="abas">
-    <button class="aba ativa" data-aba="tipsters"><span class="ic">🏆</span>Tipsters</button>
-    <button class="aba" data-aba="resultados"><span class="ic">📋</span>Resultados</button>
+    <button class="aba ativa" data-aba="resultados"><span class="ic">📋</span>Resultados</button>
     <button class="aba" data-aba="aovivo"><span class="ic"><span class="pisca" style="margin:0"></span></span>Ao vivo <span id="nAoVivo" class="pequeno"></span></button>
     <button class="aba" data-aba="abertas"><span class="ic">⏳</span>Em aberto</button>
     <button class="aba" data-aba="calendario"><span class="ic">📅</span>Calendário</button>
     <button class="aba" data-aba="simulador"><span class="ic">🧮</span>Simulador</button>
     <button class="aba" data-aba="casas"><span class="ic">🏦</span>Casas</button>
+    <button class="aba" data-aba="tipsters"><span class="ic">🏆</span>Tipsters</button>
   </nav>
 
   <section data-sec="tipsters">
@@ -796,7 +796,7 @@ function ordenar(itens) {
 }
 
 // ---------- desenhar ----------
-let abaAtual = "tipsters";
+let abaAtual = "resultados";
 function desenhar() {
   const itens = ordenar(filtradas());
   const abertas = itens.filter(t => t.status === "aberta");  // tudo respeita o período (03/11)
@@ -845,7 +845,7 @@ document.addEventListener("click", e => {
 let eraCelular = celular();
 addEventListener("resize", () => { if (celular() !== eraCelular) { eraCelular = celular(); desenhar(); } });
 
-abrirAba(ler("cupula-aba", "tipsters"));
+abrirAba(ler("cupula-aba", "resultados"));
 desenhar();
 setInterval(buscarAoVivo, 10000);
 buscarAoVivo();
