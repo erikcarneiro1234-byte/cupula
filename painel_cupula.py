@@ -50,6 +50,31 @@ def _dia(t, jogo, rec):
     return (jogo - timedelta(days=1) if nba and jogo.hour < 4 else jogo).strftime("%Y-%m-%d")
 
 
+NOMES_MERCADO = {"total": "Total (gols/pontos)", "time_total": "Total do time", "escanteios": "Escanteios", "cartoes": "Cartões",
+                 "handicap": "Handicap", "vencedor": "Vencedor", "dnb": "Vencedor (sem empate)", "chance_dupla": "Chance dupla",
+                 "ambas": "Ambas marcam", "empate": "Empate", "estat_time": "Estatística de time", "estat_1x2": "1x2 de estatística",
+                 "escanteios_1x2": "1x2 de escanteios", "cartoes_1x2": "1x2 de cartões", "handicap_escanteios": "Handicap de escanteios",
+                 "handicap_cartoes": "Handicap de cartões", "total_sets": "Total de sets", "total_games": "Total de games",
+                 "handicap_games": "Handicap de games", "primeiro_gol": "Primeiro gol", "metodo": "Método de vitória",
+                 "rounds": "Total de rounds", "sem_sofrer": "Sem sofrer gols", "combo": "Múltipla / criar aposta"}
+
+
+def _mercado(t):
+    """Mercado da tip para a análise "onde cada tipster é bom" (painel, 03/11)."""
+    if t.get("tipo") == "jogador":
+        return "Jogador · " + str(resultados.NOME_STAT.get(t.get("stat"), t.get("stat") or "?"))
+    return NOMES_MERCADO.get(t.get("tipo"), t.get("tipo") or "?")
+
+
+def _link(t):
+    """Link da mensagem da tip no grupo (só abre para quem é do grupo)."""
+    base = str(t.get("msg_id", "")).split("#")[0]
+    if not base.isdigit():
+        return ""
+    grupo = str(abs(int(resultados.cupula.GRUPO)))
+    return f"https://t.me/c/{grupo[3:] if grupo.startswith('100') else grupo}/{base}"
+
+
 def _linha(chave, t, por_msg=None):
     rec = datetime.fromisoformat(t["recebida"]).astimezone(BRT)
     v = t.get("vinculo") or {}
@@ -81,11 +106,44 @@ def _linha(chave, t, por_msg=None):
         # hora em que saiu o green/red, no horário de Brasília (o arquivo guarda em UTC)
         "liquidada": datetime.fromisoformat(t["liquidada_em"]).astimezone(BRT).strftime("%Y-%m-%d %H:%M") if t.get("liquidada_em") else "",
         "cb": _odd_cloudbet(t, por_msg or {}),  # odd da mesma aposta na Cloudbet (quando o bot achou)
+        # painel novo (03/11): link da mensagem, quem conferiu, mercado
+        "link": _link(t), "fonte": t.get("fonte") or "", "manual": bool(t.get("manual") or t.get("fonte") == "manual"),
+        "conferindo": bool(t.get("pedido_conferir")) and t.get("status") == "aberta", "mercado": _mercado(t),
     }
+
+
+MANIFESTO = {"name": "Painel da Cúpula", "short_name": "Cúpula", "start_url": "./", "display": "standalone",
+             "background_color": "#0b0d0f", "theme_color": "#0b0d0f",
+             "icons": [{"src": "icone-192.png", "sizes": "192x192", "type": "image/png"},
+                       {"src": "icone-512.png", "sizes": "512x512", "type": "image/png"}]}
+
+
+def _icones():
+    """Ícone para "adicionar à tela inicial" (celular) e o manifesto. Feitos uma vez."""
+    if (PASTA / "icone-512.png").exists():
+        return
+    from PIL import Image, ImageDraw, ImageFont
+    for tam, nome in ((512, "icone-512.png"), (192, "icone-192.png"), (180, "apple-touch-icon.png")):
+        im = Image.new("RGB", (tam, tam), "#0b0d0f")
+        dr = ImageDraw.Draw(im)
+        m = tam * 0.16
+        dr.ellipse([m, m, tam - m, tam - m], outline="#00e676", width=max(4, tam // 22))
+        try:
+            fonte = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", int(tam * 0.42))
+        except OSError:
+            fonte = ImageFont.load_default()
+        dr.text((tam / 2, tam / 2), "C", fill="#eef2f5", font=fonte, anchor="mm")
+        im.save(PASTA / nome)
+    (PASTA / "manifest.webmanifest").write_text(json.dumps(MANIFESTO, ensure_ascii=False), encoding="utf-8")
 
 
 def gerar():
     d = resultados._ler()
+    PASTA.mkdir(exist_ok=True)
+    try:
+        _icones()
+    except Exception as ex:
+        resultados.log.error(f"painel: ícones ({ex})")
     por_msg = _odds_cloudbet()
     linhas = [_linha(k, t, por_msg) for k, t in d["tips"].items()
               if t.get("tipo") and t.get("status") in ("aberta", "green", "red", "devolvida", "meio_green", "meio_red")]
@@ -106,7 +164,9 @@ def ao_vivo(intervalo=20):
     import time
     while True:
         try:
-            dados = {"situacao": resultados.ao_vivo_dados(), "atualizado": datetime.now(BRT).strftime("%H:%M:%S")}
+            barras = {}
+            dados = {"situacao": resultados.ao_vivo_dados(barras), "barras": barras,
+                     "atualizado": datetime.now(BRT).strftime("%H:%M:%S")}
             PASTA.mkdir(exist_ok=True)
             tmp = PASTA / "aovivo.json.tmp"
             tmp.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")

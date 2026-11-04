@@ -3904,8 +3904,9 @@ def tratar_botao(cq):
         pass
 
 
-def ao_vivo_dados():
-    """{chave da tip: situação agora} das tips abertas com jogo em andamento (painel público, aba "Ao vivo")."""
+def ao_vivo_dados(barras=None):
+    """{chave da tip: situação agora} das tips abertas com jogo em andamento (painel público, aba "Ao vivo").
+    barras (dict): recebe {chave: {valor, linha, lado, rotulo}} das apostas com linha (barra igual à da bet365)."""
     saida = {}
     agora_utc = datetime.now(timezone.utc)
     for chave, t in _ler()["tips"].items():
@@ -3914,9 +3915,15 @@ def ao_vivo_dados():
         ini = (t.get("vinculo") or {}).get("inicio")
         if ini and datetime.fromisoformat(ini).astimezone(timezone.utc) > agora_utc:
             continue  # ainda não começou: nem consulta as fontes
-        situacao = _situacao_ao_vivo(dict(t))
+        copia = dict(t)
+        situacao = _situacao_ao_vivo(copia)
         if situacao:
             saida[chave] = situacao
+            if barras is not None and copia.get("_valor") is not None and t.get("linha") is not None and t.get("lado") in ("over", "under"):
+                rotulo = NOME_STAT.get(t.get("stat"), t.get("stat")) if t.get("tipo") == "jogador" else \
+                    {"total": "Gols" if t.get("esporte") in ("soccer", None) else "Pontos", "time_total": "Gols do time",
+                     "escanteios": "Escanteios", "cartoes": "Cartões"}.get(t["tipo"], NOME_ESTAT.get(t.get("estat"), ""))
+                barras[chave] = {"valor": copia["_valor"], "linha": t["linha"], "lado": t["lado"], "rotulo": rotulo}
     return saida
 
 
@@ -3946,6 +3953,11 @@ def _estat_ao_vivo(t, g):
     if not achou:
         return None
     h, a = val[casa["id"]], val[fora["id"]]
+    if t.get("periodo") != "1t" and tipo in ("escanteios", "cartoes", "estat_time"):  # barra do painel
+        if t.get("time"):
+            t["_valor"] = h if _parecido(t["time"], casa["name"]) >= _parecido(t["time"], fora["name"]) else a
+        else:
+            t["_valor"] = h + a
     no_jogo = " no jogo" if t.get("periodo") == "1t" else ""
     return f"{rotulo}{no_jogo}: {casa['name']} {h:g} x {a:g} {fora['name']} (total {h + a:g})"
 
@@ -3966,11 +3978,19 @@ def _situacao_ao_vivo(t):
                 else:
                     situacao = f"{v:g} até agora" if v is not None else "sem estatística ainda"
                 agora = situacao + f" · {e['status']['type'].get('shortDetail', '')}"
+                if v is not None:
+                    t["_valor"] = v  # barra do painel
         else:
             g = _achar365(t)
             if g and g.get("statusGroup") == 3:
                 agora = (f"{g['homeCompetitor']['name']} {g['homeCompetitor'].get('score', 0):g} x "
                          f"{g['awayCompetitor'].get('score', 0):g} {g['awayCompetitor']['name']} · {g.get('gameTimeDisplay') or ''}")
+                h, a = g["homeCompetitor"].get("score", 0) or 0, g["awayCompetitor"].get("score", 0) or 0
+                if t.get("periodo") != "1t" and t.get("tipo") == "total":
+                    t["_valor"] = h + a  # barra do painel: gols/pontos até agora
+                elif t.get("periodo") != "1t" and t.get("tipo") == "time_total" and t.get("time"):
+                    casa_n, fora_n = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+                    t["_valor"] = h if _parecido(t["time"], casa_n) >= _parecido(t["time"], fora_n) else a
                 # tênis/vôlei: o placar de cada set ("sets 6-4, 2-3 · 2º set")
                 sets = [f"{s['homeCompetitorScore']:g}-{s['awayCompetitorScore']:g}" for s in g.get("stages") or []
                         if re.match(r"\d+º set", s.get("name") or "") and (s.get("homeCompetitorScore") or -1) >= 0]
