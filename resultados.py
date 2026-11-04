@@ -2704,7 +2704,7 @@ def _cedo365(tip, g):
         iv = est.get("Intervalo")
         # decide assim que o 1º tempo ACABA: status "Intervalo" ou já no 2º tempo (pedido do usuário, 04/11)
         segundo = re.search(r"interv", g.get("statusText") or "", re.I) or \
-            ((g.get("gameTime") or 0) >= 47 and not re.search(r"1º tempo", g.get("statusText") or "", re.I))
+            ((g.get("gameTime") or 0) >= 47 and not re.search(r"1º tempo|primeiro tempo", g.get("statusText") or "", re.I))
         if iv and None not in iv and min(iv) >= 0 and segundo:
             home, away = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
             r = _liquidar_placar(tip, {home: float(iv[0]), away: float(iv[1])},
