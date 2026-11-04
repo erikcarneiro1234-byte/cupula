@@ -162,6 +162,7 @@ def _limpa_time(nome):
     """'CR Vasco da Gama RJ' -> 'Vasco da Gama'; 'CR Flamen... x' -> 'Flamen' (print cortado)."""
     n = re.sub(r"(\.{2,}|…).*$", "", nome or "").strip()
     n = re.sub(r"\s+x$", "", n, flags=re.I).strip()  # o "X" de fechar do print da Stake
+    n = re.sub(r"^\W*ao\s?vivo\s+", "", n, flags=re.I).strip()  # "Aovivo AEK Atenas" (selo da Stake; 04/11 2% 7427)
     # "IND Pacers Basquete": o esporte da linha de baixo grudou no nome do time
     n = re.sub(r"\s+(basquete|futebol|h[oó]quei|t[eê]nis|v[oô]lei|handebol|basketball|soccer|football)$", "", n, flags=re.I).strip()
     if m := re.match(r"^([^,]{2,30}),\s*([^,]{2,30})$", n):  # tênis: "Sierra, Solana" -> "Solana Sierra"
@@ -1435,6 +1436,10 @@ def _entender(texto, ocr=""):
     elif re.search(r"venc|resultado final|resultado do tempo regulamentar|resultado da partida|moneyline|\bml\b|winner|"
                    r"vencedor|match odds|\b1x2\b", n):  # (1win: "Resultado do tempo regulamentar, União Omaha")
         antes = re.search(r"([A-Za-zÀ-ú.' -]{3,40}?)\s+vence\b", t, re.I)  # "Sacramento Kings vence"
+        # Stake: "Real Madrid CF v 2,05 | 1x2" = a seleção vem ANTES da odd e do "1x2" (04/11 2% 7427 virou o AEK, o 1º do jogo)
+        if not antes and (sel := re.search(r"(?:^|\|)\s*([A-Za-zÀ-ú][^|]{2,40}?)\s+\S?\s*\d+[.,]\d{2}\s*\|\s*1x[2z]\b", t, re.I)) \
+                and _time_citado(sel.group(1), tip.get("times")):
+            antes = sel
         trecho = antes.group(1) if antes else re.split(r"venc\w*|resultado final|resultado do tempo regulamentar", t, flags=re.I)[-1]  # "Vencerá a partida, X"
         tip["tipo"], tip["time"] = "vencedor", _time_citado(trecho, tip.get("times"))
         if not tip["time"] and tip.get("times") and "|" in t:
