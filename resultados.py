@@ -512,6 +512,13 @@ def entender(texto, ocr=""):
             tip["mapa"] = int(mapa.group(1) or mapa.group(2))
     if tip.get("tipo") in ("cartoes", "escanteios") and tip.get("linha") is None and tip.get("times"):
         tip = _um_x_dois(tip, texto, ocr)
+    # beisebol (04/11 Envios 6690 KBO "Innings 1 a 5 - total" virou "gols" do jogo inteiro)
+    tudo = f"{texto or ''} {ocr or ''}"
+    if tip.get("tipo") and re.search(r"/baseball/|beisebol|baseball|\binnings?\b|\bentradas?\b", tudo, re.I) and \
+            tip.get("esporte") in (None, "baseball"):
+        tip["esporte"] = "baseball"
+        if re.search(r"innings?\s*1\s*(?:a|-|–|to)\s*5|(?:first|1st|primeiros?)\s*5\s*(?:innings|entradas)|\bF5\b", tudo, re.I):
+            tip["periodo"] = "5inn"
     # Oca: "🏀 Tainan TSG GhostHawks 8.5" + print "Handicap (inc OT), Tainan TSG GhostHawks 8.5" = handicap do time
     # (sem sinal = positivo; 04/11 Oca 6783 ficou não lida)
     if not tip.get("tipo") and len(tip.get("times") or []) == 2 and re.search(r"\bhandicap\b", ocr or "", re.I) and \
@@ -2438,7 +2445,7 @@ def _placar(e, periodo, caminho):
 
 S365 = "https://webws.365scores.com/web"
 H365 = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36"}
-SPORT365 = {"soccer": [1], "basketball": [2], "tennis": [3], "hockey": [4], "handball": [5], "volleyball": [8],
+SPORT365 = {"soccer": [1], "basketball": [2], "tennis": [3], "hockey": [4], "handball": [5], "volleyball": [8], "baseball": [7],
             None: [1, 2, 3, 4, 5, 6, 7, 8]}
 P365 = "appTypeId=5&langId=31&timezoneName=America/Sao_Paulo&userCountryId=21"
 
@@ -2656,9 +2663,40 @@ def _primeiro_gol(tip, g, fim=True):
     return (1 if quem["id"] == alvo["id"] else -1), f"1º gol: {quem['name']} aos {e.get('gameTimeDisplay')}"
 
 
+def _entradas_365(g):
+    """{n: (casa, fora)} das entradas já jogadas (365scores: "1ª Entrada"...; -1 = ainda não jogada)."""
+    saida = {}
+    for st in g.get("stages") or []:
+        m = re.match(r"(\d+)ª Entrada", st.get("name") or "")
+        h, a = st.get("homeCompetitorScore"), st.get("awayCompetitorScore")
+        if m and h is not None and a is not None and h >= 0 and a >= 0:
+            saida[int(m.group(1))] = (float(h), float(a))
+    return saida
+
+
+def _cinco_entradas(tip):
+    """Beisebol, innings 1 a 5: decide quando a 6ª entrada começou (ou o jogo acabou)."""
+    g = _achar365(tip)
+    if not g:
+        return None
+    if re.search(r"adiad|cancel|abandon", g.get("statusText") or "", re.I):
+        return 0, "jogo cancelado/adiado"
+    ent = _entradas_365(g)
+    acabou = g.get("statusGroup") == 4
+    if not all(i in ent for i in range(1, 6)) or not (acabou or 6 in ent or
+                                                     re.search(r"(?:[6-9]|1\d)ª", g.get("statusText") or "")):
+        if acabou:
+            return "conferir", "o 365scores não tem o placar das 5 primeiras entradas"
+        return None
+    h, a = sum(ent[i][0] for i in range(1, 6)), sum(ent[i][1] for i in range(1, 6))
+    home, away = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+    tip.setdefault("_jogo_inicio", datetime.fromisoformat(g["startTime"]).astimezone(BRT).strftime("%d/%m %H:%M"))
+    return _liquidar_placar(tip, {home: h, away: a}, f"{home} {h:g} x {a:g} {away} (innings 1 a 5)")
+
+
 def _cedo365(tip, g):
     """Jogo ao vivo no 365scores: liquida o que já não tem volta."""
-    if tip.get("periodo") == "1t" or tip.get("set"):
+    if tip.get("periodo") in ("1t", "5inn") or tip.get("set"):
         return None
     tipo = tip.get("tipo")
     if tipo == "primeiro_gol":  # saiu o 1º gol: já está decidido
@@ -3397,6 +3435,9 @@ def _resultado(tip):
         if metodo:
             return (1 if metodo == tip.get("metodo") else -1), f"{tip.get('time')} venceu por {metodo}"
         return "conferir", f"{tip.get('time')} venceu ({r[1]}): confira se foi por {tip.get('metodo')}"
+    if tip.get("periodo") == "5inn":  # beisebol "innings 1 a 5": só o 365scores tem o placar de cada entrada
+        tip["_fonte"] = "365scores"
+        return _cinco_entradas(tip)
     if tip.get("tipo") == "primeiro_gol":  # quem marcou primeiro: só o 365scores tem os gols em ordem
         tip["_fonte"] = "365scores"
         r = _resultado365(tip)
@@ -3581,7 +3622,8 @@ def descricao(t):
     """A aposta em português, curta: "Jrue Holiday – Assistências Over 3.5" / "Total de gols Under 5.75" """
     lado = {"over": "Over", "under": "Under"}.get(t.get("lado"), "")
     linha = f" {lado} {t['linha']:g}" if t.get("linha") is not None and lado else ""
-    per = " (1º tempo)" if t.get("periodo") == "1t" else f" ({t['set']}º set)" if t.get("set") else ""
+    per = " (1º tempo)" if t.get("periodo") == "1t" else " (innings 1 a 5)" if t.get("periodo") == "5inn" else \
+        f" ({t['set']}º set)" if t.get("set") else ""
     tipo = t.get("tipo")
     # futebol: linha inteira (3.0) ou de quarto (2.25/2.75) é ASIÁTICA (no número exato devolve/meio) — tem que ficar claro
     asiatica = lambda x: x is not None and (x % 0.5 != 0 or x % 1 == 0)
@@ -3601,7 +3643,7 @@ def descricao(t):
             return f"{t['jogador']} – {NOME_STAT[t['stat']]}"
         return f"{t['jogador']} – {NOME_STAT.get(t['stat'], t['stat'])}{linha}"
     total = {"soccer": "Total de gols", "basketball": "Total de pontos", "hockey": "Total de gols",
-             "handball": "Total de gols", "tennis": "Total"}.get(t.get("esporte"), "Total")
+             "handball": "Total de gols", "tennis": "Total", "baseball": "Total de corridas"}.get(t.get("esporte"), "Total")
     return {
         "total": f"{total}{linha}{per}",
         "time_total": f"{total} – {t.get('time') or ''}{linha}{per}",
@@ -3994,7 +4036,7 @@ def ao_vivo_dados(barras=None):
             saida[chave] = situacao
             if barras is not None and copia.get("_valor") is not None and t.get("linha") is not None and t.get("lado") in ("over", "under"):
                 rotulo = NOME_STAT.get(t.get("stat"), t.get("stat")) if t.get("tipo") == "jogador" else \
-                    {"total": "Gols" if t.get("esporte") in ("soccer", None) else "Pontos", "time_total": "Gols do time" if t.get("esporte") in ("soccer", None) else "Pontos do time",
+                    {"total": "Gols" if t.get("esporte") in ("soccer", None) else "Corridas" if t.get("esporte") == "baseball" else "Pontos", "time_total": "Gols do time" if t.get("esporte") in ("soccer", None) else "Pontos do time",
                      "escanteios": "Escanteios", "cartoes": "Cartões"}.get(t["tipo"], NOME_ESTAT.get(t.get("estat"), ""))
                 barras[chave] = {"valor": copia["_valor"], "linha": t["linha"], "lado": t["lado"], "rotulo": rotulo}
     return saida
@@ -4068,7 +4110,13 @@ def _situacao_ao_vivo(t):
                          f"{g['awayCompetitor'].get('score', 0):g} {g['awayCompetitor']['name']} · "
                          f"{_RELOGIO.setdefault(('365', g.get('id')), g.get('gameTimeDisplay') or '')}")
                 h, a = g["homeCompetitor"].get("score", 0) or 0, g["awayCompetitor"].get("score", 0) or 0
-                if t.get("periodo") != "1t" and t.get("tipo") == "total":
+                if t.get("periodo") == "5inn":
+                    ent = _entradas_365(g)
+                    h5, a5 = sum(ent[i][0] for i in ent if i <= 5), sum(ent[i][1] for i in ent if i <= 5)
+                    agora += f" · innings 1 a 5: {h5:g} x {a5:g}"
+                    if t.get("tipo") == "total":
+                        t["_valor"] = h5 + a5
+                elif t.get("periodo") != "1t" and t.get("tipo") == "total":
                     t["_valor"] = h + a  # barra do painel: gols/pontos até agora
                 elif t.get("periodo") != "1t" and t.get("tipo") == "time_total" and t.get("time"):
                     casa_n, fora_n = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]

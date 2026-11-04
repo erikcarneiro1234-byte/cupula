@@ -288,9 +288,9 @@
 <script>
 const D = __DADOS__;
 const NOME_ESPORTE = {basketball: "Basquete", soccer: "Futebol", hockey: "Hóquei", football: "Futebol Americano", tennis: "Tênis",
-  volleyball: "Vôlei", handball: "Handebol", mma: "MMA", esports: "E-sports", boxing: "Boxe"};
+  volleyball: "Vôlei", handball: "Handebol", mma: "MMA", esports: "E-sports", boxing: "Boxe", baseball: "Beisebol"};
 const EMOJI_ESPORTE = {basketball: "🏀", soccer: "⚽", hockey: "🏒", football: "🏈", tennis: "🎾", volleyball: "🏐", handball: "🤾",
-  mma: "🥊", esports: "🎮", boxing: "🥊"};
+  mma: "🥊", esports: "🎮", boxing: "🥊", baseball: "⚾"};
 const esporte = t => t.esporte ? `${EMOJI_ESPORTE[t.esporte] || ""} ${NOME_ESPORTE[t.esporte] || t.esporte}` : "—";
 const STATUS = {green: "Green", red: "Red", devolvida: "Devolvida", meio_green: "Meio green", meio_red: "Meio red", aberta: "Em aberto"};
 // cor fixa por tipster (a mesma em todo lugar); tipster novo ganha uma cor da paleta
