@@ -3962,11 +3962,15 @@ def tratar_botao(cq):
         pass
 
 
+_RELOGIO = {}  # relógio de cada jogo na rodada atual do ao vivo (o mesmo para todas as tips do jogo)
+
+
 def ao_vivo_dados(barras=None):
     """{chave da tip: situação agora} das tips abertas com jogo em andamento (painel público, aba "Ao vivo").
     barras (dict): recebe {chave: {valor, linha, lado, rotulo}} das apostas com linha (barra igual à da bet365)."""
     saida = {}
     agora_utc = datetime.now(timezone.utc)
+    _RELOGIO.clear()
     for chave, t in _ler()["tips"].items():
         if t["status"] != "aberta":
             continue
@@ -4035,14 +4039,23 @@ def _situacao_ao_vivo(t):
                     situacao = f"{v:g} — {s['_saiu']} (final para ele)" if v is not None else s["_saiu"]
                 else:
                     situacao = f"{v:g} até agora" if v is not None else "sem estatística ainda"
-                agora = situacao + f" · {e['status']['type'].get('shortDetail', '')}"
+                # mesmo relógio para todas as tips do mesmo jogo na rodada (04/11: Sennecke 0:34 numa e 0:46 na outra);
+                # vem do summary (cache de 30 s), mais novo que o scoreboard (120 s)
+                if e["id"] not in _RELOGIO:
+                    try:
+                        sm = _get(f"{ESPN}/{caminho}/summary", {"event": e["id"]}, validade=30)
+                        _RELOGIO[e["id"]] = sm["header"]["competitions"][0]["status"]["type"]["shortDetail"]
+                    except Exception:
+                        _RELOGIO[e["id"]] = e["status"]["type"].get("shortDetail", "")
+                agora = situacao + f" · {_RELOGIO[e['id']]}"
                 if v is not None:
                     t["_valor"] = v  # barra do painel
         else:
             g = _achar365(t)
             if g and g.get("statusGroup") == 3:
                 agora = (f"{g['homeCompetitor']['name']} {g['homeCompetitor'].get('score', 0):g} x "
-                         f"{g['awayCompetitor'].get('score', 0):g} {g['awayCompetitor']['name']} · {g.get('gameTimeDisplay') or ''}")
+                         f"{g['awayCompetitor'].get('score', 0):g} {g['awayCompetitor']['name']} · "
+                         f"{_RELOGIO.setdefault(('365', g.get('id')), g.get('gameTimeDisplay') or '')}")
                 h, a = g["homeCompetitor"].get("score", 0) or 0, g["awayCompetitor"].get("score", 0) or 0
                 if t.get("periodo") != "1t" and t.get("tipo") == "total":
                     t["_valor"] = h + a  # barra do painel: gols/pontos até agora
