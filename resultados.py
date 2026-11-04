@@ -519,6 +519,22 @@ def entender(texto, ocr=""):
         tip["esporte"] = "baseball"
         if re.search(r"innings?\s*1\s*(?:a|-|–|to)\s*5|(?:first|1st|primeiros?)\s*5\s*(?:innings|entradas)|\bF5\b", tudo, re.I):
             tip["periodo"] = "5inn"
+    # print da Cloudbet de prop de jogador: "O 3.5 1.89 | RJ Barrett Total Assists" / "U 8.5 1.94 | Jarrett Allen - Total de
+    # rebotes" (o OCR lê o "O" como "0": "03.5"). 04/11 Envios 6932/6941 e 2% 7535 viravam "Total de pontos".
+    cb = re.search(r"(?:^|\|)\s*([OU0])\s?(\d{1,2}[.,]5)\s+(\d{1,2}[.,]\d{2})\s*\|\s*([A-Z][\w.'’-]+(?:,? [A-Z][\w.'’-]+){1,3})\s*-?\s*"
+                   r"Total (?:de )?(Assists|assist[eê]ncias|Rebounds|rebotes|Points|pontos|3-Pointers Made|"
+                   r"arremessos de 3 pontos convertidos|Steals|roubos de bola|Blocks|tocos)\b", ocr or "")
+    if cb and tip.get("tipo") in (None, "total", "jogador") and len(tip.get("times") or []) == 2:
+        stat = {"assists": "AST", "assistências": "AST", "assistencias": "AST", "rebounds": "REB", "rebotes": "REB",
+                "points": "PTS", "pontos": "PTS", "3-pointers made": "3PM", "arremessos de 3 pontos convertidos": "3PM",
+                "steals": "STL", "roubos de bola": "STL", "blocks": "BLK", "tocos": "BLK"}[cb.group(5).lower()]
+        nome = cb.group(4)
+        if "," in nome:  # "Mitchell, Donovan"
+            nome = " ".join(reversed([x.strip() for x in nome.split(",", 1)]))
+        for k in ("time", "handicap", "periodo"):
+            tip.pop(k, None)
+        tip.update(tipo="jogador", jogador=nome, candidatos=[nome], stat=stat, lado="under" if cb.group(1) == "U" else "over",
+                   linha=_num(cb.group(2)), odd=_num(cb.group(3)), esporte=tip.get("esporte") or "basketball")
     # Oca: "🏀 Tainan TSG GhostHawks 8.5" + print "Handicap (inc OT), Tainan TSG GhostHawks 8.5" = handicap do time
     # (sem sinal = positivo; 04/11 Oca 6783 ficou não lida)
     if not tip.get("tipo") and len(tip.get("times") or []) == 2 and re.search(r"\bhandicap\b", ocr or "", re.I) and \
