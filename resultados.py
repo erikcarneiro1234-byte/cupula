@@ -512,6 +512,10 @@ def entender(texto, ocr=""):
             tip["mapa"] = int(mapa.group(1) or mapa.group(2))
     if tip.get("tipo") in ("cartoes", "escanteios") and tip.get("linha") is None and tip.get("times"):
         tip = _um_x_dois(tip, texto, ocr)
+    # "3 unidades" / "1 unidade" escrito por extenso (04/11 Envios 6740 ficou sem unidade)
+    if tip.get("tipo") and tip.get("unidades") is None and \
+            (m := re.search(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*unidades?\b", re.sub(r"https?://\S+", " ", texto or ""), re.I)):
+        tip["unidades"] = _num(m.group(1))
     # Stake: "menos de 62.5 | Arkansas-Pine Bluff Golden Lions to..." = total de pontos DO TIME ("to..." = "total" cortado)
     # (03/11 Envios 6424 virou total do jogo)
     if tip.get("tipo") == "total" and len(tip.get("times") or []) == 2 and \
