@@ -2282,6 +2282,23 @@ SUFIXOS_COMUNS = {"city", "united", "town", "fc", "sc", "cf", "club", "clube", "
                   "rovers", "wanderers", "county", "albion", "esporte", "futebol", "esportivo", "real", "deportivo", "w", "f"}
 
 
+# palavras que não identificam o time (04/11: "Aquila Basket Trento" parecia mais "Basket Napoli" do que "Trento")
+PALAVRAS_GENERICAS = {"basket", "basketball", "pallacanestro", "bc", "bk", "kk", "ssd", "volley", "team", "fc", "sc", "cf",
+                      "club", "clube", "afc"}
+
+
+def _nota_nome(time, nome):
+    """Quanto o time da tip parece o nome da fonte, nos dois sentidos ("Trento" está em "Aquila Basket Trento") e sem as
+    palavras genéricas (basket, fc, club...)."""
+    def limpo(x):
+        return " ".join(p for p in _norm(x).split() if p not in PALAVRAS_GENERICAS) or _norm(x)
+    if not time or not nome:
+        return 0
+    # só no sentido "nome da fonte dentro do da tip" ("Paris FC" na tip não pode virar "Paris" dentro de "Paris Saint-Germain")
+    return max(_parecido(time, nome),
+               _parecido(limpo(nome), limpo(time)) if len(limpo(nome).replace(" ", "")) >= 4 else 0)
+
+
 def _ultimo(nome):
     p = _norm(nome).split()
     return p[-1] if p else ""
@@ -2893,13 +2910,13 @@ def _liquidar_placar(tip, placar, txt):
     tipo, nomes = tip.get("tipo"), list(placar)
     total = sum(placar.values())
     if tip.get("tipo") == "sem_sofrer":  # "X vence sem sofrer gols": o adversário não marcou
-        alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n))
+        alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n))
         outro = [n for n in nomes if n != alvo][0]
         return (1 if placar[outro] == 0 else -1), txt
     if tipo == "total":
         return _liquidar(tip.get("lado"), tip.get("linha"), total), txt
     if tipo == "dnb":  # vencedor (sem empate): empate devolve
-        alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n))
+        alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n))
         outro = [n for n in nomes if n != alvo][0]
         frac = 1 if placar[alvo] > placar[outro] else 0 if placar[alvo] == placar[outro] else -1
         return frac, " x ".join(f"{v:g}" for v in placar.values())
@@ -2907,7 +2924,7 @@ def _liquidar_placar(tip, placar, txt):
         a, b = list(placar.values())
         if not tip.get("com_empate"):  # "Time A ou Time B": só perde no empate
             return (1 if a != b else -1), " x ".join(f"{v:g}" for v in placar.values())
-        alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n))
+        alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n))
         outro = [n for n in nomes if n != alvo][0]
         return (1 if placar[alvo] >= placar[outro] else -1), " x ".join(f"{v:g}" for v in placar.values())
     if tipo == "ambas":
@@ -2915,8 +2932,8 @@ def _liquidar_placar(tip, placar, txt):
     if tipo == "empate":
         v = list(placar.values())
         return (1 if v[0] == v[1] else -1), txt
-    alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n)) if tip.get("time") else None
-    if not alvo or _parecido(tip["time"], alvo) < 0.6:
+    alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n)) if tip.get("time") else None
+    if not alvo or _nota_nome(tip["time"], alvo) < 0.6:
         return "conferir", "não sei de qual time é a aposta"
     outro = next(n for n in nomes if n != alvo)
     if tipo == "vencedor":
@@ -2989,8 +3006,8 @@ def _resultado_luta(tip):
     if tip.get("tipo") == "vencedor":
         if not vencedor:
             return 0, f"sem vencedor (empate/sem resultado) · {fim}"
-        alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n))
-        if _parecido(tip.get("time") or "", alvo) < 0.6:
+        alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n))
+        if _nota_nome(tip.get("time") or "", alvo) < 0.6:
             return "conferir", "não sei qual lutador é a aposta"
         return (1 if alvo == vencedor else -1), f"venceu {vencedor} · {fim}"
     return "conferir", "mercado de luta não reconhecido"
@@ -3486,7 +3503,7 @@ def _resultado(tip):
             return "conferir", f"{tipo} não disponíveis"
         return _liquidar(tip.get("lado"), tip.get("linha"), v), f"{v:g} {tipo}"
     if tipo == "dnb":  # vencedor (sem empate): empate devolve
-        alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n))
+        alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n))
         outro = [n for n in nomes if n != alvo][0]
         frac = 1 if placar[alvo] > placar[outro] else 0 if placar[alvo] == placar[outro] else -1
         return frac, " x ".join(f"{v:g}" for v in placar.values())
@@ -3494,7 +3511,7 @@ def _resultado(tip):
         a, b = list(placar.values())
         if not tip.get("com_empate"):  # "Time A ou Time B": só perde no empate
             return (1 if a != b else -1), " x ".join(f"{v:g}" for v in placar.values())
-        alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n))
+        alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n))
         outro = [n for n in nomes if n != alvo][0]
         return (1 if placar[alvo] >= placar[outro] else -1), " x ".join(f"{v:g}" for v in placar.values())
     if tipo == "ambas":
@@ -3503,8 +3520,8 @@ def _resultado(tip):
     if tipo == "empate":
         vals = list(placar.values())
         return (1 if vals[0] == vals[1] else -1), " x ".join(f"{v:g}" for v in vals)
-    alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n)) if tip.get("time") else None
-    if not alvo or _parecido(tip["time"], alvo) < 0.6:
+    alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n)) if tip.get("time") else None
+    if not alvo or _nota_nome(tip["time"], alvo) < 0.6:
         return "conferir", "não sei de qual time é a aposta"
     outro = next(n for n in nomes if n != alvo)
     if tipo == "vencedor":
