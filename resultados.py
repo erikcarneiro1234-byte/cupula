@@ -79,6 +79,12 @@ CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudb
          "betnacional": "Betnacional", "kto.": "KTO", "7games": "7Games", "br4bet": "Br4bet", "dbbet": "Dbbet",
          "luckvolt": "LuckVolt", "bingoemcasa": "BingoEmCasa", "copawin": "CopaWin", "overtimemarkets": "Overtime",
          "bc.game": "BC.Game", "bcgame": "BC.Game", "thunderpick": "Thunderpick"}
+NBA_TIMES = ["Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Hornets", "Chicago Bulls", "Cleveland Cavaliers",
+             "Dallas Mavericks", "Denver Nuggets", "Detroit Pistons", "Golden State Warriors", "Houston Rockets", "Indiana Pacers",
+             "LA Clippers", "Los Angeles Clippers", "Los Angeles Lakers", "Memphis Grizzlies", "Miami Heat", "Milwaukee Bucks",
+             "Minnesota Timberwolves", "New Orleans Pelicans", "New York Knicks", "Oklahoma City Thunder", "Orlando Magic",
+             "Philadelphia 76ers", "Phoenix Suns", "Portland Trail Blazers", "Sacramento Kings", "San Antonio Spurs",
+             "Toronto Raptors", "Utah Jazz", "Washington Wizards"]
 STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     # futebol (365scores: estatísticas do jogador + mapa de chutes)
     (r"(chutes?|finaliza\w*|remates?)\W{0,3}(de )?fora da area", "SH_FORA"),
@@ -519,6 +525,21 @@ def entender(texto, ocr=""):
         tip["esporte"] = "baseball"
         if re.search(r"innings?\s*1\s*(?:a|-|–|to)\s*5|(?:first|1st|primeiros?)\s*5\s*(?:innings|entradas)|\bF5\b", tudo, re.I):
             tip["periodo"] = "5inn"
+    # Chimpa Sniper: "🎯 PASSOU O FILTRO — NBA · Ivica Zubac Indiana Pacers @ Memphis Grizzlies Rebotes · Under 8,5 odd @1.98 ·
+    # fair @1.7747 · EV +11.6% · stake 1.8u · Stake" (04/11 7486 virou jogador "O FILTRO" com 11.6u = o EV)
+    if (sn := re.search(r"PASSOU O FILTRO\s*[—-]\s*NBA\s*·\s*(.+?)\s+(" + "|".join(NBA_TIMES) + r")\s*@\s*(" + "|".join(NBA_TIMES) +
+                        r")\s+([A-Za-zÀ-ú +]+?)\s*·\s*(under|over|menos de|mais de)\s*(\d+(?:[.,]\d+)?)\s*odd\s*@\s*(\d+(?:[.,]\d+)?)"
+                        r".*?stake\s*(\d+(?:[.,]\d+)?)\s*u\b\s*·\s*([\w.]+)", texto or "", re.I | re.S)):
+        stat = {"rebotes": "REB", "pontos": "PTS", "assistências": "AST", "assistencias": "AST", "cestas de 3": "3PM",
+                "roubos de bola": "STL", "tocos": "BLK", "pontos + rebotes + assistências": "PRA", "pontos + rebotes": "PR",
+                "pontos + assistências": "PA", "rebotes + assistências": "RA"}.get(sn.group(4).strip().lower())
+        if stat:
+            tip = dict(tip, tipo="jogador", jogador=sn.group(1).strip(), candidatos=[sn.group(1).strip()], stat=stat,
+                       lado="under" if sn.group(5).lower() in ("under", "menos de") else "over", linha=_num(sn.group(6)),
+                       odd=_num(sn.group(7)), unidades=_num(sn.group(8)), casa=CASAS.get(sn.group(9).lower(), sn.group(9)),
+                       esporte="basketball", times=[sn.group(2), sn.group(3)])
+            for k in ("time", "handicap", "periodo"):
+                tip.pop(k, None)
     # print da Cloudbet de prop de jogador: "O 3.5 1.89 | RJ Barrett Total Assists" / "U 8.5 1.94 | Jarrett Allen - Total de
     # rebotes" (o OCR lê o "O" como "0": "03.5"). 04/11 Envios 6932/6941 e 2% 7535 viravam "Total de pontos".
     cb = re.search(r"(?:^|\|)\s*([OU0])\s?(\d{1,2}[.,]5)\s+(\d{1,2}[.,]\d{2})\s*\|\s*([A-Z][\w.'’-]+(?:,? [A-Z][\w.'’-]+){1,3})\s*-?\s*"
@@ -1699,7 +1720,7 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # ficam de fora (e não vão para o "conferir" no privado)
     # promoção da casa ("Super odd na LuckVolt: Manchester City vence a 10.00! Aposte R$ 1,00 e receba R$ 10,00"): não é tip
     # (CR7 VIP 6792, 04/11)
-    if re.search(r"super\s*odd|promo[cç][aã]o rel[aâ]mpago|aposta m[aá]xima de R\$\s*1[,.]00", f"{texto or ''} {ocr or ''}", re.I):
+    if re.search(r"super\s*odd|promo[cç][aã]o rel[aâ]mpago|aposta m[aá]xima de R\$\s*1[,.]00|mensagem de teste|teste do encaminhador", f"{texto or ''} {ocr or ''}", re.I):
         return
     # fechamento do mês ("Lemos Tips - RESULTADO FINAL OUTUBRO 2026 · 417 APOSTAS · +96.06u · 14.78% ROI") também não (02/11)
     if not tip.get("tipo") or re.search(r"tips \d{2}/\d{2}|dia finalizado|greens?\b.*reds?\b|resultado final (?:de )?[a-z]+ \d{4}|\b\d+ apostas\b.*\broi\b",
