@@ -1198,7 +1198,8 @@ def _entender(texto, ocr=""):
         m = re.search(r"(?:^|\|)\s*(\d)\s+\d+[.,]\d{2}\s*\|\s*sets? exatos?", t, re.I) or re.search(r"sets? exatos?\D{0,6}(\d)\b", t, re.I)
         tip["tipo"], tip["lado"], tip["linha"] = "total_sets", "exato", int(m.group(1)) if m else None
         return tip
-    if tip.get("esporte") in ("tennis", "volleyball") and re.search(r"total (de )?sets|sets", n):
+    if tip.get("esporte") in ("tennis", "volleyball") and re.search(r"total (de )?sets|sets", n) and \
+            not re.search(r"handicap de sets|sets? handicap", n):  # (handicap de sets: logo abaixo)
         tip["tipo"], tip["lado"], tip["linha"] = "total_sets", *_linha_lado(t)
         return tip
     if tip.get("esporte") == "tennis" and re.search(r"handicap de (jogos|games)|games handicap", n):
@@ -1209,6 +1210,14 @@ def _entender(texto, ocr=""):
             tip["time"] = (_time_citado(colado, tip.get("times")) if tip.get("times") and colado else None) \
                 or _time_citado(t[:m.start()], tip.get("times")) or _time_citado(t, tip.get("times"))
         return tip
+    # "Levski Sofia (2.5) | Handicap de sets" (Stake, vôlei/tênis): handicap no placar de SETS (o placar do vôlei já é em
+    # sets); sem sinal = positivo, como a Stake mostra (04/11 Envios 6700 virou "Total de sets")
+    if re.search(r"handicap de sets|sets? handicap", n) and tip.get("times") and \
+            (m := re.search(r"([A-ZÀ-Ú][^|()]{1,40}?)\s*\(\s*([+-]?\d+(?:[.,]\d+)?)\s*\)", t)):
+        dono = _time_citado(m.group(1), tip["times"])
+        if dono:
+            tip.update(tipo="handicap", time=dono, handicap=_num(m.group(2)), periodo="ft", lado=None, linha=None)
+            return tip
     # "Total jogos" (Stake em português) sem esporte identificado = total de games do tênis (03/11: 2% 6506 ficou "Total")
     if (tip.get("esporte") == "tennis" or tip.get("esporte") is None and re.search(r"\btotal jogos\b", n)) and \
             re.search(r"total (de )?(jogos|games)", n):
