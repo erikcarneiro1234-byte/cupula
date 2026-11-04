@@ -512,6 +512,14 @@ def entender(texto, ocr=""):
             tip["mapa"] = int(mapa.group(1) or mapa.group(2))
     if tip.get("tipo") in ("cartoes", "escanteios") and tip.get("linha") is None and tip.get("times"):
         tip = _um_x_dois(tip, texto, ocr)
+    # Stake: "menos de 62.5 | Arkansas-Pine Bluff Golden Lions to..." = total de pontos DO TIME ("to..." = "total" cortado)
+    # (03/11 Envios 6424 virou total do jogo)
+    if tip.get("tipo") == "total" and len(tip.get("times") or []) == 2 and \
+            (m := re.search(r"(?:^|\|)\s*([A-ZÀ-Ú][^|]{2,60}?)\s+to(?:tal)?\s*(?:\.{2,}|…|\||$)", ocr or "")):
+        notas = [(max(_parecido(x, m.group(1)), _parecido(m.group(1), x)), x) for x in tip["times"]]
+        notas.sort(reverse=True)
+        if notas[0][0] >= 0.8 and notas[0][0] - notas[1][0] >= 0.05:
+            tip.update(tipo="time_total", time=notas[0][1])
     return tip
 
 
