@@ -2904,7 +2904,10 @@ SIGLAS_CLUBES = {"psg": "paris saint germain", "paris sg": "paris saint germain"
                  # 1win x 365scores (05/11 Oca 8235/8236 ficaram sem jogo): "Red Star" sozinho NÃO (é o Red Star FC francês)
                  "crvena zvezda": "estrela vermelha", "fk crvena zvezda": "estrela vermelha",
                  "red star belgrade": "estrela vermelha", "inter clube de escaladas": "inter escaldes",
-                 "inter club d escaldes": "inter escaldes", "inter club descaldes": "inter escaldes"}
+                 "inter club d escaldes": "inter escaldes", "inter club descaldes": "inter escaldes",
+                 # vôlei polonês: Verva Varsóvia hoje se chama Projekt Warszawa (05/11 2% 8191)
+                 "verva varsovia": "projekt warszawa", "verva warszawa": "projekt warszawa",
+                 "projekt varsovia": "projekt warszawa"}
 
 
 GENERICAS = {"club", "clube", "city", "united", "real", "sport", "sporting", "atletico", "esporte", "women", "region",
