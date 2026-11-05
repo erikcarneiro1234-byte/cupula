@@ -2186,6 +2186,51 @@ def _registrar_alternativa(tipster, msg_id, texto, recebida=None):
                 return
 
 
+def possiveis_repetidas(tipster, texto, ocr, recebida=None):
+    """Tip que o bot NÃO conseguiu ler: as tips abertas de OUTROS tipsters (últimas 36 h) cujo jogador ou os dois times
+    aparecem no texto/print. Vai no aviso de "não lida" para não pegar aposta repetida sem saber (05/11: 2% 8483
+    Wiggins/Portis = Lucxs, e ninguém avisou porque o print não foi lido)."""
+    bruto = _norm(f"{texto or ''} {ocr or ''}")
+    if not bruto.strip():
+        return []
+    try:
+        rec = datetime.fromisoformat(recebida) if recebida else datetime.now(timezone.utc)
+    except ValueError:
+        rec = datetime.now(timezone.utc)
+    achadas = []
+    for chave, o in _ler()["tips"].items():
+        if o.get("tipster") == tipster or o.get("status") != "aberta":
+            continue
+        try:
+            if abs((rec - datetime.fromisoformat(o["recebida"])).total_seconds()) > 36 * 3600:
+                continue
+        except (KeyError, ValueError):
+            continue
+        pernas = o.get("pernas") or [o]
+        bate, nota = False, 0
+        for p in pernas:
+            if p.get("jogador"):
+                partes = [x for x in _norm(p["jogador"]).split() if len(x) >= 4]
+                bate = bool(partes) and all(re.search(rf"\b{re.escape(x)}\b", bruto) for x in partes[-2:])
+            elif p.get("times") or o.get("times"):
+                ts = [_norm(_limpa_time(x)) for x in (p.get("times") or o.get("times") or [])]
+                palavra = lambda x: max((w for w in x.split() if len(w) >= 4), key=len, default="")
+                bate = len(ts) == 2 and all(palavra(x) and re.search(rf"\b{re.escape(palavra(x))}\b", bruto) for x in ts)
+            if bate:
+                # mesma linha escrita no print/texto ("3.5" / "3,5") e aposta simples primeiro
+                if p.get("linha") is not None:
+                    num = re.escape(f"{p['linha']:g}").replace(r"\.", "[.,]")
+                    if re.search(r"(?<![\d.,])" + num + r"(?!\d)", bruto):
+                        nota += 2
+                nota += 0 if o.get("pernas") else 1
+                break
+        if bate:
+            hora = datetime.fromisoformat(o["recebida"]).astimezone(BRT).strftime("%H:%M")
+            achadas.append((nota, f"{o['tipster']} às {hora}: {descricao(o)}"))
+    achadas.sort(key=lambda x: -x[0])
+    return [x for _, x in achadas[:5]]
+
+
 def repetida_texto(tipster, msg_id):
     """Para o aviso da Cloudbet no privado: "🔁 Aposta repetida — Lucxs às 15:55 (Stake @2.07)" ou "" se não é repetida."""
     d = _ler()

@@ -142,14 +142,21 @@ def checar_nao_entendida(tipster, msg_id, texto, ocr, recebida=None):
             _gravar(e)
         legenda = " ".join((texto or "").split())[:350]
         lido = " ".join((ocr or "").split())[:250]
+        # o bot não leu: mesmo assim avisa se PARECE repetida de outro tipster (05/11: aposta repetida pega sem aviso)
+        try:
+            repetidas = r.possiveis_repetidas(tipster, texto, ocr, recebida)
+        except Exception:
+            repetidas = []
+        aviso_rep = ("\n⚠️ <b>Pode ser repetida de:</b>\n" + "\n".join(f"• {_e(x)}" for x in repetidas) + "\n") if repetidas else ""
         # 03/11: o usuário NÃO escreve a aposta (toma tempo demais). A tip fica na lista de "não lidas" e o Claude corrige o
         # leitor e registra todas de uma vez quando o usuário pedir. Sem som: é só para ele saber.
         enviar(f"❓ <b>Não consegui ler</b> · {_e(tipster)} · <a href=\"{_link(base)}\">abrir mensagem</a>\n"
                + (f"<i>{_e(legenda)}</i>\n" if legenda else "")
+               + aviso_rep
                + "\nNão precisa fazer nada: ficou na lista de não lidas. Quando quiser, peça ao Claude "
                "\"corrige as não lidas\" que ele ensina o bot e registra todas.\n"
                "Se não for aposta, toque no botão (ou responda <code>ignorar</code>).",
-               silencioso=True, botoes=BOTOES_NAO_LIDA,
+               silencioso=not repetidas, botoes=BOTOES_NAO_LIDA,  # com possível repetida: com som
                item={"tipo": "nao_entendi", "tipster": tipster, "msg_id": base, "texto": texto or "",
                      "ocr": (ocr or "")[:3000],
                      "recebida": recebida or datetime.now(timezone.utc).isoformat(timespec="seconds")})
