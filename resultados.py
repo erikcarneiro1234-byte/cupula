@@ -256,10 +256,10 @@ def _linha_lado(t):
 
 
 PARCIAL = r"\b\d+\s*[oº°]?\s*quarto|quarter|\bq[1-4]\b|\b[1-4]q\b|\bper[ií]odo\b|1st period|(?:primeiro|segundo|terceiro|quarto)\s+quarto"
-QUARTOS = [(r"\b(?:1\s*[oº°]?|primeiro)\s*quarto\b|1st quarter|\bq1\b|\b1q\b", 1),
-           (r"\b(?:2\s*[oº°]?|segundo)\s*quarto\b|2nd quarter|\bq2\b|\b2q\b", 2),
-           (r"\b(?:3\s*[oº°]?|terceiro)\s*quarto\b|3rd quarter|\bq3\b|\b3q\b", 3),
-           (r"\b(?:4\s*[oº°]?|quarto)\s*quarto\b|4th quarter|\bq4\b|\b4q\b", 4)]
+QUARTOS = [(r"\b(?:1\s*[oº°]?|primeiro)\s*quarto\b|1st quarter|\bq1\b|\b1q\b|\bquarter\s*1\b", 1),
+           (r"\b(?:2\s*[oº°]?|segundo)\s*quarto\b|2nd quarter|\bq2\b|\b2q\b|\bquarter\s*2\b", 2),
+           (r"\b(?:3\s*[oº°]?|terceiro)\s*quarto\b|3rd quarter|\bq3\b|\b3q\b|\bquarter\s*3\b", 3),
+           (r"\b(?:4\s*[oº°]?|quarto)\s*quarto\b|4th quarter|\bq4\b|\b4q\b|\bquarter\s*4\b", 4)]
 
 
 def _pernas_combo(bruto):
@@ -1107,6 +1107,11 @@ def _entender(texto, ocr=""):
     if quarto:
         # pontos / cestas de 3 de JOGADOR num quarto: a ESPN dá o lance a lance (quem marcou e em que quarto)
         tip["quarto"] = quarto
+        # Cloudbet "Quarter 1 - Devin Booker Total Points" (05/11 Oca 8427/8441): tira o "Quarter 1 -" da frente do nome
+        texto = re.sub(r"\bquarter\s*[1-4]\s*-\s*", " ", texto, flags=re.I)
+        ocr = re.sub(r"\bquarter\s*[1-4]\s*-\s*", " ", ocr or "", flags=re.I)
+        bruto = f"{texto}\n{ocr or ''}"
+        t = " ".join(bruto.split())
     # unidades: "1,25u" / "1.5%" / "Entrada: 1,45u"
     if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*([uU]\b|%)", texto or ""):  # "1U" também
         tip["unidades"] = _num(m.group(1))
@@ -1316,6 +1321,19 @@ def _entender(texto, ocr=""):
     if re.search(r"parte mais produtiva|metade mais produtiva|tempo mais produtivo|highest scoring half", t, re.I):
         if m := re.search(r"\b([12])\s*[ªºa°]?\s*(?:parte|metade|tempo)\b|\b(empate|igual)\b", t, re.I):
             tip.update(periodo="ft", tipo="metade_produtiva", escolha=m.group(1) or "empate")
+        return tip
+    # CopaWin "GOL CONTRA 10.00 | Sim" (05/11 Envios 8473 virava "Total de gols"): sai gol contra no jogo?
+    if re.search(r"\bgol contra\b|\bown goal\b", t, re.I):
+        if m := re.search(r"(?:gol contra|own goal)\W{0,6}(?:\d+[.,]\d+\s*\|?\s*)?(sim|n[aã]o|yes|no)\b", t, re.I):
+            tip.update(esporte="soccer", periodo="ft", tipo="gol_contra", sim=_norm(m.group(1)) in ("sim", "yes"))
+        return tip
+    # 99play "Vitor Roque — Qualq. Altura | Marcador" (05/11 Envios 8474): o jogador marca a qualquer momento = gols Over 0.5
+    if re.search(r"qualq\w*\.?\s*altura|a qualquer momento|anytime", t, re.I) and re.search(r"marcador|marca|scorer|gol", t, re.I):
+        if m := re.search(r"([A-ZÀ-Ú][\wÀ-ú.'-]+(?: [A-ZÀ-Ú][\wÀ-ú.'-]+){0,3})\s*[—–-]+\s*[Qq]ualq", t) or \
+                re.search(r"([A-ZÀ-Ú][\wÀ-ú.'-]+(?: [A-ZÀ-Ú][\wÀ-ú.'-]+){0,3})\s+(?:marca|para marcar) a qualquer momento", t):
+            nome = m.group(1).strip()
+            tip.update(esporte="soccer", periodo="ft", tipo="jogador", jogador=nome, candidatos=[nome], stat="G",
+                       lado="over", linha=0.5)
         return tip
     # 1win "Primeiro cartão, Palmeiras" (05/11 2% 8442 não foi lida): o time que leva o 1º cartão
     if re.search(r"primeiro cart[aã]o", t, re.I):
@@ -3114,6 +3132,17 @@ def _primeiro_cartao(tip, g, fim=True):
     return (1 if quem["id"] == alvo["id"] else -1), f"1º cartão: {quem['name']} aos {e.get('gameTimeDisplay')}"
 
 
+def _gol_contra(tip, g, fim=True):
+    """"Gol contra: Sim/Não" pelos eventos do 365scores (gol com subtipo "Gol Contra")."""
+    contra = [e for e in g.get("events") or [] if (e.get("eventType") or {}).get("id") == 1
+              and re.search(r"contra|own", _norm((e.get("eventType") or {}).get("subTypeName") or ""))]
+    if contra:
+        return (1 if tip.get("sim") else -1), f"gol contra aos {contra[0].get('gameTimeDisplay')}"
+    if not fim:
+        return None
+    return (-1 if tip.get("sim") else 1), "sem gol contra no jogo"
+
+
 def _metade_produtiva(tip):
     """Basquete "Parte mais produtiva": pontos do 1º tempo (Q1+Q2) x 2º tempo (Q3+Q4) pela ESPN. Prorrogação ou empate
     = conferir (a regra muda de casa para casa)."""
@@ -3198,6 +3227,9 @@ def _cedo365(tip, g):
         return r if r and isinstance(r[0], (int, float)) else None
     if tipo == "primeiro_cartao":  # saiu o 1º cartão: já está decidido
         r = _primeiro_cartao(tip, g, fim=False)
+        return r if r and isinstance(r[0], (int, float)) else None
+    if tipo == "gol_contra":  # saiu gol contra: já está decidido
+        r = _gol_contra(tip, g, fim=False)
         return r if r and isinstance(r[0], (int, float)) else None
     h, a = g["homeCompetitor"].get("score"), g["awayCompetitor"].get("score")
     if h is None or a is None or h < 0 or a < 0:
@@ -3357,6 +3389,9 @@ def _resultado365(tip):
         return (r[0], f"{r[1]} ({txt})") if isinstance(r[0], (int, float)) else r
     if tipo == "primeiro_cartao":
         r = _primeiro_cartao(tip, g)
+        return (r[0], f"{r[1]} ({txt})") if isinstance(r[0], (int, float)) else r
+    if tipo == "gol_contra":
+        r = _gol_contra(tip, g)
         return (r[0], f"{r[1]} ({txt})") if isinstance(r[0], (int, float)) else r
     return _liquidar_placar(tip, placar, txt)
 
@@ -3978,7 +4013,7 @@ def _resultado(tip):
     if tip.get("tipo") == "metade_produtiva":  # pontos de cada quarto: ESPN
         tip["_fonte"] = "ESPN"
         return _metade_produtiva(tip)
-    if tip.get("tipo") in ("primeiro_gol", "primeiro_cartao"):  # quem marcou/levou primeiro: só o 365scores tem a ordem
+    if tip.get("tipo") in ("primeiro_gol", "primeiro_cartao", "gol_contra"):  # ordem/tipo dos lances: só o 365scores
         tip["_fonte"] = "365scores"
         r = _resultado365(tip)
         return None if r in (None, ("aguardar",)) else r
@@ -4193,6 +4228,7 @@ def descricao(t):
         "empate": f"Empate{per}", "vencedor": f"Vencedor{' do mapa ' + str(t['mapa']) if t.get('mapa') else ''}: {t.get('time') or ''}{per}",
         "primeiro_gol": f"{t.get('time') or ''} marca o 1º gol",
         "primeiro_cartao": f"Primeiro cartão: {t.get('time') or ''}",
+        "gol_contra": f"Gol contra no jogo: {'Sim' if t.get('sim') else 'Não'}",
         "metade_produtiva": "Parte mais produtiva: " + {"1": "1º tempo", "2": "2º tempo"}.get(t.get("escolha"), "empate"),
         "metodo": f"{t.get('time') or ''} vence por " + (" / ".join(t["metodo"]) if isinstance(t.get("metodo"), list)
                                                            else t.get("metodo") or "?"),
