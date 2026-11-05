@@ -1510,6 +1510,8 @@ def _entender(texto, ocr=""):
         tip["tipo"], tip["time"] = "dnb", _time_citado(nome, tip.get("times")) if tip.get("times") else None
         if not tip["time"] and sel and not tip.get("times"):
             tip["time"] = _limpa_time(nome)
+        if not tip["time"]:  # sem saber o time: não registra (nada de chute)
+            tip.pop("tipo"), tip.pop("time")
     elif re.search(r"\bempate\b|\bdraw\b", n):
         tip["tipo"] = "empate"
     elif re.search(r"venc|resultado final|resultado do tempo regulamentar|resultado da partida|moneyline|\bml\b|winner|"
