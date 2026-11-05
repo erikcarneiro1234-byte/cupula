@@ -3229,6 +3229,16 @@ def _resultado365(tip):
                 por_time[x.get("competitorId")] = por_time.get(x.get("competitorId"), 0) + float(x["value"])
         ch, cf = g["homeCompetitor"]["id"], g["awayCompetitor"]["id"]
         fs = _cantos_cartoes_fs_jogo(tip, g)
+        # números diferentes mas o MESMO resultado nas duas fontes (05/11 Estrela Vermelha: 365 2x4, Flashscore 2x5 e as
+        # duas tips eram green): decide; só espera se o resultado muda conforme a fonte
+        if fs and ch in por_time and cf in por_time and (por_time[ch], por_time[cf]) != fs and tip.get("lado"):
+            if tip.get("time"):
+                eh_casa = _parecido(tip["time"], g["homeCompetitor"]["name"]) >= _parecido(tip["time"], g["awayCompetitor"]["name"])
+                val_fs = fs[0] if eh_casa else fs[1]
+            else:
+                val_fs = fs[0] + fs[1]
+            if _liquidar(tip["lado"], tip.get("linha"), sum(vals)) == _liquidar(tip["lado"], tip.get("linha"), val_fs):
+                fs = None
         if fs and ch in por_time and cf in por_time and (por_time[ch], por_time[cf]) != fs:
             # 365 e Flashscore discordam: logo após o apito um deles ainda não atualizou -> espera (até 3 h do início)
             inicio = (tip.get("vinculo") or {}).get("inicio")
