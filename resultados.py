@@ -1770,10 +1770,15 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                         if sem_mercado and re.search(r"\btotal\b", s, re.I) and not ocr:
                             pernas = []  # 1ª leitura (só texto): espera o print dizer o mercado
                             break
+                        # (o OCR quebra a linha: "Cartoes amarelos. Mjallby AIF | total, Acima De 1.5", 05/11 Oca 8239)
                         if sem_mercado and \
-                                (mp := re.search(r"([A-Za-zÀ-ú ]{4,30})\.\s*" + re.escape(re.split(r"\s+total\b", s, flags=re.I)[0].strip())
-                                                 + r"\s+total\b", ocr or "", re.I)):
+                                (mp := re.search(r"([A-Za-zÀ-ú ]{4,30})\.[\s|]*" + r"[\s|]+".join(
+                                    map(re.escape, re.split(r"\s+total\b", s, flags=re.I)[0].split()))
+                                                 + r"[\s|]+total\b", ocr or "", re.I)):
                             s = f"{mp.group(1).strip()}. {s}"
+                        elif sem_mercado and re.search(r"\btotal\b", s, re.I):
+                            pernas = []  # "Time total, Acima De 1.5" sem dizer o mercado: gols? cartões? não chuta
+                            break
                         p = entender(f"{s} · {times[0]} x {times[1]}", "")
                         if not p.get("tipo") or p["tipo"] in ("combo", "jogador") or \
                                 (p["tipo"] in ("total", "time_total", "escanteios", "cartoes", "estat_time")
@@ -1782,7 +1787,9 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                             break
                         pernas.append(dict({k: v for k, v in p.items() if k in (
                             "tipo", "time", "lado", "linha", "handicap", "periodo", "sim", "amarelos", "estat", "empate",
-                            "com_empate", "europeu")}, times=times, esporte=p.get("esporte") or _esporte(texto) or "soccer"))
+                            "com_empate", "europeu")}, times=times,
+                            # ⚽ no post manda ("CS U Craiova" virava esports, 05/11 Oca 8244)
+                            esporte="soccer" if "⚽" in (texto or "") else p.get("esporte") or _esporte(texto) or "soccer"))
                         continue
                     pernas.append(dict({k: p[k] for k in ("tipo", "jogador", "candidatos", "stat", "lado", "linha") if k in p},
                                        times=times, esporte=_esporte(texto) or "basketball"))
