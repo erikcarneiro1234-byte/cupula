@@ -1059,6 +1059,15 @@ def _entender(texto, ocr=""):
             # o OCR repete o mesmo cartão (02/11: Al Quwa Al Jawiya escanteios U2.5, simples, virou "combo" de 2 pernas iguais)
             if perna not in pernas:
                 pernas.append(perna)
+        # cópia do cartão com a linha ilegível ("Acima De | As €o", 05/11 Envios 8313 = simples que virou múltipla de 2 e
+        # não bateu como repetida): some se outra perna do MESMO jogo e mercado está completa; sem isso, não é múltipla
+        com_linha = ("total", "time_total", "escanteios", "cartoes", "estat_time")
+        incompleta = lambda p: p.get("tipo") in com_linha and (p.get("lado") is None or p.get("linha") is None)
+        mesmo = lambda p, q: p.get("tipo") == q.get("tipo") and sorted(map(_norm, p.get("times") or [])) == sorted(map(_norm, q.get("times") or []))
+        if any(incompleta(p) for p in pernas):
+            pernas = [p for p in pernas if not (incompleta(p) and any(mesmo(p, q) and not incompleta(q) for q in pernas))]
+            if any(incompleta(p) for p in pernas):
+                pernas = []
         if len(pernas) >= 2:
             tip = {"esporte": pernas[0].get("esporte"), "casa": _casa_da_tip(bruto), "texto": " ".join(bruto.split())[:600],
                    "alternativas": [], "tipo": "combo", "pernas": pernas, "periodo": "ft", "times": pernas[0]["times"]}
