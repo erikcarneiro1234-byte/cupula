@@ -50,7 +50,12 @@
   .chip:hover { border-color: var(--borda-forte); }
   .chip.ativo { background: var(--texto); color: var(--bg); border-color: var(--texto); }
   /* hoje em destaque */
-  .hero { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .hero { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .acoes .btn .curto { display: none; }
+  .chip-filtros { background: var(--card); color: var(--texto); border: 1px dashed var(--borda-forte); border-radius: 8px; padding: 7px 12px;
+    font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; align-items: center; gap: 6px; }
+  .mais-menu { display: none; }
+  .aba.so-celular { display: none; }
   .hero .card { display: flex; flex-direction: column; justify-content: center; }
   .hero .numero { font-size: 34px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
   .reais { color: var(--suave); font-weight: 600; font-size: 13px; }
@@ -173,14 +178,20 @@
     h1 { font-size: 18px; }
     .marca img { width: 36px; height: 36px; }
     .acoes .btn .txt { display: none; }
-    .acoes .btn { padding: 8px 10px; }
-    .hero { grid-template-columns: 1fr 1fr; }
-    .hero .card:first-child { grid-column: span 2; }
+    .acoes .btn .curto { display: inline; font-size: 12.5px; }
+    .acoes .btn { padding: 8px 10px; gap: 5px; }
+    .hero { grid-template-columns: 1.3fr 1fr; }
     .hero .numero { font-size: 30px; }
+    .aba.extra { display: none; }
+    .mais-menu { position: fixed; right: 8px; bottom: calc(70px + env(safe-area-inset-bottom)); z-index: 25; flex-direction: column;
+      background: var(--painel); border: 1px solid var(--borda); border-radius: 12px; padding: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+    body.mais-aberto .mais-menu { display: flex; }
+    .mais-menu button { background: none; border: 0; color: var(--texto); font-weight: 600; font-size: 15px; text-align: left; padding: 11px 16px; border-radius: 8px; }
+    .mais-menu button.ativa { color: var(--verde); background: var(--card2); }
     .kpis { grid-template-columns: repeat(2, 1fr); }
     .kpis .card:first-child { grid-column: span 2; }
     .so-celular { display: inline-flex; }
-    #bFiltros { width: 100%; justify-content: space-between; margin-bottom: 12px; }
+    .aba.so-celular { display: flex; }
     .filtros { display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; border-radius: 18px 18px 0 0; padding: 16px 14px calc(16px + env(safe-area-inset-bottom));
       flex-direction: column; box-shadow: 0 -10px 40px rgba(0,0,0,.5); margin: 0; max-height: 80vh; overflow: auto; }
     body.filtros-abertos .filtros { display: flex; }
@@ -210,23 +221,23 @@
       <div><h1>Painel da Cúpula</h1><p class="sub" id="atualizado"></p></div>
     </div>
     <div class="acoes">
-      <button class="btn" id="bUnidade" title="Quanto vale a sua unidade (fica só neste aparelho)">💰 <span class="txt" id="txtUnidade">Minha unidade</span></button>
-      <button class="btn" id="bResumo" title="Imagem com o resultado do dia do filtro (Hoje, Ontem ou um dia escolhido)">📸 <span class="txt">Resumo do dia</span></button>
-      <button class="btn" id="bInstalar" title="Adicionar à tela inicial do celular">📲 <span class="txt">Instalar</span></button>
+      <button class="btn" id="bUnidade" title="Quanto vale a sua unidade (fica só neste aparelho)">💰 <span class="txt" id="txtUnidade">Minha unidade</span><span class="curto">Unidade</span></button>
+      <button class="btn" id="bResumo" title="Imagem com o resultado do dia do filtro (Hoje, Ontem ou um dia escolhido)">📸 <span class="txt">Resumo do dia</span><span class="curto">Resumo</span></button>
+      <button class="btn" id="bInstalar" title="Adicionar à tela inicial do celular">📲 <span class="txt">Instalar</span><span class="curto">Instalar</span></button>
       <button class="btn" id="bTema" title="Tema claro / escuro">🌙</button>
     </div>
   </header>
 
   <section class="hero" id="hero"></section>
 
+  <!-- filtros num lugar só (05/11): os rápidos e o botão de todos os filtros na mesma linha -->
   <div class="rapidos" id="rapidos">
-    <span class="pequeno">Filtros rápidos:</span>
     <button class="chip" data-p="30" data-o="recentes">🕒 Últimas criadas</button>
     <button class="chip" data-p="ontem">Ontem</button>
     <button class="chip" data-p="hoje">Hoje</button>
     <button class="chip" data-p="amanha">Amanhã</button>
+    <button class="chip-filtros so-celular" id="bFiltros">⚙️ Filtros <span class="pequeno" id="resumoFiltros"></span></button>
   </div>
-  <button class="btn so-celular" id="bFiltros">⚙️ Filtros <span class="pequeno" id="resumoFiltros"></span></button>
   <div class="filtros" id="filtros">
     <select id="fPeriodo">
       <option value="amanha">Amanhã</option><option value="hoje">Hoje</option><option value="ontem">Ontem</option><option value="7">Últimos 7 dias</option>
@@ -253,11 +264,18 @@
     <button class="aba ativa" data-aba="resultados"><span class="ic">📋</span>Resultados</button>
     <button class="aba" data-aba="aovivo"><span class="ic"><span class="pisca" style="margin:0"></span></span>Ao vivo <span id="nAoVivo" class="pequeno"></span></button>
     <button class="aba" data-aba="abertas"><span class="ic">⏳</span>Em aberto</button>
-    <button class="aba" data-aba="calendario"><span class="ic">📅</span>Calendário</button>
-    <button class="aba" data-aba="simulador"><span class="ic">🧮</span>Simulador</button>
-    <button class="aba" data-aba="casas"><span class="ic">🏦</span>Casas</button>
     <button class="aba" data-aba="tipsters"><span class="ic">🏆</span>Tipsters</button>
+    <button class="aba extra" data-aba="calendario"><span class="ic">📅</span>Calendário</button>
+    <button class="aba extra" data-aba="simulador"><span class="ic">🧮</span>Simulador</button>
+    <button class="aba extra" data-aba="casas"><span class="ic">🏦</span>Casas</button>
+    <!-- celular: 5 abas embaixo; Calendário, Simulador e Casas ficam no "Mais" (05/11) -->
+    <button class="aba so-celular" id="bMais"><span class="ic">☰</span>Mais</button>
   </nav>
+  <div class="mais-menu" id="maisMenu">
+    <button data-aba="calendario">📅 Calendário</button>
+    <button data-aba="simulador">🧮 Simulador</button>
+    <button data-aba="casas">🏦 Casas</button>
+  </div>
 
   <section data-sec="tipsters">
     <div class="ranking" id="ranking"></div>
@@ -446,9 +464,8 @@ function hero() {
   const vivas = filtradas(true).filter(t => t.status === "aberta" && AO_VIVO.situacao[t.id]).length;
   $("#hero").innerHTML = `
     <div class="card"><div class="rotulo">Lucro de hoje</div><div class="numero ${cls(s.lucro)}">${u(s.lucro, true)}</div>
-      <div class="reais">${reais(s.lucro, true) || `${s.g} green · ${s.r} red`}</div></div>
-    <div class="card"><div class="rotulo">Hoje</div><div class="grande"><span class="pos">${s.g}</span> · <span class="neg">${s.r}</span></div>
-      <div class="det">green · red${s.dv ? ` · ${s.dv} devolvida(s)` : ""}</div></div>
+      ${reais(s.lucro, true) ? `<div class="reais">${reais(s.lucro, true)}</div>` : ""}
+      <div class="det"><span class="pos">${s.g} green</span> · <span class="neg">${s.r} red</span>${s.dv ? ` · ${s.dv} devolvida(s)` : ""}</div></div>
     <div class="card"><div class="rotulo">Rolando agora</div><div class="grande">${abertas.length}</div>
       <div class="det">${u(emJogo)} em jogo${vivas ? ` · <span class="pisca" style="margin:0 3px 0 4px"></span>${vivas} ao vivo` : ""}</div></div>`;
 }
@@ -833,13 +850,18 @@ function desenhar() {
 function abrirAba(aba) {
   abaAtual = aba;
   document.querySelectorAll(".aba").forEach(x => x.classList.toggle("ativa", x.dataset.aba === aba));
+  document.querySelectorAll("#maisMenu button").forEach(x => x.classList.toggle("ativa", x.dataset.aba === aba));
+  $("#bMais").classList.toggle("ativa", ["calendario", "simulador", "casas"].includes(aba));
+  document.body.classList.remove("mais-aberto");
   document.querySelectorAll("section[data-sec]").forEach(s => s.hidden = s.dataset.sec !== aba);
   if (aba === "calendario") calendario();
   if (aba === "simulador") simulador();
   guardar("cupula-aba", aba);
   if (celular()) scrollTo({top: 0});
 }
-document.querySelectorAll(".aba").forEach(b => b.onclick = () => abrirAba(b.dataset.aba));
+document.querySelectorAll(".aba[data-aba], #maisMenu button").forEach(b => b.onclick = () => abrirAba(b.dataset.aba));
+$("#bMais").onclick = e => { e.stopPropagation(); document.body.classList.toggle("mais-aberto"); };
+document.addEventListener("click", e => { if (!e.target.closest("#maisMenu")) document.body.classList.remove("mais-aberto"); });
 ["fTipster", "fEsporte", "fCasa", "fDe", "fAte"].forEach(id => document.getElementById(id).onchange = desenhar);
 const mostrarDatas = () => {  // "📅 Escolher no calendário…": um dia só, ou de/até
   const dia = $("#fPeriodo").value === "dia";

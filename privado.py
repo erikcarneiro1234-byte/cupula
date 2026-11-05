@@ -243,9 +243,16 @@ def _inicio_jogo(t):
 
 
 def _motivo_pendente(t, agora):
-    if t["status"] == "nao_encontrada":
+    if t.get("status") == "nao_encontrada":
         return "não achei o jogo nas fontes (a tip estava fora do painel)"
-    if t["status"] != "aberta" or not t.get("tipo"):
+    # sem odd ou sem unidade o painel não calcula o lucro (05/11: Lemos 7625 sem odd, CR7 6812 sem unidade, achadas à
+    # mão): avisa depois de 30 min (a 2ª leitura, com o print, às vezes completa), só tip dos últimos 2 dias
+    if t.get("tipo") and t.get("status") in ("aberta", "green", "red", "meio_green", "meio_red") and \
+            (not t.get("odd") or t.get("unidades") is None) and \
+            timedelta(minutes=30) < agora - datetime.fromisoformat(t["recebida"]) < timedelta(days=2):
+        falta = " e ".join(x for x, ok in (("odd", t.get("odd")), ("unidade", t.get("unidades") is not None)) if not ok)
+        return f"tip sem {falta} — responda \"odd 2.10\" e/ou \"1u\" (o lucro do painel depende disso)"
+    if t.get("status") != "aberta" or not t.get("tipo"):
         return None
     if t.get("pedido_conferir"):
         return t.get("motivo_conferir") or "não deu para conferir sozinho"
