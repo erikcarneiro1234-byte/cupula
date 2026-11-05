@@ -532,6 +532,22 @@ def tratar_botao(cq):
     import cupula
     dados = cq.get("data") or ""
     msg = cq.get("message") or {}
+    if str((msg.get("chat") or {}).get("id")) == bk._chat() and dados.startswith("pv:"):
+        # botões das pendências/não lidas da Cúpula (04/11): quem aplica é o servidor; aqui só repassa o clique
+        import json as _json
+        import subprocess
+        _, ref, acao = dados.split(":", 2)
+        linha = _json.dumps({"ref": ref, "acao": acao, "msg": msg.get("message_id")})
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-i", str(cupula.CHAVE_SSH),
+                            cupula.SERVIDOR, "sudo tee -a /opt/cupula/cupula_botoes.jsonl >/dev/null"],
+                           input=(linha + "\n").encode(), capture_output=True, timeout=40,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        ok = r.returncode == 0
+        bk._api("answerCallbackQuery", callback_query_id=cq["id"],
+                text="Recebido, aplicando…" if ok else "Não consegui falar com o servidor. Responda com g/r/d.",
+                show_alert=not ok)
+        log.info(f"Cúpula: botão {acao} ref {ref} -> {'fila' if ok else 'ERRO ' + r.stderr.decode()[:200]}")
+        return
     if str((msg.get("chat") or {}).get("id")) != bk._chat() or not dados.startswith("cb:"):
         return
     _, acao, oid = dados.split(":", 2)

@@ -48,7 +48,12 @@ def _gravar(e):
     tmp.replace(ARQ)
 
 
-def enviar(texto, item=None, responder_a=None, silencioso=False):
+FILA_BOTOES = ARQ.with_name("cupula_botoes.jsonl")  # cliques nos botões (o PC recebe e escreve aqui pelo ssh)
+BOTOES_PENDENTE = [[("✅ Green", "g"), ("❌ Red", "r"), ("↩️ Devolvida", "d")], [("🗑 Não é aposta", "apagar"), ("⏰ Esperar", "esperar")]]
+BOTOES_NAO_LIDA = [[("🙈 Não é aposta (ignorar)", "ignorar")]]
+
+
+def enviar(texto, item=None, responder_a=None, silencioso=False, botoes=None):
     """Manda no seu privado pelo AUTOMAÇÃO; 'item' fica guardado para quando você responder a esta mensagem.
     (No privado o número da mensagem é um para o bot e outro para você: a resposta é ligada pelo código "ref #...".)"""
     ref = None
@@ -59,6 +64,9 @@ def enviar(texto, item=None, responder_a=None, silencioso=False):
              "disable_web_page_preview": True, "disable_notification": silencioso}
     if responder_a:
         dados.update(reply_to_message_id=responder_a, allow_sending_without_reply=True)
+    if botoes and ref:  # botões (04/11): o clique chega no bot do PC, que repassa para cá (FILA_BOTOES)
+        dados["reply_markup"] = {"inline_keyboard": [[{"text": t, "callback_data": f"pv:{ref}:{a}"} for t, a in linha]
+                                                     for linha in botoes]}
     resp = requests.post(f"https://api.telegram.org/bot{_token()}/sendMessage", json=dados, timeout=25).json()
     if not resp.get("ok"):
         raise RuntimeError(f"AUTOMAÇÃO: {resp.get('description')}")
@@ -139,8 +147,8 @@ def checar_nao_entendida(tipster, msg_id, texto, ocr, recebida=None):
                + (f"<i>{_e(legenda)}</i>\n" if legenda else "")
                + "\nNão precisa fazer nada: ficou na lista de não lidas. Quando quiser, peça ao Claude "
                "\"corrige as não lidas\" que ele ensina o bot e registra todas.\n"
-               "Se não for aposta, responda <code>ignorar</code>.",
-               silencioso=True,
+               "Se não for aposta, toque no botão (ou responda <code>ignorar</code>).",
+               silencioso=True, botoes=BOTOES_NAO_LIDA,
                item={"tipo": "nao_entendi", "tipster": tipster, "msg_id": base, "texto": texto or "",
                      "ocr": (ocr or "")[:3000],
                      "recebida": recebida or datetime.now(timezone.utc).isoformat(timespec="seconds")})
@@ -242,6 +250,11 @@ def _motivo_pendente(t, agora):
     if t.get("pedido_conferir"):
         return t.get("motivo_conferir") or "não deu para conferir sozinho"
     ini = _inicio_jogo(t)
+    for p in t.get("pernas") or []:
+        if p.get("inicio"):
+            x = datetime.fromisoformat(p["inicio"])
+            x = x if x.tzinfo else x.replace(tzinfo=timezone(timedelta(hours=-3)))
+            ini = max(ini, x) if ini else x
     if t.get("esporte") == "esports":  # nenhuma fonte confere e-sports: pergunta ~3 h depois do início (ou da tip)
         desde = ini or datetime.fromisoformat(t["recebida"])
         return "e-sports: o bot não tem fonte para conferir" if agora - desde > timedelta(hours=3) else None
@@ -290,10 +303,9 @@ def avisar_pendencia(chave, t, motivo, lembrete=False):
            + (f"@{t['odd']:g}" if t.get("odd") else "") + (f" · {_e(t['casa'])}" if t.get("casa") else "")
            + (f" · {t['unidades']:g}u" if t.get("unidades") is not None else "") + "\n"
            f"Motivo: {_e(motivo)}\n\n"
-           "Responda: <code>g</code> green · <code>r</code> red · <code>d</code> devolvida · <code>mg</code>/<code>mr</code> "
-           "meio green/red · <code>apagar</code> não é aposta · <code>esperar</code> (pergunto amanhã)\n"
-           "Pode juntar correção: <code>g odd 2.10 1u</code>",
-           item={"tipo": "pendente", "chave": chave})
+           "Toque no resultado. Ou responda: <code>mg</code>/<code>mr</code> meio green/red · "
+           "<code>jogo dia 05</code> · correção junto: <code>g odd 2.10 1u</code>",
+           item={"tipo": "pendente", "chave": chave}, botoes=BOTOES_PENDENTE)
 
 
 # ---------------------------------------------------------------- comandos (privado e tópico Resultados)
@@ -405,6 +417,32 @@ def adiar_jogo(chave, dia, mes=None):
             (quando.replace(tzinfo=r.BRT) + timedelta(hours=8)).astimezone(timezone.utc).isoformat(timespec="seconds")
         _gravar(e)
     return f"📅 ok, jogo dia {dia:02d}/{mes:02d}: {r.descricao(t)}. Confiro sozinho quando acabar."
+
+
+def processar_botoes():
+    """Cliques nos botões (o bot do PC recebe o clique e escreve na fila): aplica como se você tivesse respondido, tira os
+    botões da mensagem e escreve o resultado nela."""
+    if not FILA_BOTOES.exists():
+        return
+    with _trava:
+        linhas = FILA_BOTOES.read_text(encoding="utf-8").splitlines()
+        FILA_BOTOES.unlink()
+    for linha in linhas:
+        try:
+            c = json.loads(linha)
+            acao = {"g": "g", "r": "r", "d": "d", "apagar": "apagar", "esperar": "esperar", "ignorar": "ignorar"}[c["acao"]]
+            txt = resposta_privado(f"ref #{c['ref']}", acao) or "essa mensagem não está mais na lista"
+            r.log.info(f"Privado: botão {acao} ref {c['ref']} -> {txt[:80]}")
+            if c.get("msg"):
+                try:
+                    requests.post(f"https://api.telegram.org/bot{_token()}/editMessageReplyMarkup", timeout=25,
+                                  json={"chat_id": cupula._env("TELEGRAM_CHAT_ID"), "message_id": c["msg"],
+                                        "reply_markup": {"inline_keyboard": []}})
+                except Exception:
+                    pass
+            enviar(txt, responder_a=c.get("msg"), silencioso=True)
+        except Exception as ex:
+            r.log.error(f"Privado: botão {linha[:80]}: {ex}")
 
 
 def resposta_privado(texto_respondido, texto):

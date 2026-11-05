@@ -1266,6 +1266,7 @@ async def _escutar_async():
         await laco.run_in_executor(None, res_mod.aplicar_votos, ids, votos)
 
     async def ler_respostas():
+        await laco.run_in_executor(None, privado.processar_botoes)
         if bot_auto:
             novas = [m async for m in cliente.iter_messages(bot_auto, limit=20, min_id=ult["privado"] or 0)]
             for m in sorted(novas, key=lambda m: m.id):
