@@ -3794,11 +3794,20 @@ def _cantos_cartoes_fs_jogo(tip, g):
         jogo, _ = _acharFS(dict(tip, times=[g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]]))
         if not jogo or not jogo["fim"]:
             return None
-        r = requests.get(f"https://local-global.flashscore.ninja/2/x/feed/df_st_1_{jogo['id']}",
+    except Exception:
+        return None
+    return _fs_estat(jogo["id"], tip)
+
+
+def _fs_estat(jogo_id, tip):
+    """(casa, fora) de escanteios/cartões do jogo no Flashscore (também ao vivo). None = sem a estatística."""
+    try:
+        r = requests.get(f"https://local-global.flashscore.ninja/2/x/feed/df_st_1_{jogo_id}",
                          headers={"User-Agent": H365["User-Agent"], "x-fsign": "SW9D1eZo"}, timeout=25)
     except Exception:
         return None
-    sds = ("16",) if tip["tipo"] == "escanteios" else ("23",) if tip.get("amarelos") else ("23", "22")
+    esc = tip["tipo"] in ("escanteios", "handicap_escanteios")
+    sds = ("16",) if esc else ("23",) if tip.get("amarelos") or tip["tipo"] == "handicap_cartoes" else ("23", "22")
     val = {}
     for bloco in re.split(r"(?:^|~)SE÷", r.text)[1:]:
         if not bloco.startswith("Match¬"):
@@ -4494,7 +4503,10 @@ def ao_vivo_dados(barras=None):
         situacao = _situacao_ao_vivo(copia)
         if situacao:
             saida[chave] = situacao
-            if barras is not None and copia.get("_valor") is not None and t.get("linha") is not None and t.get("lado") in ("over", "under"):
+            if barras is not None and copia.get("_linha_hc") is not None and copia.get("_valor") is not None:
+                barras[chave] = {"valor": copia["_valor"], "linha": copia["_linha_hc"], "lado": "over",
+                                 "rotulo": copia.get("_rotulo_hc", "")}
+            elif barras is not None and copia.get("_valor") is not None and t.get("linha") is not None and t.get("lado") in ("over", "under"):
                 rotulo = NOME_STAT.get(t.get("stat"), t.get("stat")) if t.get("tipo") == "jogador" else \
                     {"total": "Gols" if t.get("esporte") in ("soccer", None) else "Corridas" if t.get("esporte") == "baseball" else "Pontos", "time_total": "Gols do time" if t.get("esporte") in ("soccer", None) else "Pontos do time",
                      "escanteios": "Escanteios", "cartoes": "Cartões"}.get(t["tipo"], NOME_ESTAT.get(t.get("estat"), ""))
@@ -4528,13 +4540,24 @@ def _estat_ao_vivo(t, g):
     if not achou:
         return None
     h, a = val[casa["id"]], val[fora["id"]]
-    if t.get("periodo") != "1t" and tipo in ("escanteios", "cartoes", "estat_time"):  # barra do painel
-        if t.get("time"):
-            t["_valor"] = h if _parecido(t["time"], casa["name"]) >= _parecido(t["time"], fora["name"]) else a
-        else:
-            t["_valor"] = h + a
+    _marcar_barra(t, casa["name"], fora["name"], h, a)
     no_jogo = " no jogo" if t.get("periodo") == "1t" else ""
     return f"{rotulo}{no_jogo}: {casa['name']} {h:g} x {a:g} {fora['name']} (total {h + a:g})"
+
+
+def _marcar_barra(t, casa, fora, h, a):
+    """Valor da barra do painel. Over/Under: o total (ou o do time). Handicap (05/11, pedido do usuário): os do time
+    contra o que ele precisa passar = os do adversário menos o handicap ("Copenhagen -2.5": 3 x 0 -> precisa de mais de 2,5)."""
+    if t.get("periodo") == "1t":
+        return  # o 365 só tem o jogo inteiro
+    tipo = t.get("tipo")
+    do_casa = lambda: _parecido(t.get("time") or "", casa) >= _parecido(t.get("time") or "", fora)
+    if tipo in ("escanteios", "cartoes", "estat_time"):
+        t["_valor"] = (h if do_casa() else a) if t.get("time") else h + a
+    elif tipo in ("handicap_escanteios", "handicap_cartoes") and t.get("time") and t.get("handicap") is not None:
+        alvo, outro, nome = (h, a, casa) if do_casa() else (a, h, fora)
+        t["_valor"], t["_linha_hc"] = alvo, outro - t["handicap"]
+        t["_rotulo_hc"] = f"{'Escanteios' if tipo == 'handicap_escanteios' else 'Cartões'} {nome} ({t['handicap']:+g})"
 
 
 def _situacao_ao_vivo(t):
@@ -4592,6 +4615,11 @@ def _situacao_ao_vivo(t):
                 j, ini = _acharFS(t)
                 if j and not j.get("fim") and ini and ini <= datetime.now(timezone.utc) and None not in j.get("placar", (None,)):
                     agora = f"{j['casa']} {j['placar'][0]} x {j['placar'][1]} {j['fora']} · ao vivo (Flashscore)"
+                    # escanteios/cartões ao vivo também pelo Flashscore (05/11 AZ x Juventus ficava sem barra)
+                    if t.get("tipo") in ("escanteios", "cartoes", "handicap_escanteios", "handicap_cartoes") and                             (hv := _fs_estat(j["id"], t)):
+                        rot = "escanteios" if "escanteios" in t["tipo"] else "cartões"
+                        agora += f" · {rot}: {j['casa']} {hv[0]:g} x {hv[1]:g} {j['fora']} (total {hv[0] + hv[1]:g})"
+                        _marcar_barra(t, j["casa"], j["fora"], hv[0], hv[1])
     except Exception as ex:
         log.error(f"ao vivo: {ex}")
     return agora.rstrip(" ·") if agora else agora
