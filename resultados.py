@@ -2907,7 +2907,11 @@ SIGLAS_CLUBES = {"psg": "paris saint germain", "paris sg": "paris saint germain"
                  "inter club d escaldes": "inter escaldes", "inter club descaldes": "inter escaldes",
                  # vôlei polonês: Verva Varsóvia hoje se chama Projekt Warszawa (05/11 2% 8191)
                  "verva varsovia": "projekt warszawa", "verva warszawa": "projekt warszawa",
-                 "projekt varsovia": "projekt warszawa"}
+                 "projekt varsovia": "projekt warszawa",
+                 # 1win x 365scores (05/11 Oca 8244: "CS U Craiova - Egnatia Rrogozhine" = "CS Universitatea Craiova x KF Egnatia")
+                 "cs u craiova": "universitatea craiova", "u craiova": "universitatea craiova",
+                 "cs universitatea craiova": "universitatea craiova", "egnatia rrogozhine": "egnatia",
+                 "kf egnatia": "egnatia"}
 
 
 GENERICAS = {"club", "clube", "city", "united", "real", "sport", "sporting", "atletico", "esporte", "women", "region",
