@@ -4503,9 +4503,8 @@ def ao_vivo_dados(barras=None):
         situacao = _situacao_ao_vivo(copia)
         if situacao:
             saida[chave] = situacao
-            if barras is not None and copia.get("_linha_hc") is not None and copia.get("_valor") is not None:
-                barras[chave] = {"valor": copia["_valor"], "linha": copia["_linha_hc"], "lado": "over",
-                                 "rotulo": copia.get("_rotulo_hc", "")}
+            if barras is not None and copia.get("_vs"):
+                barras[chave] = dict(copia["_vs"], tipo="vs")
             elif barras is not None and copia.get("_valor") is not None and t.get("linha") is not None and t.get("lado") in ("over", "under"):
                 rotulo = NOME_STAT.get(t.get("stat"), t.get("stat")) if t.get("tipo") == "jogador" else \
                     {"total": "Gols" if t.get("esporte") in ("soccer", None) else "Corridas" if t.get("esporte") == "baseball" else "Pontos", "time_total": "Gols do time" if t.get("esporte") in ("soccer", None) else "Pontos do time",
@@ -4555,9 +4554,10 @@ def _marcar_barra(t, casa, fora, h, a):
     if tipo in ("escanteios", "cartoes", "estat_time"):
         t["_valor"] = (h if do_casa() else a) if t.get("time") else h + a
     elif tipo in ("handicap_escanteios", "handicap_cartoes") and t.get("time") and t.get("handicap") is not None:
-        alvo, outro, nome = (h, a, casa) if do_casa() else (a, h, fora)
-        t["_valor"], t["_linha_hc"] = alvo, outro - t["handicap"]
-        t["_rotulo_hc"] = f"{'Escanteios' if tipo == 'handicap_escanteios' else 'Cartões'} {nome} ({t['handicap']:+g})"
+        # barra "um contra o outro" (pedido do usuário, 05/11): casa x fora, e o time da aposta com o handicap
+        t["_vs"] = {"casa": casa, "fora": fora, "h": h, "a": a, "alvo": "casa" if do_casa() else "fora",
+                    "handicap": t["handicap"], "europeu": bool(t.get("europeu")),
+                    "rotulo": "Escanteios" if tipo == "handicap_escanteios" else "Cartões amarelos"}
 
 
 def _situacao_ao_vivo(t):
