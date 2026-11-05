@@ -684,7 +684,8 @@ def _estat_do_time(t, tip):
         nn = re.escape(unicodedata.normalize("NFKD", nome.lower()).encode("ascii", "ignore").decode())
         # "RB Leipzig total de impedimentos" / "Impedimentos. RB Leipzig total," (1win)
         if m := (re.search(nn + r"\s+total\s+de\s+(" + padroes + r")\b", n) or
-                 re.search(r"\b(" + padroes + r")\.\s*" + nn + r"\s+total\b(?!\.)", n)):
+                 # ("Todos os chutes. Lech Poznan total" com o time "Lech" no texto: 05/11 Lemos 8226)
+                 re.search(r"\b(" + padroes + r")\.\s*(?:[\w.'-]+\s+){0,2}?" + nn + r"(?:\s+[\w.'-]+){0,2}?\s+total\b(?!\.)", n)):
             sid = next(i for p, i, _ in STATS_TIME if re.fullmatch(p, m.group(1)))
             return {"tipo": "estat_time", "estat": sid, "time": nome, "lado": lado, "linha": linha}
     # 99play: "Total (mais/menos) Chutes Inter | Mais de 13,5" (do time) / "Totais chutes | Mais de 26,5" (do jogo)
@@ -1233,8 +1234,8 @@ def _entender(texto, ocr=""):
             tip["times"] = [_limpa_time(m.group(1)), _limpa_time(m.group(2))]
     # (só bilhete da Stake: no cartão da CopaWin "17:15/20:00 | BRASIL - COPA DO BRASIL | FRANÇA - LIGUE 1" virava jogo)
     if not tip.get("times") and (tip.get("casa") == "Stake" or re.search(r"stake", bruto, re.I)) and tip.get("casa") != "CopaWin" and \
-            (m := re.search(r"\d{1,2}:\d{2}[^|\d]{0,6}\|\s*[^|A-ZÀ-Ú]{0,6}([A-ZÀ-Ú][\wÀ-ú .,'-]{2,40}?)\s*\|"
-                                                  r"\s*[^|A-ZÀ-Ú]{0,6}([A-ZÀ-Ú][\wÀ-ú .,'-]{2,40}?)\s*(?:\||$)",
+            (m := re.search(r"\d{1,2}:\d{2}[^|\d]{0,6}\|\s*(?:\([^)|]{0,3}\)\s*)?[^|A-ZÀ-Ú]{0,6}([A-ZÀ-Ú][\wÀ-ú .,'-]{2,40}?)\s*\|"
+                                                  r"\s*(?:\([^)|]{0,3}\)\s*)?[^|A-ZÀ-Ú]{0,6}([A-ZÀ-Ú][\wÀ-ú .,'-]{2,40}?)\s*(?:\||$)",
                                                   re.sub(r"https?://\S+", " ", bruto))):
         # Stake (tênis) com o ícone/bandeira lido como lixo antes do nome e "Sobrenome, Nome":
         # "Qua., 04 De Nov. 07:10 a | 53 Mdlulwa, Wozuko | (=) Noma Akugue Noha |" (03/11: 2% 6506/6509 sem jogo)
@@ -1334,6 +1335,18 @@ def _entender(texto, ocr=""):
             tip["times"] = [v.group(1), v.group(2)]  # Cloudbet: "Renato Moicano v Tom Nolan"
         tip["tipo"], tip["time"], tip["metodo"] = "metodo", (_time_citado(nome, tip["times"]) if tip.get("times") else None) or nome, metodo
         return tip
+    # Stake "Jose Delano KO ou Pontos | Forma da Vitória (Hipótese Dupla)" (05/11 Oca 8381 virou "Total"): vence por um
+    # dos dois métodos
+    if re.search(r"forma da vit", n) and \
+            (m := re.search(r"([A-Za-zÀ-ú.' -]{3,40}?)\s+(ko|tko|ko/tko|nocaute|finaliza\w*|submiss\w*|pontos|decis\w*)\s+ou\s+"
+                            r"(ko|tko|ko/tko|nocaute|finaliza\w*|submiss\w*|pontos|decis\w*)\b", t, re.I)):
+        conv = lambda x: "finalização" if re.match(r"submiss|finaliza", _norm(x)) else \
+            "decisão" if re.match(r"decis|pontos", _norm(x)) else "KO/TKO"
+        nome = m.group(1).strip(" ,|")
+        tip["esporte"] = "mma"
+        tip["tipo"], tip["metodo"] = "metodo", [conv(m.group(2)), conv(m.group(3))]
+        tip["time"] = (_time_citado(nome, tip["times"]) if tip.get("times") else None) or nome
+        return tip
     if tip.get("esporte") == "mma":
         if re.search(r"\btotal\b|rounds?|assaltos?", n):
             tip["tipo"], tip["lado"], tip["linha"] = "rounds", *_linha_lado(t)
@@ -1368,7 +1381,9 @@ def _entender(texto, ocr=""):
         return tip
     if tip.get("esporte") in ("tennis", "volleyball") and re.search(r"sets? exatos?|n[uú]mero exato de sets|exact sets", n + " " + _norm(t)):
         # Stake: "3 1,89 | Sets exatos" = o jogo termina com exatamente 3 sets
-        m = re.search(r"(?:^|\|)\s*(\d)\s+\d+[.,]\d{2}\s*\|\s*sets? exatos?", t, re.I) or re.search(r"sets? exatos?\D{0,6}(\d)\b", t, re.I)
+        # (ícone lido como letra na frente: "w 3 2,32 | Sets exatos", 05/11 2% 8191)
+        m = re.search(r"(?<![\d.,])(\d)\s+\d+[.,]\d{2}\s*\|\s*sets? exatos?", t, re.I) or \
+            re.search(r"sets? exatos?\D{0,6}(\d)\b", t, re.I)
         tip["tipo"], tip["lado"], tip["linha"] = "total_sets", "exato", int(m.group(1)) if m else None
         return tip
     if tip.get("esporte") in ("tennis", "volleyball") and re.search(r"total (de )?sets|sets", n) and \
@@ -1486,6 +1501,15 @@ def _entender(texto, ocr=""):
             time_sel = next((x for x in lados if x.lower() != "empate"), None)
             tip["tipo"], tip["com_empate"] = "chance_dupla", com_empate
             tip["time"] = _time_citado(time_sel, tip["times"]) if com_empate else None  # sem empate: os dois times
+    elif re.search(r"empate sem aposta|empate anula|draw no bet|sem empate", n):
+        # Stake "43 Como 1907 3,65 | Empate sem aposta" (05/11 2% 8207 virou aposta no EMPATE): vencedor, empate devolve
+        sel = re.search(r"(?:^|\|)[^A-Za-zÀ-ú|]*([A-Za-zÀ-ú][^|]{2,40}?)\s+\S?\s*\d+[.,]\d{2}\s*\|\s*(?:empate sem aposta|empate anula|"
+                        r"draw no bet)", t, re.I)
+        nome = sel.group(1).strip() if sel else re.split(r"empate sem aposta|empate anula|draw no bet|sem empate", t,
+                                                          flags=re.I)[-1]
+        tip["tipo"], tip["time"] = "dnb", _time_citado(nome, tip.get("times")) if tip.get("times") else None
+        if not tip["time"] and sel and not tip.get("times"):
+            tip["time"] = _limpa_time(nome)
     elif re.search(r"\bempate\b|\bdraw\b", n):
         tip["tipo"] = "empate"
     elif re.search(r"venc|resultado final|resultado do tempo regulamentar|resultado da partida|moneyline|\bml\b|winner|"

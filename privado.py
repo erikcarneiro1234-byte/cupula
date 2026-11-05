@@ -129,7 +129,8 @@ def checar_nao_entendida(tipster, msg_id, texto, ocr, recebida=None):
         if not NUMERO_DE_APOSTA.search(bruto):
             return
         # ...e não é pergunta curta sem unidade ("Vcs tem freebet tb?", "Isso é ml simples?") nem o "♻️ Essa bet voltou"
-        if re.search(r"essa bet voltou|^\s*♻", texto or "", re.I) or \
+        # "🔁 Alternativa adicionada à entrada acima" é outra casa da tip anterior (05/11: 4 do Lucxs viraram "não lidas")
+        if re.search(r"essa bet voltou|^\s*♻|alternativa adicionada", texto or "", re.I) or \
                 ((texto or "").strip().endswith("?") and len(texto) < 150 and not UNIDADE.search(texto)):
             return
         chave = f"{tipster}:{base}"
