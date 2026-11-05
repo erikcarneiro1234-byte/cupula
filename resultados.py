@@ -545,13 +545,13 @@ def entender(texto, ocr=""):
     # rebotes" (o OCR lê o "O" como "0": "03.5"). 04/11 Envios 6932/6941 e 2% 7535 viravam "Total de pontos".
     cb = re.search(r"(?:^|\|)\s*([OU0])\s?(\d{1,2}[.,]5)\s+(\d{1,2}[.,]\d{2})\s*\|\s*([A-Z][\w.'’-]+(?:,? [A-Z][\w.'’-]+){1,3})\s*-?\s*"
                    r"Total (?:de )?(Assists|assist[eê]ncias|Rebounds|rebotes|Points|pontos|3-Pointers Made|"
-                   r"arremessos de 3 pontos convertidos|Steals|roubos de bola|Blocks|tocos)\b(?!\s*(?:,|&|\+|e\s|and\s))",
+                   r"arremessos de 3 pontos convertidos|Steals|roubos de bola|roubadas de bola|Blocks|tocos|bloqueios)\b(?!\s*(?:,|&|\+|e\s|and\s))",
                    ocr or "")
     # só quando a leitura normal não achou jogador (5468/5977 "Points, Rebounds & Assists"; 7494 print com várias)
     if cb and tip.get("tipo") in (None, "total") and len(tip.get("times") or []) == 2:
         stat = {"assists": "AST", "assistências": "AST", "assistencias": "AST", "rebounds": "REB", "rebotes": "REB",
                 "points": "PTS", "pontos": "PTS", "3-pointers made": "3PM", "arremessos de 3 pontos convertidos": "3PM",
-                "steals": "STL", "roubos de bola": "STL", "blocks": "BLK", "tocos": "BLK"}[cb.group(5).lower()]
+                "steals": "STL", "roubos de bola": "STL", "roubadas de bola": "STL", "blocks": "BLK", "tocos": "BLK", "bloqueios": "BLK"}[cb.group(5).lower()]
         nome = cb.group(4)
         if "," in nome:  # "Mitchell, Donovan"
             nome = " ".join(reversed([x.strip() for x in nome.split(",", 1)]))
@@ -1744,6 +1744,11 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # fechamento do mês ("Lemos Tips - RESULTADO FINAL OUTUBRO 2026 · 417 APOSTAS · +96.06u · 14.78% ROI") também não (02/11)
     if not tip.get("tipo") or re.search(r"tips \d{2}/\d{2}|dia finalizado|greens?\b.*reds?\b|resultado final (?:de )?[a-z]+ \d{4}|\b\d+ apostas\b.*\broi\b",
                                         t_norm := _norm(texto or ""), re.I):
+        return
+    # TRAVA (04/11 Envios 6923/6926: prop de jogador da Cloudbet virou "Total de pontos Under 1.5" e deu red ao vivo no 8x6):
+    # total de pontos de basquete com linha baixa não existe -> é prop de jogador que o leitor não entendeu
+    if tip["tipo"] in ("total", "time_total") and tip.get("esporte") == "basketball" and not tip.get("set") and             not tip.get("quarto") and (tip.get("linha") or 999) < (40 if tip["tipo"] == "total" else 15):
+        log.info(f"Resultados {tipster}:{msg_id}: total de basquete com linha {tip.get('linha')} — não registro (prop?)")
         return
     if tip["tipo"] != "jogador" and not (tip.get("times") or tip.get("time")):
         return  # mercado de time/jogo sem dizer qual jogo: não tem como conferir
