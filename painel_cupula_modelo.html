@@ -45,6 +45,10 @@
   .btn { background: var(--card); border: 1px solid var(--borda); border-radius: 10px; padding: 8px 12px; font-size: 13px; font-weight: 600; white-space: nowrap; }
   .btn:hover { border-color: var(--borda-forte); }
   .btn.prim { background: var(--verde); color: #04140b; border-color: var(--verde); }
+  .rapidos { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .chip { background: var(--card); color: var(--texto); border: 1px solid var(--borda); border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .chip:hover { border-color: var(--borda-forte); }
+  .chip.ativo { background: var(--texto); color: var(--bg); border-color: var(--texto); }
   /* hoje em destaque */
   .hero { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 10px; margin-bottom: 12px; }
   .hero .card { display: flex; flex-direction: column; justify-content: center; }
@@ -215,6 +219,13 @@
 
   <section class="hero" id="hero"></section>
 
+  <div class="rapidos" id="rapidos">
+    <span class="pequeno">Filtros rápidos:</span>
+    <button class="chip" data-p="30" data-o="recentes">🕒 Últimas criadas</button>
+    <button class="chip" data-p="ontem">Ontem</button>
+    <button class="chip" data-p="hoje">Hoje</button>
+    <button class="chip" data-p="amanha">Amanhã</button>
+  </div>
   <button class="btn so-celular" id="bFiltros">⚙️ Filtros <span class="pequeno" id="resumoFiltros"></span></button>
   <div class="filtros" id="filtros">
     <select id="fPeriodo">
@@ -816,6 +827,7 @@ function desenhar() {
   if (abaAtual === "calendario") calendario();
   if (abaAtual === "simulador") simulador();
   if (window.Chart) desenharGrafico(itens);
+  marcarRapidos();
   guardar("cupula-filtros", Object.fromEntries(["fPeriodo", "fTipster", "fEsporte", "fCasa", "fOrdem", "fDe", "fAte"].map(id => [id, document.getElementById(id).value])));
 }
 function abrirAba(aba) {
@@ -838,6 +850,17 @@ const mostrarDatas = () => {  // "📅 Escolher no calendário…": um dia só, 
 $("#fPeriodo").onchange = () => { mostrarDatas(); desenhar(); };
 mostrarDatas();
 $("#fOrdem").onchange = () => { ordemCol = null; desenhar(); };
+// filtros rápidos (pedido do usuário, 05/11): um toque troca o período; o chip do período atual fica marcado
+function marcarRapidos() {
+  const p = $("#fPeriodo").value, o = $("#fOrdem").value;
+  document.querySelectorAll("#rapidos .chip").forEach(c =>
+    c.classList.toggle("ativo", c.dataset.p === p && (!c.dataset.o || (c.dataset.o === o && !ordemCol))));
+}
+document.querySelectorAll("#rapidos .chip").forEach(c => c.onclick = () => {
+  $("#fPeriodo").value = c.dataset.p;
+  if (c.dataset.o) { $("#fOrdem").value = c.dataset.o; ordemCol = null; }
+  mostrarDatas(); desenhar();
+});
 $("#fBusca").oninput = desenhar;
 // celular: filtros numa janela que sobe de baixo
 $("#bFiltros").onclick = () => document.body.classList.add("filtros-abertos");

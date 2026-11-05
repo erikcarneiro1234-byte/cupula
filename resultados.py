@@ -1700,7 +1700,7 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         for i, (txt_sel, u, odd) in enumerate(sels, 1):  # cada seleção do print vira uma tip (msg#1, #2...)
             # (o print é da Cloudbet: se a legenda não tem o link — 02/11 2%:5708 ficou "sem casa" — a casa é ela)
             casa_txt = "" if _casa_da_tip(texto) else "\n🔗 Cloudbet"
-            registrar(tipster, f"{msg_id}#{i}", f"{txt_sel}\n{u:g}u @{odd:g}\n{re.sub(r'(?s)ou stake.*', '', texto or '')}{casa_txt}",
+            registrar(tipster, f"{msg_id}#{i}", f"{txt_sel}\n{u:g}u @{odd:.2f}\n{re.sub(r'(?s)ou stake.*', '', texto or '')}{casa_txt}",
                       "", recebida)
             p = entender(txt_sel, "")
             if p.get("tipo") == "jogador":
@@ -2124,7 +2124,10 @@ def _cabecalho_repetida(tipster, msg_id):
 
 
 STATS_CLOUDBET = ["Total de pontos", "Total de rebotes", "Total de assistências", "Total de arremessos de 3 pontos convertidos",
-                  "Total de recepções", "Total de jardas de recepção", "Total de roubos de bola", "Total de tocos"]
+                  "Total de recepções", "Total de jardas de recepção", "Total de roubos de bola", "Total de tocos",
+                  # combinados (04/11 2%:7511 "Total de pontos + assistências" virou "Total de assistências")
+                  "Total de pontos + assistências", "Total de pontos + rebotes", "Total de pontos + rebotes + assistências",
+                  "Total de assistências + rebotes", "Total de rebotes + assistências"]
 
 
 def _varias_cloudbet(texto, ocr):
@@ -2169,6 +2172,8 @@ def _varias_cloudbet(texto, ocr):
         certo = difflib.get_close_matches(_norm(limpo), [_norm(s) for s in STATS_CLOUDBET], n=1, cutoff=0.75)
         if certo:
             stat = next(s for s in STATS_CLOUDBET if _norm(s) == certo[0])
+        if stat.count("+") != len(re.findall(r"\+|\b(?:mais|e)\s+(?=pontos|rebotes|assist)", m.group(5))):
+            return []  # mercado combinado lido pela metade (ou o contrário): não registra (sem chute)
         jogo = next(((a, b) for pos, a, b in reversed(jogos) if pos < m.start()), None)
         texto_sel = f"{nome} - {stat} {'mais' if lado in 'O0' else 'menos'} de {linha}" + (f" · {jogo[0]} x {jogo[1]}" if jogo else "")
         if entender(texto_sel, "").get("tipo") != "jogador":
@@ -2327,16 +2332,73 @@ def _achar_jogo_busca(tip):
                         cands.append(((caminho, e, resumo), None, None, ini))
     if tip.get("times") or tip.get("slug"):
         escolhido, ini = _escolher(tip, cands)
+        if not escolhido and tip.get("tipo") == "jogador":
+            # times mal lidos ("NBA Jogo All Star", 04/11 Envios 6740 Okongwu): acha o jogo pelo time do jogador
+            return _jogo_pelo_time_do_jogador(tip, esportes)
         if not escolhido:
             return None, None, None
         tip.setdefault("_jogo_inicio", ini.astimezone(BRT).strftime("%d/%m %H:%M"))
         return escolhido[0], escolhido[1], None
     if not cands:
-        return None, None, None
+        return _jogo_pelo_time_do_jogador(tip, esportes) if tip.get("tipo") == "jogador" else (None, None, None)
     ref = _referencia(tip)[0]
     cands.sort(key=lambda c: abs((c[3] - ref).total_seconds()))  # jogador em mais de um jogo: o mais próximo da tip
     tip.setdefault("_jogo_inicio", cands[0][3].astimezone(BRT).strftime("%d/%m %H:%M"))
     return cands[0][0]
+
+
+def _time_do_jogador(nome, caminho):
+    """id/nome do time ATUAL do jogador na ESPN (busca por nome). Só com nome completo igual e um único jogador na liga."""
+    liga = caminho.split("/")[-1]
+    try:
+        itens = _get("https://site.web.api.espn.com/apis/common/v3/search",
+                     {"query": nome, "limit": 10, "type": "player"}, validade=6 * 3600).get("items", [])
+    except Exception:
+        return None
+    alvo = _norm(re.sub(r"\b(jr|sr|ii|iii|iv)\b\.?", "", nome, flags=re.I))
+    achados = []
+    for it in itens:
+        if it.get("league") != liga or it.get("isActive") is False:
+            continue
+        if _norm(re.sub(r"\b(jr|sr|ii|iii|iv)\b\.?", "", it.get("displayName", ""), flags=re.I)) != alvo:
+            continue
+        times = [r.get("core", {}) for r in it.get("teamRelationships") or [] if r.get("type") == "team"]
+        if len(times) == 1 and times[0].get("id"):
+            achados.append((str(times[0]["id"]), times[0].get("displayName")))
+    return achados[0] if len(set(achados)) == 1 else None
+
+
+def _jogo_pelo_time_do_jogador(tip, esportes):
+    """Prop de jogador sem jogo achado (times ausentes ou mal lidos): procura o time do jogador na ESPN e o jogo desse
+    time na janela da tip (pedido do usuário, 04/11). Dois jogos do time na janela = não escolhe."""
+    if not tip.get("jogador"):
+        return None, None, None
+    cands = {}
+    for esporte in esportes:
+        if esporte not in ("basketball", "hockey", "football"):
+            continue
+        for dia in _dias(tip):
+            for caminho, e in _jogos(esporte, dia):
+                time = _time_do_jogador(tip["jogador"], caminho)
+                if not time:
+                    continue
+                comp = (e.get("competitions") or [{}])[0].get("competitors", [])
+                if time[0] not in [str(c.get("team", {}).get("id")) for c in comp]:
+                    continue
+                try:
+                    ini = datetime.fromisoformat(e["date"].replace("Z", "+00:00"))
+                except Exception:
+                    continue
+                if _na_janela(tip, ini):
+                    cands[e["id"]] = (caminho, e, ini, [c.get("team", {}).get("displayName") for c in comp])
+    if len(cands) != 1:
+        return None, None, None
+    caminho, e, ini, nomes = next(iter(cands.values()))
+    tip.setdefault("_jogo_inicio", ini.astimezone(BRT).strftime("%d/%m %H:%M"))
+    if len(nomes) == 2 and all(nomes):
+        tip["_times_jogador"] = nomes
+    log.info(f"Resultados: {tip.get('tipster')}:{tip.get('msg_id')} jogo pelo time do jogador {tip['jogador']} -> {nomes}")
+    return caminho, e, None
 
 
 def _linha_jogador_futebol(resumo, nome):
@@ -4412,7 +4474,9 @@ def vincular(chave):
             if e:
                 v["espn"] = [caminho, e["id"]]
                 v.setdefault("inicio", datetime.fromisoformat(e["date"].replace("Z", "+00:00")).isoformat())
-                if not tip.get("times"):  # achou pelo jogador: os times vêm do próprio jogo (painel mostra a partida)
+                if tip.get("_times_jogador"):  # times mal lidos: vale o jogo do time do jogador
+                    v["_cheios"] = tip["_times_jogador"]
+                elif not tip.get("times"):  # achou pelo jogador: os times vêm do próprio jogo (painel mostra a partida)
                     nomes = [c.get("team", {}).get("displayName") for c in (e.get("competitions") or [{}])[0].get("competitors", [])]
                     if len(nomes) == 2 and all(nomes):
                         v["_times"] = nomes
