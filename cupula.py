@@ -807,6 +807,23 @@ def responder_no_grupo(msg_id, texto_html):
 
 
 _reagir_depois = {}  # msg_id -> (tópico, emoji, quando): reação pela conta esperando o usuário ler a mensagem
+# guardada em arquivo: o serviço reinicia a cada atualização e a fila sumia (04/11: 👾 do Chimpa Sniper nunca saiu)
+_ARQ_REACOES = PASTA / "cupula_reacoes.json"
+
+
+def _salvar_reacoes():
+    try:
+        _ARQ_REACOES.write_text(json.dumps({str(k): v for k, v in _reagir_depois.items()}), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _carregar_reacoes():
+    try:
+        for k, v in json.loads(_ARQ_REACOES.read_text(encoding="utf-8")).items():
+            _reagir_depois.setdefault(int(k), tuple(v))
+    except Exception:
+        pass
 
 
 def reagir_no_grupo(msg_id, emoji, topico=None):
@@ -815,11 +832,14 @@ def reagir_no_grupo(msg_id, emoji, topico=None):
     mensagem (reacoes_pendentes(), na volta do laço)."""
     with _trava:
         _reagir_depois[msg_id] = (topico, emoji, time.time())
+        _salvar_reacoes()
     return True
 
 
 async def reacoes_pendentes(cliente):
     """Reage pela conta nas mensagens que o usuário JÁ leu (até onde ele leu em cada tópico). Desiste depois de 24 h."""
+    with _trava:
+        _carregar_reacoes()
     if not _reagir_depois:
         return
     from telethon.tl.functions.messages import SendReactionRequest
@@ -839,6 +859,7 @@ async def reacoes_pendentes(cliente):
         if time.time() - quando > 24 * 3600:
             with _trava:
                 _reagir_depois.pop(msg_id, None)
+                _salvar_reacoes()
             continue
         if not topico or lido.get(topico, 0) < msg_id:
             continue  # o usuário ainda não leu: não mexe (senão vira lida e some a notificação)
@@ -848,6 +869,7 @@ async def reacoes_pendentes(cliente):
             log.error(f"Cúpula: não consegui reagir na msg {msg_id} pela conta -> {ex}")
         with _trava:
             _reagir_depois.pop(msg_id, None)
+            _salvar_reacoes()
 
 
 def _postar_no_topico(oid, o):
