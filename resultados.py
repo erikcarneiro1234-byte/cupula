@@ -2260,6 +2260,8 @@ def _dias(tip):
     if tip.get("esporte") == "football" and not tip.get("inicio"):
         # NFL: tip de sexta para o jogo de domingo/segunda (o time só joga 1 vez por semana: 5 dias é seguro)
         return [base + timedelta(days=i) for i in (0, 1, 2, 3, 4, -1)]
+    if tip.get("esporte") == "mma" and not tip.get("inicio"):
+        return [base + timedelta(days=i) for i in (0, 1, 2, 3, 4, 5, 6, 7, -1)]
     return [base, base + timedelta(days=1), base - timedelta(days=1)]  # o dia da tip primeiro (ESPN usa a data dos EUA)
 
 
@@ -2569,6 +2571,8 @@ def _referencia(tip):
         return datetime.fromisoformat(tip["inicio"]).replace(tzinfo=BRT), timedelta(hours=3), timedelta(hours=3)
     if tip.get("esporte") == "football":
         return datetime.fromisoformat(tip["recebida"]), timedelta(hours=4), timedelta(days=4, hours=12)  # NFL: 1 jogo/semana
+    if tip.get("esporte") == "mma":  # luta: o lutador só luta uma vez no mês; tip sai dias antes (04/11 Oca 6646, luta 07/11)
+        return datetime.fromisoformat(tip["recebida"]), timedelta(hours=4), timedelta(days=7)
     # 60 h: tip mandada à noite para jogo da Ásia de depois de amanhã de manhã (03/11 Envios 6534: Lion City x Adelaide, 05/11)
     return datetime.fromisoformat(tip["recebida"]), timedelta(hours=4), timedelta(hours=60)
 
