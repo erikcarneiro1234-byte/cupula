@@ -2874,7 +2874,11 @@ SIGLAS_CLUBES = {"psg": "paris saint germain", "paris sg": "paris saint germain"
                  "internazionale": "inter milan", "bayern": "bayern munich", "bayern munchen": "bayern munich",
                  "atletico madrid": "atletico de madrid", "atl madrid": "atletico de madrid", "spurs": "tottenham",
                  "wolves": "wolverhampton", "newcastle utd": "newcastle", "nottm forest": "nottingham forest",
-                 "sporting cp": "sporting", "sporting lisbon": "sporting", "rb leipzig": "leipzig"}
+                 "sporting cp": "sporting", "sporting lisbon": "sporting", "rb leipzig": "leipzig",
+                 # 1win x 365scores (05/11 Oca 8235/8236 ficaram sem jogo): "Red Star" sozinho NÃO (é o Red Star FC francês)
+                 "crvena zvezda": "estrela vermelha", "fk crvena zvezda": "estrela vermelha",
+                 "red star belgrade": "estrela vermelha", "inter clube de escaladas": "inter escaldes",
+                 "inter club d escaldes": "inter escaldes", "inter club descaldes": "inter escaldes"}
 
 
 GENERICAS = {"club", "clube", "city", "united", "real", "sport", "sporting", "atletico", "esporte", "women", "region",
@@ -2949,7 +2953,8 @@ def _jogo_do_link(texto):
     return None
 
 
-BASE_RE = r"\b(?:sub|u)[- ]?(?:1\d|2[0-3])\b|femin|women|reserv"
+# "Racing Club Res." = reservas (05/11 Envios 8362: Barracas x Racing de amanhã foi para o jogo das reservas de hoje)
+BASE_RE = r"\b(?:sub|u)[- ]?(?:1\d|2[0-3])\b|femin|women|reserv|\bres\b"
 
 
 def _escolher(tip, candidatos):
