@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Atualiza a Cúpula RODANDO NO PRÓPRIO SERVIDOR (04/11/2026): a pasta ~/cupula-dev é a de trabalho, /opt/cupula é a
+# que está no ar. Mesmos passos do atualizar_servidor.sh do PC, sem ssh.
+#
+#   ./atualizar.sh            confere, testa, pergunta e atualiza
+#   ./atualizar.sh --sim      só mostra o que mudaria (não mexe em nada)
+#   ./atualizar.sh --forcar   atualiza mesmo se /opt/cupula foi mudado por fora (pelo PC, por exemplo)
+set -uo pipefail
+cd "$(dirname "$0")"
+
+OPT=/opt/cupula
+NOVO=/tmp/cupula_novo
+REG=.ultima_atualizacao.md5
+ARQS=(apresentar.py bilhete.py cloudbet.py cupula.py cupula_servidor.py leitor_visao.py lesoes.py ocr_tesseract.py
+      painel_cupula.py painel_cupula_modelo.html privado.py resultados.py seguro.py)
+
+SIM=0; FORCAR=0
+for a in "$@"; do
+  case "$a" in --sim) SIM=1 ;; --forcar) FORCAR=1 ;; *) echo "opção desconhecida: $a"; exit 2 ;; esac
+done
+md5() { md5sum < "$1" | cut -c1-32; }
+
+echo "== 1. sintaxe"
+for f in "${ARQS[@]}"; do
+  [[ $f == *.py ]] || continue
+  python3 -c "import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read())" "$f" || { echo "ERRO de sintaxe em $f"; exit 1; }
+done
+echo "ok"
+
+echo "== 2. o que está no ar"
+declare -A ANTES
+[ -f "$REG" ] && while read -r m f; do ANTES[$f]=$m; done < "$REG"
+MUDAR=(); MEXERAM=()
+for f in "${ARQS[@]}"; do
+  local_=$(md5 "$f"); srv=$([ -f "$OPT/$f" ] && md5 "$OPT/$f" || echo nenhum); antes=${ANTES[$f]:-}
+  if [ -n "$antes" ] && [ "$srv" != "$antes" ] && [ "$srv" != "$local_" ]; then MEXERAM+=("$f"); fi
+  [ "$local_" != "$srv" ] && MUDAR+=("$f")
+done
+if [ ${#MEXERAM[@]} -gt 0 ]; then
+  echo "ATENÇÃO: em $OPT estes arquivos mudaram desde a última atualização e não são iguais aos daqui:"
+  printf '   %s\n' "${MEXERAM[@]}"
+  echo "   (alguém atualizou pelo PC?) Atualizar agora apagaria essa mudança. Compare com: diff $OPT/<arquivo> <arquivo>"
+  [ $FORCAR -eq 1 ] || { echo "Nada foi feito. Junte as mudanças e rode de novo (ou use --forcar)."; exit 1; }
+fi
+if [ ${#MUDAR[@]} -eq 0 ]; then echo "Nada a atualizar: o que está no ar já é igual a esta pasta."; exit 0; fi
+echo "vão para o ar: ${MUDAR[*]}"
+
+echo "== 3. pasta de teste"
+sudo rm -rf $NOVO /tmp/cupula_testes && mkdir -p $NOVO /tmp/cupula_testes && cp $OPT/*.py $OPT/*.html $NOVO/ || exit 1
+cp "${MUDAR[@]}" $NOVO/ && cp testes/regressao.py testes/comparar.py /tmp/cupula_testes/ || exit 1
+
+echo "== 4. regressão (relendo todas as tips; leva uns 3 minutos)"
+(cd $OPT && (sudo PYTHONDONTWRITEBYTECODE=1 venv/bin/python /tmp/cupula_testes/regressao.py $OPT /tmp/cupula_testes/antes.json & \
+  sudo PYTHONDONTWRITEBYTECODE=1 venv/bin/python /tmp/cupula_testes/regressao.py $NOVO /tmp/cupula_testes/depois.json & wait) >/dev/null 2>&1)
+python3 /tmp/cupula_testes/comparar.py /tmp/cupula_testes/antes.json /tmp/cupula_testes/depois.json
+DIFERENCA=$?
+if [ $SIM -eq 1 ]; then echo "(--sim: parei aqui, nada foi mudado)"; exit 0; fi
+if [ $DIFERENCA -ne 0 ]; then
+  read -r -p "Algumas leituras mudaram (acima). Estão certas? Atualizar mesmo assim? [s/N] " r
+  [[ $r =~ ^[sS] ]] || { echo "Nada foi feito."; exit 1; }
+fi
+
+echo "== 5. atualizando"
+TS=$(date +%Y-%m-%d_%H%M%S)
+sudo mkdir -p $OPT/versoes/$TS || exit 1
+for f in "${MUDAR[@]}"; do [ -f $OPT/$f ] && sudo cp $OPT/$f $OPT/versoes/$TS/; done
+ls -1d $OPT/versoes/*/ | head -n -20 | xargs -r sudo rm -rf
+for f in "${MUDAR[@]}"; do sudo cp $NOVO/$f $OPT/$f; done
+sudo systemctl restart cupula || exit 1
+
+echo "== 6. conferindo se voltou (40 s)"
+sleep 40
+ATIVO=$(systemctl is-active cupula); NERR=$(sudo journalctl -u cupula --since '-45s' | grep -ci 'traceback')
+if [ "$ATIVO" != "active" ] || [ "${NERR:-0}" -gt 0 ]; then
+  echo "PROBLEMA: serviço $ATIVO, $NERR erro(s) grave(s) (Traceback) no log. Voltando a versão anterior..."
+  sudo journalctl -u cupula --since '-45s' | grep -i -A6 'traceback' | tail -20
+  for f in "${MUDAR[@]}"; do [ -f $OPT/versoes/$TS/$f ] && sudo cp $OPT/versoes/$TS/$f $OPT/$f; done
+  sudo systemctl restart cupula
+  echo "Versão anterior restaurada. Nada mudou no ar."
+  exit 1
+fi
+echo "ok: serviço ativo, sem erros"
+
+echo "== 7. anotando"
+for f in "${ARQS[@]}"; do echo "$(md5 "$f") $f"; done > "$REG"
+if git add -A && git commit -q -m "Servidor atualizado: ${MUDAR[*]}"; then echo "commit feito"
+else echo "(o commit no git não saiu — veja a mensagem acima; já está no ar)"; fi
+echo "Pronto. Versão anterior guardada em $OPT/versoes/$TS"
