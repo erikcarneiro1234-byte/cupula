@@ -96,6 +96,10 @@ STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     (r"desarmes?|tackles?", "TKL"), (r"impedimentos?|offsides?", "OFF"),
     (r"triplo[- ]?duplo|triple[- ]?double", "TD"), (r"duplo[- ]?duplo|double[- ]?double", "DD"),
     # (99play: "Pts-Reb-Ast", "Pts-Reb", "Pts-Ast", "Reb-Ast")
+    # em inglês (Cloudbet/Oca, 05/11 8167: "Total Assists + Rebounds" virava só rebotes)
+    (r"points?(?:\W{1,5}|\s+and\s+)(rebounds?|assists?)(?:\W{1,5}|\s+and\s+)(rebounds?|assists?)", "PRA"),
+    (r"points?(?:\W{1,5}|\s+and\s+)rebounds?", "PR"), (r"points?(?:\W{1,5}|\s+and\s+)assists?", "PA"),
+    (r"rebounds?(?:\W{1,5}|\s+and\s+)assists?|assists?(?:\W{1,5}|\s+and\s+)rebounds?", "RA"),
     (r"p\s*\+\s*r\s*\+\s*a|pontos\s*\+?\s*(rebotes|assist\w*)\s*\+?\s*(rebotes|assist\w*)|pra\b|pts\W{0,3}reb\W{0,3}ast", "PRA"),
     (r"p\s*\+\s*r\b|pontos\s*\+?\s*rebotes|pts\W{0,3}reb\b", "PR"), (r"p\s*\+\s*a\b|pontos\s*\+?\s*assist|pts\W{0,3}ast", "PA"),
     (r"r\s*\+\s*a\b|rebotes\s*\+?\s*assist|assist\w*\s*\+?\s*rebotes|reb\W{0,3}ast", "RA"),
@@ -163,7 +167,9 @@ def _parece_time(nome):
 def _limpa_time(nome):
     """'CR Vasco da Gama RJ' -> 'Vasco da Gama'; 'CR Flamen... x' -> 'Flamen' (print cortado)."""
     n = re.sub(r"(\.{2,}|…).*$", "", nome or "").strip()
-    n = re.sub(r"\s+x$", "", n, flags=re.I).strip()  # o "X" de fechar do print da Stake
+    # o "X" de fechar do print da Stake/1win (o OCR às vezes lê "xX": 05/11 "KAA Gent xX" — o time não batia com o
+    # "KAA Gent total" e os cartões DO TIME viraram cartões do jogo; "Sabah Baku FK xX" não achava o jogo)
+    n = re.sub(r"\s+x{1,2}$", "", n, flags=re.I).strip()
     n = re.sub(r"^\W*ao\s?vivo\s+", "", n, flags=re.I).strip()  # "Aovivo AEK Atenas" (selo da Stake; 04/11 2% 7427)
     # "IND Pacers Basquete": o esporte da linha de baixo grudou no nome do time
     n = re.sub(r"\s+(basquete|futebol|h[oó]quei|t[eê]nis|v[oô]lei|handebol|basketball|soccer|football)$", "", n, flags=re.I).strip()
@@ -519,8 +525,20 @@ def entender(texto, ocr=""):
         tip["esporte"] = "esports"
         if mapa := re.search(r"\bmapa\s*(\d)|\bmap\s*(\d)", f"{texto or ''} {ocr or ''}", re.I):
             tip["mapa"] = int(mapa.group(1) or mapa.group(2))
-    if tip.get("tipo") in ("cartoes", "escanteios") and tip.get("linha") is None and tip.get("times"):
+    if tip.get("times") and (tip.get("tipo") in ("cartoes", "escanteios") and tip.get("linha") is None or
+                             tip.get("tipo") in (None, "chance_dupla") and re.search(r"cart[aãoõ]|escanteio", f"{texto or ''} {ocr or ''}", re.I)):
         tip = _um_x_dois(tip, texto, ocr)
+    # linha impossível de cartões/escanteios = o OCR grudou a odd na linha (05/11 Lemos 8322 "Acima 18, | ODD 1.80 |
+    # De 1.5" virou Over 18): vale a linha do texto; sem ela, não registra
+    if tip.get("tipo") in ("cartoes", "escanteios") and tip.get("linha") is not None and \
+            tip["linha"] > (25 if tip["tipo"] == "escanteios" else 12) / (2 if tip.get("time") else 1):
+        so_texto = _entender(texto, "") if texto else {}
+        if so_texto.get("tipo") == tip["tipo"] and so_texto.get("linha") is not None and so_texto.get("lado"):
+            tip.update(lado=so_texto["lado"], linha=so_texto["linha"])
+        elif m := re.search(r"\bDe\s+(\d{1,2}[.,]5)\b", ocr or ""):
+            tip["linha"] = _num(m.group(1))
+        else:
+            tip["linha"] = None
     # beisebol (04/11 Envios 6690 KBO "Innings 1 a 5 - total" virou "gols" do jogo inteiro)
     tudo = f"{texto or ''} {ocr or ''}"
     if tip.get("tipo") and re.search(r"/baseball/|beisebol|baseball|\binnings?\b|\bentradas?\b", tudo, re.I) and \
@@ -561,6 +579,19 @@ def entender(texto, ocr=""):
             tip.pop(k, None)
         tip.update(tipo="jogador", jogador=nome, candidatos=[nome], stat=stat, lado="under" if cb.group(1) == "U" else "over",
                    linha=_num(cb.group(2)), odd=_num(cb.group(3)), esporte=tip.get("esporte") or "basketball")
+    elif cb and tip.get("tipo") == "jogador" and len(re.findall(r"Aposta m[aá]xima", ocr or "")) <= 3:
+        # o PRINT manda (usuário, 05/11): mesmo jogador e mercado no bilhete da Cloudbet com outra linha/lado/odd
+        # ("Holiday -3.5 Assists" + bilhete "U 4.5 1.90 | Jrue Holiday - Total de assistências") -> vale o bilhete
+        nome = cb.group(4)
+        if "," in nome:
+            nome = " ".join(reversed([x.strip() for x in nome.split(",", 1)]))
+        stat = {"assists": "AST", "assistências": "AST", "assistencias": "AST", "rebounds": "REB", "rebotes": "REB",
+                "points": "PTS", "pontos": "PTS", "3-pointers made": "3PM", "arremessos de 3 pontos convertidos": "3PM",
+                "steals": "STL", "roubos de bola": "STL", "roubadas de bola": "STL", "blocks": "BLK", "tocos": "BLK", "bloqueios": "BLK"}[cb.group(5).lower()]
+        mesmo = _mesmo_nome(tip.get("jogador") or "", nome) or _norm(tip.get("jogador") or "") in _norm(nome).split()
+        if mesmo and stat == tip.get("stat"):
+            tip.update(jogador=nome, lado="under" if cb.group(1) == "U" else "over", linha=_num(cb.group(2)),
+                       odd=_num(cb.group(3)))
     # Oca: "🏀 Tainan TSG GhostHawks 8.5" + print "Handicap (inc OT), Tainan TSG GhostHawks 8.5" = handicap do time
     # (sem sinal = positivo; 04/11 Oca 6783 ficou não lida)
     if not tip.get("tipo") and len(tip.get("times") or []) == 2 and re.search(r"\bhandicap\b", ocr or "", re.I) and \
@@ -590,6 +621,15 @@ def _um_x_dois(tip, texto, ocr):
     cartões (ou escanteios). O time é a seleção logo antes ou logo depois do mercado (não o cabeçalho com os dois times).
     03/11: Oca 6376 e 2% 6466 ficaram "Cartões" sem linha e não foram registradas."""
     bruto = f"{ocr or ''} | {texto or ''}"
+    # 1win "Chance dupla. Cartões amarelos, Empate Ou Juventus" (05/11 Lemos 8324): Juventus leva MAIS ou IGUAL
+    corrido = re.sub(r"\s*\|\s*", " ", bruto)
+    if dc := re.search(r"chance dupla\.?\s*(cart[aãoõ]+e?s?(?:\s+amarelos)?|escanteios?)[,.]?\s*(?:empate ou\s+([A-ZÀ-Ú][\wÀ-ú .'-]{1,40}?)|"
+                       r"([A-ZÀ-Ú][\wÀ-ú .'-]{1,40}?)\s+ou empate)(?=\s*\d|\s*$|\s+[A-Z]{2,}|\s*ODD_BOTAO|\s+\|)", corrido, re.I):
+        quem = _time_citado((dc.group(2) or dc.group(3)).strip(), tip["times"])
+        if quem:
+            esc = dc.group(1).lower().startswith("esc")
+            return dict(tip, tipo="escanteios_1x2" if esc else "cartoes_1x2", time=quem, empate=False, com_empate=True,
+                        amarelos=bool(re.search(r"amarelos", dc.group(1), re.I)) or None, linha=None, lado=None)
     m = re.search(r"(cart[aãoõ]+e?s?|escanteios?)\s*1\s*x\s*2|1\s*x\s*2\s*(?:de\s+)?(cart[aãoõ]+e?s?|escanteios?)", bruto, re.I)
     if not m:
         return tip
@@ -1524,6 +1564,10 @@ def _parecido(nome, texto):
     return max((difflib.SequenceMatcher(None, a, t[i:i + n]).ratio() for i in range(0, max(1, len(t) - n + 1))), default=0)
 
 
+CAMPOS_PERNA_COMBO = ("tipo", "time", "lado", "linha", "handicap", "periodo", "sim", "amarelos", "estat", "empate",
+                      "com_empate", "europeu", "metodo", "jogador", "candidatos", "stat", "quarto", "round")
+
+
 def _registrar_combo(tipster, chave_msg, pernas, unidades, odd, texto, recebida):
     """Grava a múltipla de várias simples (de jogos diferentes) como uma tip combo."""
     with cupula._trava:
@@ -1573,6 +1617,11 @@ def _multipla_1win(ocr):
         if botao:
             mercado = mercado.replace(botao.group(1), " ")
         mercado = " ".join(mercado.replace("|", " ").split())
+        # o OCR repete o cartão e às vezes come uma letra ("AFC Ajax | X" lido "AFC Aja" + "x", 05/11 Oca 8234 = simples
+        # que virou "múltipla de 2 jogos"): os dois nomes quase iguais a um jogo já visto E o mesmo mercado = MESMO jogo
+        inicio_merc = lambda x: " ".join(re.findall(r"[a-z]{3,}", _norm(x)))[:28]
+        chave = next((k for k in jogos if chave not in jogos and inicio_merc(jogos[k][1]) == inicio_merc(mercado)
+                      and min(max(_parecido(x, y), _parecido(y, x)) for x, y in zip(k, chave)) >= 0.9), chave)
         if chave not in jogos or (not jogos[chave][3] and botao):
             jogos[chave] = ([a, b], mercado, ini, _num(botao.group(1)) if botao else None)
     if len(jogos) < 2:
@@ -1631,6 +1680,43 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                 log.info(f"Bilhete {tipster}:{msg_id}: odd do link {pelo_link['odd']} x print {lido['odd']} (vale o link)")
             log.info(f"Bilhete {tipster}:{msg_id}: lido pelo link -> {descricao(pelo_link)} @{pelo_link['odd']}")
             tip_pronta = pelo_link
+    # Oca "🥊 MÚLTIPLA (mesmo jogo)\n\nRaposo, Mitch - Marcos Degli\n • Marcos Degli Por KO\n • Menos de 2.5\n\n💰 0,25u @ 4,30"
+    # (05/11 8245 virou só "Degli por KO"): UMA tip combo com as seleções do mesmo jogo; odd = a do bilhete (criar
+    # aposta não é produto). Alguma seleção não entendida -> não registra
+    if tip_pronta is None and "#" not in str(msg_id) and \
+            (mj := re.search(r"m[uú]ltipla\s*\(\s*mesmo jogo\s*\)\s*\n+\s*([^\n•]+?)\s*\n((?:\s*•[^\n]+(?:\n|$))+)", texto or "", re.I)):
+        lados = re.split(r"\s+(?:-|x|vs\.?)\s+", mj.group(1).strip(), maxsplit=1)
+        inv = lambda x: " ".join(reversed([y.strip() for y in x.split(",", 1)])) if "," in x else x.strip()
+        mu = re.search(r"💰\s*(\d+(?:[.,]\d+)?)\s*u\s*@\s*(\d+(?:[.,]\d+)?)", texto or "")
+        mma = "🥊" in (texto or "") or re.search(r"\b(mma|ufc)\b", texto or "", re.I)
+        pernas = []
+        if len(lados) == 2 and mu:
+            times = [inv(lados[0]), inv(lados[1])]
+            for sel in re.findall(r"•\s*([^\n]+)", mj.group(2)):
+                s = sel.strip()
+                if mma and re.search(r"\b(?:por|by)\s+(?:ko|tko|ko/tko|nocaute|finaliza\w*|submiss\w*|decis\w*)\b", s, re.I):
+                    s += " | Método vencedor"
+                if mma and re.fullmatch(r"(?:menos|mais) de \d+(?:[.,]\d+)?|(?:under|over) \d+(?:[.,]\d+)?", s, re.I):
+                    s += " Total"
+                vr = re.fullmatch(r"(.+?)\s+e\s+([1-5])", s) if mma else None  # "Marcos Degli e 2" = vence no round 2
+                if vr and (quem := _time_citado(vr.group(1), times)):
+                    pernas.append({"tipo": "vence_round", "time": quem, "round": int(vr.group(2)), "periodo": "ft",
+                                   "times": times, "esporte": "mma"})
+                    continue
+                p = entender(("🥊 " if mma else "") + f"{s} · {times[0]} x {times[1]}", "")
+                if not p.get("tipo") or p["tipo"] == "combo" or \
+                        (p["tipo"] in ("total", "rounds", "time_total", "escanteios", "cartoes", "jogador")
+                         and (p.get("lado") is None or p.get("linha") is None)):
+                    pernas = []
+                    break
+                pernas.append(dict({k: v for k, v in p.items() if k in CAMPOS_PERNA_COMBO}, times=times,
+                                   esporte=p.get("esporte") or ("mma" if mma else None)))
+        if pernas and len(pernas) >= 2:
+            _registrar_combo(tipster, msg_id, pernas, _num(mu.group(1)), _num(mu.group(2)), texto, recebida)
+            log.info(f"Resultados: {tipster}:{msg_id} múltipla do mesmo jogo -> {len(pernas)} seleções")
+        else:
+            log.info(f"Resultados: {tipster}:{msg_id} múltipla do mesmo jogo sem entender todas as seleções: não registro")
+        return
     partes = re.split(r"\s*([1-9])️?⃣\s*", texto or "")
     if len(partes) >= 5 and "#" not in str(msg_id) and tip_pronta is None:
         # "3 INDIVIDUAIS + MÚLTIPLA": 1️⃣ ... 2️⃣ ... 3️⃣ ... -> uma tip para cada aposta simples (a múltipla não entra)
@@ -1639,11 +1725,24 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
             # "MÚLTIPLA de 2 jogos: 1️⃣ A x B • Fulano mais 4,5 pontos + Fulano mais 4,5 rebotes 2️⃣ C x D • ... 💰 0,25u @ 26,10"
             # -> UMA aposta (todas as seleções de todos os jogos); as partes NÃO são simples
             pernas = []
+            jogo_ant = None
             for i in range(1, len(partes) - 1, 2):
                 seg = re.split(r"💰|🔗|🔒", partes[i + 1])[0]
                 # "Paris x Mónaco" / "Paris vs Mónaco" / "Paris - Mónaco" (1win, 01/11)
                 jogo = re.match(r"\s*([^\n•]+?)\s+(?:x|vs\.?|-)\s+([^\n•]+?)\s*(?:\n|•)", seg)
                 selecoes = " ".join(seg.split("•", 1)[-1].split()) if "•" in seg else ""
+                if not jogo and not selecoes:
+                    # 05/11 Oca 8167 (Bet Builder): "1️⃣ Bet Builder" é cabeçalho; "3️⃣ Collin Gillespie Total Rebounds Under 3.5"
+                    # (sem jogo) é mais uma seleção do jogo da parte de cima
+                    if re.fullmatch(r"\s*(bet builder|criar aposta|construtor de apostas)\s*", seg, re.I):
+                        continue
+                    if jogo_ant and entender(seg.strip(), "").get("tipo") == "jogador":
+                        jogo, selecoes = jogo_ant, " ".join(seg.split())
+                if jogo:
+                    jogo_ant = jogo
+                # (" + " separa seleções, mas "Assists + Rebounds" é UM mercado)
+                selecoes = re.sub(r"(?i)\b(points|pontos|rebounds|rebotes|assists|assist\w*)\s\+\s(?=(points|pontos|rebounds|rebotes|assists|assist\w*)\b)",
+                                  r"\1+", selecoes)
                 for sel in [s for s in re.split(r"\s\+\s?", selecoes) if s.strip()]:
                     if not jogo:
                         pernas = []
@@ -1655,7 +1754,18 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                             pernas = []  # nem jogador nem cita o jogo: não sei o que é -> não registra
                             break
                         # mercado de jogo/time ("Southampton - QPR Total. Cartões amarelos, Acima De 3.5"): lê com o jogo junto
-                        p = entender(f"{sel.strip()} · {times[0]} x {times[1]}", "")
+                        s = sel.strip()
+                        # texto sem o mercado ("Nijmegen total, Acima De 1.5") e o print diz qual é ("Cartões amarelos.
+                        # Nijmegen total, Acima De 1.5"): vale o do print (05/11 Oca 8233 virou gols do time)
+                        sem_mercado = not re.search(r"cart|escanteio|canto|falta|chute|finaliza|impedimento|gol|ponto|set|game", _norm(s))
+                        if sem_mercado and re.search(r"\btotal\b", s, re.I) and not ocr:
+                            pernas = []  # 1ª leitura (só texto): espera o print dizer o mercado
+                            break
+                        if sem_mercado and \
+                                (mp := re.search(r"([A-Za-zÀ-ú ]{4,30})\.\s*" + re.escape(re.split(r"\s+total\b", s, flags=re.I)[0].strip())
+                                                 + r"\s+total\b", ocr or "", re.I)):
+                            s = f"{mp.group(1).strip()}. {s}"
+                        p = entender(f"{s} · {times[0]} x {times[1]}", "")
                         if not p.get("tipo") or p["tipo"] in ("combo", "jogador") or \
                                 (p["tipo"] in ("total", "time_total", "escanteios", "cartoes", "estat_time")
                                  and (p.get("lado") is None or p.get("linha") is None)):
@@ -1776,13 +1886,27 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     with cupula._trava:
         d = _ler()
         chave = f"{tipster}:{msg_id}"
-        rec_velha = None
+        rec_velha = ja_avisou = None
         if chave in d["tips"]:
             velha = d["tips"][chave]
-            if ocr and velha["status"] == "aberta" and velha.get("tipo") == tip.get("tipo") == "jogador" \
-                    and velha.get("linha") != tip.get("linha") and velha.get("stat") == tip.get("stat") \
-                    and velha.get("lado") == tip.get("lado"):
-                rec_velha = d["tips"].pop(chave)["recebida"]  # 2ª passada: o bilhete corrigiu a linha do texto -> registra de novo (e vê se é repetida)
+            # 2ª passada, com o print: o PRINT manda (pedido do usuário, 05/11: "opte pelo print, ele já diz muitas
+            # informações"). Se a leitura com o print dá outro mercado/time/linha/lado, a tip é refeita por ela — só
+            # enquanto aberta e sem resultado postado, e nunca trocando prop de jogador por total (OCR ruim)
+            mercado = lambda x: (x.get("tipo"), x.get("stat"), _norm(x.get("time") or ""), bool(x.get("amarelos")),
+                                 x.get("periodo") or "ft", x.get("lado"), x.get("linha"), x.get("handicap"),
+                                 _norm(x.get("jogador") or ""), x.get("quarto"), x.get("set"), str(x.get("metodo") or ""))
+            refaz = ocr and velha["status"] == "aberta" and not velha.get("msg_resultado") and velha.get("tipo") != "combo" \
+                and tip.get("tipo") not in (None, "combo") and mercado(tip) != mercado(velha) \
+                and not (velha.get("tipo") == "jogador" and tip.get("tipo") != "jogador") \
+                and not (velha.get("tipo") == "jogador" == tip.get("tipo") and not _mesmo_nome(velha.get("jogador") or "", tip.get("jogador") or "")
+                         and _norm(velha.get("jogador") or "") not in _norm(tip.get("jogador") or ""))
+            if refaz:
+                log.info(f"Resultados: {chave} refeita pelo print: {descricao(velha)} -> {descricao(tip)}")
+                antiga = d["tips"].pop(chave)
+                rec_velha = antiga["recebida"]
+                ja_avisou = antiga.get("msg_repetida")
+                if antiga.get("alternativas") and not tip.get("alternativas"):
+                    tip["alternativas"] = antiga["alternativas"]
             else:
                 if ocr and velha["status"] == "aberta" and tip.get("odd") and tip.get("odd") != velha.get("odd") \
                         and tip.get("tipo") == velha.get("tipo"):
@@ -1839,7 +1963,7 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         _gravar(d)
     log.info(f"Resultados: tip registrada {chave} -> {tip.get('tipo')} {tip.get('jogador') or tip.get('times')}")
     _marcar_registrada(tipster, msg_id)
-    if repetidas and recebida is None:  # só para tip nova (não nas recuperadas)
+    if repetidas and recebida is None and not ja_avisou:  # só para tip nova (não nas recuperadas nem refeita já avisada)
         _avisar_repetida(tipster, msg_id, repetidas)
     import threading  # já deixa a partida identificada em todas as fontes (sem atrasar o aviso de repetida)
     threading.Thread(target=vincular, args=(chave,), daemon=True).start()
@@ -2369,22 +2493,49 @@ def _achar_jogo_busca(tip):
 def _time_do_jogador(nome, caminho):
     """id/nome do time ATUAL do jogador na ESPN (busca por nome). Só com nome completo igual e um único jogador na liga."""
     liga = caminho.split("/")[-1]
-    try:
-        itens = _get("https://site.web.api.espn.com/apis/common/v3/search",
-                     {"query": nome, "limit": 10, "type": "player"}, validade=6 * 3600).get("items", [])
-    except Exception:
+    limpa = lambda x: _norm(re.sub(r"\b(jr|sr|ii|iii|iv)\b\.?", "", x or "", flags=re.I)).strip()
+    alvo = limpa(nome)
+
+    def buscar(q):
+        try:
+            itens = _get("https://site.web.api.espn.com/apis/common/v3/search",
+                         {"query": q, "limit": 10, "type": "player"}, validade=6 * 3600).get("items", [])
+        except Exception:
+            return []
+        saida = []
+        for it in itens:
+            if it.get("league") != liga or it.get("isActive") is False:
+                continue
+            times = [r.get("core", {}) for r in it.get("teamRelationships") or [] if r.get("type") == "team"]
+            if len(times) == 1 and times[0].get("id"):
+                saida.append((str(times[0]["id"]), times[0].get("displayName"), it.get("displayName", "")))
+        return saida
+
+    exatos = {x for x in buscar(nome) if limpa(x[2]) == alvo}
+    if len(exatos) == 1:
+        return exatos.pop()
+    if exatos:
         return None
-    alvo = _norm(re.sub(r"\b(jr|sr|ii|iii|iv)\b\.?", "", nome, flags=re.I))
-    achados = []
-    for it in itens:
-        if it.get("league") != liga or it.get("isActive") is False:
+    # nome escrito errado pelo tipster/OCR (05/11: Oca "Yaxel Lendeberg" = Yaxel Lendeborg, "Coilin Gillespie" = Collin
+    # Gillespie; pedido do usuário: sem jogo na tip, achar pelo jogador): procura pelo sobrenome e pelo 1º nome e aceita
+    # UM jogador da liga com o outro pedaço muito parecido (mesma inicial)
+    partes = alvo.split()
+    if len(partes) < 2:
+        return None
+    primeiro, ultimo = partes[0], partes[-1]
+    parecido = lambda a, b: difflib.SequenceMatcher(None, a, b).ratio()
+    cands = set()
+    for x in buscar(ultimo) + buscar(primeiro):
+        p = limpa(x[2]).split()
+        if len(p) < 2 or p[0][:1] != primeiro[:1]:
             continue
-        if _norm(re.sub(r"\b(jr|sr|ii|iii|iv)\b\.?", "", it.get("displayName", ""), flags=re.I)) != alvo:
-            continue
-        times = [r.get("core", {}) for r in it.get("teamRelationships") or [] if r.get("type") == "team"]
-        if len(times) == 1 and times[0].get("id"):
-            achados.append((str(times[0]["id"]), times[0].get("displayName")))
-    return achados[0] if len(set(achados)) == 1 else None
+        if (p[-1] == ultimo and parecido(p[0], primeiro) >= 0.7) or (p[0] == primeiro and parecido(p[-1], ultimo) >= 0.8):
+            cands.add(x)
+    if len(cands) == 1:
+        achado = cands.pop()
+        log.info(f"Resultados: jogador '{nome}' = {achado[2]} ({achado[1]}) — nome parecido na ESPN")
+        return achado
+    return None
 
 
 def _jogo_pelo_time_do_jogador(tip, esportes):
@@ -2409,10 +2560,13 @@ def _jogo_pelo_time_do_jogador(tip, esportes):
                 except Exception:
                     continue
                 if _na_janela(tip, ini):
-                    cands[e["id"]] = (caminho, e, ini, [c.get("team", {}).get("displayName") for c in comp])
+                    cands[e["id"]] = (caminho, e, ini, [c.get("team", {}).get("displayName") for c in comp], time[2])
     if len(cands) != 1:
         return None, None, None
-    caminho, e, ini, nomes = next(iter(cands.values()))
+    caminho, e, ini, nomes, nome_certo = next(iter(cands.values()))
+    if nome_certo and _norm(nome_certo) != _norm(tip["jogador"]):
+        tip["candidatos"] = [nome_certo] + [c for c in tip.get("candidatos") or [] if c != nome_certo]
+        tip["jogador"] = nome_certo  # o nome certo da ESPN (o box score acha o jogador)
     tip.setdefault("_jogo_inicio", ini.astimezone(BRT).strftime("%d/%m %H:%M"))
     if len(nomes) == 2 and all(nomes):
         tip["_times_jogador"] = nomes
@@ -3291,6 +3445,16 @@ def _resultado_luta(tip):
     fim = f"{tipo_st.get('detail') or tipo_st.get('shortDetail') or ''} · round {rnd} {st.get('displayClock', '')}".strip(" ·")
     if tip.get("tipo") == "rounds":
         return _liquidar(tip.get("lado"), tip.get("linha"), rounds), fim
+    if tip.get("tipo") == "vence_round":
+        # Stake "Marcos Degli e 2 | Vencedor e rondas exatas": ele vence E a luta acaba no round N (05/11 Oca 8251)
+        if not vencedor:
+            return -1, f"sem vencedor · {fim}"
+        alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n))
+        if _nota_nome(tip.get("time") or "", alvo) < 0.6:
+            return "conferir", "não sei qual lutador é a aposta"
+        if alvo != vencedor:
+            return -1, f"venceu {vencedor} · {fim}"
+        return (1 if rnd == tip.get("round") else -1), f"{vencedor} venceu no round {rnd} · {fim}"
     if tip.get("tipo") == "vencedor":
         if not vencedor:
             return 0, f"sem vencedor (empate/sem resultado) · {fim}"
@@ -3701,7 +3865,7 @@ def _resultado(tip):
     if tip.get("tipo") in ("escanteios_1x2", "cartoes_1x2") or             tip.get("periodo") == "1t" and tip.get("tipo") in ("escanteios", "cartoes", "handicap_escanteios", "handicap_cartoes"):
         tip["_fonte"] = "Flashscore"  # 365scores/ESPN contam o jogo inteiro
         return _cantos_cartoes_1t(tip)
-    if tip.get("esporte") == "mma":
+    if tip.get("esporte") == "mma" and tip.get("tipo") != "combo":  # múltipla de luta: cada seleção pelo caminho dela
         return _resultado_luta(tip)
     if tip.get("tipo") == "combo":
         return _resultado_combo(tip)
@@ -3897,6 +4061,7 @@ def descricao(t):
         "total_sets": f"Sets exatos: {t.get('linha')}" if t.get("lado") == "exato" else f"Total de sets{linha}", "total_games": f"Total de games{linha}",
         "handicap_games": f"Handicap de games {t.get('time') or ''} {t.get('handicap', 0):+g}",
         "rounds": f"Total de rounds{linha}",
+        "vence_round": f"{t.get('time') or ''} vence no round {t.get('round')}",
     }.get(tipo, (t.get("texto") or "")[:80])
 
 
@@ -4468,6 +4633,28 @@ def vincular(chave):
                     _gravar(d2)
             log.info(f"Resultados: {chave} sem jogo -> mesmo jogo da tip {irma['tipster']}:{irma['msg_id']} ({irma['times']})")
             return
+    if tip.get("tipo") == "combo" and any(p.get("tipo") == "jogador" and not p.get("times") for p in tip.get("pernas") or []):
+        # múltipla de props sem o jogo (05/11 Oca 8231#M "Yaxel Lendeberg + Coilin Gillespie"): cada perna acha o jogo
+        # pelo jogador (nome corrigido pela ESPN) e a múltipla fica com o jogo da 1ª perna
+        pernas = [dict(p) for p in tip["pernas"]]
+        for p in pernas:
+            if p.get("tipo") == "jogador" and not p.get("times"):
+                busca = dict(p, recebida=tip["recebida"], tipster=tip.get("tipster"), msg_id=tip.get("msg_id"))
+                try:
+                    _, e, _ = _achar_jogo_busca(busca)
+                except Exception as ex:
+                    log.error(f"Resultados: perna de {chave} -> {ex}")
+                    e = None
+                if e and busca.get("_times_jogador"):
+                    p.update(times=busca["_times_jogador"], jogador=busca["jogador"], candidatos=busca.get("candidatos") or [busca["jogador"]])
+        if all(p.get("times") for p in pernas if p.get("tipo") == "jogador"):
+            with cupula._trava:
+                d2 = _ler()
+                if chave in d2["tips"]:
+                    d2["tips"][chave].update(pernas=pernas, times=d2["tips"][chave].get("times") or pernas[0]["times"])
+                    _gravar(d2)
+            tip = dict(tip, pernas=pernas, times=tip.get("times") or pernas[0]["times"])
+            log.info(f"Resultados: {chave} pernas com o jogo pelo jogador -> {[p['times'] for p in pernas]}")
     try:
         if tip.get("times") or tip.get("slug"):
             g = _achar365(tip)

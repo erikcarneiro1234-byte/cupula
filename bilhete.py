@@ -61,13 +61,32 @@ def copawin(codigo):
         if len(jogo) != 2 or not o or (it.get("sport") or "futebol") != "futebol":
             return None
         times = [x.strip() for x in jogo]
+        do_time = re.match(r"\s*(escanteios|cart[oõ]es(?: amarelos)?)\s*[—–-]+\s*(.+?)\s*$", mercado, re.I)
+        lado = re.match(r"\s*(mais|menos)\s*(?:de\s*)?(\d+(?:[.,]\d+)?)\s*$", sel, re.I)
         if re.search(r"vencedor\s*\(?sem empate|empate anula", mercado, re.I):
             dono = r._time_citado(sel, times)
             p = {"tipo": "dnb", "time": dono, "periodo": "ft"} if dono else {}
+        elif do_time:
+            # "Escanteios — Dunkerque" | "Mais 4.5": escanteios SÓ do time (05/11 Envios 8349 virou escanteios do jogo)
+            dono = max(times, key=lambda x: max(r._parecido(do_time.group(2), x), r._parecido(x, do_time.group(2))))
+            certo = max(r._parecido(do_time.group(2), dono), r._parecido(dono, do_time.group(2))) >= 0.8
+            if not lado or not certo:
+                return None
+            cartoes = do_time.group(1).lower().startswith("cart")
+            p = {"tipo": "cartoes" if cartoes else "escanteios", "time": dono, "periodo": "ft",
+                 "lado": "over" if lado.group(1).lower() == "mais" else "under", "linha": r._num(lado.group(2))}
+            if cartoes and "amarel" in do_time.group(1).lower():
+                p["amarelos"] = True
+        elif re.search(r"handicap", mercado, re.I) and re.search(r"escanteio", mercado, re.I):
+            # "Handicap Europeu de Escanteios" | "Wolfsberger AC (+4)" (05/11 Envios 8351 não foi lida)
+            p = r._perna_copawin(sel, mercado, times[0], times[1]) or {}
+            if not p.get("time") or p.get("handicap") is None:
+                return None
+            p["time"] = r._time_citado(p["time"], times) or p["time"]
         else:
             linha = f" {it['handicap']}" if it.get("handicap") not in (None, "") and str(it["handicap"]) not in sel else ""
             p = r.entender("copawin", f"{times[0]} x {times[1]} | {mercado} | {sel}{linha}")
-        if not p.get("tipo") or p["tipo"] == "combo" or not r._perna_completa(p):
+        if not p.get("tipo") or p["tipo"] == "combo" or (p["tipo"] != "handicap_escanteios" and not r._perna_completa(p)):
             return None  # um pedaço que o bot não entende: não registra pela metade (cai na leitura do print)
         if re.search(r"1º\s*tempo", mercado, re.I):
             p["periodo"] = "1t"
