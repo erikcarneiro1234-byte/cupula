@@ -1611,6 +1611,20 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # (02/11: Lemos 5913 virou tip do "Davis O2.5")
     if re.search(r"lista de entradas|total de entradas|entradas no total", texto or "", re.I):
         return
+    # bilhete pelo LINK (CopaWin / Cloudbet compartilhado): jogo, mercado, linha e odd exatos, sem OCR (04/11). Só com UM
+    # link de bilhete e UMA unidade na mensagem (várias = várias apostas no mesmo post: segue a leitura normal)
+    if tip_pronta is None and "#" not in str(msg_id) and ocr is not None and \
+            len(re.findall(r"copawnbr\.com/b/|/shared/sports/bets/", texto or "", re.I)) == 1 and \
+            len(re.findall(r"(?<![\d.,])\d+(?:[.,]\d+)?\s*(?:u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)) <= 1:
+        import bilhete
+        if pelo_link := bilhete.tip_do_link(texto):
+            lido = entender(texto, ocr)
+            pelo_link["unidades"] = lido.get("unidades")
+            pelo_link["texto"] = " ".join(f"{texto or ''} {ocr or ''}".split())[:600]
+            if lido.get("tipo") and lido.get("odd") and abs(lido["odd"] - pelo_link["odd"]) > 0.02:
+                log.info(f"Bilhete {tipster}:{msg_id}: odd do link {pelo_link['odd']} x print {lido['odd']} (vale o link)")
+            log.info(f"Bilhete {tipster}:{msg_id}: lido pelo link -> {descricao(pelo_link)} @{pelo_link['odd']}")
+            tip_pronta = pelo_link
     partes = re.split(r"\s*([1-9])️?⃣\s*", texto or "")
     if len(partes) >= 5 and "#" not in str(msg_id) and tip_pronta is None:
         # "3 INDIVIDUAIS + MÚLTIPLA": 1️⃣ ... 2️⃣ ... 3️⃣ ... -> uma tip para cada aposta simples (a múltipla não entra)
