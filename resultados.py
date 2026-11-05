@@ -4496,6 +4496,8 @@ def ao_vivo_dados(barras=None):
     for chave, t in _ler()["tips"].items():
         if t["status"] != "aberta":
             continue
+        if not t.get("vinculo"):
+            continue  # sem jogo ligado: procurar leva até 40 s por tip e a aba parava minutos (05/11)
         ini = (t.get("vinculo") or {}).get("inicio")
         if ini and datetime.fromisoformat(ini).astimezone(timezone.utc) > agora_utc:
             continue  # ainda não começou: nem consulta as fontes
