@@ -373,6 +373,10 @@ def _perna_copawin(sel, mercado, casa, fora):
     hcap = re.search(r"\(\s*([+-−]?\s*\d+(?:[.,]\d+)?)\s*\)", sel)
     nome_sel = re.sub(r"\s*\(.*$", "", sel).strip()
     nome_sel = re.sub(r"\s*[^A-Za-zÀ-ú0-9 .'&/-].*$", "", nome_sel).strip()
+    if "gol contra" in m:  # "Sim | Gol Contra - Palmeiras vs Remo" (05/11 Envios 8475 virou "Total de gols Under 10")
+        if _norm(sel) in ("sim", "nao"):
+            return dict(base, tipo="gol_contra", sim=_norm(sel) == "sim")
+        return None
     if "sem empate" in m:  # "Vencedor (sem empate)": empate = aposta devolvida
         return dict(base, tipo="dnb", time=_time_citado(nome_sel, times))
     if "chance dupla" in m:
@@ -727,6 +731,10 @@ def _perna_completa(p):
         return bool(p.get("time") or p.get("empate"))
     if tipo in ("ambas", "empate"):
         return True
+    if tipo == "gol_contra":
+        return p.get("sim") is not None
+    if tipo in ("primeiro_gol", "primeiro_cartao"):
+        return bool(p.get("time"))
     if tipo == "jogador":
         return bool(p.get("stat")) and p.get("lado") is not None and p.get("linha") is not None
     return tipo in ("total", "time_total", "escanteios", "cartoes", "estat_time") and p.get("lado") is not None \
@@ -1749,6 +1757,11 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
             lido = entender(texto, ocr)
             pelo_link["unidades"] = lido.get("unidades")
             pelo_link["texto"] = " ".join(f"{texto or ''} {ocr or ''}".split())[:600]
+            # múltipla da CopaWin com "Odd combinada: 80.00 · Odd ajustada" no print: a casa reduziu a odd e o link só tem
+            # as odds de cada seleção (05/11 Envios 8475: 10 x 10 = 100, apostado a 80) -> vale a do print
+            if pelo_link.get("tipo") == "combo" and (oc := re.search(r"odd combinada:?\s*(\d+[.,]\d+)", ocr or "", re.I)) \
+                    and 1 < _num(oc.group(1)) < pelo_link["odd"]:
+                pelo_link["odd"] = _num(oc.group(1))
             if lido.get("tipo") and lido.get("odd") and abs(lido["odd"] - pelo_link["odd"]) > 0.02:
                 log.info(f"Bilhete {tipster}:{msg_id}: odd do link {pelo_link['odd']} x print {lido['odd']} (vale o link)")
             log.info(f"Bilhete {tipster}:{msg_id}: lido pelo link -> {descricao(pelo_link)} @{pelo_link['odd']}")
