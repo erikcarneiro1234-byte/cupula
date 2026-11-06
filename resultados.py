@@ -2231,7 +2231,11 @@ def _mesma_aposta(a, b):
         return pernas(a) == pernas(b)
     if (a.get("linha") is None) != (b.get("linha") is None) or (a.get("linha") is not None and abs(a["linha"] - b["linha"]) > 0.001):
         return False
-    if a.get("times") and b.get("times") and len(a["times"]) == 2 and len(b["times"]) == 2:
+    # prop de jogador com o NOME COMPLETO igual: é a mesma aposta mesmo com os times diferentes (06/11 2%:9020#2 Evan
+    # Mobley ficou com o jogo da outra perna da múltipla e não avisou repetida — o jogador só joga um jogo no dia)
+    nome_cheio = a["tipo"] == "jogador" and a.get("stat") == b.get("stat") and \
+        len((a.get("jogador") or "").split()) >= 2 and _norm(a.get("jogador") or "") == _norm(b.get("jogador") or "")
+    if a.get("times") and b.get("times") and len(a["times"]) == 2 and len(b["times"]) == 2 and not nome_cheio:
         if _nota_times(a, b["times"][0], b["times"][1]) < 0.8:
             return False
     if a["tipo"] == "jogador":
