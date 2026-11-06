@@ -2003,6 +2003,31 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                 texto, ocr = txt, ocr_linha if ocr else ocr
             else:
                 registrar(tipster, f"{msg_id}#{i}", txt, ocr_linha if ocr else ocr, recebida)
+    # "ODD TURBINADA 1.79 | Hammarby vence | SK Rapid vence | Hammarby vs Elfsborg || SK Rapid vs Wolfsberger AC"
+    # (06/11 Envios 8835 virou só "Hammarby vence"): múltipla de vencedores, cada um no seu jogo; odd = a do bilhete
+    if tip_pronta is None and ocr and (jg := re.search(r"([^|&®]+?\s+vs\.?\s+[^|&®]+?(?:\s*\|\|\s*[^|&®]+?\s+vs\.?\s+[^|&®]+?)+)\s*\|", ocr)):
+        jogos = [re.split(r"\s+vs\.?\s+", j.strip(), maxsplit=1) for j in jg.group(1).split("||")]
+        prim = ocr[:ocr.find(jg.group(1))]
+        vencem = re.findall(r"(?:^|\|)\s*\W{0,3}\s*([A-ZÀ-Ú][^|]{1,40}?)\s+vence\s*(?=\|)", prim)
+        odd_b = re.search(r"odd(?: turbinada)?\s*\|?\s*(\d+[.,]\d{2})", prim, re.I)
+        pernas = []
+        for v in vencem:
+            dono = [j for j in jogos if len(j) == 2 and _time_citado(v.strip(), [x.strip() for x in j])]
+            if len(dono) != 1:
+                pernas = []
+                break
+            times = [x.strip() for x in dono[0]]
+            pernas.append({"tipo": "vencedor", "time": _time_citado(v.strip(), times), "periodo": "ft", "times": times,
+                           "esporte": _esporte(f"{texto or ''} {ocr}") or "soccer"})  # (o ⚽ vira "®" no OCR)
+        if len(pernas) >= 2 and len(pernas) == len(jogos) and odd_b:
+            lido = entender(texto, "")
+            base = {"tipo": "combo", "pernas": pernas, "periodo": "ft", "times": pernas[0]["times"], "odd": _num(odd_b.group(1)),
+                    "unidades": lido.get("unidades"), "casa": lido.get("casa"), "alternativas": []}
+            if all(p["esporte"] for p in pernas) and base["unidades"] is not None:
+                tip_pronta = base
+            else:
+                log.info(f"Resultados: múltipla de vencedores {tipster}:{msg_id} sem esporte/unidade certos: não registro")
+                return
     tip = dict(tip_pronta) if tip_pronta else entender(texto, ocr)
     if tip.get("tipo") == "combo" and tip.get("casa") == "CopaWin" and not tip_pronta:
         base = dict(tip, recebida=recebida or datetime.now(timezone.utc).isoformat(timespec="seconds"))
@@ -2633,7 +2658,17 @@ def _get(url, params=None, validade=120):
         return _cache[chave][1]
     r = requests.get(url, params=params, timeout=25)
     r.raise_for_status()
-    _cache[chave] = (agora, r.json())
+    dados = r.json()
+    # 365scores às vezes dá "encerrado" (statusGroup 4) com placar -1 x -1 para jogo ATRASADO que nem começou (06/11
+    # Hammarby x Elfsborg: RED e GREEN errados às 15:22, o jogo começou 15:40). Placar negativo = não acabou
+    for g in ([dados.get("game")] if isinstance(dados, dict) and isinstance(dados.get("game"), dict) else []) + \
+            (dados.get("games") or [] if isinstance(dados, dict) and isinstance(dados.get("games"), list) else []):
+        if isinstance(g, dict) and g.get("statusGroup") == 4 and any(
+                isinstance((g.get(c) or {}).get("score"), (int, float)) and (g.get(c) or {}).get("score") < 0
+                for c in ("homeCompetitor", "awayCompetitor")):
+            g["statusGroup"] = 1
+            g["_placar_invalido"] = True
+    _cache[chave] = (agora, dados)
     return _cache[chave][1]
 
 
