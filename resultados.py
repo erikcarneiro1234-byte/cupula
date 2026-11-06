@@ -1726,6 +1726,30 @@ def _multipla_1win(ocr):
     return pernas, final, len(jogos)
 
 
+_ESCADA_RE = re.compile(r"([A-ZÀ-Ú][\wÀ-ú.'-]+(?:\s+[A-ZÀ-Ú][\wÀ-ú.'-]+){0,3})\s+(\d+)\s*\+\s*([A-Za-zÀ-ú ]{3,30}?)\s+"
+                        r"(\d+(?:[.,]\d+)?)\s*u\b")
+
+
+def _escada(texto):
+    """[(jogador, N, mercado, unidades)] quando o post traz 2+ linhas "Fulano N+ Mercado Xu" do MESMO jogador e nenhuma
+    outra unidade solta (senão não é escada)."""
+    sem_link = re.sub(r"https?://\S+", " ", texto or "")
+    itens = _ESCADA_RE.findall(sem_link)
+    unidades = re.findall(r"(?<![\d.,])\d+(?:[.,]\d+)?\s*u\b", sem_link, re.I)
+    if len(itens) < 2 or len(unidades) != len(itens) or len({_norm(i[0]) for i in itens}) != 1 \
+            or len({(i[1], _norm(i[2])) for i in itens}) != len(itens):
+        return []
+    return itens
+
+
+def _linha_escada(item, link, ocr):
+    """(texto, ocr) de UMA linha da escada: o pedaço do print com essa linha ("Erick Pulga 3+ | Jogo | Chutes | 3.6")."""
+    nome, n, mercado, u = item
+    m = re.search(re.escape(nome) + rf"\s*{n}\s*\+\s*\|[^&]*?\|\s*(\d+[.,]\d+)", ocr or "", re.I)
+    odd = f" @{_num(m.group(1)):.2f}" if m and 1 < _num(m.group(1)) < 200 else ""  # "3.6" (1 casa) o leitor não pega
+    return f"{nome} {n}+ {mercado} {u}u{odd}\n{link}".strip(), (m.group(0) if m else "")
+
+
 def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     """Guarda a tip (só mensagens que parecem tip: têm unidades/% ou odd + mercado).
     tip_pronta: a tip já montada (leitura do print com visão, leitor_visao.py) — pula a leitura do texto/OCR."""
@@ -1920,6 +1944,15 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         elif mult:
             log.info(f"Resultados: múltipla {tipster}:{msg_id} sem certeza de todas as seleções: não registro")
         return
+    # escada do mesmo jogador num post só ("Erick Pulga 2+ Chutes 2u Erick Pulga 3+ Chutes 1u Erick Pulga 4+ Chutes 0,5u",
+    # 05/11 Lemos 8478: só a 2+ foi registrada): cada linha é uma tip (msg, msg#2, msg#3), com a odd daquela linha no print
+    if tip_pronta is None and "#" not in str(msg_id) and len(escada := _escada(texto)) >= 2:
+        link = " ".join(re.findall(r"https?://\S+", texto or ""))
+        for i, (txt, ocr_linha) in enumerate((_linha_escada(e, link, ocr) for e in escada), 1):
+            if i == 1:
+                texto, ocr = txt, ocr_linha if ocr else ocr
+            else:
+                registrar(tipster, f"{msg_id}#{i}", txt, ocr_linha if ocr else ocr, recebida)
     tip = dict(tip_pronta) if tip_pronta else entender(texto, ocr)
     if tip.get("tipo") == "combo" and tip.get("casa") == "CopaWin" and not tip_pronta:
         base = dict(tip, recebida=recebida or datetime.now(timezone.utc).isoformat(timespec="seconds"))
@@ -2724,6 +2757,8 @@ def _linha_jogador_futebol(resumo, nome):
                 achados.append((nome_a, {"SH": st.get("totalShots"), "SOT": st.get("shotsOnTarget"), "G": st.get("totalGoals"),
                                          "AST": st.get("goalAssists"),
                                          "_dnp": not (p.get("starter") or (st.get("subIns") or 0) > 0 or (st.get("appearances") or 0) > 0),
+                                         # começou no banco: casas como a BC.Game DEVOLVEM a prop (05/11 Erick Pulga, Lemos 8478)
+                                         "_reserva": not p.get("starter"),
                                          # saiu de campo (substituído/expulso): os números dele não mudam mais
                                          "_saiu": (("substituído aos " + next((pl["clock"]["displayValue"] for pl in p.get("plays") or []
                                                                                if pl.get("substitution")), "")).strip()
@@ -4152,6 +4187,8 @@ def _resultado(tip):
         if estado.get("state") == "in" and tip.get("tipo") == "jogador":  # ao vivo: prop que já passou da linha
             resumo = _get(f"{ESPN}/{caminho}/summary", {"event": e["id"]}, validade=60)
             stats = _stats_da_tip(resumo, tip)
+            if (stats or {}).get("_reserva"):
+                return None  # começou no banco: a casa pode devolver -> não decide ao vivo (vai para você no fim)
             valor = _valor_stat(stats, tip["stat"]) if stats else None
             saiu = (stats or {}).get("_saiu")
             if not saiu and "basketball" in caminho and str((stats or {}).get("PF")) == "6":
@@ -4184,6 +4221,9 @@ def _resultado(tip):
             nao_jogou = False
         if stats.get("_dnp") or nao_jogou:
             return 0, "jogador não jogou (devolvida)"
+        if stats.get("_reserva"):
+            # começou no banco (05/11 Erick Pulga: deu GREEN e a BC.Game devolveu): cada casa tem a sua regra -> pergunta
+            return "conferir", f"{tip['jogador']} começou no banco — veja se a casa devolveu (BC.Game devolve)"
         valor = _valor_stat(stats, tip["stat"])
         if valor is None:
             return "conferir", f"estatística {tip['stat']} não disponível"
