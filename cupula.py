@@ -833,6 +833,9 @@ def reagir_no_grupo(msg_id, emoji, topico=None):
     como LIDO e some a notificação no celular (usuário perdia a aposta, 31/10) -> só reage DEPOIS que o usuário leu a
     mensagem (reacoes_pendentes(), na volta do laço)."""
     with _trava:
+        # junta o que já está no arquivo antes de gravar: outro processo (script de correção, rotina) gravava a fila
+        # dele por cima e o 👾 das tips sumia (06/11 Chimpa 8755/8771 ficaram sem 👾)
+        _carregar_reacoes()
         _reagir_depois[msg_id] = (topico, emoji, time.time())
         _salvar_reacoes()
     return True
@@ -860,6 +863,7 @@ async def reacoes_pendentes(cliente):
     for msg_id, (topico, emoji, quando) in pendentes.items():
         if time.time() - quando > 24 * 3600:
             with _trava:
+                _carregar_reacoes()
                 _reagir_depois.pop(msg_id, None)
                 _salvar_reacoes()
             continue
@@ -870,6 +874,7 @@ async def reacoes_pendentes(cliente):
         except Exception as ex:
             log.error(f"Cúpula: não consegui reagir na msg {msg_id} pela conta -> {ex}")
         with _trava:
+            _carregar_reacoes()
             _reagir_depois.pop(msg_id, None)
             _salvar_reacoes()
 
