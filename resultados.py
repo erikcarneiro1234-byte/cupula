@@ -523,6 +523,14 @@ def entender(texto, ocr=""):
     botoes = list(dict.fromkeys(_num(o) for o in re.findall(r"ODD_BOTAO (\d+\.\d+)", ocr or "")))
     if botoes:  # (múltipla: o botão da odd total é o maior; simples: o de cima)
         tip["odd"] = max(botoes) if tip.get("tipo") == "combo" else botoes[0]
+        # o OCR troca dígitos parecidos no botão (06/11 Oca 8220: botão "5.7" lido "9.70", texto "@ 5,70"): se a odd do
+        # texto só difere do botão num dígito desses, o botão é o do texto
+        if (mt := re.search(r"@\s*(\d+[.,]\d+)", texto or "")) and (o_txt := _num(mt.group(1))) != tip["odd"]:
+            a, b = f"{o_txt:.2f}", f"{tip['odd']:.2f}"
+            trocas = [(x, y) for x, y in zip(a, b) if x != y]
+            if len(a) == len(b) and len(trocas) == 1 and set(trocas[0]) in ({"5", "9"}, {"6", "8"}, {"3", "8"},
+                                                                         {"1", "7"}, {"0", "8"}, {"5", "6"}):
+                tip["odd"] = o_txt
     # e-sports ("🎮 Invictus Gaming vence o mapa 1 E-sports"): nenhuma fonte do bot cobre -> vai como pendência para
     # você ~3 h depois do início (03/11 Oca 6549 ficou "Vencedor" do jogo inteiro e nunca ia fechar)
     if re.search(r"e-?sports?|🎮|\b(?:lol|cs2?|csgo|dota|valorant)\b", f"{texto or ''} {ocr or ''}", re.I):
@@ -1327,8 +1335,10 @@ def _entender(texto, ocr=""):
         return tip
     # estatística (de jogador) que o bot não confere: "Chutes - fora da área (Matheus Cunha)" NÃO é total de gols.
     # Sem certeza do mercado -> não registra
+    # MMA "Nina Milosevic por finalização" (06/11 Oca 8616) não é finalização (chute) de futebol
+    sem_metodo = re.sub(r"\b(?:por|by) finaliza\w*", " ", _norm(bruto)) if tip.get("esporte") == "mma" else _norm(bruto)
     if re.search(r"\bchutes?\b|finaliza|remate|fora da area|dentro da area|desarme|\bfaltas?\b|impedimento|\bpasses?\b|"
-                 r"cruzamento|drible|intercepta|\btoques?\b|tackle|\bfouls?\b|offside", _norm(bruto)):
+                 r"cruzamento|drible|intercepta|\btoques?\b|tackle|\bfouls?\b|offside", sem_metodo):
         return tip
 
     # mercados de TIME / JOGO
