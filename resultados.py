@@ -112,6 +112,8 @@ STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     (r"remate|finaliza|total de chutes|\bshots?\b|\bchutes?\b", "SH"),
     (r"rebot|rebound", "REB"), (r"assist", "AST"), (r"roubo|roubada|steal", "STL"), (r"toco|bloqueio|block", "BLK"),
     (r"\bgols?\b|goals?", "G"), (r"ponto|point|\bpts\b", "PTS"), (r"recep", "REC"), (r"defesa|save", "SV"),
+    # abreviações por último (06/11 Lucxs 9034 "Scoot Henderson — Mais de 2.5 ast" não era lida)
+    (r"\bast\b", "AST"), (r"\breb\b", "REB"),
 ]
 
 
