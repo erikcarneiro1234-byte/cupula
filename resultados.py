@@ -1123,6 +1123,11 @@ def _entender(texto, ocr=""):
     # unidades: "1,25u" / "1.5%" / "Entrada: 1,45u"
     if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*([uU]\b|%)", texto or ""):  # "1U" também
         tip["unidades"] = _num(m.group(1))
+        # "link-da-stake 1.70 (0.75u)" + "1u" sozinho (06/11 2%:8743): a unidade entre parênteses depois da odd é da
+        # casa alternativa; vale a da linha sozinha
+        if re.match(r"\s*\)", texto[m.end():]) and re.search(r"\d[.,]\d+\s*\(\s*$", texto[:m.start()]) and \
+                (s := re.search(r"(?m)^\s*(\d+(?:[.,]\d+)?)\s*[uU]\s*$", texto)):
+            tip["unidades"] = _num(s.group(1))
     # odd principal: "Entrada: 1,45u @2,02" (Lucxs) > odd do print > 1ª "@x" do texto
     if m := re.search(r"Entrada:\s*[\d.,]+\s*u\s*@\s*([\d.,]+)", texto or ""):
         tip["odd"] = _num(m.group(1))
@@ -1134,6 +1139,12 @@ def _entender(texto, ocr=""):
                     # "@1.71" de "ou stake 0.75% @1.71" é da casa ALTERNATIVA: não é a odd principal
                     if not any(a["odd"] == _num(x.group(1)) for a in tip["alternativas"])), None):
         tip["odd"] = _num(m.group(1))
+    # Kalshi simples: "Dollars $1 | ... $283.59 available | ... | $5.22 | Max payout" -> odd = pagamento ÷ valor
+    # (05/11 Lemos 2035 Cedric Coward 20+ ficou sem odd)
+    if not tip.get("odd") and ocr and re.search(r"max payout", ocr, re.I) and \
+            (v := re.search(r"Dollars\s*\$\s*(\d+(?:\.\d+)?)", ocr)) and (p := re.search(r"available\b.*?\$\s*(\d+\.\d{2})", ocr, re.S)):
+        if 1.01 < (odd := _num(p.group(1)) / _num(v.group(1))) < 100:
+            tip["odd"] = round(odd, 2)
     # jogo: "NBA — X @ Y" / "X x Y" / "X vs Y" (texto) ou times no print
     if m := re.search(r"(?:NBA|NHL|NFL|WNBA)\s*[—–-]\s*(.+?)\s+(?:@|vs\.?|x)\s+([^\n|👌📌⚠🔗💰]+)", bruto):
         tip["times"] = [m.group(1).strip(), m.group(2).strip()]
@@ -1396,6 +1407,10 @@ def _entender(texto, ocr=""):
     if tip.get("esporte") == "mma":
         if re.search(r"\btotal\b|rounds?|assaltos?", n):
             tip["tipo"], tip["lado"], tip["linha"] = "rounds", *_linha_lado(t)
+            return tip
+        # Cloudbet "Patrizi 1.74 | To Win Fight" (06/11 2%:8743): o lutador vem antes da odd
+        if luta := re.search(r"([A-Za-zÀ-ú.' -]{3,40}?)\s+\d+[.,]\d+\s*\|\s*to win fight\b", t, re.I):
+            tip["tipo"], tip["time"] = "vencedor", _time_citado(luta.group(1).strip(), tip.get("times"))
             return tip
         if re.search(r"venc|vencedor|winner|moneyline|resultado", n):
             antes = re.search(r"([A-Za-zÀ-ú.' -]{3,40}?)\s+vence\b", t, re.I)

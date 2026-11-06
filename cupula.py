@@ -438,11 +438,13 @@ def _jogador(subs, nome):
     """Acha o "player_key" do jogador nos submercados (nome completo; senão sobrenome, se for único)."""
     chaves = {re.search(r"player_key=([\w-]+)", k).group(1) for k in subs if "player_key=" in k}
     alvo = _norm(nome)
-    exatos = [c for c in chaves if _norm(c[2:] if c.startswith("s-") else c) == alvo]
+    # nome com hífen vem como "-minus-" na chave ("s-nickeil-alexander-minus-walker", 06/11 Lucxs 8761 ficou sem aviso)
+    limpo = lambda c: c.removeprefix("s-").replace("-minus-", "-")
+    exatos = [c for c in chaves if _norm(limpo(c)) == alvo]
     if exatos:
         return exatos[0]
     sobrenome = _norm(nome.split()[-1])
-    partes = {c: c.removeprefix("s-").split("-") for c in chaves}
+    partes = {c: limpo(c).split("-") for c in chaves}
     for teste in (lambda p: _norm(p[-1]) == sobrenome,  # "Garland"
                   lambda p: _norm(p[0]) == sobrenome,  # só o primeiro nome: "Lamelo"
                   lambda p: len(sobrenome) >= 4 and _norm(p[-1]).startswith(sobrenome[:4]),  # apelido: "Wemby"
