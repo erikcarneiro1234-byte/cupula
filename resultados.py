@@ -2004,6 +2004,13 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         maximo = round(_num(m.group(1).replace(".", "")) / cupula.UNIDADE_BRL, 2)
         if 0 < maximo < tip["unidades"]:
             tip.update(unidades_tip=tip["unidades"], unidades=maximo)
+    # print da TELA DO MERCADO (os dois lados: "Más de 5.5 Puntos 2.150 | Menos de 5.5 Puntos 1.653") sem unidade = aviso,
+    # não bilhete (06/11 Lemos 8598 virou Over 5.5 do Maluach)
+    if tip.get("unidades") is None and (ms := re.findall(
+            r"\b(?:m[aá]s|mais|over|acima)\s*(?:de\s*)?(\d+[.,]5)\b.{0,60}?\b(?:menos|under|abaixo)\s*(?:de\s*)?(\d+[.,]5)\b",
+            ocr or "", re.I | re.S)) and any(a.replace(",", ".") == b.replace(",", ".") for a, b in ms):
+        log.info(f"Resultados: {tipster}:{msg_id} é print do mercado (os dois lados) sem unidade: aviso, não registro")
+        return
     if tip.get("unidades") is None and not tip.get("casa") and (texto or "").strip():
         # legenda sem unidade e sem casa = conversa sobre a aposta, não bilhete ("ML na pinna 3.16 passando 200 euro" +
         # print da Pinnacle com a linha inteira virou "Empate"; "pesquisem o nome do jogador..."). Print sozinho continua
