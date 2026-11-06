@@ -1333,6 +1333,27 @@ def _entender(texto, ocr=""):
             return tip  # rebote/assistência num quarto: o lance a lance não dá com certeza -> não registra
         tip.update(tipo="jogador", jogador=candidatos[0], candidatos=candidatos, stat=stat, lado=lado, linha=linha)
         return tip
+    # MMA "Jose Henrique Souza vence por KO/TKO/DQ no round 3" (06/11 Oca 8529 virou só "Vencedor"): vence, por um dos
+    # métodos, E a luta acaba naquele round
+    if tip.get("esporte") == "mma" and \
+            (m := re.search(r"([A-Za-zÀ-ú.' -]{3,40}?)\s+vence\s+(?:por|by)\s+([\w/, ]+?)\s+(?:no|in)\s+round\s*([1-5])\b", t, re.I)):
+        conv = {"ko": "KO/TKO", "tko": "KO/TKO", "nocaute": "KO/TKO", "dq": "DQ", "desqualificacao": "DQ"}
+        metodos = []
+        for x in re.split(r"[^\w]+", _norm(m.group(2))):
+            if x in ("", "ou", "or", "e"):
+                continue
+            v = conv.get(x) or ("finalização" if re.match(r"submiss|finaliza", x) else "decisão" if re.match(r"decis|pontos", x)
+                                else None)
+            if not v:
+                metodos = []
+                break
+            if v not in metodos:
+                metodos.append(v)
+        if metodos:
+            nome = m.group(1).strip(" •·-")
+            tip.update(tipo="vence_round", time=(_time_citado(nome, tip["times"]) if tip.get("times") else None) or nome,
+                       round=int(m.group(3)), metodo=metodos, periodo="ft")
+        return tip
     # estatística (de jogador) que o bot não confere: "Chutes - fora da área (Matheus Cunha)" NÃO é total de gols.
     # Sem certeza do mercado -> não registra
     # MMA "Nina Milosevic por finalização" (06/11 Oca 8616) não é finalização (chute) de futebol
@@ -4102,7 +4123,12 @@ def _metodo_espn(tip):
     """Método da vitória na ESPN (UFC): o lance "Unofficial Winner Kotko/Submission/Decision" da luta. None = não achou."""
     try:
         dia = datetime.fromisoformat(tip["recebida"]).astimezone(timezone(timedelta(hours=-5)))
-        for d in (dia, dia + timedelta(days=1)):
+        dias = [dia, dia + timedelta(days=1)]
+        if tip.get("inicio"):  # luta em outro dia ("jogo é dia 07")
+            x = datetime.fromisoformat(tip["inicio"])
+            x = (x if x.tzinfo else x.replace(tzinfo=BRT)).astimezone(timezone(timedelta(hours=-5)))
+            dias += [x - timedelta(days=1), x, x + timedelta(days=1)]
+        for d in dict.fromkeys(y.date() for y in dias):
             for e in _get(f"{ESPN}/mma/ufc/scoreboard", {"dates": d.strftime("%Y%m%d")}, validade=600).get("events") or []:
                 for c in e.get("competitions") or []:
                     nomes = [(x.get("athlete") or {}).get("displayName") or "" for x in c.get("competitors") or []]
@@ -4136,6 +4162,16 @@ def _resultado(tip):
         if metodo:
             return (1 if metodo in aceitos else -1), f"{tip.get('time')} venceu por {metodo}"
         return "conferir", f"{tip.get('time')} venceu ({r[1]}): confira se foi por {' / '.join(map(str, aceitos))}"
+    if tip.get("tipo") == "vence_round" and tip.get("metodo"):
+        # "vence por KO/TKO/DQ no round 3" (06/11 Oca 8529): round certo E método certo (decisão também acaba no round 3)
+        r = _resultado({k: v for k, v in tip.items() if k != "metodo"})
+        if not isinstance(r, tuple) or len(r) != 2 or not isinstance(r[0], (int, float)) or r[0] <= 0:
+            return r
+        metodo = _metodo_espn(tip)
+        aceitos = tip["metodo"] if isinstance(tip["metodo"], list) else [tip["metodo"]]
+        if metodo:
+            return (1 if metodo in aceitos else -1), f"{r[1]} · por {metodo}"
+        return "conferir", f"{r[1]}: confira se foi por {' / '.join(map(str, aceitos))}"
     if tip.get("periodo") == "5inn":  # beisebol "innings 1 a 5": só o 365scores tem o placar de cada entrada
         tip["_fonte"] = "365scores"
         return _cinco_entradas(tip)
@@ -4382,7 +4418,8 @@ def descricao(t):
         "total_sets": f"Sets exatos: {t.get('linha')}" if t.get("lado") == "exato" else f"Total de sets{linha}", "total_games": f"Total de games{linha}",
         "handicap_games": f"Handicap de games {t.get('time') or ''} {t.get('handicap', 0):+g}",
         "rounds": f"Total de rounds{linha}",
-        "vence_round": f"{t.get('time') or ''} vence no round {t.get('round')}",
+        "vence_round": f"{t.get('time') or ''} vence" + (f" por {' / '.join(t['metodo']) if isinstance(t['metodo'], list) else t['metodo']}"
+                                                         if t.get("metodo") else "") + f" no round {t.get('round')}",
     }.get(tipo, (t.get("texto") or "")[:80])
 
 
