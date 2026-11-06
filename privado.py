@@ -123,6 +123,8 @@ def checar_nao_entendida(tipster, msg_id, texto, ocr, recebida=None):
         if f"{tipster}:{base}" in tips or any(k.startswith(f"{tipster}:{base}#") for k in tips):
             return
         bruto = f"{texto or ''}\n{ocr or ''}"
+        if tipster == "Chimpa Sniper" and not re.match(r"\W*passou o filtro", texto or "", re.I):
+            return  # Chimpa: só "🎯 PASSOU O FILTRO" é tip (o resto é resultado/aviso do bot dele)
         if not PARECE_APOSTA.search(bruto) or NAO_E_APOSTA.search(texto or "") or PRINT_NAO_E_APOSTA.search(ocr or ""):
             return
         # 03/11 (5 de 19 "não lidas" eram conversa): precisa de um número de aposta (unidade, @odd ou odd 1,95)...

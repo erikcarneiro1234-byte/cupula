@@ -1759,6 +1759,10 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # (02/11: a alternativa do Kuminga foi descartada e não apareceu como a mesma aposta)
     if re.search(r"alternativa adicionada", texto or "", re.I):
         return _registrar_alternativa(tipster, msg_id, texto, recebida)
+    # Chimpa Sniper: só "🎯 PASSOU O FILTRO" é tip (pedido do usuário, 06/11). O bot dele EDITA a mensagem para
+    # "✅ GREEN +2.66u — ..." depois do jogo: isso (e qualquer outra coisa) não entra
+    if tipster == "Chimpa Sniper" and not re.match(r"\W*passou o filtro", texto or "", re.I):
+        return
     # mensagens do PRÓPRIO bot/da conta no tópico (📈 odd maior, 🔁 aposta repetida) não são tip
     if re.search(r"essa bet voltou|aposta repetida", texto or "", re.I) or (texto or "").lstrip().startswith(("📈", "🔁")) \
             or re.match(r"\s*(✅|❌|↩️)\s*(MEIO )?(GREEN|RED|DEVOLVIDA)\b", texto or ""):  # o resultado postado pelo bot/conta
