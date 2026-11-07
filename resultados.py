@@ -1181,6 +1181,9 @@ def _entender(texto, ocr=""):
     elif m := re.search(r"·\s*([\wÀ-ú.' -]{3,40}?)\s+(?:x|vs\.?)\s+([\wÀ-ú.'-]+(?: [\wÀ-ú.'-]+){0,3}?)(?=\s*(?:$|\n|[^\wÀ-ú.' -]))",
                         texto or "", re.M):
         tip["times"] = [m.group(1).strip(), m.group(2).strip()]  # Oca do índio: "Basquete · Pelicans x Kings"
+    elif m := re.search(r"(?:V[oô]lei|Basquete|Futebol|MMA|T[eê]nis|Handebol|H[oó]quei)\s*·\s*([\wÀ-ú.' ()]{3,40}?)\s+-\s+"
+                        r"([\wÀ-ú.' ()]{3,40}?)\s*$", texto or "", re.M):
+        tip["times"] = [m.group(1).strip(), m.group(2).strip()]  # Oca: "Vôlei · Haro Rioja f - CV Sayre Mayser GC f" (07/11 9443)
     elif m := re.search(r"^\s*([^\n|@]{3,40}?)\s+(?:x|vs\.?|v)\s+([^\n|]{3,40})$", texto or "", re.M):
         tip["times"] = [re.sub(r"[^\w .'-]", "", m.group(1)).strip(), re.sub(r"[^\w .'-]", "", m.group(2)).strip()]
     leitura = ocr or (texto if (texto or "").count("|") >= 3 else "")  # às vezes o texto do print veio junto da legenda
@@ -1718,6 +1721,20 @@ CAMPOS_PERNA_COMBO = ("tipo", "time", "lado", "linha", "handicap", "periodo", "s
                       "com_empate", "europeu", "metodo", "jogador", "candidatos", "stat", "quarto", "round")
 
 
+def _linhas_print(ocr):
+    """[(lado, linha, odd)] do print da Cloudbet, na ordem e sem repetir: "O 2.5 @ 1.94" / "U 1.5 @ 2.25". O OCR lê o
+    "O" como "0" ("02.5 @ 1.94") e às vezes perde o ponto ("U15 @ 2.25" = 1.5: linha de prop termina em .5)."""
+    achados = []
+    for m in re.finditer(r"(?<![\w.,])([OU0])\s?(\d{1,2}(?:[.,]\d)?)\s*@\s*(\d{1,2}[.,]\d{2})(?!\d)", ocr or ""):
+        lin = m.group(2).replace(",", ".")
+        if "." not in lin and len(lin) == 2 and lin.endswith("5"):
+            lin = f"{lin[0]}.5"
+        item = ("Menos de" if m.group(1) == "U" else "Mais de", lin, _num(m.group(3)))
+        if item not in achados:
+            achados.append(item)
+    return achados
+
+
 def _registrar_combo(tipster, chave_msg, pernas, unidades, odd, texto, recebida):
     """Grava a múltipla de várias simples (de jogos diferentes) como uma tip combo."""
     with cupula._trava:
@@ -1904,10 +1921,15 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     if len(partes) >= 5 and "#" not in str(msg_id) and tip_pronta is None:
         # "3 INDIVIDUAIS + MÚLTIPLA": 1️⃣ ... 2️⃣ ... 3️⃣ ... -> uma tip para cada aposta simples (a múltipla não entra)
         cabeca = partes[0]
+        # 07/11 Oca 9441/9442: "Mikal Bridges - Total de assistências" sem lado/linha na legenda; o lado e a linha só no
+        # print da Cloudbet ("O 2.5 @ 1.94"). Liga pela odd (simples) ou pela ordem + produto das odds (múltipla).
+        do_print = _linhas_print(ocr)
+        sem_lado = lambda s: not re.search(r"\b(mais|menos|over|under|acima|abaixo)\b|\d\s*\+|\b[ou]\s?\d", s, re.I)
         if re.search(r"m[uú]ltipla de \d+ jogos", cabeca, re.I) and not re.search(r"individua", cabeca, re.I):
             # "MÚLTIPLA de 2 jogos: 1️⃣ A x B • Fulano mais 4,5 pontos + Fulano mais 4,5 rebotes 2️⃣ C x D • ... 💰 0,25u @ 26,10"
             # -> UMA aposta (todas as seleções de todos os jogos); as partes NÃO são simples
             pernas = []
+            usadas = []  # (lado, linha, odd) do print usados nas seleções sem lado
             jogo_ant = None
             for i in range(1, len(partes) - 1, 2):
                 seg = re.split(r"💰|🔗|🔒", partes[i + 1])[0]
@@ -1930,6 +1952,9 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                     if not jogo:
                         pernas = []
                         break
+                    if sem_lado(sel) and len(usadas) < len(do_print):
+                        usadas.append(do_print[len(usadas)])
+                        sel = f"{sel} {usadas[-1][0]} {usadas[-1][1]}"
                     times = [jogo.group(1).strip(), jogo.group(2).strip()]
                     p = entender(sel.strip(), "")
                     if p.get("tipo") != "jogador":
@@ -1970,6 +1995,10 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                 if not pernas:
                     break
             m = re.search(r"💰\s*(\d+(?:[.,]\d+)?)\s*u\s*@\s*(\d+(?:[.,]\d+)?)", texto or "")
+            if usadas and m and (len(usadas) != len(do_print) or
+                                 abs(math.prod(u[2] for u in usadas) - _num(m.group(2))) > 0.02 * _num(m.group(2))):
+                log.info(f"Resultados: {tipster}:{msg_id} linhas do print não batem com a múltipla: não registro")
+                pernas = []
             if pernas and m:
                 _registrar_combo(tipster, f"{msg_id}#M", pernas, _num(m.group(1)), _num(m.group(2)), texto, recebida)
             return
@@ -1977,6 +2006,12 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         casa = (re.search(r"🔗[^🔒\n]*", texto or "") or [""])[0]  # "🔗 99play": a casa vale para cada simples
         for i in range(1, len(partes) - 1, 2):
             pedaco = re.split(r"🎯\s*m[uú]ltipla|🔗|🔒", partes[i + 1], flags=re.I)[0] + "\n" + casa
+            # sem lado/linha na legenda: a linha do print com a MESMA odd (só se for uma)
+            if sem_lado(pedaco.split("💰")[0]) and (oc := re.search(r"💰\s*[\d.,]+\s*u\s*@\s*(\d+[.,]\d+)", pedaco)):
+                certas = [x for x in do_print if abs(x[2] - _num(oc.group(1))) < 0.005]
+                if len(certas) == 1:
+                    pedaco = re.sub(r"\s·\s", f" {certas[0][0]} {certas[0][1]} · ", pedaco, count=1) \
+                        if "·" in pedaco.split("💰")[0] else pedaco.replace("💰", f"{certas[0][0]} {certas[0][1]}\n💰", 1)
             registrar(tipster, f"{msg_id}#{partes[i]}", f"{cabeca}\n{pedaco}", "", recebida)
             p = entender(f"{cabeca}\n{pedaco}", "")
             if p.get("tipo"):
