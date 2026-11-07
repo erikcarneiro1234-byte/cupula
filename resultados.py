@@ -490,6 +490,12 @@ def entender(texto, ocr=""):
         if m := re.search(r"\|\s*([A-Z][\w.'-]+(?: [A-Z][\w.'-]+){1,3})\s*\|\s*([A-Za-zÀ-ú ]{3,30}?)\s*\|\s*"
                           r"((?:Mais|Menos) de \d+(?:[.,]\d+)?)", ocr):
             ocr = f"{m.group(1)} {m.group(2)} {m.group(3)}"
+    if ocr:
+        # 99play: propaganda "GANHO EXTRA : Adicione mais 1 evento(s) com odd minima de 1,35 para alcançar 2% na SUPER
+        # MÚLTIPLA" não é a aposta (06/11 Oca 9206 "Graves menos 4,5" virou "Rebotes Over 1")
+        ocr = re.sub(r"ganho extra.{0,200}?m[uú]ltipla|adicione mais \d+\s*evento\(?s?\)?[^|]{0,120}", " ", ocr, flags=re.I | re.S)
+        # odd turbinada "1,47 » 1,70" (o OCR lê "+47 » 1,70"): fica só a nova (06/11 Oca 8982 "Thunder vence" virou Over 47)
+        ocr = re.sub(r"[+]?\d{0,2}[.,]?\d{1,2}\s*[»›→⇒➜]+\s*(\d{1,2}[.,]\d{2})", r"\1", ocr)
     tip = _entender(texto, ocr)
     if odd_overtime:
         tip["odd"] = odd_overtime
@@ -1583,7 +1589,8 @@ def _entender(texto, ocr=""):
             tip["time"] = tip["time"] or _time_citado(t, tip.get("times"))
     elif re.search(r"nao marc", n):
         tip["tipo"], tip["lado"], tip["linha"], tip["time"] = "time_total", "under", 0.5, _time_citado(t, tip.get("times"))
-    elif re.search(r"\btotal\b|gols?\b|pontos\b|over|under|mais de|menos de|acima|abaixo", n):
+    # (\b: o "under" de "Oklahoma City THUNDER vence" virava total — 06/11 Oca 8982)
+    elif re.search(r"\btotal\b|gols?\b|pontos\b|\bover\b|\bunder\b|mais de|menos de|acima|abaixo", n):
         lado, linha = _linha_lado(t)
         tip["tipo"], tip["lado"], tip["linha"] = "total", lado, linha
         # total de UM time só quando o nome vem colado no "total" ("Atlético Calatayud total, Abaixo de 0.5");
