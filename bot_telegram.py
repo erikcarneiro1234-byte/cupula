@@ -486,7 +486,7 @@ def tratar(msg):
             ((msg.get("reply_to_message") or {}).get("caption") or "").startswith("🏛"):
         return
     # "Minha banca" (07/11): saldo/depósito/saque/banca quem trata é o servidor da Cúpula (banca.py); aqui fica quieto
-    if __import__("re").match(r"(?i)^/?(saldo|saldos|dep[oó]sito|dep|saque|saquei|retirada|banca|minha banca|desfazer)", texto):
+    if __import__("re").match(r"(?i)^/?(saldo|saldos|dep[oó]sito|dep|saque|saquei|retirada|banca|minha banca|desfazer)\b", texto):
         return
     if msg.get("photo") or (msg.get("document") or {}).get("mime_type", "").startswith("image/"):
         tratar_print(msg)

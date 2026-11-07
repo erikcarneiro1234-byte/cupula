@@ -478,8 +478,15 @@ def _cartao_copawin(texto, ocr):
     return tip
 
 
+TRADUCOES_1WIN = [(r"\bAvante,?\s*Eagles!?", "Go Ahead Eagles")]
+
+
 def entender(texto, ocr=""):
     """Tip -> dict com o que é preciso para conferir. O botão azul do print (1win) é SEMPRE a odd da aposta."""
+    # nomes que a 1win traduz ao pé da letra (07/11 Oca 9875 "Avante, Eagles! total" = Go Ahead Eagles; virou time "Avante")
+    for de, para in TRADUCOES_1WIN:
+        texto = re.sub(de, para, texto or "", flags=re.I)
+        ocr = re.sub(de, para, ocr or "", flags=re.I)
     odd_overtime = None
     if "overtimemarkets" in (texto or "").lower() and ocr:
         # bilhete da Overtime: "Sucesso | Grayson Allen | Pontos | Mais de 26.5 | ... | Cota total: Pago: Pagamento: |
