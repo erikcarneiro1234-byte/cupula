@@ -562,25 +562,28 @@ def entender(texto, ocr=""):
             tip["periodo"] = "5inn"
     # Chimpa Sniper: "🎯 PASSOU O FILTRO — NBA · Ivica Zubac Indiana Pacers @ Memphis Grizzlies Rebotes · Under 8,5 odd @1.98 ·
     # fair @1.7747 · EV +11.6% · stake 1.8u · Stake" (04/11 7486 virou jogador "O FILTRO" com 11.6u = o EV)
-    if (sn := re.search(r"PASSOU O FILTRO\s*[—-]\s*NBA\s*·\s*(.+?)\s+(" + "|".join(NBA_TIMES) + r")\s*@\s*(" + "|".join(NBA_TIMES) +
-                        r")\s+([A-Za-zÀ-ú +]+?)\s*·\s*(under|over|menos de|mais de)\s*(\d+(?:[.,]\d+)?)\s*odd\s*@\s*(\d+(?:[.,]\d+)?)"
-                        r".*?stake\s*(\d+(?:[.,]\d+)?)\s*u\b\s*·\s*([\w.]+)", texto or "", re.I | re.S)):
-        # (06/11 9067 "Bolas de 3" não estava aqui: caiu na leitura geral e o "EV +18.5%" virou 18.5u)
-        stat = {"rebotes": "REB", "pontos": "PTS", "assistências": "AST", "assistencias": "AST", "cestas de 3": "3PM",
-                "bolas de 3": "3PM", "arremessos de 3": "3PM", "roubadas de bola": "STL", "roubos": "STL",
-                "roubos de bola": "STL", "tocos": "BLK", "pontos + rebotes + assistências": "PRA", "pontos + rebotes": "PR",
-                "pontos + assistências": "PA", "rebotes + assistências": "RA"}.get(sn.group(4).strip().lower())
-        if stat:
-            tip = dict(tip, tipo="jogador", jogador=sn.group(1).strip(), candidatos=[sn.group(1).strip()], stat=stat,
-                       lado="under" if sn.group(5).lower() in ("under", "menos de") else "over", linha=_num(sn.group(6)),
-                       odd=_num(sn.group(7)), unidades=_num(sn.group(8)), casa=CASAS.get(sn.group(9).lower(), sn.group(9)),
-                       esporte="basketball", times=[sn.group(2), sn.group(3)])
-            for k in ("time", "handicap", "periodo"):
-                tip.pop(k, None)
-            if sn.group(9).lower() == "casa":  # "· casa não identificada" -> a casa vem do link (cldbt = Cloudbet)
-                tip["casa"] = "Cloudbet" if re.search(r"cldbt|cloudbet", texto or "", re.I) else None
-        else:  # mercado que não conheço: a unidade é a do "stake 2.45u", NUNCA o "EV +18.5%"
-            tip["unidades"] = _num(sn.group(8))
+    # (06/11 9067 "Bolas de 3" — o "3" não passava — virou jogador "O FILTRO" com 18.5u = o EV; 8994 "— ? · Kyle Kuzma
+    # Rebotes + Assistências" vem sem liga e sem times)
+    stats_chimpa = {"rebotes": "REB", "pontos": "PTS", "assistências": "AST", "assistencias": "AST", "cestas de 3": "3PM",
+                    "bolas de 3": "3PM", "arremessos de 3": "3PM", "roubadas de bola": "STL", "roubos de bola": "STL",
+                    "roubos": "STL", "tocos": "BLK", "pontos + rebotes + assistências": "PRA", "pontos + rebotes": "PR",
+                    "pontos + assistências": "PA", "rebotes + assistências": "RA", "assistências + rebotes": "RA"}
+    alt_stats = "|".join(re.escape(s).replace(r"\ ", r"\s*") for s in sorted(stats_chimpa, key=len, reverse=True))
+    if (sn := re.search(r"PASSOU O FILTRO\s*[—-][^·]*·\s*(?P<jog>.+?)(?:\s+(?P<t1>" + "|".join(NBA_TIMES) + r")\s*@\s*(?P<t2>" +
+                        "|".join(NBA_TIMES) + r"))?\s+(?P<stat>" + alt_stats + r")\s*·\s*(?P<lado>under|over|menos de|mais de)\s*"
+                        r"(?P<linha>\d+(?:[.,]\d+)?)\s*odd\s*@\s*(?P<odd>\d+(?:[.,]\d+)?)"
+                        r".*?stake\s*(?P<u>\d+(?:[.,]\d+)?)\s*u\b\s*·\s*(?P<casa>[\w.]+)", texto or "", re.I | re.S)):
+        stat = next(v for s, v in stats_chimpa.items() if re.fullmatch(re.escape(s).replace(r"\ ", r"\s*"), sn["stat"].strip(), re.I))
+        tip = dict(tip, tipo="jogador", jogador=sn["jog"].strip(), candidatos=[sn["jog"].strip()], stat=stat,
+                   lado="under" if sn["lado"].lower() in ("under", "menos de") else "over", linha=_num(sn["linha"]),
+                   odd=_num(sn["odd"]), unidades=_num(sn["u"]), casa=CASAS.get(sn["casa"].lower(), sn["casa"]),
+                   esporte="basketball")
+        if sn["t1"]:
+            tip["times"] = [sn["t1"], sn["t2"]]
+        for k in ("time", "handicap", "periodo"):
+            tip.pop(k, None)
+        if sn["casa"].lower() == "casa":  # "· casa não identificada" -> a casa vem do link (cldbt = Cloudbet)
+            tip["casa"] = "Cloudbet" if re.search(r"cldbt|cloudbet", texto or "", re.I) else None
     # print da Cloudbet de prop de jogador: "O 3.5 1.89 | RJ Barrett Total Assists" / "U 8.5 1.94 | Jarrett Allen - Total de
     # rebotes" (o OCR lê o "O" como "0": "03.5"). 04/11 Envios 6932/6941 e 2% 7535 viravam "Total de pontos".
     cb = re.search(r"(?:^|\|)\s*([OU0])\s?(\d{1,2}[.,]5)\s+(\d{1,2}[.,]\d{2})\s*\|\s*([A-Z][\w.'’-]+(?:,? [A-Z][\w.'’-]+){1,3})\s*-?\s*"
