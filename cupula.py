@@ -1300,6 +1300,14 @@ async def _escutar_async():
             novas = [m async for m in cliente.iter_messages(bot_auto, limit=20, min_id=ult["privado"] or 0)]
             for m in sorted(novas, key=lambda m: m.id):
                 ult["privado"] = max(ult["privado"] or 0, m.id)
+                if m.out and m.message and not m.reply_to:
+                    # mensagem solta no AUTOMAÇÃO: comandos da "Minha banca" (saldo stake 1500 / deposito 99play 300 / banca)
+                    import banca
+                    txt = await laco.run_in_executor(None, banca.comando, m.message)
+                    if txt:
+                        await laco.run_in_executor(None, privado.enviar, txt)
+                        log.info(f"Banca: '{m.message[:40]}'")
+                    continue
                 if not (m.out and m.reply_to and m.message):
                     continue
                 alvo = await m.get_reply_message()

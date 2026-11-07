@@ -1423,7 +1423,7 @@ def _entender(texto, ocr=""):
     tip["periodo"] = periodo
     # "All Boys marca primeiro" / 1win "O time que marcar o primeiro gol, CA Todos os Meninos" (= All Boys traduzido)
     if periodo == "ft" and (tip.get("esporte") in ("soccer", None)) and \
-            (m := re.search(r"([A-ZÀ-Ú][\wÀ-ú.' -]{2,40}?)\s+(?:marca primeiro|marca o primeiro gol|faz o primeiro gol)\b", t)):
+            (m := re.search(r"([A-ZÀ-Ú][\wÀ-ú.' -]{2,40}?)\s+(?:marca primeiro|marcar? o primeiro gol|faz o primeiro gol)\b", t)):
         tip["esporte"] = "soccer"
         alvo = _time_citado(m.group(1), tip.get("times")) if tip.get("times") else None
         if not alvo:  # nome traduzido no print (1win): o jogo do time pelo 365scores
@@ -1721,6 +1721,37 @@ CAMPOS_PERNA_COMBO = ("tipo", "time", "lado", "linha", "handicap", "periodo", "s
                       "com_empate", "europeu", "metodo", "jogador", "candidatos", "stat", "quarto", "round")
 
 
+def _linhas_mercado(texto):
+    """Linhas "+4.5 Cards 2u" / "+2.5 Cards Espanhol 1,75u" (Lemos): [(sinal, linha, mercado, time, unidades)].
+    Só cartões/escanteios/chutes; menos de 2 linhas = não é esse caso."""
+    achadas = []
+    for m in re.finditer(r"(?im)^\s*([+-])\s?(\d+(?:[.,]\d+)?)\s+(cards?|cart[õo]es|escanteios|corners?|sots?|chutes)\b"
+                         r"[ \t]*([^\n\d]*?)[ \t]*(\d+(?:[.,]\d+)?)\s*u\s*$", texto or ""):
+        achadas.append((m.group(1), m.group(2).replace(",", "."), m.group(3), m.group(4).strip(), m.group(5).replace(",", ".")))
+    return achadas
+
+
+def _odd_secao(ocr, sinal, linha, time):
+    """Odd de "Acima/Abaixo De <linha>" no print da 1win: na seção do time ("Cartões amarelos. Espanhol total") ou na do
+    jogo ("Total. Cartões amarelos", antes de qualquer seção de time). None se não achar UMA só."""
+    if not ocr:
+        return None
+    secao = ocr
+    tm = re.search(re.escape(time) + r"\s+total", ocr, re.I) if time else None
+    if time:
+        if not tm:
+            return None
+        secao = ocr[tm.end():]
+        if prox := re.search(r"\.\s*total\b|\btotal\.", secao, re.I):
+            secao = secao[:prox.start()]
+    elif primeiro := re.search(r"\.\s*[\wÀ-ú ]{3,30}\s+total\b", ocr, re.I):
+        secao = ocr[:primeiro.start()]
+    lado = r"acima|mais" if sinal == "+" else r"abaixo|menos"
+    odds = {m.group(1) for m in re.finditer(r"(?:" + lado + r")\s*de\s*" + re.escape(linha) + r"\s*\|?\s*(\d+[.,]\d{2})(?!\d)",
+                                            secao, re.I)}
+    return odds.pop().replace(",", ".") if len(odds) == 1 else None
+
+
 def _linhas_print(ocr):
     """[(lado, linha, odd)] do print da Cloudbet, na ordem e sem repetir: "O 2.5 @ 1.94" / "U 1.5 @ 2.25". O OCR lê o
     "O" como "0" ("02.5 @ 1.94") e às vezes perde o ponto ("U15 @ 2.25" = 1.5: linha de prop termina em .5)."""
@@ -2014,7 +2045,9 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                         if "·" in pedaco.split("💰")[0] else pedaco.replace("💰", f"{certas[0][0]} {certas[0][1]}\n💰", 1)
             registrar(tipster, f"{msg_id}#{partes[i]}", f"{cabeca}\n{pedaco}", "", recebida)
             p = entender(f"{cabeca}\n{pedaco}", "")
-            if p.get("tipo"):
+            # (só perna completa: 07/11 Oca 9848#M virou "Total de gols + Total de gols" sem lado/linha)
+            if p.get("tipo") and not (p["tipo"] in ("total", "time_total", "escanteios", "cartoes", "estat_time")
+                                      and (p.get("lado") is None or p.get("linha") is None)):
                 pernas.append({k: v for k, v in p.items() if k in ("tipo", "esporte", "times", "time", "lado", "linha", "handicap",
                                                                   "periodo", "jogador", "candidatos", "stat", "sim", "quarto",
                                                                   "estat", "empate")})
@@ -2052,6 +2085,22 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         elif mult:
             log.info(f"Resultados: múltipla {tipster}:{msg_id} sem certeza de todas as seleções: não registro")
         return
+    # Lemos, 2+ apostas de jogo/time no mesmo post (07/11 9397: "+4.5 Cards 2u" = cartões do JOGO e "+2.5 Cards Espanhol
+    # 1,75u" = do Espanhol; virou uma só, com a odd errada): cada linha é uma tip (msg, msg#2...); a odd vem do print,
+    # na seção certa ("Total. Cartões amarelos" = jogo; "Cartões amarelos. Espanhol total" = do time)
+    if tip_pronta is None and "#" not in str(msg_id) and len(sep := _linhas_mercado(texto)) >= 2:
+        jogo = re.search(r"(?m)^[^\n]*\S\s+x\s+\S[^\n]*$", texto or "")
+        link = " ".join(re.findall(r"https?://\S+", texto or ""))
+        amarelos = " amarelos" if re.search(r"cart\w*\s+amarelos", ocr or "", re.I) else ""
+        for i, (sinal, linha, mercado, time, u) in enumerate(sep, 1):
+            odd = _odd_secao(ocr, sinal, linha, time)
+            merc = "Cartões" + amarelos if re.match(r"card|cart", mercado, re.I) else mercado
+            txt = f"{jogo.group(0) if jogo else ''}\n{sinal}{linha} {merc}{' ' + time + ' total' if time else ''} {u}u" \
+                  + (f" @{odd}" if odd else "") + f"\n{link}"
+            if i == 1:
+                texto, ocr = txt, ""
+            else:
+                registrar(tipster, f"{msg_id}#{i}", txt, "", recebida)
     # escada do mesmo jogador num post só ("Erick Pulga 2+ Chutes 2u Erick Pulga 3+ Chutes 1u Erick Pulga 4+ Chutes 0,5u",
     # 05/11 Lemos 8478: só a 2+ foi registrada): cada linha é uma tip (msg, msg#2, msg#3), com a odd daquela linha no print
     if tip_pronta is None and "#" not in str(msg_id) and len(escada := _escada(texto)) >= 2:
@@ -3485,6 +3534,17 @@ def _cedo365(tip, g):
             home, away = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
             r = _liquidar_placar(tip, {home: float(iv[0]), away: float(iv[1])},
                                  f"{home} {iv[0]:g} x {iv[1]:g} {away} (1º tempo)")
+            return r if r and isinstance(r[0], (int, float)) else None
+        return None
+    if tip.get("set") and tip.get("tipo") in ("total", "handicap", "vencedor", "time_total"):
+        # aposta de UM set (vôlei/tênis): o set seguinte começou -> aquele set acabou, decide já
+        # (07/11 Oca 9443 "1º set Over 45.5": 25x23 e o green só sairia no fim do jogo)
+        est = {st.get("name"): (st.get("homeCompetitorScore"), st.get("awayCompetitorScore")) for st in g.get("stages") or []}
+        s, prox = est.get(f"{tip['set']}º set"), est.get(f"{tip['set'] + 1}º set")
+        if s and prox and None not in s and None not in prox and min(s) >= 0 and min(prox) >= 0:
+            home, away = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+            r = _liquidar_placar(tip, {home: float(s[0]), away: float(s[1])},
+                                 f"{home} {s[0]:g} x {s[1]:g} {away} ({tip['set']}º set)")
             return r if r and isinstance(r[0], (int, float)) else None
         return None
     if tip.get("periodo") in ("1t", "5inn") or tip.get("set"):

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Minha banca</title>
+<link rel="icon" href="/icone-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0b0d0f; --card: #15191d; --card2: #1a1f24; --borda: #22282e; --borda-forte: #2c343b;
+    --texto: #eef2f5; --suave: #8b949c; --apagado: #5b646c;
+    --verde: #00e676; --vermelho: #ff4d6d; --amarelo: #ffc53d; --azul: #4dabf7; --grade: #1a1f24;
+  }
+  :root[data-theme="light"] {
+    --bg: #f3f5f7; --card: #ffffff; --card2: #f0f3f6; --borda: #e2e7ec; --borda-forte: #cfd6dd;
+    --texto: #12171c; --suave: #5d6872; --apagado: #8e98a1;
+    --verde: #00a854; --vermelho: #e0234a; --amarelo: #c98a00; --azul: #1c7ed6; --grade: #edf0f3;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--texto); font: 14px/1.5 "Plus Jakarta Sans", system-ui, sans-serif; }
+  .topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; max-width: 980px; margin: 0 auto; }
+  .topo h1 { font-size: 18px; margin: 0; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+  .topo a { color: var(--suave); text-decoration: none; font-weight: 600; font-size: 13px; border: 1px solid var(--borda); border-radius: 10px; padding: 7px 11px; background: var(--card); }
+  main { max-width: 980px; margin: 0 auto; padding: 0 16px 40px; }
+  .resumo { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .card { background: var(--card); border: 1px solid var(--borda); border-radius: 14px; padding: 14px 16px; }
+  .rot { color: var(--suave); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .grande { font-size: 30px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .medio { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .pos { color: var(--verde); } .neg { color: var(--vermelho); }
+  .pequeno { color: var(--suave); font-size: 12px; }
+  .casas { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .casa { background: var(--card); border: 1px solid var(--borda); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+  .casa .nome { font-weight: 700; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .selo { font-size: 10.5px; font-weight: 700; color: var(--azul); border: 1px solid var(--borda); border-radius: 6px; padding: 0 6px; }
+  .casa .valor { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .casa.vazia .valor { color: var(--apagado); font-size: 14px; font-weight: 600; }
+  .linha { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--suave); font-variant-numeric: tabular-nums; }
+  .bloco { background: var(--card); border: 1px solid var(--borda); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+  .bloco h2 { font-size: 14px; margin: 0 0 10px; }
+  .grafico { height: 220px; position: relative; }
+  .mov { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--borda); font-size: 13px; }
+  .mov:first-of-type { border-top: 0; }
+  .mov .q { color: var(--suave); font-size: 12px; white-space: nowrap; }
+  code { background: var(--card2); border: 1px solid var(--borda); border-radius: 6px; padding: 1px 6px; font-size: 12.5px; }
+  .ajuda li { margin: 4px 0; }
+  .vazio { color: var(--suave); padding: 6px 0; }
+  @media (max-width: 640px) {
+    .resumo { grid-template-columns: 1fr; }
+    .grande { font-size: 26px; }
+    .casas { grid-template-columns: 1fr 1fr; }
+    .casa .valor { font-size: 17px; }
+  }
+</style>
+</head>
+<body>
+<div class="topo">
+  <h1>🏦 Minha banca</h1>
+  <a href="/">← Painel</a>
+</div>
+<main>
+  <div class="resumo">
+    <div class="card">
+      <div class="rot">Total (casas + banco)</div>
+      <div class="grande" id="total"></div>
+      <div class="pequeno" id="atualizado"></div>
+    </div>
+    <div class="card">
+      <div class="rot">Lucro nas casas</div>
+      <div class="medio" id="lucro"></div>
+      <div class="pequeno">saldo − saldo inicial − depósitos + saques</div>
+    </div>
+  </div>
+  <div class="casas" id="casas"></div>
+  <div class="bloco"><h2>Total por dia</h2><div class="grafico"><canvas id="graf"></canvas></div></div>
+  <div class="bloco"><h2>Depósitos, saques e saldos lançados</h2><div id="movs"></div></div>
+  <div class="bloco ajuda"><h2>Como atualizar</h2>
+    <div class="pequeno">Mande no privado do AUTOMAÇÃO (mensagem solta, sem responder nada):</div>
+    <ul>
+      <li><code>saldo stake 1500</code>: o saldo da casa agora (cloudbet, 99play, stake, velvet, copawin, 1win, banco)</li>
+      <li><code>deposito 99play 300</code>: tira do banco e põe na casa</li>
+      <li><code>saque velvet 200</code>: tira da casa e põe no banco</li>
+      <li><code>banca</code>: resumo no Telegram · <code>desfazer</code>: apaga o último lançamento</li>
+    </ul>
+  </div>
+</main>
+<script>
+const DADOS0 = __DADOS__;
+try { localStorage.setItem("cupula-dono", "1"); } catch (e) {}
+try { const t = localStorage.getItem("cupula-tema"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+const $ = s => document.querySelector(s);
+const fmtR = v => (v < 0 ? "-" : "") + "R$ " + Math.abs(v).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const sinal = v => (v > 0 ? "+" : "") + fmtR(v);
+const cls = v => v > 0 ? "pos" : v < 0 ? "neg" : "";
+const quando = iso => { if (!iso) return ""; const d = new Date(iso);
+  return d.toLocaleDateString("pt-BR", {day: "2-digit", month: "2-digit"}) + " " + d.toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"}); };
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+let graf;
+function desenhar(D) {
+  $("#total").textContent = fmtR(D.total);
+  $("#atualizado").textContent = "atualizado " + D.atualizado;
+  $("#lucro").textContent = sinal(D.lucro); $("#lucro").className = "medio " + cls(D.lucro);
+  $("#casas").innerHTML = D.casas.map(c => c.saldo == null
+    ? `<div class="casa vazia"><div class="nome">${esc(c.casa)}</div><div class="valor">sem saldo</div>
+       <div class="pequeno">mande <code>saldo ${esc(c.casa.toLowerCase())} 1000</code></div></div>`
+    : `<div class="casa"><div class="nome">${esc(c.casa)}${c.automatica ? '<span class="selo">auto</span>' : ""}</div>
+       <div class="valor">${fmtR(c.saldo)}</div>
+       ${c.lucro != null ? `<div class="linha"><span>lucro</span><b class="${cls(c.lucro)}">${sinal(c.lucro)}</b></div>` : ""}
+       ${c.depositos || c.saques ? `<div class="linha"><span>dep. ${fmtR(c.depositos)}</span><span>saq. ${fmtR(c.saques)}</span></div>` : ""}
+       <div class="pequeno">${quando(c.em)}</div></div>`).join("");
+  $("#movs").innerHTML = D.movs.length ? D.movs.map(m =>
+    `<div class="mov"><span>${esc(m.texto)}</span><span class="q">${quando(m.em)}</span></div>`).join("")
+    : '<div class="vazio">Nada lançado ainda.</div>';
+  const dias = Object.keys(D.historico).sort();
+  const css = getComputedStyle(document.documentElement);
+  const cfg = {type: "line", data: {labels: dias.map(d => d.slice(8, 10) + "/" + d.slice(5, 7)),
+    datasets: [{data: dias.map(d => D.historico[d].total), borderColor: css.getPropertyValue("--verde").trim(),
+      backgroundColor: "transparent", tension: .25, pointRadius: 3, borderWidth: 2}]},
+    options: {responsive: true, maintainAspectRatio: false, plugins: {legend: {display: false},
+      tooltip: {callbacks: {label: c => fmtR(c.parsed.y)}}},
+      scales: {x: {grid: {display: false}, ticks: {color: css.getPropertyValue("--suave").trim()}},
+               y: {grid: {color: css.getPropertyValue("--grade").trim()}, ticks: {color: css.getPropertyValue("--suave").trim(),
+                   callback: v => "R$ " + Number(v).toLocaleString("pt-BR")}}}}};
+  if (window.Chart) { if (graf) graf.destroy(); graf = new Chart($("#graf"), cfg); }
+}
+desenhar(DADOS0);
+setInterval(() => fetch("dados.json", {cache: "no-store"}).then(r => r.json()).then(desenhar).catch(() => {}), 60000);
+</script>
+</body>
+</html>

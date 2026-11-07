@@ -32,6 +32,7 @@
     --trilho: #dfe5ea; --pilula: #12171c; --pilula-texto: #ffffff; --grade: #edf0f3; --zero: #c3cbd2;
   }
   * { box-sizing: border-box; }
+  .so-dono[hidden] { display: none !important; }
   html { -webkit-text-size-adjust: 100%; }
   body { margin: 0; background: var(--bg); color: var(--texto); font: 14px/1.5 "Plus Jakarta Sans", system-ui, sans-serif; }
   main { max-width: 1400px; margin: 0 auto; padding: 18px 16px 56px; }
@@ -280,6 +281,7 @@
     <button class="aba extra" data-aba="calendario"><span class="ic">📅</span>Calendário</button>
     <button class="aba extra" data-aba="simulador"><span class="ic">🧮</span>Simulador</button>
     <button class="aba extra" data-aba="casas"><span class="ic">🏦</span>Casas</button>
+    <a class="aba extra so-dono" href="/minha-banca/" style="text-decoration:none" hidden><span class="ic">💰</span>Minha banca</a>
     <!-- celular: 5 abas embaixo; Calendário, Simulador e Casas ficam no "Mais" (05/11) -->
     <button class="aba so-celular" id="bMais"><span class="ic">☰</span>Mais</button>
   </nav>
@@ -287,6 +289,7 @@
     <button data-aba="calendario">📅 Calendário</button>
     <button data-aba="simulador">🧮 Simulador</button>
     <button data-aba="casas">🏦 Casas</button>
+    <button class="so-dono" onclick="location.href='/minha-banca/'" hidden>💰 Minha banca</button>
   </div>
 
   <section data-sec="tipsters">
@@ -889,7 +892,9 @@ function abrirAba(aba) {
   guardar("cupula-aba", aba);
   if (celular()) scrollTo({top: 0});
 }
-document.querySelectorAll(".aba[data-aba], #maisMenu button").forEach(b => b.onclick = () => abrirAba(b.dataset.aba));
+document.querySelectorAll(".aba[data-aba], #maisMenu button[data-aba]").forEach(b => b.onclick = () => abrirAba(b.dataset.aba));
+// "Minha banca" (07/11): só aparece no aparelho que já abriu /minha-banca/ com a senha (a página é protegida no servidor)
+try { if (localStorage.getItem("cupula-dono") === "1") document.querySelectorAll(".so-dono").forEach(x => x.hidden = false); } catch (e) {}
 $("#bMais").onclick = e => { e.stopPropagation(); document.body.classList.toggle("mais-aberto"); };
 document.addEventListener("click", e => { if (!e.target.closest("#maisMenu")) document.body.classList.remove("mais-aberto"); });
 ["fTipster", "fEsporte", "fCasa", "fDe", "fAte"].forEach(id => document.getElementById(id).onchange = desenhar);
