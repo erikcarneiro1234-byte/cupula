@@ -4644,6 +4644,9 @@ def anular_fora_do_jogo():
     postar_fila()
 
 
+_vinculando = set()  # tips sem jogo sendo procuradas agora (no máximo 3 ao mesmo tempo)
+
+
 def conferir():
     """Confere as tips abertas cujo jogo já deve ter acabado."""
     anular_fora_do_jogo()
@@ -4660,8 +4663,20 @@ def conferir():
         v = t.get("vinculo") or {}
         # tip sem jogo ligado (o servidor reiniciou no meio, fonte fora do ar...): tenta de novo a cada 10 min,
         # mesmo antes do jogo — não espera a hora do jogo para descobrir que não achou
-        if not v and (not t.get("vinculo_tentado") or agora - datetime.fromisoformat(t["vinculo_tentado"]) > timedelta(minutes=10)):
-            vincular(chave)
+        # (em paralelo: 07/11 cada volta levava ~15 min tentando achar jogo de tip sem vínculo, e o GREEN do Espanyol W
+        # Envios 9236 ficou esperando)
+        if not v and chave not in _vinculando and len(_vinculando) < 3 and \
+                (not t.get("vinculo_tentado") or agora - datetime.fromisoformat(t["vinculo_tentado"]) > timedelta(minutes=10)):
+            _vinculando.add(chave)
+
+            def _vinc(c=chave):
+                try:
+                    vincular(c)
+                finally:
+                    _vinculando.discard(c)
+            import threading
+            threading.Thread(target=_vinc, daemon=True).start()
+            continue
         # múltipla de jogos diferentes: o vínculo/início é só do 1º jogo; a outra perna pode acabar antes e já dar red
         # (04/11 Envios 6451: Seoul perdeu o 1º tempo às 7h e o bot esperava o Tlaxcala das 22h). Confere a cada 2 min.
         varios_jogos = t.get("tipo") == "combo" and len({tuple(p.get("times") or []) for p in t.get("pernas") or []}) > 1
