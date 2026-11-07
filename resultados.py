@@ -726,6 +726,11 @@ def _estat_do_time(t, tip):
     if (m := re.search(r"\btotais (" + padroes + r")\s*(?:\||$|\n)", n)) and not re.search(r"jogador", n):
         sid = next(i for p, i, _ in STATS_TIME if re.fullmatch(p, m.group(1)))
         return {"tipo": "estat_time", "estat": sid, "time": None, "lado": lado, "linha": linha}
+    # 1win/velvetspin: "Finalizações no gol. Total | Menos de 10.5" (do jogo; com time no meio é do time, acima)
+    # (07/11 Lemos 9371 "Paderborn x Frankfurt -10.5 SOTs" não era lida)
+    if (m := re.search(r"\b(" + padroes + r")\.\s*total\s*(?:\||$|\n)", n)) and not re.search(r"jogador", n):
+        sid = next(i for p, i, _ in STATS_TIME if re.fullmatch(p, m.group(1)))
+        return {"tipo": "estat_time", "estat": sid, "time": None, "lado": lado, "linha": linha}
     if m := re.search(r"\btotal\.?\s+(?:de\s+)?(" + padroes + r")\b", n):  # do jogo: "Total de impedimentos Over 3.5"
         sid = next(i for p, i, _ in STATS_TIME if re.fullmatch(p, m.group(1)))
         if sid in (12, 9, 51, 23, 14, 15):  # (chutes do jogo: confunde com prop de jogador; fica de fora)
