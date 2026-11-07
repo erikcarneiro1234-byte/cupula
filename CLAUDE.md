@@ -22,7 +22,7 @@ Sempre em **português**. O usuário acompanha pelo celular: respostas curtas, s
 - Nada de mensagem nova no grupo da Cúpula (o bot já posta os resultados). Nada de apostar, de mexer no `.env`, de
   contornar proteção de sites (Stake e 99play bloqueiam: fica o OCR), de ligar aposta automática, de 2ª conta Cloudbet.
 - Não registre o que não tem certeza: deixe na lista de não lidas e pergunte.
-- Unidade = R$100 (u = % = stake). Odd de múltipla = produto das seleções. "Botão azul = odd da aposta".
+- Unidade = R$50 (u = % = stake; desde 07/11/2026). Odd de múltipla = produto das seleções. "Botão azul = odd da aposta".
 
 A memória detalhada (como cada parte funciona, regras do usuário, histórico de erros) está nos arquivos de memória do
 Claude deste projeto — leia `MEMORY.md` e os arquivos citados antes de mexer.
