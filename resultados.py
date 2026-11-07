@@ -565,7 +565,9 @@ def entender(texto, ocr=""):
     if (sn := re.search(r"PASSOU O FILTRO\s*[—-]\s*NBA\s*·\s*(.+?)\s+(" + "|".join(NBA_TIMES) + r")\s*@\s*(" + "|".join(NBA_TIMES) +
                         r")\s+([A-Za-zÀ-ú +]+?)\s*·\s*(under|over|menos de|mais de)\s*(\d+(?:[.,]\d+)?)\s*odd\s*@\s*(\d+(?:[.,]\d+)?)"
                         r".*?stake\s*(\d+(?:[.,]\d+)?)\s*u\b\s*·\s*([\w.]+)", texto or "", re.I | re.S)):
+        # (06/11 9067 "Bolas de 3" não estava aqui: caiu na leitura geral e o "EV +18.5%" virou 18.5u)
         stat = {"rebotes": "REB", "pontos": "PTS", "assistências": "AST", "assistencias": "AST", "cestas de 3": "3PM",
+                "bolas de 3": "3PM", "arremessos de 3": "3PM", "roubadas de bola": "STL", "roubos": "STL",
                 "roubos de bola": "STL", "tocos": "BLK", "pontos + rebotes + assistências": "PRA", "pontos + rebotes": "PR",
                 "pontos + assistências": "PA", "rebotes + assistências": "RA"}.get(sn.group(4).strip().lower())
         if stat:
@@ -575,6 +577,10 @@ def entender(texto, ocr=""):
                        esporte="basketball", times=[sn.group(2), sn.group(3)])
             for k in ("time", "handicap", "periodo"):
                 tip.pop(k, None)
+            if sn.group(9).lower() == "casa":  # "· casa não identificada" -> a casa vem do link (cldbt = Cloudbet)
+                tip["casa"] = "Cloudbet" if re.search(r"cldbt|cloudbet", texto or "", re.I) else None
+        else:  # mercado que não conheço: a unidade é a do "stake 2.45u", NUNCA o "EV +18.5%"
+            tip["unidades"] = _num(sn.group(8))
     # print da Cloudbet de prop de jogador: "O 3.5 1.89 | RJ Barrett Total Assists" / "U 8.5 1.94 | Jarrett Allen - Total de
     # rebotes" (o OCR lê o "O" como "0": "03.5"). 04/11 Envios 6932/6941 e 2% 7535 viravam "Total de pontos".
     cb = re.search(r"(?:^|\|)\s*([OU0])\s?(\d{1,2}[.,]5)\s+(\d{1,2}[.,]\d{2})\s*\|\s*([A-Z][\w.'’-]+(?:,? [A-Z][\w.'’-]+){1,3})\s*-?\s*"
