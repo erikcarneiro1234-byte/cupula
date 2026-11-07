@@ -24,10 +24,10 @@ SITE = PASTA / "site" / "minha-banca"
 MODELO = PASTA / "banca_modelo.html"
 _trava = threading.RLock()
 
-CASAS = ["Cloudbet", "99play", "Stake", "Velvet", "CopaWin", "1win", "Banco"]
+CASAS = ["Cloudbet", "99play", "Stake", "Velvet", "CopaWin", "1win", "Wallet", "Banco"]  # Wallet = carteira cripto (07/11)
 APELIDOS = {"cloudbet": "Cloudbet", "cb": "Cloudbet", "cldbt": "Cloudbet", "99play": "99play", "99": "99play",
             "stake": "Stake", "velvet": "Velvet", "velvetspin": "Velvet", "velvetbet": "Velvet", "copawin": "CopaWin",
-            "copa": "CopaWin", "1win": "1win", "banco": "Banco", "conta": "Banco", "nubank": "Banco"}
+            "copa": "CopaWin", "1win": "1win", "wallet": "Wallet", "carteira": "Wallet", "banco": "Banco", "conta": "Banco", "nubank": "Banco"}
 AUTOMATICAS = set()  # (nenhuma: tudo manual, pedido do usuário 07/11)
 
 
