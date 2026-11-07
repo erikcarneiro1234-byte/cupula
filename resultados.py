@@ -2122,6 +2122,26 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                         and tip.get("tipo") == velha.get("tipo"):
                     velha["odd"] = tip["odd"]  # 2ª passada com o print: odd principal do print (a do texto era alternativa)
                     _gravar(d)
+                # o jogo do PRINT vale mais que o do link (06/11 Lemos 9167: print "CLE Cavaliers v PHI 76ers" com o link
+                # do Pelicans x Timberwolves -> ficou no jogo errado e não avisou a repetida)
+                tt, tv = tip.get("times") or [], velha.get("times") or []
+                if ocr and velha["status"] == "aberta" and not velha.get("msg_resultado") and len(tt) == 2 and len(tv) == 2 \
+                        and tip.get("tipo") == velha.get("tipo") and " x ".join(tt) != (tip.get("slug") or "") \
+                        and _nota_times(velha, tt[0], tt[1]) < 0.8:
+                    log.info(f"Resultados: {chave} jogo do print {tt} no lugar de {tv} (link de outro jogo)")
+                    velha["times"] = tt
+                    velha.pop("vinculo", None)
+                    velha.pop("vinculo_tentado", None)
+                    novo = dict(velha)
+                    reps = [o for o in d["tips"].values() if o["tipster"] != tipster and _na_janela_repetida(
+                        o, datetime.fromisoformat(velha["recebida"]), so_antes=True) and _mesma_aposta(o, novo)]
+                    if reps and not velha.get("msg_repetida"):
+                        velha["repetida_de"] = [f"{o['tipster']}:{o['msg_id']}" for o in reps]
+                    _gravar(d)
+                    if reps and not velha.get("msg_repetida") and recebida is None:
+                        _avisar_repetida(tipster, msg_id, reps)
+                    import threading
+                    threading.Thread(target=vincular, args=(chave,), daemon=True).start()
                 return
         # (handicap e período contam: Corinthians W +0 e -0.5 no 1º tempo são apostas diferentes; e as pernas da múltipla:
         # 02/11 "Al Nassr + Fortaleza 1º tempo" sumiu como cópia de "Al Nassr + Atalanta + Benfica", mesmo 1º jogo)
@@ -2233,8 +2253,9 @@ def _mesma_aposta(a, b):
         return False
     # prop de jogador com o NOME COMPLETO igual: é a mesma aposta mesmo com os times diferentes (06/11 2%:9020#2 Evan
     # Mobley ficou com o jogo da outra perna da múltipla e não avisou repetida — o jogador só joga um jogo no dia)
+    # (06/11 Lemos 9167 "Mobley" com o link de OUTRO jogo: só o sobrenome basta — melhor um aviso a mais que um a menos)
     nome_cheio = a["tipo"] == "jogador" and a.get("stat") == b.get("stat") and \
-        len((a.get("jogador") or "").split()) >= 2 and _norm(a.get("jogador") or "") == _norm(b.get("jogador") or "")
+        _mesmo_nome(a.get("jogador") or "", b.get("jogador") or "")
     if a.get("times") and b.get("times") and len(a["times"]) == 2 and len(b["times"]) == 2 and not nome_cheio:
         if _nota_times(a, b["times"][0], b["times"][1]) < 0.8:
             return False
