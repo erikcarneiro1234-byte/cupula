@@ -2186,6 +2186,22 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         maximo = round(_num(m.group(1).replace(".", "")) / cupula.UNIDADE_BRL, 2)
         if 0 < maximo < tip["unidades"]:
             tip.update(unidades_tip=tip["unidades"], unidades=maximo)
+    # valor da aposta no PRINT menor que a unidade indicada = foi o que a casa deixou: vale o do print (pedido do usuário,
+    # 07/11: Envios 9525 "2,95%" com "Valor total de aposta R$ 50,00" no print da 99play = 1u)
+    if tip.get("unidades") and not tip.get("unidades_tip") and \
+            (m := re.search(r"(?:valor (?:total )?d[ae] aposta|(?<!\w)aposta(?! m[aá]x))\s*:?\s*\|?\s*R\$\s*(\d[\d.,]*)", f"{texto or ''}\n{ocr or ''}", re.I)):
+        bruto = m.group(1).rstrip(".,")
+        if "," in bruto:
+            bruto = bruto.replace(".", "").replace(",", ".")
+        elif re.fullmatch(r"\d{1,3}(\.\d{3})+", bruto):
+            bruto = bruto.replace(".", "")
+        try:
+            no_print = round(float(bruto) / cupula.UNIDADE_BRL, 2)
+        except ValueError:
+            no_print = 0
+        if 0 < no_print < tip["unidades"]:
+            log.info(f"Resultados: {tipster}:{msg_id} aposta no print R$ {bruto} = {no_print:g}u (indicada {tip['unidades']:g}u)")
+            tip.update(unidades_tip=tip["unidades"], unidades=no_print)
     # print da TELA DO MERCADO (os dois lados: "Más de 5.5 Puntos 2.150 | Menos de 5.5 Puntos 1.653") sem unidade = aviso,
     # não bilhete (06/11 Lemos 8598 virou Over 5.5 do Maluach)
     if tip.get("unidades") is None and (ms := re.findall(

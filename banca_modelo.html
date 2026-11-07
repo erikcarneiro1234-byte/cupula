@@ -91,7 +91,7 @@
 </main>
 <script>
 const DADOS0 = __DADOS__;
-try { localStorage.setItem("cupula-dono", "1"); } catch (e) {}
+try { localStorage.setItem("cupula-dono", "1"); sessionStorage.removeItem("banca-tentou"); } catch (e) {}
 try { const t = localStorage.getItem("cupula-tema"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
 const $ = s => document.querySelector(s);
 const fmtR = v => (v < 0 ? "-" : "") + "R$ " + Math.abs(v).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2});

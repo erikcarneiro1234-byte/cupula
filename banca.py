@@ -97,13 +97,22 @@ def comando(texto):
             _gravar(d)
         gerar()
         return f"↩️ Desfeito: {m['texto']}"
-    m = re.fullmatch(r"(?i)(saldo|dep[oó]sito|deposito|dep|saque)\s+(\S+)\s+(?:de\s+)?(?:R\$\s*)?([\d.,]+)", t)
+    # "deposito stake 300" ou "deposito 300 stake" (07/11: o usuário mandou o valor antes da casa; "99" e "1win" são casas)
+    m = re.fullmatch(r"(?i)(saldo|dep[oó]sito|deposito|dep|saque)\s+(.+)", t)
     if not m:
         return None
     tipo = {"saldo": "saldo", "saque": "saque"}.get(m.group(1).lower(), "deposito")
-    casa, valor = _casa(m.group(2)), _valor(m.group(3))
+    partes = [p for p in m.group(2).split() if p.lower() not in ("de", "na", "no", "da", "do", "r$")]
+    if len(partes) != 2:
+        return None
+    a, b = partes
+    if _casa(a) or (_valor(b) is not None and _valor(a) is None):
+        nome_casa, txt_valor = a, b
+    else:
+        nome_casa, txt_valor = b, a
+    casa, valor = _casa(nome_casa), _valor(txt_valor)
     if not casa:
-        return f"😕 Não conheço a casa \"{m.group(2)}\". Use: " + ", ".join(c.lower() for c in CASAS) + "."
+        return f"😕 Não conheço a casa \"{nome_casa}\". Use: " + ", ".join(c.lower() for c in CASAS) + "."
     if valor is None:
         return "😕 Não entendi o valor."
     if casa == "Banco" and tipo != "saldo":
