@@ -125,7 +125,12 @@ def checar_nao_entendida(tipster, msg_id, texto, ocr, recebida=None):
         bruto = f"{texto or ''}\n{ocr or ''}"
         if tipster == "Chimpa Sniper" and not re.match(r"\W*passou o filtro", texto or "", re.I):
             return  # Chimpa: só "🎯 PASSOU O FILTRO" é tip (o resto é resultado/aviso do bot dele)
-        if not PARECE_APOSTA.search(bruto) or NAO_E_APOSTA.search(texto or "") or PRINT_NAO_E_APOSTA.search(ocr or ""):
+        # print da calculadora COM "✅ TEM VALOR ... Stake: 0,28%" junto do bilhete é aposta (06/11 Envios 9043 Baralhas
+        # marcar @10 ficou sem registrar e sem pergunta)
+        calc_com_stake = re.search(r"tem valor|stake:?\s*\d+(?:[.,]\d+)?\s*%", ocr or "", re.I) and \
+            not re.search(r"calend[aá]rio de lucros|bankroll|\bPEGOU:|\bganhou\b|\bperdeu\b|\bperdida\b", ocr or "", re.I)
+        if not PARECE_APOSTA.search(bruto) or NAO_E_APOSTA.search(texto or "") or \
+                (PRINT_NAO_E_APOSTA.search(ocr or "") and not calc_com_stake):
             return
         # 03/11 (5 de 19 "não lidas" eram conversa): precisa de um número de aposta (unidade, @odd ou odd 1,95)...
         if not NUMERO_DE_APOSTA.search(bruto):
