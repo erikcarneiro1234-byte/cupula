@@ -598,13 +598,18 @@ def entender(texto, ocr=""):
         stat = next(v for s, v in stats_chimpa.items() if re.fullmatch(re.escape(s).replace(r"\ ", r"\s*"), sn["stat"].strip(), re.I))
         liga = sn["liga"].strip().upper()
         jog, times = sn["jog"].strip(), [sn["t1"], sn["t2"]] if sn["t1"] else None
+        if not times and "@" in jog and "\n" in jog.split("@")[0]:
+            # "Brayden Point\ntampa bay lightning @ minnesota wild": jogador numa linha, jogo na outra
+            jog, jogo = jog.split("\n", 1)
+            times = [" ".join(x.split()).title() for x in jogo.split("@", 1)]
+            jog = jog.strip()
         if not times and "@" in jog:
             # outra liga: "Claude Giroux Utah Mammoth @ Ottawa Senators" -> o time de fora é o fim do pedaço antes do "@"
             # que aparece no link (slug "ottawa-senators-utah-mammoth")
             antes, t2 = (x.strip() for x in jog.split("@", 1))
             link = _norm(" ".join(re.findall(r"https?://\S+", texto or "")).replace("-", " "))
             pal = antes.split()
-            for n in (2, 3, 1):
+            for n in (3, 2, 1):  # o nome maior primeiro ("Tampa Bay Lightning", não "Bay Lightning")
                 if len(pal) > n and _norm(" ".join(pal[-n:])) in link and _norm(t2) in link:
                     jog, times = " ".join(pal[:-n]), [" ".join(pal[-n:]), t2]
                     break
