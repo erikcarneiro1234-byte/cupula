@@ -108,6 +108,8 @@
   .tc-top { display: flex; align-items: center; gap: 8px; }
   .tc-top .quando { color: var(--apagado); font-size: 11.5px; margin-left: auto; white-space: nowrap; }
   .tc-aposta { font-weight: 800; font-size: 15px; line-height: 1.3; }
+  .jogo-link { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .jogo-link:hover { color: var(--azul); }
   .tc-jogo { color: var(--suave); font-size: 12.5px; }
   .tc-pe { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin-top: 3px; }
   .tc-info { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: var(--suave); }
@@ -612,7 +614,7 @@ function cartao(t, vivo) {
   return `<article class="tc ${t.status}">
     <div class="tc-top">${tagTip(t.tipster)}<span class="quando">${esc(dataTip(t))}</span></div>
     <div class="tc-aposta">${esc(t.aposta)}</div>
-    <div class="tc-jogo">${esc(EMOJI_ESPORTE[t.esporte] || "")} ${esc(t.jogo || "—")}${t.jogo_em ? ` · ${esc(t.jogo_em)}` : ""}</div>
+    <div class="tc-jogo">${esc(EMOJI_ESPORTE[t.esporte] || "")} ${partida(t)}${t.jogo_em ? ` · ${esc(t.jogo_em)}` : ""}</div>
     ${vivo ? barra(t) + `<div class="tc-agora"><span class="pisca"></span>${esc(AO_VIVO.situacao[t.id] || "")}</div>` : ""}
     <div class="tc-pe">
       <div class="tc-info">${t.odd ? `<span>@<b>${num(t.odd)}</b></span>` : ""}${t.u != null ? `<span><b>${u(t.u)}</b>${UNIDADE ? ` (${fmtR(t.u * UNIDADE)})` : ""}</span>` : ""}
@@ -626,6 +628,10 @@ function cartao(t, vivo) {
   </article>`;
 }
 
+// Partida: link direto do jogo na fonte que o bot usou para ler (07/11)
+const partida = t => t.link_jogo && t.jogo
+  ? `<a class="jogo-link" href="${esc(t.link_jogo)}" target="_blank" rel="noopener">${esc(t.jogo)}</a>` : esc(t.jogo || "—");
+
 // ---------- lista (cartões no celular, tabela no computador) ----------
 const COLUNAS = [["quando", "Enviada em", ""], ["tipster", "Tipster", ""], ["aposta", "Aposta", ""], ["jogo", "Partida", ""],
                  ["esporte", "Esporte", ""], ["casa", "Casa", ""], ["odd", "Odd", "num"], ["u", "Unid.", "num"],
@@ -634,7 +640,7 @@ let ordemCol = null;  // {col, desc}; null = vale o seletor "Mais recentes prime
 function linhaTip(t, aberta) {
   return `<tr><td class="pequeno">${esc(dataTip(t))}</td><td>${tagTip(t.tipster)}</td>
     <td><b>${esc(t.aposta)}</b>${t.link ? ` <a class="link" href="${esc(t.link)}" target="_blank" rel="noopener">↗</a>` : ""}</td>
-    <td><div>${esc(t.jogo || "—")}</div>${t.jogo_em ? `<div class="pequeno">jogo ${esc(t.jogo_em)}</div>` : ""}</td>
+    <td><div>${partida(t)}</div>${t.jogo_em ? `<div class="pequeno">jogo ${esc(t.jogo_em)}</div>` : ""}</td>
     <td style="white-space:nowrap">${esc(esporte(t))}</td><td>${esc(t.casa || "—")}</td>
     <td class="num">${t.odd ? "@" + num(t.odd) : "—"}</td>
     <td class="num">${t.u != null ? u(t.u) : "—"}${UNIDADE && t.u != null ? `<div class="pequeno">${fmtR(t.u * UNIDADE)}</div>` : ""}</td>

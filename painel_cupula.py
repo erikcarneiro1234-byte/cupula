@@ -89,6 +89,36 @@ def _link(t):
     return f"https://t.me/c/{grupo[3:] if grupo.startswith('100') else grupo}/{base}"
 
 
+def _slug(txt):
+    import re, unicodedata
+    s = unicodedata.normalize("NFKD", str(txt or "")).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-") or "jogo"
+
+
+def _link_jogo(t):
+    """Link direto da partida na fonte que o bot usou para ler/liquidar (pedido do usuário, 07/11).
+    Ordem: link manual > fonte do resultado > ESPN (jogador) > 365scores > Flashscore."""
+    if t.get("link_jogo"):
+        return t["link_jogo"]
+    v = t.get("vinculo") or {}
+    links = {}
+    if v.get("espn"):
+        caminho, eid = v["espn"]
+        liga = caminho.split("/")[-1]
+        links["espn"] = (f"https://www.espn.com/soccer/match/_/gameId/{eid}" if caminho.startswith("soccer")
+                         else f"https://www.espn.com/{liga}/game/_/gameId/{eid}")
+    if v.get("365"):  # o 365scores abre pelo #id (o resto do endereço é só enfeite)
+        times = t.get("times") or v.get("_cheios") or v.get("_times") or []
+        links["365"] = (f"https://www.365scores.com/pt-br/{t.get('esporte') or 'football'}/match/jogo-1/"
+                        f"{_slug(' '.join(times))}-1-1-1#id={v['365']}")
+    if v.get("fs"):
+        links["fs"] = f"https://www.flashscore.com.br/jogo/{v['fs']}/"
+    fonte = (t.get("fonte") or "").lower()
+    ordem = (["espn"] if "espn" in fonte else ["365"] if "365" in fonte else ["fs"] if "flash" in fonte else []) + \
+            (["espn", "365", "fs"] if t.get("tipo") == "jogador" else ["365", "fs", "espn"])
+    return next((links[k] for k in ordem if k in links), "")
+
+
 def _linha(chave, t, por_msg=None):
     rec = datetime.fromisoformat(t["recebida"]).astimezone(BRT)
     v = t.get("vinculo") or {}
@@ -121,7 +151,7 @@ def _linha(chave, t, por_msg=None):
         "liquidada": datetime.fromisoformat(t["liquidada_em"]).astimezone(BRT).strftime("%Y-%m-%d %H:%M") if t.get("liquidada_em") else "",
         "cb": _odd_cloudbet(t, por_msg or {}),  # odd da mesma aposta na Cloudbet (quando o bot achou)
         # painel novo (03/11): link da mensagem, quem conferiu, mercado
-        "link": _link(t), "fonte": t.get("fonte") or "", "manual": bool(t.get("manual") or t.get("fonte") == "manual"),
+        "link": _link(t), "link_jogo": _link_jogo(t), "fonte": t.get("fonte") or "", "manual": bool(t.get("manual") or t.get("fonte") == "manual"),
         "conferindo": bool(t.get("pedido_conferir")) and t.get("status") == "aberta", "mercado": _mercado(t),
     }
 
