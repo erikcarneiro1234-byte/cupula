@@ -1008,12 +1008,35 @@ def _ler_print(arquivo):
     return " | ".join(l["texto"] for l in sorted(linhas, key=lambda l: (l["y"], l["x"])))
 
 
+def _tip_da_planilha(tipster, msg_id):
+    """Print que o leitor da oferta não entende (Kalshi "Sabonis: 15+" com o lado NÃO, 08/11 SolciaNBA): usa a tip já
+    registrada no resultados (jogador, mercado, lado, linha, jogo) para procurar a odd maior na Cloudbet."""
+    try:
+        import resultados
+        t = resultados._ler()["tips"].get(f"{tipster}:{msg_id}")
+    except Exception:
+        return None
+    if not t or t.get("tipo") != "jogador" or t.get("lado") not in ("over", "under") or t.get("linha") is None:
+        return None
+    v = t.get("vinculo") or {}
+    liga = {"nba": "NBA", "nhl": "NHL", "nfl": "NFL", "wnba": "WNBA"}.get(((v.get("espn") or ["/"])[0]).split("/")[-1]) or \
+        {"basketball": "NBA", "hockey": "NHL", "football": "NFL"}.get(t.get("esporte")) or \
+        ("NBA" if t.get("stat") in ("PTS", "REB", "AST", "3PM", "PRA", "PR", "PA", "RA", "STL", "BLK", "SB") else None)
+    nome = resultados.NOME_STAT.get(t.get("stat"))
+    if not liga or not nome or t.get("stat") in ("DD", "TD"):
+        return None
+    times = (v.get("_cheios") or v.get("_times") or t.get("times") or [None, None]) + [None, None]
+    return {"liga": liga, "fora": times[0], "casa": times[1], "jogador": t["jogador"], "mercado": nome,
+            "lado": t["lado"], "linha": t["linha"], "unidades": t.get("unidades") or 1.0, "odd_tip": t.get("odd"),
+            "tip_na_cloudbet": t.get("casa") == "Cloudbet", "fair": None, "inicio": v.get("inicio")}
+
+
 def _processar_imagem(tipster, msg_id, legenda, arquivo):
     ocr = None
     try:
         ocr = ler_print(arquivo)
         _registrar_resultado(tipster, msg_id, legenda, arquivo, ocr)  # repetida? avisa logo depois de ler o print
-        tip = ler_imagem(legenda, ocr)
+        tip = ler_imagem(legenda, ocr) or _tip_da_planilha(tipster, msg_id)
         if tip:
             _oferecer(tipster, msg_id, legenda, tip)
         else:

@@ -520,6 +520,18 @@ def entender(texto, ocr=""):
     tip = _entender(texto, ocr)
     if odd_overtime:
         tip["odd"] = odd_overtime
+    # Kalshi "15+" com o lado NÃO (08/11 SolciaNBA 10900 "Kalshi / 1u / @1.852 Min. @1.818 (54c)": print "YES 47¢" ->
+    # 54¢ é o NÃO = menos de 14,5; virou Over). O preço da tip (¢ ou 1/odd) longe do preço do SIM no print = NÃO
+    if tip.get("casa") == "Kalshi" and tip.get("tipo") == "jogador" and tip.get("lado") == "over" and \
+            tip.get("stat") not in ("DD", "TD"):
+        lado_no = re.search(r"op_order_side=no\b", f"{texto or ''} {ocr or ''}")
+        sim = re.search(r"\bYES\s*(\d{1,2})\s*[¢c]", ocr or "", re.I)
+        preco = re.search(r"\((\d{1,2})\s*[¢c]\)", texto or "")
+        preco = int(preco.group(1)) if preco else round(100 / tip["odd"]) if tip.get("odd") else None
+        if lado_no or (sim and preco and abs(int(sim.group(1)) - preco) >= 3 and abs(100 - int(sim.group(1)) - preco) <= 3):
+            tip["lado"] = "under"
+    if tip.get("candidatos"):  # "Dollars" (botão da Kalshi) não é jogador
+        tip["candidatos"] = [c for c in tip["candidatos"] if _norm(c) not in ("dollars", "dolares")] or tip["candidatos"]
     # linha do texto errada, a do bilhete certa: Lemos "Kuminga -5.5 Assists" + print da Cloudbet "U 2.5 | 2.25 | Kuminga,
     # Jonathan - Total de assistências" (02/11: ficou Under 5.5 e não viu que era a mesma aposta do Lucxs, Under 2.5)
     if tip.get("tipo") == "jogador" and tip.get("linha") is not None and ocr:
