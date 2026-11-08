@@ -695,6 +695,14 @@ def entender(texto, ocr=""):
         notas.sort(reverse=True)
         if notas[0][0] >= 0.8 and notas[0][0] - notas[1][0] >= 0.05:
             tip.update(tipo="time_total", time=notas[0][1])
+    # "San Francisco 49ers Total (Incluindo Prolongamento) Mais De 30.5" = pontos DO TIME, não do jogo
+    # (08/11 Oca 10129 e 2% 10631 viraram total do jogo)
+    if tip.get("tipo") == "total" and len(tip.get("times") or []) == 2:
+        tudo = f"{texto or ''} | {ocr or ''}"
+        donos = [x for x in tip["times"] if re.search(
+            r"(?:^|[|\n]|[^\w\s.,()-])\s*" + re.escape(x) + r"\s+total\b", tudo, re.I)]
+        if len(donos) == 1:
+            tip.update(tipo="time_total", time=donos[0])
     return tip
 
 
