@@ -96,6 +96,8 @@ STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     (r"tentativas? de (?:invas\w*|corridas?)|rushing attempts?|rush(?:ing)? att\w*|\bcarries\b", "RUSH_ATT"),
     (r"jardas (?:de |em )?(?:corridas?|invas\w*)|rushing yards|rush(?:ing)? yds", "RUSH_YDS"),
     (r"jardas (?:de |em )?recep\w*|receiving yards|rec(?:eiving)? yds", "REC_YDS"),
+    # alvos de passe (08/11 Oca 10870 "CeeDee Lamb DAL Targets" virou total de pontos)
+    (r"\btargets?\b|\balvos?\b", "TGT"),
     # futebol (365scores: estatísticas do jogador + mapa de chutes)
     (r"(chutes?|finaliza\w*|remates?)\W{0,3}(de )?fora da area", "SH_FORA"),
     (r"(chutes?|finaliza\w*|remates?)\W{0,3}(de )?dentro da area", "SH_DENTRO"),
@@ -3287,6 +3289,9 @@ def _valor_stat(stats, stat):
     if stat in ("PASS_YDS", "RUSH_YDS", "REC_YDS"):  # NFL: a coluna YDS do grupo certo
         x = stats.get({"PASS_YDS": "passing", "RUSH_YDS": "rushing", "REC_YDS": "receiving"}[stat] + ":YDS")
         return float(x) if x not in (None, "", "--") else None
+    if stat == "TGT":  # NFL: coluna TGTS (alvos) do grupo de recepção
+        x = stats.get("receiving:TGTS")
+        return float(x) if x not in (None, "", "--") else None
     if stat == "RUSH_ATT":  # NFL: coluna CAR (corridas) do grupo de corrida
         x = stats.get("rushing:CAR")
         return float(x) if x not in (None, "", "--") else None
@@ -4707,7 +4712,7 @@ NOME_STAT = {"PF": "Faltas", "PTS": "Pontos", "REB": "Rebotes", "AST": "Assistê
              "SH_FORA": "Chutes de fora da área", "SH_DENTRO": "Chutes de dentro da área", "SH_OFF": "Chutes para fora",
              "FC": "Faltas cometidas", "FS": "Faltas sofridas", "TKL": "Desarmes", "OFF": "Impedimentos", "FTA": "Tentativas de lance livre", "FTM": "Lances livres convertidos",
              "PASS_YDS": "Jardas de passe", "PASS_ATT": "Tentativas de passe", "PASS_CMP": "Passes completos", "PASS_TD": "Passes para touchdown",
-             "RUSH_YDS": "Jardas de corrida", "RUSH_ATT": "Tentativas de corrida", "REC_YDS": "Jardas de recepção"}
+             "RUSH_YDS": "Jardas de corrida", "RUSH_ATT": "Tentativas de corrida", "TGT": "Alvos (targets)", "REC_YDS": "Jardas de recepção"}
 
 
 def descricao(t):
