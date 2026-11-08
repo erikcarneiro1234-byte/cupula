@@ -804,6 +804,80 @@ def _perna_completa(p):
         and p.get("linha") is not None
 
 
+def _bilhete_campeonbet(texto, ocr):
+    """Bilhete da Campeonbet na aba das apostas ("— A vs. B ABERTO | e 1x2 2.42 » 2.80 | Time | 6 Total | Mais de 2.5 |
+    GOLDEN BOOST | A vs. B 08/11 • 11:30 | Cotações totais 2.80 | Valor total de aposta R$30.00"). (08/11 Envios
+    10417-10435: dez bilhetes Golden Boost ficaram nas não lidas.) Criar aposta do mesmo jogo = combo com a odd do bilhete;
+    "Marcador - Fulano (AJA) | Qualq. Altura" = Fulano marca. Unidades = valor do print, no máximo R$30 (limite da
+    Campeonbet, regra do usuário 07/11). Alguma seleção não entendida -> None (não registra pela metade)."""
+    o = ocr or ""
+    if not re.search(r"golden\s*boost", o, re.I) or not re.search(r"cota[cç][oõ]es totais", o, re.I) \
+            or re.search(r"\b(?:m[uú]ltipla|simples)\b", o, re.I):
+        return None
+    corpo = re.split(r"cota[cç][oõ]es totais", o, maxsplit=1, flags=re.I)[0]
+    jogo = re.search(r"(?:^|\|)\s*([A-ZÀ-Ú][\wÀ-ú.' -]{1,40}?)\s+vs\.?\s+([A-ZÀ-Ú][\wÀ-ú.' -]{1,40}?)\s+"
+                     r"(\d{2})/(\d{2})\s*\W{0,2}\s*(\d{1,2}):(\d{2})\s*\|?\s*$", corpo.strip())
+    odd = re.search(r"cota[cç][oõ]es totais\s*\|?\s*(\d+[.,]\d{2})", o, re.I)
+    valor = re.search(r"valor total de aposta\s*\|?\s*R\$\s*(\d+[.,]\d{2})", o, re.I)
+    if not jogo or not odd or not valor:
+        return None
+    times = [jogo.group(1).strip(), jogo.group(2).strip()]
+    dd, mm, hh, mi = (int(x) for x in jogo.group(3, 4, 5, 6))
+    agora = datetime.now(BRT)
+    quando = datetime(agora.year + (mm < agora.month - 6), mm, dd, hh, mi).isoformat()
+    corpo = corpo.strip()[:jogo.start()]
+    corpo = re.sub(r"^.*?\bABERTO\b", "", corpo, count=1, flags=re.S)
+    pernas = []
+    marcadores = re.findall(r"marcador\s*-\s*([A-ZÀ-Ú][\wÀ-ú.'-]+(?: [A-ZÀ-Ú][\wÀ-ú.'-]+){0,3})\s*\(\w{2,4}\)", corpo, re.I)
+    if marcadores and not re.search(r"qual\w*\.?\s*altura", corpo, re.I):
+        return None  # marcador do 1º gol/último gol: não sei conferir
+    for nome in marcadores:
+        pernas.append({"tipo": "jogador", "jogador": nome, "candidatos": [nome], "stat": "G", "lado": "over", "linha": 0.5,
+                       "periodo": "ft"})
+    corpo = re.sub(r"marcador\s*-[^|]*|qual\w*\.?\s*altura|golden\s*boost", " ", corpo, flags=re.I)
+    partes = []
+    for p in corpo.split("|"):
+        p = re.sub(r"\d[\d.,:+-]*\s*[»›>]+\s*\d+[.,]\d{2}|[»›>]+\s*\d+[.,]\d{2}|(?<![\w.])\d+[.,]\d{2}(?![\w.])", " ", p)
+        p = re.sub(r"^\W*(?:[a-z0-9&@©®]\s+)?\W*", "", p.strip()).strip(" -—'‘")
+        if len(re.sub(r"\W", "", p)) >= 3:
+            partes.append(p)
+    if len(partes) % 2:
+        return None
+    for j in range(0, len(partes), 2):
+        mercado, sel = partes[j], partes[j + 1]
+        if not re.search(MERCADO_99, mercado, re.I) or re.search(MERCADO_99, sel, re.I) and not re.search(r"\d", sel):
+            return None
+        if re.fullmatch(r"1\s*x\s*2", mercado.strip(), re.I):
+            # "1x2 | Chelsea": o entender pegava o 1º time do jogo (teste 08/11: virou "Vencedor: Sunderland")
+            dono = _time_citado(sel, times)
+            if re.fullmatch(r"\s*empate\s*", sel, re.I):
+                pernas.append({"tipo": "empate", "periodo": "ft"})
+            elif dono and _norm(dono) == _norm(sel):
+                pernas.append({"tipo": "vencedor", "time": dono, "periodo": "ft"})
+            else:
+                return None
+            continue
+        p = entender("99play", f"{times[0]} x {times[1]} | {mercado} | {sel}")
+        if p.get("tipo") == "total" and (dono := _time_citado(re.sub(r"total.*", "", mercado, flags=re.I), times)):
+            p.update(tipo="time_total", time=dono)
+        if not p.get("tipo") or p["tipo"] in ("combo", "vencedor", "empate") or not _perna_completa(p):
+            return None
+        pernas.append({c: v for c, v in p.items() if c in ("tipo", "estat", "time", "lado", "linha", "handicap", "periodo",
+                                                           "sim", "amarelos", "com_empate", "empate", "europeu")})
+    if not pernas:
+        return None
+    for p in pernas:
+        p.setdefault("periodo", "ft")
+        p.update(esporte="soccer", times=times)
+    unid = round(min(30.0, _num(valor.group(1))) / cupula.UNIDADE_BRL, 2)
+    base = {"esporte": "soccer", "casa": "Campeonbet", "texto": " ".join(f"{texto or ''} {o}".split())[:600],
+            "alternativas": [], "times": times, "inicio": quando, "odd": _num(odd.group(1)), "unidades": unid,
+            "periodo": "ft"}
+    if len(pernas) == 1:
+        return dict(pernas[0], **base)
+    return dict(base, tipo="combo", pernas=pernas)
+
+
 def _multipla_99play(texto, ocr):
     """Bilhete da 99play ("Simples"/"Múltipla", com ou sem "CRIAR APOSTA"): cada jogo é
     "Time A x Time B [odd] | mercado | seleção [| mercado | seleção ...] | 03/11 « 14:45"; a odd do bilhete é
@@ -2168,6 +2242,10 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
             else:
                 log.info(f"Resultados: múltipla de vencedores {tipster}:{msg_id} sem esporte/unidade certos: não registro")
                 return
+    # bilhete Golden Boost da Campeonbet (08/11 Envios 10417-10435 ficaram nas não lidas)
+    if tip_pronta is None and "#" not in str(msg_id) and ocr and (cb := _bilhete_campeonbet(texto, ocr)):
+        log.info(f"Resultados: {tipster}:{msg_id} bilhete Campeonbet -> {descricao(cb)} @{cb['odd']} {cb['unidades']:g}u")
+        tip_pronta = cb
     tip = dict(tip_pronta) if tip_pronta else entender(texto, ocr)
     if tip.get("tipo") == "combo" and tip.get("casa") == "CopaWin" and not tip_pronta:
         base = dict(tip, recebida=recebida or datetime.now(timezone.utc).isoformat(timespec="seconds"))
