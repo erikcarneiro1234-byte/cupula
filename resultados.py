@@ -86,6 +86,12 @@ NBA_TIMES = ["Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Horn
              "Philadelphia 76ers", "Phoenix Suns", "Portland Trail Blazers", "Sacramento Kings", "San Antonio Spurs",
              "Toronto Raptors", "Utah Jazz", "Washington Wizards"]
 STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
+    # futebol americano (07/11 Envios 9011 "Herbert - Total de jardas em passes", 9440 "Geno Smith - Total de tentativas de passe")
+    (r"jardas (?:de |em )?passes?|passing yards|pass(?:ing)? yds", "PASS_YDS"),
+    (r"tentativas? de passes?|pass(?:ing)? attempts?", "PASS_ATT"),
+    (r"passes? complet\w*|pass(?:ing)? completions?", "PASS_CMP"),
+    (r"jardas (?:de |em )?corridas?|rushing yards|rush(?:ing)? yds", "RUSH_YDS"),
+    (r"jardas (?:de |em )?recep\w*|receiving yards|rec(?:eiving)? yds", "REC_YDS"),
     # futebol (365scores: estatísticas do jogador + mapa de chutes)
     (r"(chutes?|finaliza\w*|remates?)\W{0,3}(de )?fora da area", "SH_FORA"),
     (r"(chutes?|finaliza\w*|remates?)\W{0,3}(de )?dentro da area", "SH_DENTRO"),
@@ -3126,7 +3132,10 @@ def _linha_jogador(resumo, nome):
                 nome_a = a["athlete"].get("displayName", "")
                 if _norm(nome_a) == _norm(nome) or _parecido(nome, nome_a) >= 0.9 or \
                         (len(nome.split()) == 1 and _ultimo(nome_a) == _ultimo(nome)):
-                    achados.append((nome_a, dict(zip(grupo.get("labels", []), a.get("stats", []))), a.get("didNotPlay")))
+                    s = dict(zip(grupo.get("labels", []), a.get("stats", [])))
+                    # NFL: "YDS" existe em passe, corrida e recepção -> guarda também "passing:YDS" etc.
+                    s.update({f"{grupo.get('name')}:{k}": v for k, v in list(s.items())} if grupo.get("name") else {})
+                    achados.append((nome_a, s, a.get("didNotPlay")))
     nomes = {x[0] for x in achados}
     if not nomes:
         # erro de leitura do print ("Anfemee" = "Anfernee": o OCR lê "rn" como "m"): mesmo sobrenome e mesma inicial,
@@ -3164,6 +3173,14 @@ def _valor_stat(stats, stat):
     # hóquei: a coluna "S" da ESPN é a de chutes ao gol (bate com a Stake: Dobson 2, Hutson 1); a "SOG" vem sempre 0
     if stat in simples:
         return v(simples[stat]) if v(simples[stat]) is not None else v({"SOG": "SOG", "REC": "R"}.get(stat, ""))
+    if stat in ("PASS_YDS", "RUSH_YDS", "REC_YDS"):  # NFL: a coluna YDS do grupo certo
+        x = stats.get({"PASS_YDS": "passing", "RUSH_YDS": "rushing", "REC_YDS": "receiving"}[stat] + ":YDS")
+        return float(x) if x not in (None, "", "--") else None
+    if stat in ("PASS_ATT", "PASS_CMP"):  # NFL: "C/ATT" = "22/34"
+        x = stats.get("passing:C/ATT")
+        if x in (None, "", "--") or "/" not in str(x):
+            return None
+        return float(str(x).split("/")[1 if stat == "PASS_ATT" else 0])
     if stat in ("FTA", "FTM"):  # "FT": "5-7" = 5 convertidos de 7 tentados
         x = stats.get("FT")
         if x in (None, "", "--") or "-" not in str(x):
@@ -4571,7 +4588,9 @@ NOME_STAT = {"PF": "Faltas", "PTS": "Pontos", "REB": "Rebotes", "AST": "Assistê
              "RA": "Rebotes + Assistências", "STL": "Roubos de bola", "BLK": "Tocos", "SB": "Roubos + Tocos", "REC": "Recepções", "SV": "Defesas",
              "DD": "Duplo-duplo", "TD": "Triplo-duplo",
              "SH_FORA": "Chutes de fora da área", "SH_DENTRO": "Chutes de dentro da área", "SH_OFF": "Chutes para fora",
-             "FC": "Faltas cometidas", "FS": "Faltas sofridas", "TKL": "Desarmes", "OFF": "Impedimentos", "FTA": "Tentativas de lance livre", "FTM": "Lances livres convertidos"}
+             "FC": "Faltas cometidas", "FS": "Faltas sofridas", "TKL": "Desarmes", "OFF": "Impedimentos", "FTA": "Tentativas de lance livre", "FTM": "Lances livres convertidos",
+             "PASS_YDS": "Jardas de passe", "PASS_ATT": "Tentativas de passe", "PASS_CMP": "Passes completos",
+             "RUSH_YDS": "Jardas de corrida", "REC_YDS": "Jardas de recepção"}
 
 
 def descricao(t):
