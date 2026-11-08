@@ -181,6 +181,8 @@ def _limpa_time(nome):
     # "KAA Gent total" e os cartões DO TIME viraram cartões do jogo; "Sabah Baku FK xX" não achava o jogo)
     n = re.sub(r"\s+x{1,2}$", "", n, flags=re.I).strip()
     n = re.sub(r"^\W*ao\s?vivo\s+", "", n, flags=re.I).strip()  # "Aovivo AEK Atenas" (selo da Stake; 04/11 2% 7427)
+    # escudo do time lido como letra solta pelo OCR (99play, 08/11 Envios 10619: "CrystalPalace “ x Y Liverpool")
+    n = re.sub(r"^[B-DF-Z]\s+(?=[A-ZÀ-Ú][a-zà-ú]{2})", "", n).strip()
     # "IND Pacers Basquete": o esporte da linha de baixo grudou no nome do time
     n = re.sub(r"\s+(basquete|futebol|h[oó]quei|t[eê]nis|v[oô]lei|handebol|basketball|soccer|football)$", "", n, flags=re.I).strip()
     if m := re.match(r"^([^,]{2,30}),\s*([^,]{2,30})$", n):  # tênis: "Sierra, Solana" -> "Solana Sierra"
@@ -1642,7 +1644,8 @@ def _entender(texto, ocr=""):
     if re.search(r"booking|pontos de cart|probabilidade de cart", n) and tip.get("times"):
         # Cloudbet "10-25 Booking Match odds": qual time leva mais PONTOS DE CARTÃO (amarelo 10, vermelho 25); empate perde
         if re.search(r"match odds|1x2|vencedor|resultado|winner|probabilidade de cart", n):
-            sigla = re.search(r"(?:^|\|)\s*([A-Z]{2,4}|Draw|Empate)\s*(?:\||\d)", leitura or t)
+            # (Cloudbet em português: "9) REN @3.21 | ..." = escudo lido como "9)" e "@" antes da odd)
+            sigla = re.search(r"(?:^|\||\d\)\s)\s*([A-Z]{2,4}|Draw|Empate)\s*(?:\||@?\s*\d)", leitura or t)
             alvo = None
             if sigla and sigla.group(1).lower() in ("draw", "empate"):
                 alvo = "empate"
@@ -1748,6 +1751,11 @@ def _entender(texto, ocr=""):
         # Stake: "Real Madrid CF v 2,05 | 1x2" = a seleção vem ANTES da odd e do "1x2" (04/11 2% 7427 virou o AEK, o 1º do jogo)
         if not antes and (sel := re.search(r"(?:^|\|)\s*([A-Za-zÀ-ú][^|]{2,40}?)\s+\S?\s*\d+[.,]\d{2}\s*\|\s*1x[2z]\b", t, re.I)) \
                 and _time_citado(sel.group(1), tip.get("times")):
+            antes = sel
+        # 99play: "Crystal Palace x Liverpool | Liverpool | 1x2 | +48 >> 1.70" = a seleção é o pedaço logo antes do "1x2"
+        # (08/11 Envios 10619 virou "Vencedor: Crystal Palace", o 1º do jogo)
+        if not antes and (sel := re.search(r"\|\s*([A-Za-zÀ-ú][^|]{2,40}?)\s*\|\s*1x2\s*\|", t, re.I)) \
+                and " x " not in sel.group(1).lower() and _time_citado(sel.group(1), tip.get("times")):
             antes = sel
         trecho = antes.group(1) if antes else re.split(r"venc\w*|resultado final|resultado do tempo regulamentar", t, flags=re.I)[-1]  # "Vencerá a partida, X"
         tip["tipo"], tip["time"] = "vencedor", _time_citado(trecho, tip.get("times"))
