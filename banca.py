@@ -100,7 +100,7 @@ def comando(texto):
     # "deposito stake 300" ou "deposito 300 stake" (07/11: o usuário mandou o valor antes da casa; "99" e "1win" são casas)
     m = re.fullmatch(r"(?i)(saldo|dep[oó]sito|deposito|dep|saque)\s+(.+)", t)
     if not m:
-        return None
+        return _varios_saldos(texto)
     tipo = {"saldo": "saldo", "saque": "saque"}.get(m.group(1).lower(), "deposito")
     partes = [p for p in m.group(2).split() if p.lower() not in ("de", "na", "no", "da", "do", "r$")]
     if len(partes) != 2:
@@ -137,6 +137,37 @@ def comando(texto):
         _gravar(d)
     gerar()
     return txt + "\n\n" + resumo()
+
+
+def _varios_saldos(texto):
+    """Só "casa valor", uma por linha, sem a palavra saldo (08/11: o usuário mandou "stake 1903.32 / cloudbet 6.623 /
+    ... / wallet 644" e nada foi lançado). Vale só se TODAS as linhas forem casa + valor; senão não é comando."""
+    pares = []
+    for linha in (texto or "").splitlines():
+        partes = [p for p in linha.split() if p.lower() not in ("de", "na", "no", "da", "do", "r$", "saldo", "-", ":", "=")]
+        if not partes:
+            continue
+        if len(partes) != 2:
+            return None
+        a, b = (x.strip(":=-") for x in partes)
+        casa, valor = (_casa(a), _valor(b)) if _casa(a) else (_casa(b), _valor(a))
+        if not casa or valor is None:
+            return None
+        pares.append((casa, valor))
+    if not pares or len({c for c, _ in pares}) != len(pares):
+        return None
+    quando = _agora()
+    with _trava:
+        d = _ler()
+        for casa, valor in pares:
+            antes = {casa: d["saldos"].get(casa)}
+            _definir(d, casa, valor, quando)
+            d["inicio"][casa].setdefault("mov", len(d["movs"]))
+            d["movs"].append({"em": quando, "tipo": "saldo", "casa": casa, "valor": round(valor, 2),
+                              "texto": f"💰 Saldo {casa}: {_r(valor)}", "antes": antes})
+        _gravar(d)
+    gerar()
+    return "\n".join(f"💰 Saldo {c}: {_r(v)}" for c, v in pares) + "\n\n" + resumo()
 
 
 def _calcular(d):

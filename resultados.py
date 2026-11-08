@@ -88,6 +88,8 @@ NBA_TIMES = ["Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Horn
 STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     # futebol americano (07/11 Envios 9011 "Herbert - Total de jardas em passes", 9440 "Geno Smith - Total de tentativas de passe")
     (r"jardas (?:de |em )?passes?|passing yards|pass(?:ing)? yds", "PASS_YDS"),
+    # 08/11 2% 10643 "Nix, BO - Total de passes para touchdown"
+    (r"passes? (?:para|de) touchdowns?|passing touchdowns?|pass(?:ing)? tds?\b", "PASS_TD"),
     (r"tentativas? de passes?|pass(?:ing)? attempts?", "PASS_ATT"),
     (r"passes? complet\w*|pass(?:ing)? completions?", "PASS_CMP"),
     (r"jardas (?:de |em )?corridas?|rushing yards|rush(?:ing)? yds", "RUSH_YDS"),
@@ -1636,9 +1638,10 @@ def _entender(texto, ocr=""):
         tip["esporte"] = "tennis"
         tip["tipo"], tip["lado"], tip["linha"] = "total_games", *_linha_lado(t)
         return tip
-    if re.search(r"booking|pontos de cart", n) and tip.get("times"):
+    # Cloudbet em português (08/11 Lemos 10613): "10-25 Probabilidade De Cartão Na Partida" = "10-25 Booking Match odds"
+    if re.search(r"booking|pontos de cart|probabilidade de cart", n) and tip.get("times"):
         # Cloudbet "10-25 Booking Match odds": qual time leva mais PONTOS DE CARTÃO (amarelo 10, vermelho 25); empate perde
-        if re.search(r"match odds|1x2|vencedor|resultado|winner", n):
+        if re.search(r"match odds|1x2|vencedor|resultado|winner|probabilidade de cart", n):
             sigla = re.search(r"(?:^|\|)\s*([A-Z]{2,4}|Draw|Empate)\s*(?:\||\d)", leitura or t)
             alvo = None
             if sigla and sigla.group(1).lower() in ("draw", "empate"):
@@ -3274,6 +3277,9 @@ def _valor_stat(stats, stat):
     if stat in ("PASS_YDS", "RUSH_YDS", "REC_YDS"):  # NFL: a coluna YDS do grupo certo
         x = stats.get({"PASS_YDS": "passing", "RUSH_YDS": "rushing", "REC_YDS": "receiving"}[stat] + ":YDS")
         return float(x) if x not in (None, "", "--") else None
+    if stat == "PASS_TD":  # NFL: coluna TD do grupo de passe
+        x = stats.get("passing:TD")
+        return float(x) if x not in (None, "", "--") else None
     if stat in ("PASS_ATT", "PASS_CMP"):  # NFL: "C/ATT" = "22/34"
         x = stats.get("passing:C/ATT")
         if x in (None, "", "--") or "/" not in str(x):
@@ -4687,7 +4693,7 @@ NOME_STAT = {"PF": "Faltas", "PTS": "Pontos", "REB": "Rebotes", "AST": "Assistê
              "DD": "Duplo-duplo", "TD": "Triplo-duplo",
              "SH_FORA": "Chutes de fora da área", "SH_DENTRO": "Chutes de dentro da área", "SH_OFF": "Chutes para fora",
              "FC": "Faltas cometidas", "FS": "Faltas sofridas", "TKL": "Desarmes", "OFF": "Impedimentos", "FTA": "Tentativas de lance livre", "FTM": "Lances livres convertidos",
-             "PASS_YDS": "Jardas de passe", "PASS_ATT": "Tentativas de passe", "PASS_CMP": "Passes completos",
+             "PASS_YDS": "Jardas de passe", "PASS_ATT": "Tentativas de passe", "PASS_CMP": "Passes completos", "PASS_TD": "Passes para touchdown",
              "RUSH_YDS": "Jardas de corrida", "REC_YDS": "Jardas de recepção"}
 
 
