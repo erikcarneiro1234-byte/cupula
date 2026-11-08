@@ -5165,9 +5165,9 @@ def _estat_ao_vivo(t, g):
     """Escanteios/cartões/faltas... de cada time agora (365scores): 'faltas: Rayo Vallecano 10 x 12 Celta Vigo'.
     Aposta do 1º tempo: o 365 só tem o jogo inteiro -> diz 'no jogo'."""
     tipo = t.get("tipo")
-    if tipo in ("escanteios", "handicap_escanteios"):
+    if tipo in ("escanteios", "handicap_escanteios", "escanteios_1x2"):
         nomes, rotulo = ("Escanteios",), "escanteios"
-    elif tipo in ("cartoes", "handicap_cartoes"):
+    elif tipo in ("cartoes", "handicap_cartoes", "cartoes_1x2"):  # (1x2 de cartões: 08/11 sem barra nem contagem)
         nomes, rotulo = (("Cartões amarelos",), "amarelos") if t.get("amarelos") or tipo == "handicap_cartoes" else \
             (("Cartões amarelos", "Cartões vermelhos"), "cartões")
     elif tipo in ("estat_time", "estat_1x2"):
@@ -5206,6 +5206,14 @@ def _marcar_barra(t, casa, fora, h, a):
         t["_vs"] = {"casa": casa, "fora": fora, "h": h, "a": a, "alvo": "casa" if do_casa() else "fora",
                     "handicap": t["handicap"], "europeu": bool(t.get("europeu")),
                     "rotulo": "Escanteios" if tipo == "handicap_escanteios" else "Cartões amarelos"}
+    elif tipo in ("cartoes_1x2", "escanteios_1x2", "estat_1x2") and t.get("time") and not t.get("empate"):
+        # 1x2 de estatística (pedido do usuário, 08/11): a mesma barra "um contra o outro"; empate perde (handicap 0,
+        # europeu), "time ou empate" (dupla chance) = +0,5
+        t["_vs"] = {"casa": casa, "fora": fora, "h": h, "a": a, "alvo": "casa" if do_casa() else "fora",
+                    "handicap": 0.5 if t.get("com_empate") else 0, "europeu": True, "um_x_dois": True,
+                    "rotulo": "Escanteios" if tipo == "escanteios_1x2" else
+                    ("Cartões amarelos" if t.get("amarelos") else "Cartões") if tipo == "cartoes_1x2" else
+                    NOME_ESTAT.get(t.get("estat"), "Estatística")}
 
 
 def _situacao_ao_vivo(t):

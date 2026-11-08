@@ -606,7 +606,9 @@ function barraVs(b) {
     <div class="vs-linha"><b>${num(b.h)}</b>
       <div class="vs-trilho"><div class="vs-casa ${alvoCasa ? estado[1] : ""}" style="width:${pc}%"></div><div class="vs-fora ${alvoCasa ? "" : estado[1]}" style="width:${100 - pc}%"></div></div>
       <b>${num(b.a)}</b></div>
-    <div class="b365-rot">${esc(b.rotulo)} · ${esc(nomeAlvo)} ${hc}: ${num(meu)} ${hc} = ${num(com)} x ${num(dele)} · <b class="vs-${estado[1] || "neutro"}">${estado[0]}</b></div>
+    <div class="b365-rot">${esc(b.rotulo)} · ${b.um_x_dois
+      ? `${esc(nomeAlvo)}${b.handicap ? " ou empate" : ""}: ${num(meu)} x ${num(dele)}`
+      : `${esc(nomeAlvo)} ${hc}: ${num(meu)} ${hc} = ${num(com)} x ${num(dele)}`} · <b class="vs-${estado[1] || "neutro"}">${estado[0]}</b></div>
   </div>`;
 }
 function cartao(t, vivo) {
