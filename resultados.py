@@ -4476,6 +4476,16 @@ def _resultado(tip):
             d = _cedo(tip["lado"], tip["linha"], valor - 1) if valor is not None else None
             if d is not None:
                 return d, f"{valor:g} (ao vivo)"
+            # futebol: sem a folga, mas a ESPN e o 365scores já mostram a linha batida = decide (07/11 Envios 9862 Zenon
+            # Over 0.5 chutes no gol: 1 chute no 1º tempo e ficava esperando o fim do jogo)
+            sem_folga = _cedo(tip["lado"], tip["linha"], valor) if valor is not None else None
+            if sem_folga is not None and "soccer" in caminho:
+                try:
+                    r365 = _jogador_365(dict(tip))
+                except Exception:
+                    r365 = None
+                if r365 and r365[0] == sem_folga:
+                    return sem_folga, f"{valor:g} (ao vivo · ESPN e 365scores)"
         return None
     if estado.get("name") in ("STATUS_CANCELED", "STATUS_POSTPONED"):
         return 0, "jogo cancelado/adiado"
