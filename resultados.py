@@ -2116,6 +2116,10 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # (02/11: Lemos 5913 virou tip do "Davis O2.5")
     if re.search(r"lista de entradas|total de entradas|entradas no total", texto or "", re.I):
         return
+    # SÓ o link, sem unidade nem texto: é o link da tip que o tipster manda junto (Oca 08/11 10588/10780, 09/11 11798
+    # viraram tips duplicadas com o mercado errado), não aposta nova
+    if not (ocr or "").strip() and re.fullmatch(r"\s*(?:https?://\S+\s*)+", texto or ""):
+        return
     # bilhete pelo LINK (CopaWin / Cloudbet compartilhado): jogo, mercado, linha e odd exatos, sem OCR (04/11). Só com UM
     # link de bilhete e UMA unidade na mensagem (várias = várias apostas no mesmo post: segue a leitura normal)
     if tip_pronta is None and "#" not in str(msg_id) and ocr is not None and \
