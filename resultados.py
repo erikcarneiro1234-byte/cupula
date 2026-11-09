@@ -495,6 +495,75 @@ def _cartao_copawin(texto, ocr):
 TRADUCOES_1WIN = [(r"\bAvante,?\s*Eagles!?", "Go Ahead Eagles")]
 
 
+def _stat_de(txt):
+    return next((k for p, k in STATS_JOGADOR if re.search(p, _norm(txt).replace(" + ", "+"))), None) or \
+        ("PTS" if re.search(r"\bpontos?\b|\bpoints?\b|\bpts\b", _norm(txt)) else None)
+
+
+def _nome_jogador(achados):
+    """Nomes lidos várias vezes no print: prefere o com espaço ("Darryn Peterson" e não "DarrynPeterson")."""
+    achados = [re.sub(r"\s+", " ", a).strip() for a in achados if a and a.strip()]
+    if not achados:
+        return None
+    com_espaco = [a for a in achados if " " in a]
+    return com_espaco[0] if com_espaco else re.sub(r"(?<=[a-z])(?=[A-Z])", " ", achados[0])
+
+
+def _ler_previsao(ocr, casa):
+    """Print de jogador da Kalshi / Polymarket (SolciaNBA, 08/11) -> campos da tip, {"tipo": None} se tiver mais de uma
+    aposta no print, ou None se não for esse formato.
+    Kalshi: "MIA Heat x SAC Kings: Pontos | Keegan Murray: 10+" (= Over 9.5; o lado NÃO é visto depois pelo preço) e
+    "BOS Celtics x MIL Bucks: Duplo-duplo | Yes - Neemias Queta". Polymarket: "Yes | Ace Bailey: Assists O/U 1.5 |
+    Yes | No | 1,75 | 2,08" (Yes = Over; o O/U do título é a linha)."""
+    o = " | ".join(s.strip() for s in (ocr or "").split("|"))
+    nome = r"((?:[A-ZÀ-Ú][\w.'’-]*\s?){2,4})"
+    if casa == "Kalshi":
+        jogo = re.search(r"(?:^|\|)\s*([A-Z]{2,3}\s[\w.]+(?:\s[A-Z][\w.]+)?)\s+x\s+([A-Z]{2,3}\s[\w.]+(?:\s[A-Z][\w.]+)?)"
+                         r"\s*:\s*([^|]+?)\s*(?=\||$)", o)
+        if not jogo:
+            return None
+        mercado = jogo.group(3)
+        if mercado.rstrip().endswith("+") and (cont := re.match(r"\s*\|\s*([A-Za-z]{2,12})\s*(?=\||$)", o[jogo.end():])):
+            mercado += " " + cont.group(1)  # "Pts + Reb + | Ast": o OCR quebrou a linha (11169 virou Pts + Reb)
+        stat = _stat_de(mercado)
+        if not stat:
+            return {"tipo": None}
+        r = {"tipo": "jogador", "stat": stat, "times": [jogo.group(1).strip(), jogo.group(2).strip()]}
+        if stat in ("DD", "TD"):
+            nomes = re.findall(r"\bYes\s*[-·•]\s*" + nome.replace("{2,4}", "{1,4}") + r"(?=\s*(?:\||$))", o)
+            r.update(lado="over", linha=1.5 if stat == "DD" else 2.5)
+        else:
+            achados = re.findall(nome + r":\s*(\d{1,2})\s*\+", o)
+            nomes = [a[0] for a in achados]
+            if achados:
+                r.update(lado="over", linha=int(achados[0][1]) - 0.5)  # 1ª leitura: as outras às vezes trocam 10 por 18
+        r["jogador"] = _nome_jogador(nomes)
+        if not r["jogador"] or r.get("linha") is None:
+            return {"tipo": None}
+        r["candidatos"] = [r["jogador"]]
+        return r
+    if casa == "Polymarket":
+        titulos = re.findall(r"([A-ZÀ-Ú][\w.'’ -]+?):\s*([A-Za-z][\w +]*?)\s+[O0]/U\s*(\d+(?:[.,]\d+)?)", o)
+        if not titulos:
+            return None
+        if len({(_norm(j), _norm(s), l) for j, s, l in titulos}) > 1:
+            return {"tipo": None}  # duas apostas no mesmo print (10943: Giannis O5.5 e O7.5): registro à mão
+        jog, mercado, linha = titulos[0]
+        stat = _stat_de(mercado)
+        if not stat:
+            return {"tipo": None}
+        ini = o.find(f"{jog}:")
+        antes = re.findall(r"(?:^|\|)\s*(Yes|No)\s*(?=\|)", o[:ini])
+        lado = "under" if antes and antes[-1] == "No" else "over"
+        r = {"tipo": "jogador", "jogador": jog.strip(), "candidatos": [jog.strip()], "stat": stat, "lado": lado,
+             "linha": _num(linha)}
+        depois = o[ini:]
+        if m := re.search(r"\|\s*Yes\s*\|\s*No\s*\|\s*(\d[.,]\d{2})\s*\|\s*(\d[.,]\d{2})", depois):
+            r["odd"] = _num(m.group(1) if lado == "over" else m.group(2))  # botões "Yes 1,75 | No 2,08"
+        return r
+    return None
+
+
 def entender(texto, ocr=""):
     """Tip -> dict com o que é preciso para conferir. O botão azul do print (1win) é SEMPRE a odd da aposta."""
     # nomes que a 1win traduz ao pé da letra (07/11 Oca 9875 "Avante, Eagles! total" = Go Ahead Eagles; virou time "Avante")
@@ -520,6 +589,13 @@ def entender(texto, ocr=""):
     tip = _entender(texto, ocr)
     if odd_overtime:
         tip["odd"] = odd_overtime
+    # Kalshi/Polymarket de jogador: leitor próprio (08/11 SolciaNBA: Polymarket "Yes" virava Under, "Pts + Reb + Ast"
+    # virava Pts + Reb, "Yes - Jalen Smith" (duplo-duplo) não era lido, times "SAC Kings Pontos")
+    if tip.get("casa") in ("Kalshi", "Polymarket") and ocr and (prev := _ler_previsao(ocr, tip["casa"])) is not None:
+        if prev.get("tipo") is None:
+            tip.update(tipo=None, jogador=None, lado=None, linha=None)
+        else:
+            tip.update(prev)
     # Kalshi "15+" com o lado NÃO (08/11 SolciaNBA 10900 "Kalshi / 1u / @1.852 Min. @1.818 (54c)": print "YES 47¢" ->
     # 54¢ é o NÃO = menos de 14,5; virou Over). O preço da tip (¢ ou 1/odd) longe do preço do SIM no print = NÃO
     if tip.get("casa") == "Kalshi" and tip.get("tipo") == "jogador" and tip.get("lado") == "over" and \
