@@ -1067,6 +1067,10 @@ def _sua_tip(nome, m):
 async def _de_tipster(m, nome=None):
     """Tip de verdade nos tópicos: encaminhada do canal do tipster (Lemos, Lucxs, Oca), postada por bot (2% - Alts) ou pela
     sua conta. Mensagem de MEMBRO (conversa, print da aposta dele) não é tip — 30/10: um print de membro virou tip do Oca."""
+    if nome in TOPICOS_DO_USUARIO and not m.fwd_from and getattr(m.reply_to, "reply_to_top_id", None):
+        # RESPOSTA a outra mensagem no Envios = conversa/aviso de membro, não tip nova (08/11 Envios 11024: card "CJ Stroud
+        # menos de 33.5" respondendo a tip do jordan virou tip)
+        return False
     if m.fwd_from or m.out or nome in TOPICOS_DO_USUARIO:  # Envios Cúpula: os membros mandam tips ali
         return True
     try:
