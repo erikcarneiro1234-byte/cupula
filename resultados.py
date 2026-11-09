@@ -2536,6 +2536,13 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                      if (o["tipster"] != tipster or outra_call(o))
                      and _na_janela_repetida(o, rec, so_antes=True)
                      and _mesma_aposta(o, tip)]
+        # só o apelido ("Bam -3.5 Assists") e a mesma aposta já registrada com o nome cheio: fica o nome e o jogo dela
+        # (08/11 Lemos 11189 "Bam" foi ligado a Timberwolves x Jazz e deu green; era o Bam Adebayo, Heat x Kings)
+        if tip.get("tipo") == "jogador" and " " not in (tip.get("jogador") or " ").strip() and \
+                (orig := next((o for o in repetidas if " " in (o.get("jogador") or "").strip()), None)):
+            tip = dict(tip, jogador=orig["jogador"], candidatos=[orig["jogador"]])
+            if not tip.get("times"):
+                tip.update({k: orig[k] for k in ("times", "slug", "inicio", "vinculo", "esporte") if orig.get(k)})
         d["tips"][chave] = dict(tip, tipster=tipster, msg_id=msg_id, status="aberta",
                                 recebida=recebida or rec_velha or datetime.now(timezone.utc).isoformat(timespec="seconds"),
                                 repetida_de=[f"{o['tipster']}:{o['msg_id']}" for o in repetidas] or None)

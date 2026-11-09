@@ -264,7 +264,7 @@ def ler_sniper(texto):
 
 LEITORES = {"Lucxs": ler_lucxs, "Lemos": ler_lemos, "Chimpa Sniper": ler_sniper}
 LEITOR_PADRAO = lambda texto: ler_lucxs(texto) or ler_lemos(texto) or ler_sniper(texto)  # tópicos novos: tenta todos
-MESMO_TIPSTER = {"oca do indio": "Oca do indio"}  # tópicos diferentes, mesmo tipster: o nome que aparece no painel/resultados
+MESMO_TIPSTER = {"oca do indio": "Oca do indio", "solcianba 2627": "SolciaNBA"}  # tópicos diferentes, mesmo tipster: o nome que aparece no painel/resultados
 COM_IMAGEM = {"2%", "Envios Cúpula"}  # o mercado vem num print da casa (1win, Stake, 99play, Cloudbet...)
 
 

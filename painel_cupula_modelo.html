@@ -340,7 +340,7 @@ const EMOJI_ESPORTE = {basketball: "🏀", soccer: "⚽", hockey: "🏒", footba
 const esporte = t => t.esporte ? `${EMOJI_ESPORTE[t.esporte] || ""} ${NOME_ESPORTE[t.esporte] || t.esporte}` : "—";
 const STATUS = {green: "Green", red: "Red", devolvida: "Devolvida", meio_green: "Meio green", meio_red: "Meio red", aberta: "Em aberto"};
 // cor fixa por tipster (a mesma em todo lugar); tipster novo ganha uma cor da paleta
-const COR_TIPSTER = {"Lucxs": "#22d3ee", "Lemos": "#facc15", "2%": "#a78bfa", "Envios Cúpula": "#fb923c", "Oca do indio": "#4ade80", "CR7 VIP": "#f472b6"};
+const COR_TIPSTER = {"Lucxs": "#22d3ee", "Lemos": "#facc15", "2%": "#a78bfa", "Envios Cúpula": "#fb923c", "Oca do indio": "#4ade80", "CR7 VIP": "#f472b6", "SolciaNBA": "#f87171"};
 const PALETA = ["#f472b6", "#60a5fa", "#f87171", "#2dd4bf", "#c084fc", "#fbbf24"];
 const tipCor = n => COR_TIPSTER[n] || PALETA[[...String(n)].reduce((s, c) => s + c.charCodeAt(0), 0) % PALETA.length];
 const tagTip = n => `<span class="tip" style="--cor:${tipCor(n)}"><span class="led" style="--cor:${tipCor(n)};width:6px;height:6px"></span>${esc(n)}</span>`;
