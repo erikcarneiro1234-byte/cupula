@@ -703,6 +703,12 @@ def entender(texto, ocr=""):
             r"(?:^|[|\n]|[^\w\s.,()-])\s*" + re.escape(x) + r"\s+total\b", tudo, re.I)]
         if len(donos) == 1:
             tip.update(tipo="time_total", time=donos[0])
+    # 99play "Herbert Jones (NOP) mais 2,5" é de JOGADOR: sem o mercado lido, não vira total do jogo -> fica nas não lidas
+    # (08/11 Oca 11262 registrou "Total Over 2.5" e deu green errado)
+    if tip.get("tipo") == "total" and re.search(
+            r"[A-ZÀ-Ú][\w.'’-]+(?:\s+[A-ZÀ-Ú][\w.'’-]+)+\s*\([A-Z]{2,4}\)\s*(?:mais|menos)\s*(?:de\s*)?\d",
+            f"{texto or ''} | {ocr or ''}"):
+        tip.update(tipo=None, lado=None, linha=None)
     return tip
 
 

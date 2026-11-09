@@ -88,4 +88,8 @@ def ler_imagem(caminho):
         # invertidas (só nesse caso, para não deixar os outros prints mais lentos)
         from PIL import ImageOps
         linhas += _linhas(ImageOps.invert(maior), 11, f, 20 * altura + 200000)
+    if any(re.search(r"\([A-Z]{2,4}\)\s*(?:mais|menos)\b", l["texto"]) for l in linhas):
+        # 99play jogador "Herbert Jones (NOP) mais 2,5": o mercado ("Rebotes (incluindo Prorrogação)") vem em cinza
+        # claro e some; só preto x branco ele aparece (08/11 Oca 11262 virou total do jogo)
+        linhas += _linhas(maior.point(lambda p: 0 if p < 200 else 255), 4, f, 30 * altura + 300000)
     return linhas, largura, altura
