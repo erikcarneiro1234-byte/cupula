@@ -2786,9 +2786,14 @@ def _lesao(jogador, times, esporte):
     return nome, status, quando, (i.get("shortComment") or "").strip()
 
 
+AVISO_LESAO = False  # 09/11: o usuário pediu para tirar os avisos "jogador fora/questionável" de todos os tópicos
+
+
 def avisar_lesao(chave):
     """Tip de jogador (ou múltipla com jogador) que acabou de chegar: se algum jogador está questionável/fora na ESPN,
     responde a tip no tópico."""
+    if not AVISO_LESAO:
+        return
     import html
     t = _ler()["tips"].get(chave)
     if not t:
