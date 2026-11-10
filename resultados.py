@@ -3041,13 +3041,34 @@ def _avisar_repetida(tipster, msg_id, repetidas):
 # ---------------- ESPN ----------------
 
 _cache = {}
+# aba "Ao vivo" do painel (09/11: o usuário pediu de 2 em 2 s): só nessa linha de execução o placar/estatística do jogo
+# (summary da ESPN, jogo/estatística do 365scores) vale no máximo VIVO_VALIDADE s; as listas grandes seguem como estão
+_VIVO = __import__("threading").local()
+VIVO_VALIDADE = 3
 
 
 def _get(url, params=None, validade=120):
     chave = (url, json.dumps(params, sort_keys=True))
     agora = datetime.now().timestamp()
+    if getattr(_VIVO, "rapido", False) and ("/summary" in url or "/game/" in url):
+        validade = min(validade, VIVO_VALIDADE)
+        # várias tips do mesmo jogo ao mesmo tempo (buscas em paralelo): uma busca só, as outras esperam e usam o cache
+        with _TRAVAS_LOCK:
+            trava = _TRAVAS.setdefault(chave, __import__("threading").Lock())
+        with trava:
+            if chave in _cache and datetime.now().timestamp() - _cache[chave][0] < validade:
+                return _cache[chave][1]
+            return _get_rede(url, params, chave)
     if chave in _cache and agora - _cache[chave][0] < validade:
         return _cache[chave][1]
+    return _get_rede(url, params, chave)
+
+
+_TRAVAS, _TRAVAS_LOCK = {}, __import__("threading").Lock()
+
+
+def _get_rede(url, params, chave):
+    agora = datetime.now().timestamp()
     r = requests.get(url, params=params, timeout=25)
     r.raise_for_status()
     dados = r.json()
@@ -3625,7 +3646,27 @@ def _jogo_do_link(texto):
 BASE_RE = r"\b(?:sub|u)[- ]?(?:1\d|2[0-3])\b|femin|women|reserv|\bres\b"
 
 
+_ESCOLHA_VIVO = {}
+
+
 def _escolher(tip, candidatos):
+    """Na aba "Ao vivo" (de 2 em 2 s) guarda o jogo escolhido: comparar os nomes com a lista toda levava ~20 s por
+    rodada (09/11). Mesma tip + mesma lista de jogos = mesma escolha; a lista muda (Flashscore a cada 2 min) = escolhe de novo."""
+    if not getattr(_VIVO, "rapido", False):
+        return _escolher_jogo(tip, candidatos)
+    chave = (json.dumps({c: tip.get(c) for c in ("times", "slug", "inicio", "esporte", "recebida", "texto", "periodo")},
+                        sort_keys=True, default=str),
+             hash(tuple((str(c), str(f), str(ini)) for _, c, f, ini in candidatos)))
+    if chave not in _ESCOLHA_VIVO:
+        if len(_ESCOLHA_VIVO) > 2000:
+            _ESCOLHA_VIVO.clear()
+        jogo, ini = _escolher_jogo(tip, candidatos)
+        _ESCOLHA_VIVO[chave] = next((i for i, x in enumerate(candidatos) if x[0] is jogo), None) if jogo is not None else None
+    i = _ESCOLHA_VIVO[chave]
+    return (candidatos[i][0], candidatos[i][3]) if i is not None else (None, None)
+
+
+def _escolher_jogo(tip, candidatos):
     """candidatos: [(jogo, casa, fora, início)]. Os dois times batendo (≥ 0,8), dentro da janela; o mais parecido e,
     empatando, o de horário mais próximo da tip. Dois jogos igualmente bons em horários diferentes: não escolhe."""
     ref = _referencia(tip)[0]
@@ -5267,6 +5308,7 @@ def ao_vivo_dados(barras=None):
     saida = {}
     agora_utc = datetime.now(timezone.utc)
     _RELOGIO.clear()
+    fila = []
     for chave, t in _ler()["tips"].items():
         if t["status"] != "aberta":
             continue
@@ -5275,8 +5317,17 @@ def ao_vivo_dados(barras=None):
         ini = (t.get("vinculo") or {}).get("inicio")
         if ini and datetime.fromisoformat(ini).astimezone(timezone.utc) > agora_utc:
             continue  # ainda não começou: nem consulta as fontes
-        copia = dict(t)
-        situacao = _situacao_ao_vivo(copia)
+        fila.append((chave, t, dict(t)))
+    # as fontes em paralelo (09/11: uma de cada vez eram ~20 buscas e a rodada levava 8 s; a aba é de 2 em 2 s)
+    rapido = getattr(_VIVO, "rapido", False)
+
+    def _uma(item):
+        _VIVO.rapido = rapido
+        return _situacao_ao_vivo(item[2])
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(6) as ex:
+        situacoes = list(ex.map(_uma, fila))
+    for (chave, t, copia), situacao in zip(fila, situacoes):
         if situacao:
             saida[chave] = situacao
             if barras is not None and copia.get("_vs"):

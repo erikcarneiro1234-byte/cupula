@@ -203,9 +203,10 @@ def gerar():
         tmp.replace(PASTA / nome)  # troca de uma vez: quem abre no meio da gravação não vê arquivo pela metade
 
 
-def ao_vivo(intervalo=20):
-    """Aba "Ao vivo": a cada 20 s, o placar/estatística de agora de cada tip com jogo em andamento (site/aovivo.json)."""
+def ao_vivo(intervalo=3):
+    """Aba "Ao vivo": rodada atrás de rodada (3 s de pausa), o placar/estatística de agora de cada tip com jogo em andamento (site/aovivo.json)."""
     import time
+    resultados._VIVO.rapido = True  # só nesta linha de execução: placar com no máximo 3 s
     while True:
         try:
             barras = {}

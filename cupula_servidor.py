@@ -147,7 +147,7 @@ def main():
     threading.Thread(target=_resultados, daemon=True).start()
     threading.Thread(target=_vigia, daemon=True).start()
     threading.Thread(target=__import__("painel_cupula").vigiar, daemon=True).start()  # painel público: regera na hora
-    threading.Thread(target=__import__("painel_cupula").ao_vivo, daemon=True).start()  # aba "Ao vivo" (a cada 20 s)
+    threading.Thread(target=__import__("painel_cupula").ao_vivo, daemon=True).start()  # aba "Ao vivo" (rodada atrás de rodada)
     threading.Thread(target=__import__("banca").vigiar, daemon=True).start()  # "Minha banca" (página do dono)
     log.info("Servidor da Cúpula ligado")
     offset = None

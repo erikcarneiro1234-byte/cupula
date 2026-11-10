@@ -680,7 +680,7 @@ function tabAoVivo(itens) {
   const vivas = hoje ? ordenar(filtradas(true)).filter(t => t.status === "aberta" && AO_VIVO.situacao[t.id]) : [];
   $("#nAoVivo").textContent = vivas.length ? `(${vivas.length})` : "";
   $("#aoVivoInfo").textContent = !hoje ? "Os jogos ao vivo aparecem no filtro “Hoje”." : AO_VIVO.atualizado
-    ? `${vivas.length} tip(s) com jogo em andamento · atualizado ${AO_VIVO.atualizado} (a cada 20 s)` : "Carregando os jogos em andamento…";
+    ? `${vivas.length} tip(s) com jogo em andamento · atualizado ${AO_VIVO.atualizado} (atualiza sozinho)` : "Carregando os jogos em andamento…";
   $("#listaAoVivo").innerHTML = vivas.map(t => cartao(t, true)).join("") || (hoje ? '<div class="vazio">Nenhuma tip com jogo em andamento agora.</div>' : "");
 }
 async function buscarAoVivo() {
@@ -939,7 +939,7 @@ addEventListener("resize", () => { if (celular() !== eraCelular) { eraCelular = 
 
 abrirAba(ler("cupula-aba", "resultados"));
 desenhar();
-setInterval(buscarAoVivo, 10000);
+setInterval(buscarAoVivo, 2000);
 buscarAoVivo();
 // dados novos a cada 3 s (o servidor regera assim que entra tip ou sai green/red); redesenha só se mudou
 let carregando = false;
