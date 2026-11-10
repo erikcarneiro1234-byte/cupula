@@ -1147,6 +1147,24 @@ async def _escutar_async():
             piso[topico] = msgs[0].id if msgs else 0
             _marcar_lida(topico, piso[topico])
 
+    # ao ligar: print baixado cuja leitura foi cortada pelo reinício (09/11 Lemos 11942 ficou sem odd e sem jogo: a tip
+    # já existia só com a legenda e nada lia o print de novo) -> lê agora, em segundo plano
+    def _prints_cortados():
+        try:
+            import resultados
+            tips = resultados._ler()["tips"]
+            limite = time.time() - 6 * 3600
+            for f in sorted((PASTA / "cupula_prints").glob("*.jpg")):
+                if f.stat().st_mtime < limite or Path(f"{f}.txt").exists() or not f.stem.isdigit():
+                    continue
+                t = next((x for x in tips.values() if str(x.get("msg_id")).split("#")[0] == f.stem), None)
+                if t and t.get("status") == "aberta" and "#" not in str(t.get("msg_id")):
+                    log.info(f"Cúpula {t['tipster']} msg {f.stem}: print sem leitura (reinício), lendo de novo")
+                    _processar_imagem(t["tipster"], int(f.stem), t.get("texto") or "", str(f))
+        except Exception as ex:
+            log.error(f"Cúpula: prints sem leitura -> {ex}")
+    threading.Thread(target=_prints_cortados, daemon=True).start()
+
     # ao ligar: o que ficou para trás em cada tópico (até JANELA_MIN)
     for topico in TOPICOS:
         async for m in cliente.iter_messages(grupo, reply_to=topico, limit=40, min_id=piso[topico] or 0):

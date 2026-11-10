@@ -3444,6 +3444,10 @@ def _valor_stat(stats, stat):
     simples = {"PTS": "PTS", "REB": "REB", "AST": "AST", "STL": "STL", "BLK": "BLK", "3PM": "3PT",
                "SOG": "S", "G": "G", "SV": "SV", "REC": "REC", "PF": "PF"}
     # hóquei: a coluna "S" da ESPN é a de chutes ao gol (bate com a Stake: Dobson 2, Hutson 1); a "SOG" vem sempre 0
+    # NFL: recepções SEMPRE da tabela de recepção — a de fumbles também tem "REC" (bola recuperada) e sobrescrevia
+    # (09/11: DJ Moore 4 recepções lido como 0)
+    if stat == "REC" and v("receiving:REC") is not None:
+        return v("receiving:REC")
     if stat in simples:
         return v(simples[stat]) if v(simples[stat]) is not None else v({"SOG": "SOG", "REC": "R"}.get(stat, ""))
     if stat in ("PASS_YDS", "RUSH_YDS", "REC_YDS"):  # NFL: a coluna YDS do grupo certo
