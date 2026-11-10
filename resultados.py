@@ -1910,7 +1910,8 @@ NAO_NOME = {"total", "mais", "menos", "over", "under", "acima", "abaixo", "ponto
 def _nomes(texto, times=None):
     """Possíveis nomes de jogador no texto/print (conferidos depois no box score). "Sobrenome, Nome" vira "Nome Sobrenome"."""
     achados = []
-    for m in re.finditer(r"\b([A-ZÀ-Ú][\w'.-]+),\s*([A-ZÀ-Ú][\w'.-]+)\b(?=\s*(?:-|\d|\||$))", texto):
+    # (09/11 Oca 11759 "Johnson, Cameron mais de 1.5 assistências": seguido de mais/menos também)
+    for m in re.finditer(r"\b([A-ZÀ-Ú][\w'.-]+),\s*([A-ZÀ-Ú][\w'.-]+)\b(?=\s*(?:-|\d|\||$|(?:mais|menos|over|under|acima|abaixo)\b))", texto):
         achados.append(f"{m.group(2)} {m.group(1)}")
     # DeAndre, De'Andre; "DJ Moore", "RJ Barrett", "AJ Dybantsa", "OG Anunoby" (09/11 Oca 10050 virou total do jogo)
     for m in re.finditer(r"\b((?:[A-Z]J|OG|[A-ZÀ-Ú][a-zà-ú'.]*(?:[A-Z][a-zà-ú'.]+)?)(?:[- ][A-ZÀ-Ú][\w'.]+){1,2})", texto):
@@ -4901,6 +4902,8 @@ NOME_STAT = {"PF": "Faltas", "PTS": "Pontos", "REB": "Rebotes", "AST": "Assistê
 
 def descricao(t):
     """A aposta em português, curta: "Jrue Holiday – Assistências Over 3.5" / "Total de gols Under 5.75" """
+    if t.get("descricao_fixa"):  # mercado que o bot não monta sozinho (liquidado à mão; 09/11 Oca 11580)
+        return t["descricao_fixa"]
     lado = {"over": "Over", "under": "Under"}.get(t.get("lado"), "")
     linha = f" {lado} {t['linha']:g}" if t.get("linha") is not None and lado else ""
     per = " (1º tempo)" if t.get("periodo") == "1t" else " (innings 1 a 5)" if t.get("periodo") == "5inn" else \
