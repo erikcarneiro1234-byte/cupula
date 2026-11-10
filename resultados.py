@@ -771,6 +771,23 @@ def entender(texto, ocr=""):
         notas.sort(reverse=True)
         if notas[0][0] >= 0.8 and notas[0][0] - notas[1][0] >= 0.05:
             tip.update(tipo="time_total", time=notas[0][1])
+    # Cloudbet em português, aposta de JOGADOR (09/11 Oca 11846/11860 viraram total do jogo):
+    # "Abaixo de 27.5 @ 1.82 | RJ Barrett - Total de pontos" e
+    # "Acima de 10.5 @ 2.09 | Total de assistências + rebotes de Shead, Jamal"
+    if tip.get("tipo") in ("total", None) and ocr and (m := re.search(
+            r"\b(Acima|Abaixo) de (\d+[.,]5) @ ?\d+[.,]\d+\s*\|\s*(?:([A-ZÀ-Ú][\w.'’-]+(?:,? [A-ZÀ-Ú][\w.'’-]+){1,3}) - (Total de [^|«»]+?)"
+            r"|(Total de [^|«»]+?) de ([A-ZÀ-Ú][\w.'’-]+(?: [A-ZÀ-Ú][\w.'’-]+)*, [A-ZÀ-Ú][\w.'’-]+))\s*(?:[«»|]|$)", ocr)):
+        nome, stat = (m.group(3), m.group(4)) if m.group(3) else (m.group(6), m.group(5))
+        nome = re.sub(r"^([^,]+),\s*(.+)$", r"\2 \1", nome.strip())
+        sel = f"{nome} - {stat.strip()} {'mais' if m.group(1) == 'Acima' else 'menos'} de {m.group(2)}" + \
+            (f" · {tip['times'][0]} x {tip['times'][1]}" if len(tip.get("times") or []) == 2 else "")
+        p = entender(sel, "")
+        if p.get("tipo") == "jogador" and p.get("stat"):
+            tip.update({k: p[k] for k in ("tipo", "jogador", "candidatos", "stat", "lado", "linha") if k in p})
+        elif "+" not in stat and (st := next((k for pad, k in STATS_JOGADOR if re.search(pad, _norm(stat))), None)):
+            # ("RJ Barrett": nome com sigla não é visto como jogador pelo leitor de texto; só mercado simples)
+            tip.update(tipo="jogador", jogador=nome, candidatos=[nome], stat=st,
+                       lado="over" if m.group(1) == "Acima" else "under", linha=_num(m.group(2)))
     # "San Francisco 49ers Total (Incluindo Prolongamento) Mais De 30.5" = pontos DO TIME, não do jogo
     # (08/11 Oca 10129 e 2% 10631 viraram total do jogo)
     if tip.get("tipo") == "total" and len(tip.get("times") or []) == 2:
@@ -1716,7 +1733,9 @@ def _entender(texto, ocr=""):
     if tip.get("esporte") in ("tennis", "volleyball") and re.search(r"sets? exatos?|n[uú]mero exato de sets|exact sets", n + " " + _norm(t)):
         # Stake: "3 1,89 | Sets exatos" = o jogo termina com exatamente 3 sets
         # (ícone lido como letra na frente: "w 3 2,32 | Sets exatos", 05/11 2% 8191)
+        # (09/11 2% 11785: "Gwangju Soopers - IBK Altos | 3 | 1,70 | Sets exatos" e "| 3 | Sets exatos | 100 |")
         m = re.search(r"(?<![\d.,])(\d)\s+\d+[.,]\d{2}\s*\|\s*sets? exatos?", t, re.I) or \
+            re.search(r"\|\s*(\d)\s*\|\s*(?:\d+[.,]\d{2}\s*\|\s*)?sets? exatos?", t, re.I) or \
             re.search(r"sets? exatos?\D{0,6}(\d)\b", t, re.I)
         tip["tipo"], tip["lado"], tip["linha"] = "total_sets", "exato", int(m.group(1)) if m else None
         return tip
@@ -1893,7 +1912,8 @@ def _nomes(texto, times=None):
     achados = []
     for m in re.finditer(r"\b([A-ZÀ-Ú][\w'.-]+),\s*([A-ZÀ-Ú][\w'.-]+)\b(?=\s*(?:-|\d|\||$))", texto):
         achados.append(f"{m.group(2)} {m.group(1)}")
-    for m in re.finditer(r"\b([A-ZÀ-Ú][a-zà-ú'.]*(?:[A-Z][a-zà-ú'.]+)?(?:[- ][A-ZÀ-Ú][\w'.]+){1,2})", texto):  # DeAndre, De'Andre
+    # DeAndre, De'Andre; "DJ Moore", "RJ Barrett", "AJ Dybantsa", "OG Anunoby" (09/11 Oca 10050 virou total do jogo)
+    for m in re.finditer(r"\b((?:[A-Z]J|OG|[A-ZÀ-Ú][a-zà-ú'.]*(?:[A-Z][a-zà-ú'.]+)?)(?:[- ][A-ZÀ-Ú][\w'.]+){1,2})", texto):
         nome = m.group(1).strip()
         partes = re.split(r"(?<=\S)[ ](?=\S)", nome)
         # "Karlo Matkovic Total Rebounds": o nome vai até a 1ª palavra que não é de nome ("Total")
@@ -2940,8 +2960,9 @@ def _varias_cloudbet(texto, ocr):
     jogos = [(j.start(), j.group(1), j.group(2)) for j in re.finditer(
         r"([A-Z]{2,3} ?[A-Z][\w.'-]+(?: [A-Z][\w.'-]+)?) v ([A-Z]{2,3} [A-Z][\w.'-]+(?: [A-Z][\w.'-]+)?)", ocr)]
     vistos, sels = set(), []
-    for m in re.finditer(r"(?:^|\|)\s*([OU0])?\s*\|?\s*0?(\d+[.,]5|\d{1,2}5(?=\s))\s+(\d{1,2}[.,]\d{2}|[1-9]\d{2}(?=\s*\|))\s*\|\s*([A-Z][\w.'-]+(?:,? [A-Z][\w.'-]+){1,3})"
-                         r"\s+-\s+(Total de [^|]+?)\s*(?:\bf\w?\b|\||$)", ocr):
+    # (09/11 2% 11850: "| 06.5 | 2.20 | Jefferson, Justin - ..." com barra entre a linha e a odd; "Totalderecepcées")
+    for m in re.finditer(r"(?:^|\|)\s*([OU0])?\s*\|?\s*0?(\d+[.,]5|\d{1,2}5(?=\s))\s*\|?\s+(\d{1,2}[.,]\d{2}|[1-9]\d{2}(?=\s*\|))\s*\|\s*([A-Z][\w.'-]+(?:,? [A-Z][\w.'-]+){1,3})"
+                         r"\s+-\s+(Total\s*de\s*[^|]+?)\s*(?:\bf\w?\b|\||$)", ocr):
         lado, linha, odd, nome, stat = m.groups()
         if not re.search(r"[.,]", linha):  # o OCR comeu o ponto: "025 1.88" = O 2.5 (a linha da prop sempre termina em .5)
             linha = f"{linha[:-1]}.5"
