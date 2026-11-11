@@ -654,6 +654,9 @@ def entender(texto, ocr=""):
                 tip["odd"] = o_txt
     # e-sports ("🎮 Invictus Gaming vence o mapa 1 E-sports"): nenhuma fonte do bot cobre -> vai como pendência para
     # você ~3 h depois do início (03/11 Oca 6549 ficou "Vencedor" do jogo inteiro e nunca ia fechar)
+    # ATENÇÃO (11/11): o link "futamina.com/esportes" também cai aqui (e-sports). Fica assim de propósito até a Futamina
+    # ter leitor próprio: o leitor geral erra o bilhete dela (handicap "+1.5" lido -10) e, sem o rótulo e-sports, a tip
+    # errada seria conferida e liquidada; com ele, vai para as pendências do usuário.
     if re.search(r"e-?sports?|🎮|\b(?:lol|cs2?|csgo|dota|valorant)\b", f"{texto or ''} {ocr or ''}", re.I):
         tip["esporte"] = "esports"
         if mapa := re.search(r"\bmapa\s*(\d)|\bmap\s*(\d)", f"{texto or ''} {ocr or ''}", re.I):
@@ -1469,6 +1472,8 @@ def _entender(texto, ocr=""):
         times_do_link = True
     # "🔒 Fecha hoje às 22:00" (Oca) é quando a CALL fecha, não o início do jogo (04/11 Oca 6316: NFL do dia 05)
     sem_fecha = re.sub(r"🔒?\s*fecha[^|\r\n]*", " ", f"{texto or ''} {ocr or ''}", flags=re.I)
+    # Futamina "Simples - 10/11, 12:08 EM ABERTO" / "Múltipla - 2 - 10/11, 18:16" = hora em que a APOSTA foi feita (11/11)
+    sem_fecha = re.sub(r"(?:simples|m[uú]ltipla(?:\s*-\s*\d+)?)\s*-\s*\d{1,2}/\d{1,2},\s*\d{1,2}:\d{2}", " ", sem_fecha, flags=re.I)
     if not tip.get("inicio") and (dh := _data_do_print(sem_fecha)):
         tip["inicio"] = dh
     if tip.get("times"):  # apelidos ("Galão x Raposa") -> nome do clube; tira "CR ... RJ" e o "..." do print cortado
