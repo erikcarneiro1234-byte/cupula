@@ -46,7 +46,8 @@ def _dia(t, jogo, rec):
     if t.get("tipo") == "combo" and jogo:
         # múltipla com jogos em dias diferentes (pedido do usuário, 04/11): conta no dia do ÚLTIMO jogo; se uma perna perdeu
         # antes, conta no dia em que deu red
-        for p in t.get("pernas") or []:
+        # (o início do último jogo também fica em vinculo.inicio_ultimo: 10/11 Oca 10041, NFL de 08/11 + 09/11, ficou em 08/11)
+        for p in (t.get("pernas") or []) + [{"inicio": (t.get("vinculo") or {}).get("inicio_ultimo")}]:
             try:
                 d = datetime.fromisoformat(p["inicio"]) if p.get("inicio") else None
             except ValueError:

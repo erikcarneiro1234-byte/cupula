@@ -281,13 +281,14 @@ QUARTOS = [(r"\b(?:1\s*[oº°]?|primeiro)\s*quarto\b|1st quarter|\bq1\b|\b1q\b|\
 def _pernas_combo(bruto):
     """Kalshi combo: "| Pascal Siakam: 10+ rebotes 28% | Pascal Siakam duplo-duplo 29% |" -> pernas (tips de jogador)."""
     pernas, vistas = [], set()
-    for seg in bruto.replace("\n", "|").split("|"):
+    # (legenda do Oca numa linha só: "• Fulano 10+ assists • Fulano duplo-duplo" — o "•" também separa, 11/11)
+    for seg in bruto.replace("\n", "|").replace("•", "|").split("|"):
         seg = re.sub(r"\s+\d{1,2}%\s*$", "", seg.strip())
         if not re.search(r"[A-ZÀ-Ú][\w'.-]+ [A-ZÀ-Ú][\w'.-]+", seg) or re.search(r"combo|eligible|\bnba\b|contra|pays|cost", seg, re.I):
             continue
-        if m := re.match(r"(.+?)\s*:?\s*(duplo[- ]?duplo|double[- ]?double|triplo[- ]?duplo|triple[- ]?double)", seg, re.I):
+        if m := re.match(r"(.+?)\s*:?\s*(duplo[- ]?du(?:plo)?|double[- ]?do(?:uble)?|triplo[- ]?du(?:plo)?|triple[- ]?do(?:uble)?)\b", seg, re.I):  # Kalshi corta: "double do..."
             dd = "TD" if re.search(r"tripl", m.group(2), re.I) else "DD"  # "Pascal Siakam duplo-duplo" = Sim
-            perna = {"tipo": "jogador", "jogador": m.group(1).strip(), "stat": dd, "lado": "over", "linha": 1.5 if dd == "DD" else 2.5}
+            perna = {"tipo": "jogador", "jogador": m.group(1).strip(" •·-–:"), "stat": dd, "lado": "over", "linha": 1.5 if dd == "DD" else 2.5}
         else:
             perna = entender(seg)
         if perna.get("tipo") != "jogador":
@@ -295,6 +296,9 @@ def _pernas_combo(bruto):
         if perna["stat"] in ("DD", "TD") and perna.get("linha") is None or (perna["stat"] in ("DD", "TD") and perna["linha"] > 3):
             perna.update(lado="over", linha=1.5 if perna["stat"] == "DD" else 2.5)  # "duplo-duplo" = Sim
         chave = (_norm(perna["jogador"]), perna["stat"], perna["lado"], perna["linha"])
+        # mesmo jogador com uma letra trocada pelo OCR ("Jokić" x "Jokié", 11620) é a mesma perna
+        if any(c[1:] == chave[1:] and difflib.SequenceMatcher(None, c[0], chave[0]).ratio() >= 0.85 for c in vistas):
+            continue
         if chave not in vistas:
             vistas.add(chave)
             pernas.append({k: perna[k] for k in ("jogador", "stat", "lado", "linha", "tipo")})
@@ -1742,6 +1746,9 @@ def _entender(texto, ocr=""):
     if tip.get("esporte") in ("tennis", "volleyball") and re.search(r"total (de )?sets|sets", n) and \
             not re.search(r"handicap de sets|sets? handicap", n):  # (handicap de sets: logo abaixo)
         tip["tipo"], tip["lado"], tip["linha"] = "total_sets", *_linha_lado(t)
+        # o OCR da Shuffle come o ponto: "Mais De 25 | Total Sets" = 2.5 (11/11: 2%:12110 Over "25" com 3 sets virou RED)
+        if tip["linha"] is not None and 10 <= tip["linha"] < 60 and tip["linha"] % 10 == 5:
+            tip["linha"] = tip["linha"] / 10
         return tip
     if tip.get("esporte") == "tennis" and re.search(r"handicap de (jogos|games)|games handicap", n):
         if m := re.search(r"\(\s*([+-]?\d+(?:[.,]\d+)?)\s*\)", t):
@@ -2135,7 +2142,8 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         return
     # resumo do dia ("Lista de entradas — ... Total de entradas 65.15u / 36 entradas no total"): aviso, não tip
     # (02/11: Lemos 5913 virou tip do "Davis O2.5")
-    if re.search(r"lista de entradas|total de entradas|entradas no total", texto or "", re.I):
+    # SolciaNBA "Daily Recap - Nov. 9th | Analysis: 12 | P/L: +4.21u" também (11585 em 09/11 e 12209 em 10/11 viraram tip)
+    if re.search(r"lista de entradas|total de entradas|entradas no total|daily recap|\bP/L:\s*[+-]", texto or "", re.I):
         return
     # SÓ o link, sem unidade nem texto: é o link da tip que o tipster manda junto (Oca 08/11 10588/10780, 09/11 11798
     # viraram tips duplicadas com o mercado errado), não aposta nova
