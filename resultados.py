@@ -1114,7 +1114,8 @@ def _bilhete_futamina(texto, ocr):
     else:  # bilhete
         hora = re.search(r"\b(hoje|amanh[aã]|\d{2}/\d{2}),?\s*(\d{1,2}):(\d{2})", corpo, re.I)
         segs = [s for s in segs if not re.search(r"\b(?:hoje|amanh[aã])\b|^\d{2}/\d{2}", s, re.I)]
-        cab = [i for i, s in enumerate(segs) if re.search(r"[A-Za-zÀ-ú)\d]\s*:(?!\d{2})", s)]
+        # cabeçalho = "mercado: seleção"; "9 coos O :" (o botão de odd lido como texto) não conta (2% 13114, 12/11)
+        cab = [i for i, s in enumerate(segs) if re.search(r"(?:[A-Za-zÀ-ú)]{2}|\d)\s*:(?!\d{2})", s)]
         if not cab:
             return None
         e_nome = lambda s: not re.search(r"\d|[*:\[\]€]", s) and re.search(r"[A-Za-zÀ-ú]{3}", _sem_lixo(s) or "")
@@ -1143,6 +1144,9 @@ def _bilhete_futamina(texto, ocr):
     for mercado, sel, times, hora in selecoes:
         if not sel or not mercado or len(times) != 2 or not all(times):
             return None
+        # "Total de games 8.5: Mais | 9 coos O :" (o "de 8.5" quebrou de linha e o OCR leu lixo do botão): a linha é a do mercado
+        if (ml := re.search(r"(\d+[.,]5)\s*$", mercado)) and (ms := re.match(r"(mais|menos)\b(?!\s+de\s+\d)", sel, re.I)):
+            sel = f"{ms.group(1)} de {ml.group(1)}"
         if re.search(r"\d", sel):  # "Total de gols 2.5 | Mais de 2.5": a linha repetida no mercado atrapalha a leitura
             mercado = re.sub(r"\s*-?\s*[+-]?\d+(?:[.,]\d+)?\s*$", "", mercado)
         # "Total de pontos | Menos de 144.5" é o total do JOGO ("pontos" sozinho o leitor toma por ponto de jogador)
@@ -1168,6 +1172,11 @@ def _bilhete_futamina(texto, ocr):
             return None
         perna = {c: v for c, v in p.items() if c in ("tipo", "estat", "time", "lado", "linha", "handicap", "periodo", "sim", "set",
                                                      "amarelos", "com_empate", "empate", "europeu", "jogador", "candidatos", "stat")}
+        # "1º set - Total de games 8.5: Mais": total do SET (na múltipla o entender() não marca o set de cada perna)
+        if (ms := re.search(r"\b([1-5])\s*[ºo°]?\s*set\b", mercado, re.I)) and perna.get("tipo") in ("total", "total_games", "time_total", "handicap", "vencedor"):
+            perna["set"] = int(ms.group(1))
+            if perna["tipo"] == "total_games":  # games de UM set = o placar daquele set (6x4 = 10): é "total" com set
+                perna["tipo"] = "total"
         # "Mapa 1 - Linha vence" (Team Spirit x FUT) = e-sports: nenhuma fonte cobre -> pendência
         perna.update(esporte="esports" if re.search(r"\bmapa\s*[1-5I]\b", mercado, re.I) else
                      "tennis" if games else _esporte(f"{mercado} {sel}"), times=times)
@@ -1192,7 +1201,7 @@ def _bilhete_futamina(texto, ocr):
     valor = re.search(r"(?:valor apostado|aposta total)\s*\|?\s*R[$S]\s*([\d.]+,\d{2})", ocr, re.I)
     ganho = re.search(r"ganho (?:potencial|total)\s*\|?\s*R[$S]\s*([\d.]+,\d{2})", ocr, re.I)
     if valor and ganho and din(valor.group(1)):
-        tip["odd"] = round(din(ganho.group(1)) / din(valor.group(1)), 2)
+        tip["odd"] = round(din(ganho.group(1)) / din(valor.group(1)), 3)  # 188,50/100 = 1.885 (a cotação do print)
     return tip
 
 
