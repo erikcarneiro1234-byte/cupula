@@ -2178,8 +2178,35 @@ def _time_citado(trecho, times):
     return melhor if _parecido(melhor, trecho) >= 0.6 else None
 
 
+# seleções: a tip vem em português ("Tchéquia x Espanha") e o Flashscore usa inglês ("Czech Republic - Spain"): 12/11 os
+# escanteios/cartões de Tchéquia x Espanha e San Marino x Bielorrússia ficaram em aberto. Chaves já normalizadas (_norm).
+PAIS_EN = {"republica checa": "czech republic", "republica tcheca": "czech republic", "rep checa": "czech republic",
+           "tchequia": "czech republic", "chequia": "czech republic", "checa": "czech republic",
+           "irlanda do norte": "northern ireland", "macedonia do norte": "north macedonia", "ilhas faroe": "faroe islands",
+           "estados unidos": "usa", "coreia do sul": "south korea", "arabia saudita": "saudi arabia",
+           "africa do sul": "south africa", "costa do marfim": "ivory coast", "nova zelandia": "new zealand",
+           "albania": "albania", "alemanha": "germany", "armenia": "armenia", "austria": "austria",
+           "azerbaijao": "azerbaijan", "belgica": "belgium", "bielorrussia": "belarus", "bosnia": "bosnia",
+           "bulgaria": "bulgaria", "cazaquistao": "kazakhstan", "chipre": "cyprus", "colombia": "colombia",
+           "croacia": "croatia", "dinamarca": "denmark", "escocia": "scotland", "eslovaquia": "slovakia",
+           "eslovenia": "slovenia", "espanha": "spain", "estonia": "estonia", "finlandia": "finland", "franca": "france",
+           "gales": "wales", "georgia": "georgia", "grecia": "greece", "holanda": "netherlands", "paises baixos": "netherlands",
+           "hungria": "hungary", "inglaterra": "england", "irlanda": "ireland", "islandia": "iceland", "italia": "italy",
+           "japao": "japan", "letonia": "latvia", "lituania": "lithuania", "luxemburgo": "luxembourg", "moldavia": "moldova",
+           "marrocos": "morocco", "mexico": "mexico", "noruega": "norway", "polonia": "poland", "romenia": "romania",
+           "russia": "russia", "servia": "serbia", "suecia": "sweden", "suica": "switzerland", "turquia": "turkey",
+           "ucrania": "ukraine", "brasil": "brazil", "paraguai": "paraguay", "uruguai": "uruguay", "equador": "ecuador",
+           "camaroes": "cameroon", "egito": "egypt", "tunisia": "tunisia", "argelia": "algeria", "catar": "qatar"}
+_PAIS_RE = re.compile(r"\b(" + "|".join(sorted(map(re.escape, PAIS_EN), key=len, reverse=True)) + r")\b")
+
+
+def _pais_en(n):
+    """nome já normalizado -> com o país em inglês ("ze espanha" -> "ze spain")."""
+    return _PAIS_RE.sub(lambda m: PAIS_EN[m.group(1)], n)
+
+
 def _parecido(nome, texto):
-    a, t = _norm(nome).replace(" ", ""), _norm(texto).replace(" ", "")
+    a, t = _pais_en(_norm(nome)).replace(" ", ""), _pais_en(_norm(texto)).replace(" ", "")
     if not a or not t:
         return 0
     # "America MG" = "América Mineiro" / "Atletico GO" = "Atlético Goianiense" (o estado fica no nome ambíguo)
