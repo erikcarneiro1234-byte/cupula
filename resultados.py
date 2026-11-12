@@ -5453,9 +5453,10 @@ def tratar_botao(cq):
 _RELOGIO = {}  # relógio de cada jogo na rodada atual do ao vivo (o mesmo para todas as tips do jogo)
 
 
-def ao_vivo_dados(barras=None):
+def ao_vivo_dados(barras=None, partidas=None):
     """{chave da tip: situação agora} das tips abertas com jogo em andamento (painel público, aba "Ao vivo").
-    barras (dict): recebe {chave: {valor, linha, lado, rotulo}} das apostas com linha (barra igual à da bet365)."""
+    barras (dict): recebe {chave: {valor, linha, lado, rotulo}} das apostas com linha (barra igual à da bet365).
+    partidas (dict): recebe {chave: {id, liga, relogio, casa:{nome, placar, logo}, fora:{...}}} (aba agrupada por jogo)."""
     saida = {}
     agora_utc = datetime.now(timezone.utc)
     _RELOGIO.clear()
@@ -5481,6 +5482,8 @@ def ao_vivo_dados(barras=None):
     for (chave, t, copia), situacao in zip(fila, situacoes):
         if situacao:
             saida[chave] = situacao
+            if partidas is not None and copia.get("_partida"):
+                partidas[chave] = copia["_partida"]
             if barras is not None and copia.get("_vs"):
                 barras[chave] = dict(copia["_vs"], tipo="vs")
             elif barras is not None and copia.get("_valor") is not None and t.get("linha") is not None and t.get("lado") in ("over", "under"):
@@ -5570,6 +5573,15 @@ def _situacao_ao_vivo(t):
                     except Exception:
                         _RELOGIO[e["id"]] = e["status"]["type"].get("shortDetail", "")
                 agora = situacao + f" · {_RELOGIO[e['id']]}"
+                try:  # aba "Ao vivo" por partida (pedido do usuário, 11/11): placar e escudos do jogo
+                    sm = _get(f"{ESPN}/{caminho}/summary", {"event": e["id"]}, validade=30)
+                    cs = {c.get("homeAway"): c for c in sm["header"]["competitions"][0]["competitors"]}
+                    lado = lambda c: {"nome": c["team"].get("displayName"), "placar": c.get("score"),
+                                      "logo": ((c["team"].get("logos") or [{}])[0].get("href")) or c["team"].get("logo")}
+                    t["_partida"] = {"id": f"espn{e['id']}", "liga": caminho.split("/")[-1].upper(), "relogio": _RELOGIO[e["id"]],
+                                     "casa": lado(cs["home"]), "fora": lado(cs["away"])}
+                except Exception:
+                    pass
                 if v is not None:
                     t["_valor"] = v  # barra do painel
         else:
@@ -5579,6 +5591,12 @@ def _situacao_ao_vivo(t):
                          f"{g['awayCompetitor'].get('score', 0):g} {g['awayCompetitor']['name']} · "
                          f"{_RELOGIO.setdefault(('365', g.get('id')), g.get('gameTimeDisplay') or '')}")
                 h, a = g["homeCompetitor"].get("score", 0) or 0, g["awayCompetitor"].get("score", 0) or 0
+                logo = lambda c: (f"https://imagecache.365scores.com/image/upload/f_png,w_64,h_64,c_limit,q_auto:eco,"
+                                  f"d_Competitors:default1.png/v1/Competitors/{c['id']}") if c.get("id") else None
+                t["_partida"] = {"id": f"365{g.get('id')}", "liga": g.get("competitionDisplayName") or "",
+                                 "relogio": _RELOGIO[("365", g.get("id"))],
+                                 "casa": {"nome": g["homeCompetitor"]["name"], "placar": h, "logo": logo(g["homeCompetitor"])},
+                                 "fora": {"nome": g["awayCompetitor"]["name"], "placar": a, "logo": logo(g["awayCompetitor"])}}
                 if t.get("periodo") == "5inn":
                     ent = _entradas_365(g)
                     h5, a5 = sum(ent[i][0] for i in ent if i <= 5), sum(ent[i][1] for i in ent if i <= 5)
@@ -5601,6 +5619,9 @@ def _situacao_ao_vivo(t):
                 j, ini = _acharFS(t)
                 if j and not j.get("fim") and ini and ini <= datetime.now(timezone.utc) and None not in j.get("placar", (None,)):
                     agora = f"{j['casa']} {j['placar'][0]} x {j['placar'][1]} {j['fora']} · ao vivo (Flashscore)"
+                    t["_partida"] = {"id": f"fs{j['id']}", "liga": "", "relogio": "ao vivo",
+                                     "casa": {"nome": j["casa"], "placar": j["placar"][0]},
+                                     "fora": {"nome": j["fora"], "placar": j["placar"][1]}}
                     # escanteios/cartões ao vivo também pelo Flashscore (05/11 AZ x Juventus ficava sem barra)
                     if t.get("tipo") in ("escanteios", "cartoes", "handicap_escanteios", "handicap_cartoes") and                             (hv := _fs_estat(j["id"], t)):
                         rot = "escanteios" if "escanteios" in t["tipo"] else "cartões"

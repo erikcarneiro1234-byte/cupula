@@ -210,8 +210,8 @@ def ao_vivo(intervalo=3):
     resultados._VIVO.rapido = True  # só nesta linha de execução: placar com no máximo 3 s
     while True:
         try:
-            barras = {}
-            dados = {"situacao": resultados.ao_vivo_dados(barras), "barras": barras,
+            barras, partidas = {}, {}
+            dados = {"situacao": resultados.ao_vivo_dados(barras, partidas), "barras": barras, "partidas": partidas,
                      "atualizado": datetime.now(BRT).strftime("%H:%M:%S")}
             PASTA.mkdir(exist_ok=True)
             tmp = PASTA / "aovivo.json.tmp"

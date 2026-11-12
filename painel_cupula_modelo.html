@@ -119,6 +119,32 @@
   .tc-placar { font-size: 12px; color: var(--suave); }
   .tc-agora { font-size: 12.5px; font-weight: 600; }
   /* barra igual à da bet365 */
+  /* aba Ao vivo: uma caixa por partida */
+  #listaAoVivo { grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); align-items: start; }
+  .pv { background: var(--card); border: 1px solid var(--borda); border-radius: 14px; overflow: hidden; }
+  .pv-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px 0; font-size: 11.5px; color: var(--suave); text-transform: uppercase; letter-spacing: .03em; }
+  .pv-vivo { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--borda); text-transform: none; color: var(--texto); white-space: nowrap; }
+  .pv-jogo { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; padding: 10px 14px 12px; }
+  .pv-time { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; font-weight: 700; font-size: 13.5px; min-width: 0; }
+  .pv-time span { overflow-wrap: anywhere; }
+  .pv-time img, .pv-sem { width: 40px; height: 40px; object-fit: contain; border-radius: 10px; }
+  .pv-sem { display: grid; place-items: center; background: var(--trilho); font-size: 13px; color: var(--suave); }
+  .pv-placar { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .pv-placar b { font-size: 28px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pv-placar i { font-style: normal; color: var(--suave); font-weight: 400; }
+  .pv-placar span { font-size: 11.5px; color: var(--suave); text-align: center; }
+  .pv-sub { display: flex; justify-content: space-between; padding: 7px 14px; font-size: 12px; color: var(--suave); border-top: 1px solid var(--borda); border-bottom: 1px solid var(--borda); background: rgba(127,127,127,.05); }
+  .pv-linha { padding: 10px 14px; border-bottom: 1px solid var(--borda); display: flex; flex-direction: column; gap: 4px; }
+  .pv-linha:last-child { border-bottom: 0; }
+  .pv-l1 { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .pv-aposta { font-weight: 700; }
+  .pv-atual { white-space: nowrap; color: var(--suave); font-size: 13px; }
+  .pv-atual b { font-size: 20px; color: var(--texto); }
+  .pv-l2 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; }
+  .pv-sit { color: var(--suave); }
+  .pv-selo { white-space: nowrap; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; background: var(--trilho); }
+  .pv-selo.bom { background: rgba(0,230,118,.15); color: var(--verde); }
+  .pv-selo.ruim { background: rgba(255,77,109,.15); color: var(--vermelho); }
   .b365 { position: relative; padding: 18px 4px 4px; margin: 2px 0 2px; }
   .b365-trilho { position: relative; height: 4px; border-radius: 4px; background: var(--trilho); }
   .b365-cheio { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--verde); transition: width .6s; }
@@ -681,7 +707,54 @@ function tabAoVivo(itens) {
   $("#nAoVivo").textContent = vivas.length ? `(${vivas.length})` : "";
   $("#aoVivoInfo").textContent = !hoje ? "Os jogos ao vivo aparecem no filtro “Hoje”." : AO_VIVO.atualizado
     ? `${vivas.length} tip(s) com jogo em andamento · atualizado ${AO_VIVO.atualizado} (atualiza sozinho)` : "Carregando os jogos em andamento…";
-  $("#listaAoVivo").innerHTML = vivas.map(t => cartao(t, true)).join("") || (hoje ? '<div class="vazio">Nenhuma tip com jogo em andamento agora.</div>' : "");
+  // uma caixa POR PARTIDA com todas as tips daquele jogo (pedido do usuário, 11/11)
+  const grupos = new Map();
+  for (const t of vivas) {
+    const p = (AO_VIVO.partidas || {})[t.id];
+    // o mesmo jogo pode vir da ESPN (jogador) e do 365scores (time): junta pelo fim do nome ("Memphis Grizzlies"/"MEM Grizzlies")
+    const fim = n => (n || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\(.*?\)/g, "").trim().split(/\s+/).pop();
+    const k = p ? fim(p.casa.nome) + "|" + fim(p.fora.nome) : "j:" + (t.jogo || t.id);
+    if (!grupos.has(k)) grupos.set(k, {p, tips: []});
+    if (p && !grupos.get(k).p) grupos.get(k).p = p;
+    grupos.get(k).tips.push(t);
+  }
+  const caixas = [...grupos.values()].sort((a, b) => b.tips.length - a.tips.length);
+  $("#listaAoVivo").innerHTML = caixas.map(caixaPartida).join("") || (hoje ? '<div class="vazio">Nenhuma tip com jogo em andamento agora.</div>' : "");
+}
+function caixaPartida({p, tips}) {
+  const t0 = tips[0];
+  const lado = c => `<div class="pv-time">${c.logo ? `<img src="${esc(c.logo)}" alt="" loading="lazy" onerror="this.remove()">` : `<div class="pv-sem">${esc((c.nome || "?").slice(0, 2).toUpperCase())}</div>`}
+    <span>${esc(c.nome || "")}</span></div>`;
+  const placar = v => v == null || v === "" ? "–" : esc(String(v));
+  const cab = p ? `<div class="pv-topo"><span>${esc(EMOJI_ESPORTE[t0.esporte] || "")} ${esc(esporte(t0))}${p.liga ? " · " + esc(p.liga) : ""}</span>
+      <span class="pv-vivo"><span class="pisca" style="margin:0"></span>Ao vivo</span></div>
+    <div class="pv-jogo">${lado(p.casa)}<div class="pv-placar"><b>${placar(p.casa.placar)} <i>-</i> ${placar(p.fora.placar)}</b>
+      <span>${esc(p.relogio || "")}</span></div>${lado(p.fora)}</div>`
+    : `<div class="pv-topo"><span>${esc(EMOJI_ESPORTE[t0.esporte] || "")} ${partida(t0)}</span><span class="pv-vivo"><span class="pisca" style="margin:0"></span>Ao vivo</span></div>`;
+  return `<section class="pv">${cab}
+    <div class="pv-sub"><span>Linhas acompanhadas · ${tips.length}</span><span>Atual / linha</span></div>
+    ${tips.map(t => linhaVivo(t, p)).join("")}</section>`;
+}
+function linhaVivo(t, p) {
+  const b = (AO_VIVO.barras || {})[t.id];
+  let sit = AO_VIVO.situacao[t.id] || "";
+  if (p) {  // o placar e o relógio já estão no topo da caixa
+    sit = sit.split(" · ").filter(x => x !== p.relogio && x !== `${p.casa.nome} ${p.casa.placar} x ${p.fora.placar} ${p.fora.nome}`).join(" · ");
+  }
+  const num1 = v => String(v).replace(".", ",");
+  let selo = "", atual = "";
+  if (b && b.tipo !== "vs" && b.lado) {
+    atual = `<div class="pv-atual"><b>${num1(b.valor)}</b> / ${num1(b.linha)}</div>`;
+    if (b.lado === "over") selo = b.valor > b.linha ? `<span class="pv-selo bom">Linha atingida</span>` : `<span class="pv-selo">Falta ${num1(Math.ceil(b.linha - b.valor))}</span>`;
+    else selo = b.valor > b.linha ? `<span class="pv-selo ruim">Passou da linha</span>` : `<span class="pv-selo bom">Sobra ${num1(Math.ceil(b.linha - b.valor) - 1)}</span>`;
+  }
+  return `<div class="pv-linha">
+    <div class="pv-l1"><div>${tagTip(t.tipster)} <span class="pv-aposta">${esc(t.aposta)}</span></div>${atual}</div>
+    ${barra(t)}
+    <div class="pv-l2"><span class="pv-sit">${esc(sit)}</span>${selo}</div>
+    <div class="tc-info">${t.odd ? `<span>@<b>${num(t.odd)}</b></span>` : ""}${t.u != null ? `<span><b>${u(t.u)}</b>${UNIDADE ? ` (${fmtR(t.u * UNIDADE)})` : ""}</span>` : ""}
+      ${t.casa ? `<span>${esc(t.casa)}</span>` : ""}${t.link ? `<a class="link" href="${esc(t.link)}" target="_blank" rel="noopener">abrir ↗</a>` : ""}</div>
+  </div>`;
 }
 async function buscarAoVivo() {
   if (document.hidden) return;
