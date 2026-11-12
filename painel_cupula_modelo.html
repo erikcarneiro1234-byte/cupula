@@ -703,7 +703,7 @@ function lista(id, itens, aberta) {
 }
 
 // ---------- resultados: uma caixa por jogo, igual à aba Ao vivo (pedido do usuário, 12/11) ----------
-function listaPorJogo(id, itens) {
+function listaPorJogo(id, itens, aberta) {
   const el = document.getElementById(id);
   const grupos = new Map();  // (na ordem da lista já ordenada: o jogo aparece onde está a sua tip mais acima)
   // "POR Trail Blazers x OKC Thunder" e "Oklahoma City Thunder x Portland Trail Blazers" são o mesmo jogo: junta pelo fim
@@ -717,12 +717,13 @@ function listaPorJogo(id, itens) {
     grupos.get(k).push(t);
   }
   const todos = [...grupos.values()], MAX = 150;
-  el.innerHTML = todos.length ? `<div class="cartoes pv-grade">${todos.slice(0, MAX).map(caixaResultado).join("")}</div>${
+  el.innerHTML = todos.length ? `<div class="cartoes pv-grade">${todos.slice(0, MAX).map(g => caixaResultado(g, aberta)).join("")}</div>${
     todos.length > MAX ? `<p class="pequeno" style="text-align:center">Mostrando ${MAX} de ${todos.length} jogos. Use os filtros para ver os outros.</p>` : ""}`
     : '<div class="vazio">Nada aqui no período.</div>';
 }
-function caixaResultado(tips) {
+function caixaResultado(tips, aberta) {
   const t0 = tips[0];
+  if (aberta) return caixaAberta(tips);
   const g = tips.filter(t => t.status === "green" || t.status === "meio_green").length;
   const r = tips.filter(t => t.status === "red" || t.status === "meio_red").length;
   const pl = tips.reduce((s, t) => s + (t.pl || 0), 0);
@@ -736,6 +737,24 @@ function caixaResultado(tips) {
         <div class="pv-res"><span class="selo s-${t.status}">${STATUS[t.status] || t.status}</span>
           <b class="${cls(t.pl)}">${t.pl == null ? "—" : u(t.pl, true)}</b></div></div>
       <div class="pv-l2"><span class="pv-sit">${t.placar ? esc(t.placar) : ""}</span><span class="pequeno">${esc(dataTip(t))}</span></div>
+      <div class="tc-info">${t.odd ? `<span>@<b>${num(t.odd)}</b></span>` : ""}${t.u != null ? `<span><b>${u(t.u)}</b>${UNIDADE ? ` (${fmtR(t.u * UNIDADE)})` : ""}</span>` : ""}
+        ${t.casa ? `<span>${esc(t.casa)}</span>` : ""}${t.link ? `<a class="link" href="${esc(t.link)}" target="_blank" rel="noopener">abrir ↗</a>` : ""}</div>
+      ${selos(t) ? `<div>${selos(t)}</div>` : ""}
+    </div>`).join("")}</section>`;
+}
+
+function caixaAberta(tips) {
+  const t0 = tips[0];
+  const emJogo = tips.reduce((s, t) => s + (t.u || 0), 0);
+  return `<section class="pv">
+    <div class="pv-topo"><span>${esc(esporte(t0))}${t0.jogo_em ? " · " + esc(t0.jogo_em) : ""}</span>
+      <span class="pv-pl">${u(emJogo)}${UNIDADE ? ` <small>${fmtR(emJogo * UNIDADE)}</small>` : ""}</span></div>
+    <div class="pv-nome">${partida(t0)}</div>
+    <div class="pv-sub"><span>${tips.length} tip${tips.length > 1 ? "s" : ""} em aberto</span><span>Em jogo</span></div>
+    ${tips.map(t => `<div class="pv-linha">
+      <div class="pv-l1"><div>${tagTip(t.tipster)} <span class="pv-aposta">${esc(t.aposta)}</span></div>
+        <div class="pv-res"><span class="selo s-aberta">${AO_VIVO.situacao[t.id] ? "Ao vivo" : "Em aberto"}</span></div></div>
+      <div class="pv-l2"><span class="pv-sit">${esc(AO_VIVO.situacao[t.id] || "")}</span><span class="pequeno">${esc(dataTip(t))}</span></div>
       <div class="tc-info">${t.odd ? `<span>@<b>${num(t.odd)}</b></span>` : ""}${t.u != null ? `<span><b>${u(t.u)}</b>${UNIDADE ? ` (${fmtR(t.u * UNIDADE)})` : ""}</span>` : ""}
         ${t.casa ? `<span>${esc(t.casa)}</span>` : ""}${t.link ? `<a class="link" href="${esc(t.link)}" target="_blank" rel="noopener">abrir ↗</a>` : ""}</div>
       ${selos(t) ? `<div>${selos(t)}</div>` : ""}
@@ -1025,7 +1044,7 @@ function desenhar() {
   ranking(itens);
   analise(itens);
   listaPorJogo("listaResultados", itens.filter(t => t.status !== "aberta"));
-  lista("listaAbertas", abertas, true);
+  listaPorJogo("listaAbertas", abertas, true);  // por jogo também (pedido do usuário, 12/11)
   tabAoVivo(itens);
   tabCasas(itens);
   if (abaAtual === "calendario") calendario();
