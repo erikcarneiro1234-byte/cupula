@@ -718,22 +718,51 @@ function tabAoVivo(itens) {
     if (p && !grupos.get(k).p) grupos.get(k).p = p;
     grupos.get(k).tips.push(t);
   }
-  const caixas = [...grupos.values()].sort((a, b) => b.tips.length - a.tips.length);
-  $("#listaAoVivo").innerHTML = caixas.map(caixaPartida).join("") || (hoje ? '<div class="vazio">Nenhuma tip com jogo em andamento agora.</div>' : "");
+  const caixas = [...grupos.entries()].sort((a, b) => b[1].tips.length - a[1].tips.length);
+  const el = $("#listaAoVivo");
+  if (!caixas.length) {
+    el.innerHTML = hoje ? '<div class="vazio">Nenhuma tip com jogo em andamento agora.</div>' : "";
+    return;
+  }
+  el.querySelector(".vazio")?.remove();
+  // a aba atualiza de 2 em 2 s: só troca o que mudou (redesenhar tudo fazia os escudos piscarem)
+  const ficam = new Set();
+  let i = 0;
+  for (const [k, g] of caixas) {
+    const partes = caixaPartida(g);
+    let sec = [...el.children].find(s => s.dataset.k === k);
+    if (!sec || sec.dataset.fixo !== partes.fixo) {
+      sec?.remove();
+      sec = document.createElement("section");
+      sec.className = "pv";
+      sec.dataset.k = k;
+      sec.dataset.fixo = partes.fixo;
+      sec.innerHTML = partes.fixo;
+    }
+    for (const [sel, html] of [[".pv-topo", partes.topo], [".pv-placar", partes.placar], [".pv-resto", partes.resto]]) {
+      const alvo = sec.querySelector(sel);
+      if (alvo && alvo.dataset.h !== html) { alvo.innerHTML = html; alvo.dataset.h = html; }
+    }
+    if (el.children[i] !== sec) el.insertBefore(sec, el.children[i] || null);  // (na ordem: mais tips primeiro)
+    i++;
+    ficam.add(sec);
+  }
+  [...el.children].forEach(s => { if (!ficam.has(s)) s.remove(); });
 }
 function caixaPartida({p, tips}) {
   const t0 = tips[0];
-  const lado = c => `<div class="pv-time">${c.logo ? `<img src="${esc(c.logo)}" alt="" loading="lazy" onerror="this.remove()">` : `<div class="pv-sem">${esc((c.nome || "?").slice(0, 2).toUpperCase())}</div>`}
+  const lado = c => `<div class="pv-time">${c.logo ? `<img src="${esc(c.logo)}" alt="" onerror="this.remove()">` : `<div class="pv-sem">${esc((c.nome || "?").slice(0, 2).toUpperCase())}</div>`}
     <span>${esc(c.nome || "")}</span></div>`;
   const placar = v => v == null || v === "" ? "–" : esc(String(v));
-  const cab = p ? `<div class="pv-topo"><span>${esc(EMOJI_ESPORTE[t0.esporte] || "")} ${esc(esporte(t0))}${p.liga ? " · " + esc(p.liga) : ""}</span>
-      <span class="pv-vivo"><span class="pisca" style="margin:0"></span>Ao vivo</span></div>
-    <div class="pv-jogo">${lado(p.casa)}<div class="pv-placar"><b>${placar(p.casa.placar)} <i>-</i> ${placar(p.fora.placar)}</b>
-      <span>${esc(p.relogio || "")}</span></div>${lado(p.fora)}</div>`
-    : `<div class="pv-topo"><span>${esc(EMOJI_ESPORTE[t0.esporte] || "")} ${partida(t0)}</span><span class="pv-vivo"><span class="pisca" style="margin:0"></span>Ao vivo</span></div>`;
-  return `<section class="pv">${cab}
-    <div class="pv-sub"><span>Linhas acompanhadas · ${tips.length}</span><span>Atual / linha</span></div>
-    ${tips.map(t => linhaVivo(t, p)).join("")}</section>`;
+  const fixo = `<div class="pv-topo"></div>${p ? `<div class="pv-jogo">${lado(p.casa)}<div class="pv-placar"></div>${lado(p.fora)}</div>` : ""}<div class="pv-resto"></div>`;
+  return {
+    fixo,
+    topo: p ? `<span>${esc(esporte(t0))}${p.liga ? " · " + esc(p.liga) : ""}</span><span class="pv-vivo"><span class="pisca" style="margin:0"></span>Ao vivo</span>`
+      : `<span>${esc(EMOJI_ESPORTE[t0.esporte] || "")} ${partida(t0)}</span><span class="pv-vivo"><span class="pisca" style="margin:0"></span>Ao vivo</span>`,
+    placar: p ? `<b>${placar(p.casa.placar)} <i>-</i> ${placar(p.fora.placar)}</b><span>${esc(p.relogio || "")}</span>` : "",
+    resto: `<div class="pv-sub"><span>Linhas acompanhadas · ${tips.length}</span><span>Atual / linha</span></div>
+      ${tips.map(t => linhaVivo(t, p)).join("")}`,
+  };
 }
 function linhaVivo(t, p) {
   const b = (AO_VIVO.barras || {})[t.id];
