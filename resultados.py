@@ -779,20 +779,26 @@ def entender(texto, ocr=""):
     # Cloudbet em português, aposta de JOGADOR (09/11 Oca 11846/11860 viraram total do jogo):
     # "Abaixo de 27.5 @ 1.82 | RJ Barrett - Total de pontos" e
     # "Acima de 10.5 @ 2.09 | Total de assistências + rebotes de Shead, Jamal"
-    if tip.get("tipo") in ("total", None) and ocr and (m := re.search(
-            r"\b(Acima|Abaixo) de (\d+[.,]5) @ ?\d+[.,]\d+\s*\|\s*(?:([A-ZÀ-Ú][\w.'’-]+(?:,? [A-ZÀ-Ú][\w.'’-]+){1,3}) - (Total de [^|«»]+?)"
+    # e "O 8.5 | 1.90 | McConnell, T J - Total de pontos + assistências" (11/11 Lemos 12638 "Tem Cloud mantém 3u": o
+    # nome saiu da legenda, "Tem Cloud") -> vale o jogador do print
+    if tip.get("tipo") in ("total", None, "jogador") and ocr and (m := re.search(
+            r"(?:\b(Acima|Abaixo) de|(?:^|\|)\s*([OU0])\s?)(\d+[.,]5)(?: @ ?|\s*\|\s*)\d+[.,]\d+\s*\|\s*(?:([A-ZÀ-Ú][\w.'’-]+(?:,? [A-ZÀ-Ú][\w.'’-]*){1,3}) - (Total de [^|«»]+?)"
             r"|(Total de [^|«»]+?) de ([A-ZÀ-Ú][\w.'’-]+(?: [A-ZÀ-Ú][\w.'’-]+)*, [A-ZÀ-Ú][\w.'’-]+))\s*(?:[«»|]|$)", ocr)):
-        nome, stat = (m.group(3), m.group(4)) if m.group(3) else (m.group(6), m.group(5))
+        nome, stat = (m.group(4), m.group(5)) if m.group(4) else (m.group(7), m.group(6))
         nome = re.sub(r"^([^,]+),\s*(.+)$", r"\2 \1", nome.strip())
-        sel = f"{nome} - {stat.strip()} {'mais' if m.group(1) == 'Acima' else 'menos'} de {m.group(2)}" + \
+        nome = re.sub(r"^([A-Z]) ([A-Z]) ", r"\1.\2. ", nome)  # "T J McConnell" -> "T.J. McConnell"
+        acima = m.group(1) == "Acima" or (m.group(2) or "").upper() in ("O", "0")
+        linha = m.group(3)
+        sel = f"{nome} - {stat.strip()} {'mais' if acima else 'menos'} de {linha}" + \
             (f" · {tip['times'][0]} x {tip['times'][1]}" if len(tip.get("times") or []) == 2 else "")
         p = entender(sel, "")
         if p.get("tipo") == "jogador" and p.get("stat"):
             tip.update({k: p[k] for k in ("tipo", "jogador", "candidatos", "stat", "lado", "linha") if k in p})
-        elif "+" not in stat and (st := next((k for pad, k in STATS_JOGADOR if re.search(pad, _norm(stat))), None)):
-            # ("RJ Barrett": nome com sigla não é visto como jogador pelo leitor de texto; só mercado simples)
+        elif (st := next((k for pad, k in STATS_JOGADOR if re.search(pad, _norm(stat))), None)) and \
+                ("+" not in stat or st in ("PA", "PR", "RA", "PRA")):
+            # ("RJ Barrett"/"T.J. McConnell": nome com sigla não é visto como jogador pelo leitor de texto)
             tip.update(tipo="jogador", jogador=nome, candidatos=[nome], stat=st,
-                       lado="over" if m.group(1) == "Acima" else "under", linha=_num(m.group(2)))
+                       lado="over" if acima else "under", linha=_num(linha))
     # "San Francisco 49ers Total (Incluindo Prolongamento) Mais De 30.5" = pontos DO TIME, não do jogo
     # (08/11 Oca 10129 e 2% 10631 viraram total do jogo)
     # (Futamina não: "Bregenz Handball total - Mais de 60.5" é do jogo; o leitor dela já decide)
