@@ -1321,6 +1321,100 @@ def _multipla_copawin_lista(texto, ocr):
     return tip
 
 
+PAISES_PT = ("Albânia", "Alemanha", "Andorra", "Argentina", "Armênia", "Austrália", "Áustria", "Azerbaijão", "Bélgica",
+             "Bielorrússia", "Bósnia", "Brasil", "Bulgária", "Cazaquistão", "Chile", "Chipre", "Colômbia", "Croácia",
+             "Dinamarca", "Escócia", "Eslováquia", "Eslovênia", "Espanha", "Estônia", "Equador", "Estados Unidos", "Finlândia",
+             "França", "Gales", "Geórgia", "Gibraltar", "Grécia", "Holanda", "Hungria", "Ilhas Faroe", "Inglaterra", "Irlanda",
+             "Irlanda do Norte", "Islândia", "Israel", "Itália", "Japão", "Kosovo", "Letônia", "Liechtenstein", "Lituânia",
+             "Luxemburgo", "Macedônia do Norte", "Malta", "Marrocos", "México", "Moldávia", "Montenegro", "Noruega", "Paraguai",
+             "Peru", "Polônia", "Portugal", "Romênia", "Rússia", "San Marino", "Sérvia", "Suécia", "Suíça", "Tchéquia",
+             "Turquia", "Ucrânia", "Uruguai", "Venezuela")
+
+
+def _multipla_cloudbet(texto, ocr):
+    """Múltipla da Cloudbet em português ("7 Confrontos @ 195 | ... | [8] Arménia v Chipre oO | Arménia @ 3.55 |
+    Match Odds Period First Halt | ... | Rep. Checa v Espanha | Acima 3.25 @ 2.09 | Total Goals"). Envios Cúpula
+    13073/13078 (Bika, 12/11). O OCR lê o bilhete 2-3 vezes, cada vez com erros diferentes ("itáxa"/"trata v França",
+    "Sim E 1.43", "Acima 3.5 O 216"): cada perna vale por votação entre as leituras, e o nome de seleção é corrigido
+    pela lista de países. Odd = produto das seleções. Uma perna que não der para entender -> None."""
+    import difflib
+    from collections import Counter
+    m = re.search(r"(\d+)\s*confrontos\s*[@©O]", ocr or "", re.I)
+    if not m:
+        return None
+    n = int(m.group(1))
+    leituras = re.split(r"\d+\s*confrontos\s*[@©O]", ocr, flags=re.I)[1:]
+    sem_ac = lambda s: unicodedata.normalize("NFD", s).encode("ascii", "ignore").decode().lower()
+
+    def pais(nome):
+        nome = re.sub(r"^rep(?:[uú]blica)?\.?\s*(?:checa|tcheca)$", "Tchéquia", nome.strip(), flags=re.I)
+        melhor = max(PAISES_PT, key=lambda p: difflib.SequenceMatcher(None, sem_ac(p), sem_ac(nome)).ratio())
+        return melhor if difflib.SequenceMatcher(None, sem_ac(melhor), sem_ac(nome)).ratio() >= 0.7 else None
+
+    lidas = []  # por leitura: [(time A, time B, seleção, odd, mercado)]
+    for lt in leituras:
+        segs = [s.strip() for s in lt.split("|")]
+        pernas, i = [], 0
+        while i < len(segs) - 2:
+            jogo = re.search(r"([A-Za-zÀ-ú][\wÀ-ú. ]*?)\s+v\s+([A-Za-zÀ-ú][\wÀ-ú. ]*?)(?:\s+[\W oO]{1,3})?$",
+                             re.sub(r"^\W*(?:\[\d\]|\w{0,2}\W?\))\s*", "", segs[i]))
+            j = i + 1
+            while j < len(segs) and re.fullmatch(r"\W{0,2}", segs[j]):  # "©" sozinho entre o jogo e a seleção
+                j += 1
+            sel = re.fullmatch(r"(.*?\S)\s+[^\w\s]{0,2}[@OoE©]?[^\w\s]{0,2}\s*(\d[.,]?\d{1,2})", segs[j]) if jogo and j < len(segs) - 1 else None
+            if jogo and sel and re.search(r"total|teams|odds", segs[j + 1], re.I):
+                odd = sel.group(2).replace(",", ".")
+                odd = float(odd if "." in odd else odd[0] + "." + odd[1:])
+                pernas.append((jogo.group(1), jogo.group(2), sel.group(1), odd, segs[j + 1].lower()))
+                i = j + 2
+            else:
+                i += 1
+        if len(pernas) == n:
+            lidas.append(pernas)
+    if not lidas:
+        return None
+    pernas = []
+    for k in range(n):
+        votos = lambda c: Counter(x[k][c] for x in lidas)
+        a = next((p for nome, _ in votos(0).most_common() if (p := pais(nome))), None)
+        b = next((p for nome, _ in votos(1).most_common() if (p := pais(nome))), None)
+        sel = next((s for s, _ in votos(2).most_common() if not re.search(r"[©@]", s)), None)
+        odd = votos(3).most_common(1)[0][0]
+        merc = votos(4).most_common(1)[0][0]
+        if not (a and b and sel) or not 1.01 <= odd <= 50:
+            return None
+        times = [a, b]
+        primeiro_t = bool(re.search(r"first\s*ha", merc))
+        if re.search(r"total", merc) and (mt := re.fullmatch(r"(acima|abaixo|over|under)\s*(\d+(?:[.,]\d+)?)", sel, re.I)):
+            p = {"tipo": "total", "lado": "over" if mt.group(1).lower() in ("acima", "over") else "under", "linha": _num(mt.group(2))}
+        elif re.search(r"both\s*teams", merc) and re.fullmatch(r"sim|n[aã]o|yes|no", sel, re.I):
+            p = {"tipo": "ambas", "sim": sel.lower() in ("sim", "yes")}
+        elif re.search(r"match\s*odds", merc):
+            if re.fullmatch(r"empate|draw", sel, re.I):
+                p = {"tipo": "empate"}
+            elif dono := (pais(sel) if pais(sel) in times else None):
+                p = {"tipo": "vencedor", "time": dono}
+            else:
+                return None
+        else:
+            return None
+        p.update(periodo="1t" if primeiro_t else "ft", esporte="soccer", times=times, odd=odd)
+        pernas.append(p)
+    tip = {"esporte": "soccer", "casa": "Cloudbet", "texto": " ".join(f"{texto or ''} {ocr}".split())[:600], "alternativas": [],
+           "tipo": "combo", "pernas": pernas, "periodo": "ft", "times": pernas[0]["times"]}
+    if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", re.sub(r"https?://\S+", " ", texto or "")):
+        tip["unidades"] = _num(m.group(1))
+    produto = 1.0
+    for x in pernas:
+        produto *= x["odd"]
+    tip["odd"] = round(produto, 2)
+    # confere com o "N Confrontos @ X" do topo (arredondado pela Cloudbet: 195, 12.8)
+    topo = re.search(r"confrontos\s*[@©O]\s*(\d+(?:[.,]\d+)?)", ocr, re.I)
+    if topo and abs(_num(topo.group(1)) - produto) > 0.03 * produto + 0.06:
+        return None
+    return tip
+
+
 def _entender(texto, ocr=""):
     """Tip -> dict com o que é preciso para conferir. Sem dado suficiente, devolve parcial (vai para 'conferir')."""
     # o nome do canal encaminhado ("📍 2% - Alts · ver original 👤 Andershow") não é unidade: "2%" ≠ 2u
@@ -1368,6 +1462,9 @@ def _entender(texto, ocr=""):
     if re.search(r"futamina", bruto, re.I) and ocr:
         # bilhete que não deu para entender inteiro: não registra (o leitor geral lia "+1.5" como -10)
         return _bilhete_futamina(texto, ocr) or {"casa": "Futamina", "texto": " ".join(bruto.split())[:600], "alternativas": []}
+    if re.search(r"cldbt|cloudbet", bruto, re.I) and re.search(r"\d+\s*confrontos\s*[@©O]", ocr or "", re.I):
+        # múltipla da Cloudbet: ou entende todas as pernas, ou fica nas não lidas
+        return _multipla_cloudbet(texto, ocr) or {"esporte": "soccer", "casa": "Cloudbet", "texto": " ".join(bruto.split())[:600], "alternativas": []}
     if re.search(r"girocerto|giro", bruto, re.I) and (tip := _multipla_girocerto(texto, ocr)):
         return tip
     if re.search(r"luckvolt|luck visit", bruto, re.I) and re.search(r"m[uú]ltipla\s*-\s*\d+\s*sele", ocr or "", re.I):
