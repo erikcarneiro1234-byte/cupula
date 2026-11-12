@@ -654,10 +654,8 @@ def entender(texto, ocr=""):
                 tip["odd"] = o_txt
     # e-sports ("🎮 Invictus Gaming vence o mapa 1 E-sports"): nenhuma fonte do bot cobre -> vai como pendência para
     # você ~3 h depois do início (03/11 Oca 6549 ficou "Vencedor" do jogo inteiro e nunca ia fechar)
-    # ATENÇÃO (11/11): o link "futamina.com/esportes" também cai aqui (e-sports). Fica assim de propósito até a Futamina
-    # ter leitor próprio: o leitor geral erra o bilhete dela (handicap "+1.5" lido -10) e, sem o rótulo e-sports, a tip
-    # errada seria conferida e liquidada; com ele, vai para as pendências do usuário.
-    if re.search(r"e-?sports?|🎮|\b(?:lol|cs2?|csgo|dota|valorant)\b", f"{texto or ''} {ocr or ''}", re.I):
+    # ("futamina.com/esportes" não é e-sports: a Futamina tem leitor próprio, _bilhete_futamina, desde 11/11)
+    if re.search(r"\be-?sports?\b|🎮|\b(?:lol|cs2?|csgo|dota|valorant)\b", f"{texto or ''} {ocr or ''}", re.I):
         tip["esporte"] = "esports"
         if mapa := re.search(r"\bmapa\s*(\d)|\bmap\s*(\d)", f"{texto or ''} {ocr or ''}", re.I):
             tip["mapa"] = int(mapa.group(1) or mapa.group(2))
@@ -772,7 +770,7 @@ def entender(texto, ocr=""):
         tip["unidades"] = _num(m.group(1))
     # Stake: "menos de 62.5 | Arkansas-Pine Bluff Golden Lions to..." = total de pontos DO TIME ("to..." = "total" cortado)
     # (03/11 Envios 6424 virou total do jogo)
-    if tip.get("tipo") == "total" and len(tip.get("times") or []) == 2 and \
+    if tip.get("tipo") == "total" and len(tip.get("times") or []) == 2 and tip.get("casa") != "Futamina" and \
             (m := re.search(r"(?:^|\|)\s*([A-ZÀ-Ú][^|]{2,60}?)\s+to(?:tal)?\s*(?:\.{2,}|…|\||$)", ocr or "")):
         notas = [(max(_parecido(x, m.group(1)), _parecido(m.group(1), x)), x) for x in tip["times"]]
         notas.sort(reverse=True)
@@ -797,7 +795,8 @@ def entender(texto, ocr=""):
                        lado="over" if m.group(1) == "Acima" else "under", linha=_num(m.group(2)))
     # "San Francisco 49ers Total (Incluindo Prolongamento) Mais De 30.5" = pontos DO TIME, não do jogo
     # (08/11 Oca 10129 e 2% 10631 viraram total do jogo)
-    if tip.get("tipo") == "total" and len(tip.get("times") or []) == 2:
+    # (Futamina não: "Bregenz Handball total - Mais de 60.5" é do jogo; o leitor dela já decide)
+    if tip.get("tipo") == "total" and len(tip.get("times") or []) == 2 and tip.get("casa") != "Futamina":
         tudo = f"{texto or ''} | {ocr or ''}"
         donos = [x for x in tip["times"] if re.search(
             r"(?:^|[|\n]|[^\w\s.,()-])\s*" + re.escape(x) + r"\s+total\b", tudo, re.I)]
@@ -934,7 +933,7 @@ def _perna_completa(p):
         return bool(p.get("time"))
     if tipo == "jogador":
         return bool(p.get("stat")) and p.get("lado") is not None and p.get("linha") is not None
-    return tipo in ("total", "time_total", "escanteios", "cartoes", "estat_time") and p.get("lado") is not None \
+    return tipo in ("total", "time_total", "escanteios", "cartoes", "estat_time", "total_games") and p.get("lado") is not None \
         and p.get("linha") is not None
 
 
@@ -1084,6 +1083,108 @@ def _multipla_99play(texto, ocr):
         tip["odd"] = round(din(ganho.group(1)) / din(valor.group(1)), 2)
     elif m := re.search(r"cota[cç][oõ]es totais\s*\|?\s*(\d+[.,]\d{2})|(\d+[.,]\d{2})\s*\|\s*cota[cç][oõ]es totais", ocr, re.I):
         tip["odd"] = _num(m.group(1) or m.group(2))
+    return tip
+
+
+def _bilhete_futamina(texto, ocr):
+    """Print da Futamina (11/11; antes ia para as pendências marcado como e-sports). Dois formatos:
+    - bilhete: "1º tempo - Total (mais opções): | Mais de 73.5 [235] | sax Santa Clara | nor North Texas | Hoje, 22:00 |
+      FUTAMINA ... Aposta total R$ 125,00 | Ganho potencial R$ 293,75" (cada seleção = "mercado: seleção" + os 2 times);
+    - histórico: "Simples - 10/11, 12:18 EM ABERTO | Menos de 144.5 [190] | Total de pontos 144.5 | Texas State x UT Rio
+      Grande Valley | Cotação 1.90 | Valor apostado R$ 250,00 | Ganho potencial R$ 475,00".
+    A odd é ganho ÷ valor (o OCR erra a odd do botão: "[235]", "€3"). O esporte não aparece: fica para a fonte que achar
+    o jogo. Uma seleção que não der para entender -> None (não registra pela metade)."""
+    corpo = re.split(r"cota[cç][aã]o\b|f+utamina|\+10\b|\bapostas\b|aposta total|cota[cç][oõ]es atuais", ocr, flags=re.I)[0]
+    segs = [s.strip() for s in corpo.split("|")]
+    segs = [s for s in segs if len(re.findall(r"[A-Za-zÀ-ú0-9]", s)) >= 2]
+    limpa_sel = lambda s: re.sub(r"\s*(?:[\[({€]|\bED\b|\bWw\b).*$|[^\wÀ-ú)+.]+$", "", _sem_lixo(s)).strip()
+    selecoes = []  # (mercado, seleção, [time A, time B], "Hoje, 22:00" ou None)
+    if re.search(r"\bem aberto\b|valor apostado", ocr, re.I):  # histórico
+        segs = [s for s in segs if not re.search(r"\b(?:simples|m[uú]ltipla)\b.*\d|em aberto|aposta feita|apusta", s, re.I)]
+        for i, s in enumerate(segs):
+            if (m := re.fullmatch(r"(.+?)\s+x\s+(.+)", s)) and i >= 2:
+                selecoes.append((limpa_sel(segs[i - 1]), limpa_sel(segs[i - 2]), [m.group(1).strip(), m.group(2).strip()], None))
+    else:  # bilhete
+        hora = re.search(r"\b(hoje|amanh[aã]|\d{2}/\d{2}),?\s*(\d{1,2}):(\d{2})", corpo, re.I)
+        segs = [s for s in segs if not re.search(r"\b(?:hoje|amanh[aã])\b|^\d{2}/\d{2}", s, re.I)]
+        cab = [i for i, s in enumerate(segs) if re.search(r"[A-Za-zÀ-ú)\d]\s*:(?!\d{2})", s)]
+        if not cab:
+            return None
+        e_nome = lambda s: not re.search(r"\d|[*:\[\]€]", s) and re.search(r"[A-Za-zÀ-ú]{3}", _sem_lixo(s) or "")
+        for j, h in enumerate(cab):
+            ini, fim = (0 if j == 0 else cab[j]), (cab[j + 1] if j + 1 < len(cab) else len(segs))
+            nomes = [i for i in range(h + 1, fim) if e_nome(segs[i])]
+            if len(nomes) < 2:
+                return None
+            a, b = nomes[-2:]
+            cabeca = " ".join(segs[ini:a])
+            mercado, sel = cabeca.split(":", 1) if ":" in cabeca else (cabeca, "")
+            mercado = re.sub(r"linhas? d[oa] (?:jogo|partida)|\((?:mais|\d) op[cç][oõ]es\)", " ", _sem_lixo(mercado), flags=re.I)
+            times = []
+            for i in (a, b):
+                nome = _sem_lixo(segs[i])
+                w = nome.split()
+                # "EM HBW Balingen-Weilstetten" / "DAN Dante Teramo" / "orE Ofek Shimanov": a sigla do escudo na frente
+                if len(w) >= 3 and len(w[0]) <= 3:
+                    nome = " ".join(w[1:])
+                times.append(nome)
+            selecoes.append((" ".join(mercado.split()), limpa_sel(sel), times, hora))
+    if not selecoes:
+        return None
+    pernas = []
+    for mercado, sel, times, hora in selecoes:
+        if not sel or not mercado or len(times) != 2 or not all(times):
+            return None
+        if re.search(r"\d", sel):  # "Total de gols 2.5 | Mais de 2.5": a linha repetida no mercado atrapalha a leitura
+            mercado = re.sub(r"\s*-?\s*[+-]?\d+(?:[.,]\d+)?\s*$", "", mercado)
+        # "Total de pontos | Menos de 144.5" é o total do JOGO ("pontos" sozinho o leitor toma por ponto de jogador)
+        games = bool(re.search(r"total de (?:games|jogos)", mercado, re.I))
+        mercado = re.sub(r"total de (?:pontos|gols|games|jogos)\b", "Total", mercado, flags=re.I)
+        p = _entender(f"{times[0]} x {times[1]} | {mercado} | {sel}", "")
+        if re.search(r"empate anula", mercado, re.I):
+            p["tipo"] = "dnb"
+        elif re.fullmatch(r"empate", sel, re.I) and re.search(r"resultado|vencedor|1\s*x\s*2", mercado, re.I):
+            p.update(tipo="empate", time=None)
+        # "Linhas do jogo Total - Mais de 60.5: Bregenz Handball total - Mais de 60.5" é o total do JOGO (o nome do time
+        # vem na seleção mesmo assim: Bregenz 34 x 35 Krems = 69 gols; 2% 12258 virou "total do Bregenz" e red). Total de
+        # um time só quando o MERCADO cita o time.
+        if p.get("tipo") == "time_total" and not _time_citado(re.sub(r"total.*", "", mercado, flags=re.I), times):
+            p.update(tipo="total", time=None)
+        elif p.get("tipo") == "total" and (dono := _time_citado(re.sub(r"total.*", "", mercado, flags=re.I), times)):
+            p.update(tipo="time_total", time=dono)
+        if games and p.get("tipo") == "total":  # "Total de games (2 opções)" = games do jogo de tênis
+            p.update(tipo="total_games", esporte="tennis")
+        if p.get("tipo") in ("vencedor", "handicap", "dnb"):  # o time é o da seleção, com o nome do jogo
+            p["time"] = _time_citado(re.sub(r"\s*(?:vencedor|handicap.*|[+-]?\d.*)$", "", sel, flags=re.I), times)
+        if not p.get("tipo") or p["tipo"] == "combo" or not _perna_completa(p):
+            return None
+        perna = {c: v for c, v in p.items() if c in ("tipo", "estat", "time", "lado", "linha", "handicap", "periodo", "sim", "set",
+                                                     "amarelos", "com_empate", "empate", "europeu", "jogador", "candidatos", "stat")}
+        # "Mapa 1 - Linha vence" (Team Spirit x FUT) = e-sports: nenhuma fonte cobre -> pendência
+        perna.update(esporte="esports" if re.search(r"\bmapa\s*[1-5I]\b", mercado, re.I) else
+                     "tennis" if games else _esporte(f"{mercado} {sel}"), times=times)
+        if hora:
+            agora = datetime.now(BRT)
+            dia = hora.group(1).lower()
+            d = agora.date() if dia == "hoje" else agora.date() + timedelta(days=1) if dia.startswith("amanh") else \
+                datetime(agora.year, int(dia[3:5]), int(dia[:2])).date()
+            perna["inicio"] = datetime(d.year, d.month, d.day, int(hora.group(2)), int(hora.group(3))).isoformat()
+        pernas.append(perna)
+    base = {"casa": "Futamina", "texto": " ".join(f"{texto or ''} {ocr}".split())[:600], "alternativas": []}
+    if len(pernas) == 1:
+        tip = dict(pernas[0], **base)
+    else:
+        esp = "esports" if any(p["esporte"] == "esports" for p in pernas) else pernas[0]["esporte"]
+        tip = dict(base, tipo="combo", pernas=pernas, periodo="ft", times=pernas[0]["times"], esporte=esp)
+        if pernas[0].get("inicio"):
+            tip["inicio"] = pernas[0]["inicio"]
+    if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", re.sub(r"https?://\S+", " ", texto or "")):
+        tip["unidades"] = _num(m.group(1))
+    din = lambda x: _num(x.replace(".", "").replace(",", "."))
+    valor = re.search(r"(?:valor apostado|aposta total)\s*\|?\s*R[$S]\s*([\d.]+,\d{2})", ocr, re.I)
+    ganho = re.search(r"ganho (?:potencial|total)\s*\|?\s*R[$S]\s*([\d.]+,\d{2})", ocr, re.I)
+    if valor and ganho and din(valor.group(1)):
+        tip["odd"] = round(din(ganho.group(1)) / din(valor.group(1)), 2)
     return tip
 
 
@@ -1247,6 +1348,9 @@ def _entender(texto, ocr=""):
         cab = re.search(r"\b(m[uú]ltipla|simples)\b(.*?)cota[cç][oõ]es totais", ocr or "", re.I | re.S)
         if cab and (cab.group(1).lower().startswith("m") or re.search(r"criar aposta|\sx\s[^|]+/", cab.group(2), re.I)):
             return {"esporte": "soccer", "casa": "99play", "texto": " ".join(bruto.split())[:600], "alternativas": []}
+    if re.search(r"futamina", bruto, re.I) and ocr:
+        # bilhete que não deu para entender inteiro: não registra (o leitor geral lia "+1.5" como -10)
+        return _bilhete_futamina(texto, ocr) or {"casa": "Futamina", "texto": " ".join(bruto.split())[:600], "alternativas": []}
     if re.search(r"girocerto|giro", bruto, re.I) and (tip := _multipla_girocerto(texto, ocr)):
         return tip
     if re.search(r"luckvolt|luck visit", bruto, re.I) and re.search(r"m[uú]ltipla\s*-\s*\d+\s*sele", ocr or "", re.I):
