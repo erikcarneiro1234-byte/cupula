@@ -120,7 +120,11 @@
   .tc-agora { font-size: 12.5px; font-weight: 600; }
   /* barra igual à da bet365 */
   /* aba Ao vivo: uma caixa por partida */
-  #listaAoVivo { grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); align-items: start; }
+  .pv-nome { padding: 6px 14px 10px; font-weight: 700; font-size: 15px; }
+  .pv-pl { font-weight: 800; font-size: 14px; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+  .pv-pl small { font-weight: 500; color: var(--suave); }
+  .pv-res { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; white-space: nowrap; }
+  .pv-grade, #listaAoVivo { grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); align-items: start; }
   .pv { background: var(--card); border: 1px solid var(--borda); border-radius: 14px; overflow: hidden; }
   .pv-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px 0; font-size: 11.5px; color: var(--suave); text-transform: uppercase; letter-spacing: .03em; }
   .pv-vivo { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--borda); text-transform: none; color: var(--texto); white-space: nowrap; }
@@ -698,6 +702,41 @@ function lista(id, itens, aberta) {
   });
 }
 
+// ---------- resultados: uma caixa por jogo, igual à aba Ao vivo (pedido do usuário, 12/11) ----------
+function listaPorJogo(id, itens) {
+  const el = document.getElementById(id);
+  const grupos = new Map();  // (na ordem da lista já ordenada: o jogo aparece onde está a sua tip mais acima)
+  for (const t of itens) {
+    const k = t.jogo ? t.jogo + "|" + (t.jogo_em || "").slice(0, 5) : "t:" + t.id;
+    if (!grupos.has(k)) grupos.set(k, []);
+    grupos.get(k).push(t);
+  }
+  const todos = [...grupos.values()], MAX = 150;
+  el.innerHTML = todos.length ? `<div class="cartoes pv-grade">${todos.slice(0, MAX).map(caixaResultado).join("")}</div>${
+    todos.length > MAX ? `<p class="pequeno" style="text-align:center">Mostrando ${MAX} de ${todos.length} jogos. Use os filtros para ver os outros.</p>` : ""}`
+    : '<div class="vazio">Nada aqui no período.</div>';
+}
+function caixaResultado(tips) {
+  const t0 = tips[0];
+  const g = tips.filter(t => t.status === "green" || t.status === "meio_green").length;
+  const r = tips.filter(t => t.status === "red" || t.status === "meio_red").length;
+  const pl = tips.reduce((s, t) => s + (t.pl || 0), 0);
+  return `<section class="pv">
+    <div class="pv-topo"><span>${esc(esporte(t0))}${t0.jogo_em ? " · " + esc(t0.jogo_em) : ""}</span>
+      <span class="pv-pl ${cls(pl)}">${u(pl, true)}${UNIDADE ? ` <small>${reais(pl, true)}</small>` : ""}</span></div>
+    <div class="pv-nome">${partida(t0)}</div>
+    <div class="pv-sub"><span>${tips.length} tip${tips.length > 1 ? "s" : ""}${g ? ` · <b class="pos">${g} green</b>` : ""}${r ? ` · <b class="neg">${r} red</b>` : ""}</span><span>Resultado</span></div>
+    ${tips.map(t => `<div class="pv-linha">
+      <div class="pv-l1"><div>${tagTip(t.tipster)} <span class="pv-aposta">${esc(t.aposta)}</span></div>
+        <div class="pv-res"><span class="selo s-${t.status}">${STATUS[t.status] || t.status}</span>
+          <b class="${cls(t.pl)}">${t.pl == null ? "—" : u(t.pl, true)}</b></div></div>
+      <div class="pv-l2"><span class="pv-sit">${t.placar ? esc(t.placar) : ""}</span><span class="pequeno">${esc(dataTip(t))}</span></div>
+      <div class="tc-info">${t.odd ? `<span>@<b>${num(t.odd)}</b></span>` : ""}${t.u != null ? `<span><b>${u(t.u)}</b>${UNIDADE ? ` (${fmtR(t.u * UNIDADE)})` : ""}</span>` : ""}
+        ${t.casa ? `<span>${esc(t.casa)}</span>` : ""}${t.link ? `<a class="link" href="${esc(t.link)}" target="_blank" rel="noopener">abrir ↗</a>` : ""}</div>
+      ${selos(t) ? `<div>${selos(t)}</div>` : ""}
+    </div>`).join("")}</section>`;
+}
+
 // ---------- ao vivo (aovivo.json, servidor a cada 20 s) ----------
 let AO_VIVO = {situacao: {}, barras: {}, atualizado: ""};
 function tabAoVivo(itens) {
@@ -980,7 +1019,7 @@ function desenhar() {
   resumoFiltros();
   ranking(itens);
   analise(itens);
-  lista("listaResultados", itens.filter(t => t.status !== "aberta"), false);
+  listaPorJogo("listaResultados", itens.filter(t => t.status !== "aberta"));
   lista("listaAbertas", abertas, true);
   tabAoVivo(itens);
   tabCasas(itens);

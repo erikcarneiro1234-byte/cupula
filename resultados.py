@@ -1594,6 +1594,9 @@ def _entender(texto, ocr=""):
     # mercado de JOGADOR: Lucxs "👌 Fulano — Rebotes: Over 4,5" / Lemos "Holiday +3.5 Assists" / print "Fulano - Mais de 6.5"
     if m := re.search(r"👌\s*(.+?)\s*[—–]\s*(.+?):\s*([^\n]+)", texto or ""):
         jogador, stat_txt, resto = m.group(1), m.group(2), m.group(3)
+        # Lucxs às vezes manda o nome da Cloudbet invertido ("👌 Randle, Julius — Rebotes"): o box score não achava o
+        # jogador e a tip ficava aberta (11/11 Lucxs 12813/12844/12867)
+        jogador = re.sub(r"^\s*([^,]+?),\s*([^,]+?)\s*$", r"\2 \1", jogador)
     elif m := re.match(r"\s*([A-Za-zÀ-ú'.\- ]{3,40}?)\s*([+-])\s*(\d+(?:[.,]\d+)?)\s+([A-Za-zÀ-ú0-9+ ]+)", (texto or "").splitlines()[0] if texto else ""):
         jogador, stat_txt, resto = m.group(1), m.group(4), f"{m.group(2)}{m.group(3)}"
         if any(p in _norm(stat_txt) for p in ("gol", "canto", "escanteio", "cart", "card", "handicap")) and not re.search(r"[a-z]{3,} [a-z]{3,}", _norm(jogador)):
@@ -2288,7 +2291,8 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # aposta não é produto). Alguma seleção não entendida -> não registra
     if tip_pronta is None and "#" not in str(msg_id) and \
             (mj := re.search(r"m[uú]ltipla\s*\(\s*mesmo jogo\s*\)\s*\n+\s*([^\n•]+?)\s*\n((?:\s*•[^\n]+(?:\n|$))+)", texto or "", re.I)):
-        lados = re.split(r"\s+(?:-|x|vs\.?)\s+", mj.group(1).strip(), maxsplit=1)
+        # (Kalshi em português: "GS Warriors contra HOU Rockets", 11/11 Oca 12626/12630 ficaram nas não lidas)
+        lados = re.split(r"\s+(?:-|x|vs\.?|contra)\s+", mj.group(1).strip(), maxsplit=1)
         inv = lambda x: " ".join(reversed([y.strip() for y in x.split(",", 1)])) if "," in x else x.strip()
         mu = re.search(r"💰\s*(\d+(?:[.,]\d+)?)\s*u\s*@\s*(\d+(?:[.,]\d+)?)", texto or "")
         mma = "🥊" in (texto or "") or re.search(r"\b(mma|ufc)\b", texto or "", re.I)
@@ -2653,6 +2657,15 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         # Oca: a mesma aposta com OUTRO "CALL #n" é uma call nova (ele conta as duas): registra e avisa como repetida (02/11:
         # Benfica -1.5 1ª parte CALL #28 @1.89 Shuffle e CALL #66 @1.85 Stake — a #66 sumia como cópia)
         outra_call = lambda o: bool(call and _call(o.get("texto")) and _call(o.get("texto")) != call)
+        # ...mas a mesma aposta, mesma casa e mesma odd mandada de novo em poucos minutos é a MESMA (11/11 Oca 12575 "CALL
+        # #546" e 12576 "CALL #6", 1 min depois, Tsz Fu Wong @3.75 99play: contou 2x)
+        for outra in d["tips"].values():
+            if outra["tipster"] == tipster and outra_call(outra) and tip.get("odd") and outra.get("odd") == tip["odd"] \
+                    and (outra.get("casa") or "") == (tip.get("casa") or "") \
+                    and abs((datetime.fromisoformat(outra["recebida"]) - rec).total_seconds()) < 15 * 60 \
+                    and _mesma_aposta(outra, tip):
+                log.info(f"Resultados: {tipster}:{msg_id} = {outra['tipster']}:{outra['msg_id']} mandada de novo (outra CALL): não duplica")
+                return
         for outra in d["tips"].values():  # mesma tip mandada de novo no tópico (cópia/encaminhada): não duplica
             if outra_call(outra):
                 continue
