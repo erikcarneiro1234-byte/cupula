@@ -706,8 +706,13 @@ function lista(id, itens, aberta) {
 function listaPorJogo(id, itens) {
   const el = document.getElementById(id);
   const grupos = new Map();  // (na ordem da lista já ordenada: o jogo aparece onde está a sua tip mais acima)
+  // "POR Trail Blazers x OKC Thunder" e "Oklahoma City Thunder x Portland Trail Blazers" são o mesmo jogo: junta pelo fim
+  // do nome de cada time, sem importar a ordem
+  const fim = n => (n || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\(.*?\)/g, "").trim().split(/\s+/).pop();
   for (const t of itens) {
-    const k = t.jogo ? t.jogo + "|" + (t.jogo_em || "").slice(0, 5) : "t:" + t.id;
+    const lados = (t.jogo || "").split(/\s+x\s+/);
+    const k = lados.length === 2 ? lados.map(fim).sort().join("|") + "|" + (t.jogo_em || "").slice(0, 5)
+      : t.jogo ? t.jogo + "|" + (t.jogo_em || "").slice(0, 5) : "t:" + t.id;
     if (!grupos.has(k)) grupos.set(k, []);
     grupos.get(k).push(t);
   }
