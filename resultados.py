@@ -1100,7 +1100,8 @@ def _bilhete_futamina(texto, ocr):
       Grande Valley | Cotação 1.90 | Valor apostado R$ 250,00 | Ganho potencial R$ 475,00".
     A odd é ganho ÷ valor (o OCR erra a odd do botão: "[235]", "€3"). O esporte não aparece: fica para a fonte que achar
     o jogo. Uma seleção que não der para entender -> None (não registra pela metade)."""
-    corpo = re.split(r"cota[cç][aã]o\b|f+utamina|\+10\b|\bapostas\b|aposta total|cota[cç][oõ]es atuais", ocr, flags=re.I)[0]
+    # o logo sai "FUTAMINA", "FEUTAMINA", "PFUTAMINA" (2% 13111 virou "HULIGANI x FEUTAMINA", 12/11)
+    corpo = re.split(r"cota[cç][aã]o\b|\w{0,2}utamina\b|\+10\b|\bapostas\b|aposta total|cota[cç][oõ]es atuais", ocr, flags=re.I)[0]
     segs = [s.strip() for s in corpo.split("|")]
     segs = [s for s in segs if len(re.findall(r"[A-Za-zÀ-ú0-9]", s)) >= 2]
     limpa_sel = lambda s: re.sub(r"\s*(?:[\[({€]|\bED\b|\bWw\b).*$|[^\wÀ-ú)+.]+$", "", _sem_lixo(s)).strip()
@@ -1131,7 +1132,8 @@ def _bilhete_futamina(texto, ocr):
                 nome = _sem_lixo(segs[i])
                 w = nome.split()
                 # "EM HBW Balingen-Weilstetten" / "DAN Dante Teramo" / "orE Ofek Shimanov": a sigla do escudo na frente
-                if len(w) >= 3 and len(w[0]) <= 3:
+                # "na PlayTime" / "suc HULIGANI": sigla do escudo em minúscula na frente de nome de uma palavra só
+                if len(w) >= 3 and len(w[0]) <= 3 or len(w) == 2 and len(w[0]) <= 3 and w[0][:1].islower():
                     nome = " ".join(w[1:])
                 times.append(nome)
             selecoes.append((" ".join(mercado.split()), limpa_sel(sel), times, hora))
