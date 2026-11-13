@@ -1183,6 +1183,9 @@ def _bilhete_futamina(texto, ocr):
         # "Mapa 1 - Linha vence" (Team Spirit x FUT) = e-sports, vencedor do mapa 1 (bo3.gg desde 13/11)
         perna.update(esporte="esports" if re.search(r"\bmapa\s*[1-5I]\b", mercado, re.I) else
                      "tennis" if games else _esporte(f"{mercado} {sel}"), times=times)
+        if not perna["esporte"] and perna.get("tipo") == "total" and perna.get("periodo", "ft") == "ft" and \
+                45 <= (perna.get("linha") or 0) <= 70:  # (1º tempo de basquete fica nessa faixa: 2% 12744 Over 73.5)
+            perna["esporte"] = "handball"  # total 45 a 70 = handebol (13/11: 2% 12687 Selestat x Saran 61.5 sem esporte)
         if perna["esporte"] == "esports" and (mm := re.search(r"\bmapa\s*([1-5I])\b", mercado, re.I)):
             perna["mapa"] = 1 if mm.group(1) in "Il" else int(mm.group(1))
         if hora:
@@ -3650,7 +3653,8 @@ def _nota_nome(time, nome):
         return 0
     # só no sentido "nome da fonte dentro do da tip" ("Paris FC" na tip não pode virar "Paris" dentro de "Paris Saint-Germain")
     return max(_parecido(time, nome),
-               _parecido(limpo(nome), limpo(time)) if len(limpo(nome).replace(" ", "")) >= 4 else 0)
+               _parecido(limpo(nome), limpo(time)) if len(limpo(nome).replace(" ", "")) >= 4 else 0,
+               _bate_abrev(time, _abrev_tenis(nome)))  # "Yexin Ma" = "Ma Y."
 
 
 def _alvo_do_placar(tip, nomes):
@@ -3901,6 +3905,27 @@ def _feminino(s):
     return bool(re.search(r"\(\s*[fw]\s*\)|\bwomen\b|\bfemini|\bfemeni|\bladies\b|\s[wf]$", (s or "").strip(), re.I))
 
 
+def _abrev_tenis(nome):
+    """"Ma Y." / "Bohrer Martins C." / "Dellien Velasco M. A." (Flashscore/365 no tênis) -> (sobrenome, iniciais)."""
+    m = re.fullmatch(r"\s*(.+?)\s+((?:[A-Z]\.\s*)+)", nome or "")
+    return (_norm(m.group(1)).split(), re.sub(r"[^A-Z]", "", m.group(2)).lower()) if m else None
+
+
+def _bate_abrev(nome_tip, abrev):
+    """"Yexin Ma" x "Ma Y." = 1 (13/11: 2% 12747 nunca achou o jogo: "Ma" é curto demais para comparar). O sobrenome
+    tem que ser palavras inteiras do nome da tip e a 1ª inicial, a de outra palavra (também na ordem asiática)."""
+    if not abrev:
+        return 0
+    sob, ini = abrev
+    p = _norm(nome_tip or "").split()
+    for i in range(len(p) - len(sob) + 1):
+        if p[i:i + len(sob)] == sob:
+            resto = p[:i] + p[i + len(sob):]
+            if resto and ini and resto[0][0] == ini[0]:
+                return 1.0
+    return 0
+
+
 def _nota_times(tip, casa, fora):
     # dica do usuário (30/10): "(F)" no fim do time = time feminino. Jogo feminino só serve para tip feminina e vice-versa
     tip_fem = _feminino(" ".join(tip.get("times") or [])) or _feminino(tip.get("texto")) or \
@@ -3912,9 +3937,12 @@ def _nota_times(tip, casa, fora):
     # (futebol não: "Bodo/Glimt" no print, "Bodo Glimt" no 365scores — CR7 VIP 6407/6414, 03/11)
     if tip.get("esporte") != "soccer" and ("/" in casa or "/" in fora) != any("/" in x for x in (tip.get("times") or [])):
         return 0
+    abrev = {_canon(casa): _abrev_tenis(casa), _canon(fora): _abrev_tenis(fora)}
     casa, fora = _canon(casa), _canon(fora)
+    originais = dict(zip([_canon(x) for x in tip.get("times") or []], tip.get("times") or []))
     tip = dict(tip, times=[_canon(x) for x in tip["times"]]) if tip.get("times") else tip
-    nota = lambda t, n: max(_parecido(_ultimo_time(t), n) if len(_ultimo_time(t)) > 3 else 0, _parecido(t, n))
+    nota = lambda t, n: max(_parecido(_ultimo_time(t), n) if len(_ultimo_time(t)) > 3 else 0, _parecido(t, n),
+                            _bate_abrev(originais.get(t, t), abrev.get(n)))
     n = 0
     if tip.get("times") and len(tip["times"]) == 2:
         n = max(min(nota(tip["times"][0], casa), nota(tip["times"][1], fora)),
@@ -4405,7 +4433,8 @@ def _acharFS(tip):
     v = tip.get("vinculo") or {}
     if v.get("fs") and v.get("inicio"):
         dia = datetime.fromisoformat(v["inicio"]).astimezone(BRT).replace(tzinfo=None)
-        for g in _jogosFS(tip.get("esporte"), dia):
+        # jogo adiado para o dia seguinte continua com o mesmo id (13/11: Gailis x Bohrer Martins, 11/11 -> 12/11)
+        for g in (g for d in (dia, dia + timedelta(days=1), dia - timedelta(days=1)) for g in _jogosFS(tip.get("esporte"), d)):
             if g["id"] == v["fs"]:
                 if g.get("inicio"):  # o post do resultado mostra "📅 Jogo dd/mm hh:mm"
                     tip.setdefault("_jogo_inicio", g["inicio"].astimezone(BRT).strftime("%d/%m %H:%M"))
@@ -4420,6 +4449,35 @@ def _acharFS(tip):
             vistos.add(g["id"])
             cands.append((g, g["casa"], g["fora"], g["inicio"]))
     return _escolher(tip, cands)
+
+
+def _set_fs(tip):
+    """Vencedor/total/handicap/total do jogador de UM set pelo Flashscore (partes = games de cada set)."""
+    jogo, ini = _acharFS(tip)
+    if not jogo:
+        return None
+    n, partes = tip["set"], jogo.get("partes") or []
+    s = partes[n - 1] if len(partes) >= n else (None, None)
+    seguinte = partes[n] if len(partes) > n else (None, None)
+    if None in s or "" in s or not (jogo["fim"] or None not in seguinte):
+        if jogo["fim"]:
+            return "conferir", f"o {n}º set não foi jogado/terminado (desistência?)"
+        return None  # o set ainda não acabou
+    h, a = float(s[0]), float(s[1])
+    txt = f"{n}º set: {jogo['casa']} {h:g} x {a:g} {jogo['fora']}"
+    if jogo["fim"] and not (len(partes) > n and None not in seguinte) and max(h, a) < 6:
+        return "conferir", txt + " (set incompleto: desistência?)"
+    tipo = tip.get("tipo")
+    alvo_casa = _nota_nome(tip.get("time") or "", jogo["casa"]) >= _nota_nome(tip.get("time") or "", jogo["fora"])
+    if tipo == "vencedor" and tip.get("time"):
+        return (1 if (h > a) == alvo_casa else -1), txt
+    if tipo in ("total", "total_games") and not tip.get("time"):
+        return _liquidar(tip.get("lado"), tip.get("linha"), h + a), txt
+    if tipo == "time_total" and tip.get("time"):
+        return _liquidar(tip.get("lado"), tip.get("linha"), h if alvo_casa else a), txt
+    if tipo in ("handicap", "handicap_games") and tip.get("time") and tip.get("handicap") is not None:
+        return _liquidar("over", -tip["handicap"], (h - a) if alvo_casa else (a - h)), txt
+    return None
 
 
 def _resultadoFS(tip):
@@ -5120,9 +5178,12 @@ def _resultado(tip):
         tip["_fonte"] = "365scores"
         r = _resultado365(tip)
         return None if r in (None, ("aguardar",)) else r
-    if tip.get("set"):  # total/handicap/vencedor de UM set: só o 365scores tem o placar de cada set
+    if tip.get("set"):  # total/handicap/vencedor de UM set: placar de cada set no 365scores; senão no Flashscore
         tip["_fonte"] = "365scores"
         r = _resultado365(tip)
+        if r is None:  # tênis ITF/Challenger que o 365 não tem (13/11: 2% 12571, 13114 abertas 2 dias)
+            r = _set_fs(tip)
+            tip["_fonte"] = "Flashscore" if r is not None else None
         return None if r in (None, ("aguardar",)) else r
     if tip.get("tipo") in ("estat_time", "estat_1x2"):
         # 365scores e Flashscore: as duas têm que bater; se só uma tem o jogo/estatística, vale ela
