@@ -277,9 +277,9 @@ def _motivo_pendente(t, agora):
             x = datetime.fromisoformat(p["inicio"])
             x = x if x.tzinfo else x.replace(tzinfo=timezone(timedelta(hours=-3)))
             ini = max(ini, x) if ini else x
-    if t.get("esporte") == "esports":  # nenhuma fonte confere e-sports: pergunta ~3 h depois do início (ou da tip)
+    if t.get("esporte") == "esports":  # bo3.gg (13/11) confere: pergunta só se em 8 h (do início ou da tip) não fechou
         desde = ini or datetime.fromisoformat(t["recebida"])
-        return "e-sports: o bot não tem fonte para conferir" if agora - desde > timedelta(hours=3) else None
+        return "e-sports: não achei o resultado no bo3.gg" if agora - desde > timedelta(hours=8) else None
     if ini and agora - ini > timedelta(hours=6):
         return f"jogo começou {ini.astimezone(r.BRT):%d/%m %H:%M} e ainda não saiu resultado"
     if not ini and agora - datetime.fromisoformat(t["recebida"]) > timedelta(hours=24):

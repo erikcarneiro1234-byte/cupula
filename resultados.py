@@ -1177,9 +1177,11 @@ def _bilhete_futamina(texto, ocr):
             perna["set"] = int(ms.group(1))
             if perna["tipo"] == "total_games":  # games de UM set = o placar daquele set (6x4 = 10): é "total" com set
                 perna["tipo"] = "total"
-        # "Mapa 1 - Linha vence" (Team Spirit x FUT) = e-sports: nenhuma fonte cobre -> pendência
+        # "Mapa 1 - Linha vence" (Team Spirit x FUT) = e-sports, vencedor do mapa 1 (bo3.gg desde 13/11)
         perna.update(esporte="esports" if re.search(r"\bmapa\s*[1-5I]\b", mercado, re.I) else
                      "tennis" if games else _esporte(f"{mercado} {sel}"), times=times)
+        if perna["esporte"] == "esports" and (mm := re.search(r"\bmapa\s*([1-5I])\b", mercado, re.I)):
+            perna["mapa"] = 1 if mm.group(1) in "Il" else int(mm.group(1))
         if hora:
             agora = datetime.now(BRT)
             dia = hora.group(1).lower()
@@ -2223,7 +2225,7 @@ def _parecido(nome, texto):
 
 
 CAMPOS_PERNA_COMBO = ("tipo", "time", "lado", "linha", "handicap", "periodo", "sim", "amarelos", "estat", "empate",
-                      "com_empate", "europeu", "metodo", "jogador", "candidatos", "stat", "quarto", "round")
+                      "com_empate", "europeu", "metodo", "jogador", "candidatos", "stat", "quarto", "round", "mapa")
 
 
 def _linhas_mercado(texto):
@@ -4952,8 +4954,132 @@ def _metodo_espn(tip):
     return None
 
 
+# e-sports (13/11): bo3.gg (CS2, Valorant, LoL, Dota 2, R6, MLBB). O HLTV bloqueia o servidor (Cloudflare); a API do
+# bo3.gg é aberta e tem o placar da série e de cada mapa (12/11 Procyon 1 x 2 tao toma, Spirit x FUT mapa 1).
+BO3 = "https://api.bo3.gg/api/v1"
+BO3_JOGOS = (1, 3, 4, 2, 7, 8)  # CS2, LoL, Dota 2, Valorant, R6, MLBB
+_bo3_cache = {}
+
+
+def _bo3_get(caminho, validade=600):
+    agora = datetime.now().timestamp()
+    if caminho in _bo3_cache and agora - _bo3_cache[caminho][0] < validade:
+        return _bo3_cache[caminho][1]
+    r = requests.get(BO3 + caminho, headers=H365, timeout=25)
+    r.raise_for_status()
+    _bo3_cache[caminho] = (agora, r.json())
+    return _bo3_cache[caminho][1]
+
+
+def _bo3_nome(n):
+    n = _norm(n or "").replace("-", " ")
+    n = re.sub(r"\b(team|esports?|e sports|gaming|gg|club|clan)\b", " ", n)
+    n = re.sub(r"\s(lol|cs2?|dota2?|valorant|val)\s*$", "", " " + n)  # slug "top-esports-lol", "spirit-vs-fut-cs2"
+    return " ".join(n.split())
+
+
+def _bo3_igual(a, b):
+    a, b = _bo3_nome(a), _bo3_nome(b)
+    if not a or not b:
+        return 0
+    return max(_parecido(a, b), _parecido(b, a)) if min(len(a), len(b)) >= 3 else float(a == b)
+
+
+def _bo3_partida(tip):
+    """A partida do bo3.gg da tip: os 2 times batem e começou perto do horário da tip (ou depois de recebida)."""
+    times = tip.get("times") or []
+    if len(times) != 2:
+        return None
+    ini = (tip.get("vinculo") or {}).get("inicio") or tip.get("inicio")
+    if ini:
+        x = datetime.fromisoformat(ini)
+        ref = x if x.tzinfo else x.replace(tzinfo=BRT)
+        # "inicio" da tip às vezes é a hora da APOSTA (Futamina "Simples - 10/11, 12:09"; jogo 11/11 03:30)
+        de, ate = ref - timedelta(hours=8), ref + timedelta(hours=8 if (tip.get("vinculo") or {}).get("inicio") else 48)
+    else:
+        ref = datetime.fromisoformat(tip["recebida"])
+        de, ate = ref - timedelta(hours=8), ref + timedelta(hours=72)
+    melhor, fim = None, {}
+    for disc, pagina in ((d, p) for d in BO3_JOGOS for p in range(10)):  # sem o filtro a API só lista CS2
+        if fim.get(disc):
+            continue
+        lista = _bo3_get(f"/matches?page%5Blimit%5D=100&page%5Boffset%5D={pagina * 100}&sort=-start_date"
+                         f"&filter%5Bmatches.status%5D%5Bin%5D=finished&filter%5Bmatches.discipline_id%5D%5Beq%5D={disc}")["results"]
+        for m in lista:
+            quando = datetime.fromisoformat(m["start_date"])
+            if not (de <= quando <= ate) or "-vs-" not in m["slug"]:
+                continue
+            a, b = re.sub(r"-\d{2}-\d{2}-\d{4}$", "", m["slug"]).split("-vs-", 1)
+            s = max((_bo3_igual(times[0], a) + _bo3_igual(times[1], b)), (_bo3_igual(times[0], b) + _bo3_igual(times[1], a)))
+            if s >= 1.7 and (not melhor or s > melhor[0] or s == melhor[0] and abs(quando - ref) < abs(melhor[1] - ref)):
+                melhor = (s, quando, m["slug"])
+        if not lista or datetime.fromisoformat(lista[-1]["start_date"]) < de:
+            fim[disc] = True
+    return _bo3_get(f"/matches/{melhor[2]}?scope=show-match&with=games,teams", 300) if melhor else None
+
+
+def _resultado_bo3(tip):
+    """Vencedor (série ou mapa N), handicap (mapas na série; rounds no mapa N) e total (mapas; rounds no mapa N).
+    None = não achou a partida (ou não é mercado que o bo3.gg resolve)."""
+    tipo = tip.get("tipo")
+    if tipo not in ("vencedor", "handicap", "total") or tip.get("jogador"):
+        return None
+    m = _bo3_partida(tip)
+    if not m or m.get("status") != "finished":
+        return None
+    t1, t2 = m["team1"]["name"], m["team2"]["name"]
+    s1, s2 = m.get("team1_score") or 0, m.get("team2_score") or 0
+    alvo = None
+    if tip.get("time"):
+        c1, c2 = _bo3_igual(tip["time"], t1), _bo3_igual(tip["time"], t2)
+        if max(c1, c2) < 0.8 or abs(c1 - c2) < 0.15:
+            return "conferir", f"bo3.gg: não sei se \"{tip['time']}\" é {t1} ou {t2}"
+        alvo = 1 if c1 > c2 else 2
+    mapa = tip.get("mapa")
+    if mapa:
+        g = next((g for g in m.get("games") or [] if g.get("number") == mapa), None)
+        if not m.get("games") and tipo == "vencedor" and alvo:  # LoL: o bo3.gg não tem cada mapa, só o placar
+            if (s1 if alvo == 1 else s2) == 0:
+                return -1, f"{t1} {s1} x {s2} {t2}: não venceu nenhum mapa"
+            if (s2 if alvo == 1 else s1) == 0:
+                return 1, f"{t1} {s1} x {s2} {t2}: venceu todos os mapas"
+        if not g or g.get("status") != "finished":
+            return "conferir", (f"bo3.gg: mapa {mapa} não jogado" if m.get("games") else
+                                f"bo3.gg não tem o placar de cada mapa") + f" ({t1} {s1} x {s2} {t2})"
+        venc = 1 if _bo3_igual(g["winner_clan_name"], t1) >= _bo3_igual(g["winner_clan_name"], t2) else 2
+        r1, r2 = (g["winner_clan_score"], g["loser_clan_score"]) if venc == 1 else (g["loser_clan_score"], g["winner_clan_score"])
+        mapa_nome = (g.get("map_name") or "").replace("de_", "").title()
+        txt = f"mapa {mapa}{' (' + mapa_nome + ')' if mapa_nome else ''}: {t1} {r1} x {r2} {t2}"
+        if tipo == "vencedor":
+            return (1 if venc == alvo else -1), txt
+        if tipo == "handicap" and alvo:
+            dif = (r1 - r2) if alvo == 1 else (r2 - r1)
+            return _liquidar("over", -tip["handicap"], dif), txt + " (rounds)"
+        if tipo == "total" and tip.get("linha") is not None and not tip.get("time"):
+            return _liquidar(tip.get("lado"), tip["linha"], r1 + r2), txt + " (rounds)"
+        return None
+    txt = f"{t1} {s1} x {s2} {t2} (bo{m.get('bo_type') or '?'})"
+    if tipo == "vencedor" and alvo:
+        return (1 if (s1 > s2) == (alvo == 1) else -1), txt
+    if tipo == "handicap" and alvo and abs(tip.get("handicap") or 0) <= 2.5:  # mais que 2.5 = rounds: só com o mapa
+        dif = (s1 - s2) if alvo == 1 else (s2 - s1)
+        return _liquidar("over", -tip["handicap"], dif), txt + " (mapas)"
+    if tipo == "total" and tip.get("linha") is not None and tip["linha"] <= 4.5 and not tip.get("time"):
+        return _liquidar(tip.get("lado"), tip["linha"], s1 + s2), txt + " (mapas)"
+    return None
+
+
 def _resultado(tip):
     """(fração, texto) quando o jogo acabou; None se ainda não dá; ('conferir', motivo) se não tem como."""
+    if tip.get("esporte") == "esports" and tip.get("tipo") != "combo":
+        try:
+            r = _resultado_bo3(tip)
+        except Exception as ex:
+            log.error(f"bo3.gg: {ex}")
+            r = None
+        if r is not None:
+            tip["_fonte"] = "bo3.gg"
+            return r
     if tip.get("tipo") == "metodo":
         # MMA "vence por finalização/KO/decisão": as fontes só dizem quem venceu. Perdeu (ou empate) = red;
         # venceu = você confere o método (não liquida sem certeza)
