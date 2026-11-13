@@ -4832,8 +4832,10 @@ def _cantos_cartoes_1t(tip):
         r1 = ganhou(h, a)
         if tipo == "cartoes_1x2" and val.get("22", (0, 0)) != (0.0, 0.0):
             # teve vermelho: cada casa conta de um jeito (vermelho = 1 ou 2 cartões; o amarelo antes do vermelho...).
-            # Só decide se só os amarelos dão o mesmo resultado.
-            if ganhou(*val.get("23", (0.0, 0.0))) != r1:
+            # Só decide se só os amarelos, vermelho = 1 e vermelho = 2 dão o mesmo resultado
+            # (12/11 Lemos 13180 Tchéquia 1 vermelho x Espanha 2 amarelos: 99play contou 2 x 2 = red).
+            am, vm = val.get("23", (0.0, 0.0)), val["22"]
+            if ganhou(*am) != r1 or ganhou(am[0] + 2 * vm[0], am[1] + 2 * vm[1]) != r1:
                 return "conferir", txt + " (teve cartão vermelho: confira a regra da casa)"
         return r1, txt
     if tipo in ("handicap_escanteios", "handicap_cartoes"):
