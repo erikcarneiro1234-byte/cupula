@@ -1177,6 +1177,9 @@ def _bilhete_futamina(texto, ocr):
             perna["set"] = int(ms.group(1))
             if perna["tipo"] == "total_games":  # games de UM set = o placar daquele set (6x4 = 10): é "total" com set
                 perna["tipo"] = "total"
+        # "Handicap da partida (games) -3.5" = handicap de GAMES (13/11 2% 13290/13295/13300 conferidos pelos sets: red errado)
+        elif perna.get("tipo") == "handicap" and re.search(r"\((?:games|jogos)\)|handicap de (?:games|jogos)", mercado, re.I):
+            perna["tipo"], games = "handicap_games", True
         # "Mapa 1 - Linha vence" (Team Spirit x FUT) = e-sports, vencedor do mapa 1 (bo3.gg desde 13/11)
         perna.update(esporte="esports" if re.search(r"\bmapa\s*[1-5I]\b", mercado, re.I) else
                      "tennis" if games else _esporte(f"{mercado} {sel}"), times=times)
@@ -5071,6 +5074,9 @@ def _resultado_bo3(tip):
 
 def _resultado(tip):
     """(fração, texto) quando o jogo acabou; None se ainda não dá; ('conferir', motivo) se não tem como."""
+    if tip.get("esporte") == "tennis" and tip.get("tipo") == "handicap" and not tip.get("set") and \
+            abs(tip.get("handicap") or 0) > 2.5:  # handicap de sets vai até 2.5: mais que isso é de GAMES (13/11)
+        tip["tipo"] = "handicap_games"
     if tip.get("esporte") == "esports" and tip.get("tipo") != "combo":
         try:
             r = _resultado_bo3(tip)
