@@ -2398,6 +2398,14 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # SolciaNBA "Daily Recap - Nov. 9th | Analysis: 12 | P/L: +4.21u" também (11585 em 09/11 e 12209 em 10/11 viraram tip)
     if re.search(r"lista de entradas|total de entradas|entradas no total|daily recap|\bP/L:\s*[+-]", texto or "", re.I):
         return
+    # print do rastreador de odds ("Best preferred 2.50 at Bet365 - (+12.4% vs fair)", "PRICES BY BOOK", "MOVEMENTS | TIME
+    # FAIR PRICE MAX BET") que o Envios manda junto da tip: é a análise, não a aposta (12/11: 13330 virou 59u, 13481/13487/
+    # 13489 viraram tips com time "tennis itf men..." e jogador "Pinnacle"; a tip de verdade é a mensagem seguinte)
+    # (legenda com unidade "2u" continua sendo lida: aí pode ser a tip com o print da análise)
+    if re.search(r"best preferred .{0,40}\bvs fair|prices by book|book\W+price\W+vs fair|fair\W+price\W+max\W*bet",
+                 f"{texto or ''} {ocr or ''}", re.I | re.S) and \
+            not re.search(r"\d\s*u\b", re.sub(r"https?://\S+", " ", texto or ""), re.I):
+        return
     # SÓ o link, sem unidade nem texto: é o link da tip que o tipster manda junto (Oca 08/11 10588/10780, 09/11 11798
     # viraram tips duplicadas com o mercado errado), não aposta nova
     if not (ocr or "").strip() and re.fullmatch(r"\s*(?:https?://\S+\s*)+", texto or ""):
