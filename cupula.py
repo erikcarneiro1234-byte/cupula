@@ -1261,6 +1261,8 @@ async def _escutar_async():
                         arquivo = await m.download_media(file=str(PASTA / "cupula_prints" / f"{m.id}.jpg")) if m.photo else None
                         await laco.run_in_executor(None, _registrar_resultado, nome, m.id, texto, arquivo, None,
                                                    m.date.isoformat(timespec="seconds"))
+                    if m.date >= datetime.now(timezone.utc) - timedelta(hours=3):
+                        responder_link_depois(nome, m.id)  # tip lida pela varredura (bot reiniciou no meio): link também
                     log.info(f"Cúpula: varredura leu {nome} msg {m.id} (não tinha passado pelo bot)")
                 _tarefa(registrar_atrasada())
 
@@ -1697,6 +1699,20 @@ def _responder_link(tipster, msg_id):
         log.info(f"Cúpula: link respondido em {tipster} msg {base}: {links}")
 
 
+_links_andando = set()
+
+
 def responder_link_depois(tipster, msg_id):
-    if tipster in LINK_TOPICOS:
-        threading.Thread(target=_responder_link, args=(tipster, msg_id), daemon=True).start()
+    base = str(msg_id).split("#")[0]
+    with _links_trava:
+        if tipster not in LINK_TOPICOS or base in _links_andando:
+            return  # já procurando o link dessa tip (tempo real + varredura): não responde 2 vezes
+        _links_andando.add(base)
+
+    def rodar():
+        try:
+            _responder_link(tipster, msg_id)
+        finally:
+            with _links_trava:
+                _links_andando.discard(base)
+    threading.Thread(target=rodar, daemon=True).start()

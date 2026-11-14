@@ -74,7 +74,7 @@ def _num(t):
 CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudbet": "Cloudbet", "cldbt": "Cloudbet", "cloud": "Cloudbet",  # SolciaNBA: "Cloud / 1.5u / Min. @1.87 Stake @1.89"
          "1win": "1win", "1wiksm": "1win",
          "polymarket": "Polymarket", "kalshi": "Kalshi", "melbet": "Melbet", "fairpari": "Fairpari", "db-bet": "Dbbet",
-         "shuffle": "Shuffle", "gurubets": "Gurubets", "copawn": "CopaWin", "velvetspin": "Velvetspin", "granawin": "Granawin",
+         "shuffle": "Shuffle", "gurubets": "Gurubets", "copawn": "CopaWin", "copawin": "CopaWin", "wncopa": "CopaWin", "velvetspin": "Velvetspin", "granawin": "Granawin",
          "betano": "Betano", "bet365": "Bet365", "auge.bet": "Augebet", "augebet": "Augebet", "pinnacle": "Pinnacle",
          "betfair": "Betfair", "superbet": "Superbet", "novibet": "Novibet", "sportingbet": "Sportingbet", "estrelabet": "Estrelabet",
          "betnacional": "Betnacional", "kto.": "KTO", "7games": "7Games", "br4bet": "Br4bet", "dbbet": "Dbbet",
@@ -2103,8 +2103,11 @@ def _entender(texto, ocr=""):
         # Stake "43 Como 1907 3,65 | Empate sem aposta" (05/11 2% 8207 virou aposta no EMPATE): vencedor, empate devolve
         sel = re.search(r"(?:^|\|)[^A-Za-zÀ-ú|]*([A-Za-zÀ-ú][^|]{2,40}?)\s+\S?\s*\d+[.,]\d{2}\s*\|\s*(?:empate sem aposta|empate anula|"
                         r"draw no bet)", t, re.I)
-        nome = sel.group(1).strip() if sel else re.split(r"empate sem aposta|empate anula|draw no bet|sem empate", t,
-                                                          flags=re.I)[-1]
+        # CopaWin "VENCEDOR (SEM EMPATE) 1.73 | Arsenal Sarandi | & Comunicaciones vs Arsenal Sarandi": a seleção é o
+        # pedaço logo depois da odd (14/11 Envios 14501 pegou o 1º time do jogo e deu red no lugar de green)
+        depois = re.search(r"sem empate\)?\s*\d+[.,]\d{2}\s*\|\s*([A-Za-zÀ-ú][^|&]{2,40}?)\s*\|", t, re.I)
+        nome = sel.group(1).strip() if sel else depois.group(1).strip() if depois else \
+            re.split(r"empate sem aposta|empate anula|draw no bet|sem empate", t, flags=re.I)[-1]
         tip["tipo"], tip["time"] = "dnb", _time_citado(nome, tip.get("times")) if tip.get("times") else None
         if not tip["time"] and sel and not tip.get("times"):
             tip["time"] = _limpa_time(nome)
