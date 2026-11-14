@@ -286,7 +286,7 @@ def _pernas_combo(bruto):
         seg = re.sub(r"\s+\d{1,2}%\s*$", "", seg.strip())
         if not re.search(r"[A-ZÀ-Ú][\w'.-]+ [A-ZÀ-Ú][\w'.-]+", seg) or re.search(r"combo|eligible|\bnba\b|contra|pays|cost", seg, re.I):
             continue
-        if m := re.match(r"(.+?)\s*:?\s*(duplo[- ]?du(?:plo)?|double[- ]?do(?:uble)?|triplo[- ]?du(?:plo)?|triple[- ]?do(?:uble)?)\b", seg, re.I):  # Kalshi corta: "double do..."
+        if m := re.match(r"(.+?)\s*:?\s*(duplo[- ]?d(?:u(?:plo)?)?|double[- ]?d(?:o(?:uble)?)?|triplo[- ]?d(?:u(?:plo)?)?|triple[- ]?d(?:o(?:uble)?)?)\b", seg, re.I):  # Kalshi corta: "double do..." / "double d..." (14/11)
             dd = "TD" if re.search(r"tripl", m.group(2), re.I) else "DD"  # "Pascal Siakam duplo-duplo" = Sim
             perna = {"tipo": "jogador", "jogador": m.group(1).strip(" •·-–:"), "stat": dd, "lado": "over", "linha": 1.5 if dd == "DD" else 2.5}
         else:
