@@ -301,7 +301,9 @@ def ler_imagem(legenda, ocr):
         lado, linha = c["lado"], c["linha"]
     if lado is None:
         return None  # tabela da Cloudbet ("Acima de | Abaixo de"): o print não diz qual lado é
-    odds = [_num(o) for o in re.findall(r"(?<![\d.,:/$])(\d{1,2}[.,]\d{2,3})(?![\d.,:/])", texto)
+    # valor em dinheiro nunca é odd (13/11 Lemos 14060: "Ganha: R$ 18,33" da 99play virou @18,33; a odd era 1,83)
+    sem_dinheiro = re.sub(r"(?:R\$|US\$|\$|€|USDT|USDC)\s*\d[\d.,]*", " ", texto)
+    odds = [_num(o) for o in re.findall(r"(?<![\d.,:/$])(\d{1,2}[.,]\d{2,3})(?![\d.,:/])", sem_dinheiro)
             if 1.01 <= _num(o) <= 50 and abs(_num(o) - linha) > 0.001 and not _parece_data(o)]
     if m := re.search(r"(\d{1,2}[.,]\d{2})\s*[›>→»⇒➜]\s*(\d{1,2}[.,]\d{2})", texto):  # odd aumentada: vale a nova
         if 1.01 <= _num(m.group(2)) <= 50:
@@ -908,6 +910,7 @@ def _topico(m):
 
 
 def _processar(tipster, msg_id, texto, arquivo=None):
+    responder_link_depois(tipster, msg_id)
     # 1º (rápido, só o texto): registra a tip e avisa no grupo se é REPETIDA de outro tipster — em segundos
     _registrar_resultado(tipster, msg_id, texto, None, ocr="", final=not arquivo)
     try:
@@ -1035,6 +1038,7 @@ def _tip_da_planilha(tipster, msg_id):
 
 
 def _processar_imagem(tipster, msg_id, legenda, arquivo):
+    responder_link_depois(tipster, msg_id)
     ocr = None
     try:
         ocr = ler_print(arquivo)
@@ -1581,3 +1585,118 @@ if __name__ == "__main__":
                     print("   ->", achar(tip))
     else:
         escutar()
+
+
+# ---------- link do jogo nas tips do SolciaNBA (pedido 14/11: ele nunca manda o link) ----------
+LINK_TOPICOS = {"SolciaNBA"}  # tópicos em que o bot responde a tip com o link do jogo na casa da tip
+_ARQ_LINKS = PASTA / "cupula_links.json"  # tips já respondidas com o link (não repete depois de reiniciar)
+_links_trava = threading.Lock()
+
+
+def _links_feitos():
+    try:
+        return set(json.loads(_ARQ_LINKS.read_text(encoding="utf-8")))
+    except Exception:
+        return set()
+
+
+def _palavras_time(nome):
+    t = unicodedata.normalize("NFKD", nome or "").encode("ascii", "ignore").decode().lower()
+    return set(re.findall(r"[a-z]{3,}", t)) - {"the"}
+
+
+def _link_kalshi(times, inicio_utc):
+    """Jogo da NBA na Kalshi (série KXNBAGAME): título "Denver vs New Orleans", subtítulo "DEN vs NOP (Nov 14)"."""
+    dia = (inicio_utc - timedelta(hours=5)).strftime("%y%b%d").upper()  # data do jogo nos EUA (ET): 26NOV14
+    cursor, achados = "", []
+    for _ in range(5):
+        r = requests.get("https://api.elections.kalshi.com/trade-api/v2/events",
+                         params={"series_ticker": "KXNBAGAME", "status": "open", "limit": 200, "cursor": cursor},
+                         headers={"User-Agent": "Mozilla/5.0"}, timeout=20).json()
+        for ev in r.get("events") or []:
+            if f"-{dia}" not in ev["event_ticker"]:
+                continue
+            alvo = _palavras_time(f"{ev.get('title')} {ev.get('sub_title')}")
+            if all(_palavras_time(t) & alvo for t in times):
+                achados.append(ev["event_ticker"])
+        cursor = r.get("cursor")
+        if not cursor:
+            break
+    if len(achados) == 1:
+        return f"https://kalshi.com/markets/kxnbagame/professional-basketball-game/{achados[0].lower()}"
+    return None
+
+
+def _link_polymarket(times, inicio_utc):
+    """Jogo da NBA na Polymarket: evento "nba-bkn-mem-2026-11-14" (busca pública pelos apelidos dos times)."""
+    dia = (inicio_utc - timedelta(hours=5)).strftime("%Y-%m-%d")
+    apelidos = [(t or "").split()[-1] for t in times]
+    r = requests.get("https://gamma-api.polymarket.com/public-search", params={"q": " ".join(apelidos)},
+                     headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "gzip"}, timeout=20).json()
+    achados = [e["slug"] for e in r.get("events") or []
+               if e.get("slug", "").startswith("nba-") and e["slug"].endswith(dia)
+               and all(_norm(a) in _norm(e.get("title") or "") for a in apelidos)]
+    return f"https://polymarket.com/event/{achados[0]}" if len(set(achados)) == 1 else None
+
+
+def _link_cloudbet(tipster, chave_msg):
+    tip = _tip_da_planilha(tipster, chave_msg)
+    if not tip:
+        return None
+    mercado, _ = achar(tip)
+    return (mercado or {}).get("link")
+
+
+def _responder_link(tipster, msg_id):
+    """Espera a tip ser registrada e ligada ao jogo (até 10 min) e responde no tópico com o link do jogo na casa."""
+    import resultados
+    base = str(msg_id).split("#")[0]
+    with _links_trava:
+        if base in _links_feitos():
+            return
+    for _ in range(30):
+        tips = {k: t for k, t in resultados._ler()["tips"].items()
+                if t.get("tipster") == tipster and str(t.get("msg_id")).split("#")[0] == base}
+        prontas = [t for t in tips.values() if (t.get("vinculo") or {}).get("inicio")]
+        if tips and len(prontas) == len(tips):
+            break
+        time.sleep(20)
+    else:
+        if not tips:
+            return
+    links = []
+    for chave, t in tips.items():
+        casa, v = t.get("casa"), t.get("vinculo") or {}
+        times = v.get("_cheios") or v.get("_times") or t.get("times") or []
+        try:
+            inicio = datetime.fromisoformat(v["inicio"]).astimezone(timezone.utc) if v.get("inicio") else \
+                datetime.fromisoformat(t["recebida"]).astimezone(timezone.utc)
+            if casa == "Cloudbet":
+                link = _link_cloudbet(tipster, chave.split(":", 1)[1])
+            elif casa == "Kalshi" and len(times) == 2:
+                link = _link_kalshi(times, inicio)
+            elif casa == "Polymarket" and len(times) == 2:
+                link = _link_polymarket(times, inicio)
+            else:
+                link = None
+        except Exception as ex:
+            log.error(f"Cúpula: link {chave} ({casa}) -> {ex}")
+            link = None
+        if link and (casa, link) not in links:
+            links.append((casa, link))
+        elif casa in ("Cloudbet", "Kalshi", "Polymarket") and not link:
+            log.info(f"Cúpula: link {chave}: não achei o jogo na {casa} (times {times})")
+    if not links:
+        return
+    texto = "\n".join(f'🔗 <a href="{u}">Jogo na {c}</a>' for c, u in links)
+    if responder_no_grupo(int(base), texto):
+        with _links_trava:
+            feitos = _links_feitos()
+            feitos.add(base)
+            _ARQ_LINKS.write_text(json.dumps(sorted(feitos)[-500:]), encoding="utf-8")
+        log.info(f"Cúpula: link respondido em {tipster} msg {base}: {links}")
+
+
+def responder_link_depois(tipster, msg_id):
+    if tipster in LINK_TOPICOS:
+        threading.Thread(target=_responder_link, args=(tipster, msg_id), daemon=True).start()

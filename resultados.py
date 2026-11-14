@@ -71,7 +71,8 @@ def _num(t):
 
 # ---------------- entender a tip (qualquer mercado) ----------------
 
-CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudbet": "Cloudbet", "cldbt": "Cloudbet", "1win": "1win", "1wiksm": "1win",
+CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudbet": "Cloudbet", "cldbt": "Cloudbet", "cloud": "Cloudbet",  # SolciaNBA: "Cloud / 1.5u / Min. @1.87 Stake @1.89"
+         "1win": "1win", "1wiksm": "1win",
          "polymarket": "Polymarket", "kalshi": "Kalshi", "melbet": "Melbet", "fairpari": "Fairpari", "db-bet": "Dbbet",
          "shuffle": "Shuffle", "gurubets": "Gurubets", "copawn": "CopaWin", "velvetspin": "Velvetspin", "granawin": "Granawin",
          "betano": "Betano", "bet365": "Bet365", "auge.bet": "Augebet", "augebet": "Augebet", "pinnacle": "Pinnacle",
