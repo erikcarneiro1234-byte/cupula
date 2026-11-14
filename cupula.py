@@ -233,13 +233,16 @@ def ler_lemos(texto):
     if not (m and un):
         return None
     evento = re.search(r"cloudbet\.com/\S*?/(\d{6,})", texto)
-    esporte = "NHL" if "🏒" in texto else "NBA"  # ⛹️ / sem emoji: as props do Lemos são de NBA
+    # ⛹️ / sem emoji: as props do Lemos são de NBA; 🏈 = NFL (14/11: "Darnell -2.5 Recepções🏈" era lida como NBA)
+    esporte = "NHL" if "🏒" in texto else "NFL" if "🏈" in texto else "NBA"
+    # link curto da Cloudbet (cldbt.cloud/go/...pulse): tip da própria Cloudbet, sem número do jogo
+    da_cloudbet = bool(evento) or "cldbt.cloud" in texto
     return {"liga": esporte, "jogador": m.group(1).strip(), "mercado": m.group(4).strip(),
             "lado": "under" if m.group(2) == "-" else "over", "linha": _num(m.group(3)),
             "unidades": _num(un.group(1)), "fair": None,
             # odd da tip: a 1ª "@1.98" da mensagem; com link da Cloudbet e sem odd, a tip já é da própria Cloudbet
-            "odd_tip": None if evento else (_num(odd.group(1)) if (odd := re.search(r"@\s*(\d+[.,]\d+)", so_texto)) else None),
-            "tip_na_cloudbet": bool(evento),
+            "odd_tip": None if da_cloudbet else (_num(odd.group(1)) if (odd := re.search(r"@\s*(\d+[.,]\d+)", so_texto)) else None),
+            "tip_na_cloudbet": da_cloudbet,
             "evento_cloudbet": int(evento.group(1)) if evento else None}
 
 
