@@ -94,7 +94,7 @@ def _ler():
 
 
 def _gravar(e):
-    __import__("seguro").gravar_json(ESTADO, e, ensure_ascii=False, indent=1)
+    __import__("seguro").gravar_json(ESTADO, e, ensure_ascii=False)  # sem recuo: 2 MB, gravado a cada mensagem
 
 
 def oferta(oid):
@@ -1080,6 +1080,11 @@ async def _de_tipster(m, nome=None):
     return bool(getattr(quem, "bot", False))
 
 
+# tips novas têm linhas de trabalho só delas (antes dividiam 6 com lesões, respostas, votos...: ficavam na fila)
+from concurrent.futures import ThreadPoolExecutor
+_exec_tips = ThreadPoolExecutor(8, thread_name_prefix="tip")
+_exec_marcas = ThreadPoolExecutor(1, thread_name_prefix="marca")
+
 BOT_ID = None  # id do @CupulaTips_Bot (o número antes do ":" no token): mensagens dele nos tópicos nunca são tip
 
 
@@ -1118,7 +1123,8 @@ async def _escutar_async():
         if not nome or m.id in vistos or (piso.get(topico) is not None and m.id <= piso[topico]):
             return
         vistos.add(m.id)  # a mesma mensagem pode chegar pelo tempo real E pela conferência de 2 s
-        _marcar_lida(topico, m.id)
+        # fora do laço do Telegram (gravar o estado leva ~1 s no servidor e travava a leitura das próximas tips)
+        laco.run_in_executor(_exec_marcas, _marcar_lida, topico, m.id)
         if (m.out and not m.fwd_from and not _sua_tip(nome, m)) or m.sender_id == BOT_ID:
             return  # sua conta (📈, avisos, conversa) ou o próprio @CupulaTips_Bot (resultados, repetidas): não é tip
         if not await _de_tipster(m, nome):
@@ -1130,13 +1136,13 @@ async def _escutar_async():
             if m.photo and (nome in COM_IMAGEM or not (LEITORES.get(nome) or LEITOR_PADRAO)(m.message or "")):
                 # 2% / Envios / tópico novo sem tip no texto: o mercado está no print
                 arquivo = await m.download_media(file=str(PASTA / "cupula_prints" / f"{m.id}.jpg"))
-                await laco.run_in_executor(None, _processar_imagem, nome, m.id, m.message or "", arquivo)
+                await laco.run_in_executor(_exec_tips, _processar_imagem, nome, m.id, m.message or "", arquivo)
                 return
             arquivo = None
             if m.photo:  # Lemos: o print mostra a odd da Cloudbet que ele pegou
                 arquivo = await m.download_media(file=str(PASTA / "cupula_prints" / f"{m.id}.jpg"))
             # achar o mercado faz consultas na Cloudbet: roda fora do laço do Telegram para não travar as próximas
-            await laco.run_in_executor(None, _processar, nome, m.id, m.message or "", arquivo)
+            await laco.run_in_executor(_exec_tips, _processar, nome, m.id, m.message or "", arquivo)
         except Exception as ex:
             log.error(f"Cúpula {nome} msg {m.id}: ERRO -> {ex}")
 

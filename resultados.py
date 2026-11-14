@@ -5575,6 +5575,7 @@ def anular_fora_do_jogo():
 
 
 _vinculando = set()  # tips sem jogo sendo procuradas agora (no máximo 3 ao mesmo tempo)
+_conferida_mem = {}  # chave -> última conferência sem resultado (só na memória: não regrava o arquivo a cada 25 s)
 
 
 def conferir():
@@ -5610,14 +5611,15 @@ def conferir():
         # múltipla de jogos diferentes: o vínculo/início é só do 1º jogo; a outra perna pode acabar antes e já dar red
         # (04/11 Envios 6451: Seoul perdeu o 1º tempo às 7h e o bot esperava o Tlaxcala das 22h). Confere a cada 2 min.
         varios_jogos = t.get("tipo") == "combo" and len({tuple(p.get("times") or []) for p in t.get("pernas") or []}) > 1
+        conferida = _conferida_mem.get(chave) or t.get("conferida_em")
         if varios_jogos:
-            if t.get("conferida_em") and agora - datetime.fromisoformat(t["conferida_em"]) < timedelta(minutes=2):
+            if conferida and agora - datetime.fromisoformat(conferida) < timedelta(minutes=2):
                 continue
         elif t.get("inicio") and datetime.fromisoformat(t["inicio"]).replace(tzinfo=timezone(timedelta(hours=-3))) > agora:
             continue  # jogo ainda não começou
         elif v.get("inicio") and datetime.fromisoformat(v["inicio"]) > agora:
             continue  # jogo (já identificado) ainda não começou
-        if t.get("conferida_em") and agora - datetime.fromisoformat(t["conferida_em"]) < timedelta(seconds=25):
+        if conferida and agora - datetime.fromisoformat(conferida) < timedelta(seconds=25):
             continue
         if not t.get("tipo"):
             continue  # (antigo) sem mercado: não é tip
@@ -5626,18 +5628,22 @@ def conferir():
         except Exception as ex:
             log.error(f"Resultados {chave}: {ex}")
             r = None
+        _conferida_mem[chave] = agora.isoformat(timespec="seconds")
+        if r is None:
+            # 48 h depois do INÍCIO do jogo (se conhecido): tip de NFL mandada na quinta para o jogo de domingo
+            # virava "não encontrada" antes de o jogo acontecer (01/11)
+            base = datetime.fromisoformat(v.get("inicio_ultimo") or v["inicio"]) if v.get("inicio") else recebida
+            if agora - base <= timedelta(hours=48):
+                # sem resultado ainda: NÃO regrava o arquivo (4 MB) só para marcar a hora (14/11: dezenas de gravações
+                # por minuto seguravam a trava e o aviso da Cloudbet saía minutos depois da tip)
+                continue
         with cupula._trava:
             d2 = _ler()
             t2 = d2["tips"][chave]
             t2["conferida_em"] = agora.isoformat(timespec="seconds")
             if r is None:
-                # 48 h depois do INÍCIO do jogo (se conhecido): tip de NFL mandada na quinta para o jogo de domingo
-                # virava "não encontrada" antes de o jogo acontecer (01/11)
-                base = datetime.fromisoformat(v.get("inicio_ultimo") or v["inicio"]) if v.get("inicio") else recebida
-                if agora - base > timedelta(hours=48):
+                if t2["status"] == "aberta":
                     t2["status"] = "nao_encontrada"  # jogo não achado na ESPN: fica fora, sem te incomodar
-                    _gravar(d2)
-                    continue
                 _gravar(d2)
                 continue
             frac, info = r
@@ -5667,7 +5673,8 @@ def reconferir_ao_vivo():
             continue
         if agora - datetime.fromisoformat(t["liquidada_em"]) > timedelta(hours=12):
             continue
-        if t.get("reconferida_em") and agora - datetime.fromisoformat(t["reconferida_em"]) < timedelta(minutes=5):
+        ultima = _conferida_mem.get("re:" + chave) or t.get("reconferida_em")
+        if ultima and agora - datetime.fromisoformat(ultima) < timedelta(minutes=5):
             continue
         try:
             (cupula.PASTA / "batimento.txt").write_text(datetime.now().isoformat(timespec="seconds"))
@@ -5681,6 +5688,9 @@ def reconferir_ao_vivo():
             log.error(f"Resultados: reconferir {chave}: {ex}")
             r = None
         final = r is not None and r[0] != "conferir" and not re.search(r"\(ao vivo\)|excluído|substituído|\(saiu|lesionad", str(r[1]))
+        _conferida_mem["re:" + chave] = agora.isoformat(timespec="seconds")
+        if not final:
+            continue  # jogo ainda não acabou: tenta na próxima volta (sem regravar o arquivo)
         with cupula._trava:
             d = _ler()
             t2 = d["tips"].get(chave)
