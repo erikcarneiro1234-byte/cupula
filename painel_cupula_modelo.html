@@ -63,6 +63,20 @@
   .filtros { display: flex; gap: 8px; flex-wrap: wrap; padding: 6px; background: var(--painel); border: 1px solid var(--borda); border-radius: 12px; margin-bottom: 12px; }
   select, input { background: var(--card); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px; padding: 8px 11px; font: inherit; font-size: 13px; outline: none; min-width: 0; }
   select:focus, input:focus { border-color: var(--verde); }
+  /* filtros de vários itens (14/11: ver Lucxs + SolciaNBA juntos) */
+  .multi { position: relative; }
+  .multi summary { list-style: none; cursor: pointer; background: var(--card); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px;
+    padding: 8px 28px 8px 11px; font-size: 13px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; position: relative; }
+  .multi summary::-webkit-details-marker { display: none; }
+  .multi summary::after { content: "\25BE"; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--suave); }
+  .multi[open] summary, .multi.tem summary { border-color: var(--verde); }
+  .multi-lista { position: absolute; z-index: 40; top: calc(100% + 4px); left: 0; min-width: 230px; max-height: 340px; overflow: auto;
+    background: var(--card); border: 1px solid var(--borda-forte); border-radius: 10px; padding: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .multi-lista label { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 7px; cursor: pointer; font-size: 13px; }
+  .multi-lista label:hover { background: var(--painel); }
+  .multi-lista input { width: 16px; height: 16px; accent-color: var(--verde); padding: 0; }
+  .multi-lista .limpar { width: 100%; text-align: left; background: none; border: 0; color: var(--verde); font: inherit; font-size: 13px; font-weight: 600;
+    padding: 7px 8px; cursor: pointer; border-bottom: 1px solid var(--borda); margin-bottom: 4px; }
   .so-celular { display: none; }
   .abas { display: flex; gap: 4px; padding: 6px; background: var(--painel); border: 1px solid var(--borda); border-radius: 12px; margin-bottom: 14px; overflow-x: auto; scrollbar-width: none; }
   .abas::-webkit-scrollbar { display: none; }
@@ -246,6 +260,11 @@
     body.filtros-abertos .filtros { display: flex; }
     body.filtros-abertos::after { content: ""; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 20; }
     .filtros select, .filtros input { width: 100%; padding: 11px 12px; font-size: 15px; }
+    .filtros .multi { width: 100%; }
+    .filtros .multi summary { max-width: none; padding: 11px 30px 11px 12px; font-size: 15px; }
+    .filtros .multi-lista input { width: 20px; height: 20px; }
+    .multi-lista { position: static; margin-top: 6px; max-height: 45vh; box-shadow: none; }
+    .multi-lista label, .multi-lista .limpar { font-size: 15px; padding: 10px 8px; }
     #caixaDatas { width: 100%; }
     .abas { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; margin: 0; border-radius: 0; border-width: 1px 0 0;
       padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); gap: 2px; }
@@ -296,9 +315,9 @@
     <span id="caixaDatas" hidden style="display:inline-flex;gap:6px;align-items:center">
       <input id="fDe" type="date" title="De"><span class="pequeno">até</span><input id="fAte" type="date" title="Até (vazio = só o dia escolhido)">
     </span>
-    <select id="fTipster"><option value="">Todos os tipsters</option></select>
-    <select id="fEsporte"><option value="">Todos os esportes</option></select>
-    <select id="fCasa"><option value="">Todas as casas</option></select>
+    <details class="multi" id="fTipster"><summary>Todos os tipsters</summary><div class="multi-lista"></div></details>
+    <details class="multi" id="fEsporte"><summary>Todos os esportes</summary><div class="multi-lista"></div></details>
+    <details class="multi" id="fCasa"><summary>Todas as casas</summary><div class="multi-lista"></div></details>
     <select id="fOrdem">
       <option value="recentes">Mais recentes primeiro</option><option value="antigas">Mais antigas primeiro</option>
       <option value="jogo">Jogo mais próximo primeiro</option><option value="liquidadas">Liquidadas por último resultado</option>
@@ -430,17 +449,38 @@ if (matchMedia("(display-mode: standalone)").matches || navigator.standalone) $(
 // ---------- filtros ----------
 const salvo = (() => { try { return JSON.parse(ler("cupula-filtros", "{}")); } catch (e) { return {}; } })();
 let tipsters = [];
+// tipster/esporte/casa: dá para marcar VÁRIOS (pedido 14/11). Nada marcado = todos.
+const MULTI = {fTipster: ["Todos os tipsters", "tipsters"], fEsporte: ["Todos os esportes", "esportes"], fCasa: ["Todas as casas", "casas"]};
+const escolhidos = {fTipster: new Set(), fEsporte: new Set(), fCasa: new Set()};
+const nomeMulti = {fTipster: n => n, fEsporte: e => NOME_ESPORTE[e] || e, fCasa: c => c};
+const vals = id => [...escolhidos[id]];
+function textoMulti(id) {
+  const v = vals(id), el = document.getElementById(id);
+  el.classList.toggle("tem", v.length > 0);
+  el.querySelector("summary").textContent = !v.length ? MULTI[id][0] : v.length <= 2 ? v.map(nomeMulti[id]).join(" + ") : `${v.length} ${MULTI[id][1]}`;
+}
 function opcoes() {  // tipster/esporte/casa novos entram nas listas sem perder o que está escolhido
   tipsters = [...new Set(D.tips.map(t => t.tipster))].sort();
-  for (const [id, valores, nome] of [["fTipster", tipsters, n => n],
-                                     ["fEsporte", [...new Set(D.tips.map(t => t.esporte).filter(Boolean))].sort(), e => NOME_ESPORTE[e] || e],
-                                     ["fCasa", [...new Set(D.tips.map(t => t.casa || "Sem casa"))].sort(), c => c]]) {
-    const el = document.getElementById(id), atual = el.value;
-    el.length = 1;
-    valores.forEach(v => el.insertAdjacentHTML("beforeend", `<option value="${esc(v)}">${esc(nome(v))}</option>`));
-    el.value = atual;
+  for (const [id, valores] of [["fTipster", tipsters],
+                               ["fEsporte", [...new Set(D.tips.map(t => t.esporte).filter(Boolean))].sort()],
+                               ["fCasa", [...new Set(D.tips.map(t => t.casa || "Sem casa"))].sort()]]) {
+    const caixa = document.querySelector(`#${id} .multi-lista`);
+    caixa.innerHTML = `<button type="button" class="limpar">${esc(MULTI[id][0])}</button>` + valores.map(v =>
+      `<label><input type="checkbox" value="${esc(v)}" ${escolhidos[id].has(v) ? "checked" : ""}>${esc(nomeMulti[id](v))}</label>`).join("");
+    caixa.querySelector(".limpar").onclick = () => { escolhidos[id].clear(); caixa.querySelectorAll("input").forEach(x => x.checked = false);
+      textoMulti(id); desenhar(); };
+    caixa.querySelectorAll("input").forEach(x => x.onchange = () => {
+      x.checked ? escolhidos[id].add(x.value) : escolhidos[id].delete(x.value); textoMulti(id); desenhar(); });
+    textoMulti(id);
   }
 }
+function marcarMulti(id, lista) {
+  escolhidos[id] = new Set(lista);
+  document.querySelectorAll(`#${id} .multi-lista input`).forEach(x => x.checked = escolhidos[id].has(x.value));
+  textoMulti(id);
+}
+// computador: clicar fora fecha a lista
+document.addEventListener("click", e => document.querySelectorAll(".multi[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
 // filtro "Cloudbet": também as tips de outra casa que o bot achou na Cloudbet (a MESMA aposta), com a odd de lá (02/11)
 const FRACAO = {green: 1, meio_green: 0.5, devolvida: 0, meio_red: -0.5, red: -1};
 function naCloudbet(t) {
@@ -449,7 +489,10 @@ function naCloudbet(t) {
   return {...t, odd: t.cb, casa: "Cloudbet", pl};
 }
 opcoes();
-for (const [id, v] of Object.entries(salvo)) { const el = document.getElementById(id); if (el && v != null) el.value = v; }
+for (const [id, v] of Object.entries(salvo)) {
+  if (MULTI[id]) { marcarMulti(id, Array.isArray(v) ? v : v ? [v] : []); continue; }  // (antes era um só: texto)
+  const el = document.getElementById(id); if (el && v != null) el.value = v;
+}
 const rodape = () => $("#atualizado").textContent = `Atualizado ${D.atualizado} · lucro em unidades (a de cada tipster)`;
 rodape();
 
@@ -465,22 +508,22 @@ function periodo() {
 // semPeriodo: ignora a data; semTipster: ignora o tipster (simulador escolhe os seus)
 function filtradas(semPeriodo, semTipster) {
   const [desde, ate] = semPeriodo ? [null, null] : periodo();
-  const tp = semTipster ? "" : $("#fTipster").value, es = $("#fEsporte").value, b = $("#fBusca").value.trim().toLowerCase(), cs = $("#fCasa").value;
+  const tp = semTipster ? [] : vals("fTipster"), es = vals("fEsporte"), b = $("#fBusca").value.trim().toLowerCase(), cs = vals("fCasa");
+  const cb = cs.includes("Cloudbet"), naCasa = t => cs.includes(t.casa || "Sem casa");
   return D.tips.filter(t => {
     const dia = diaDa(t);
     if (desde && dia < desde) return false;
     if (ate && dia > ate) return false;
-    if (tp && t.tipster !== tp) return false;
-    if (es && t.esporte !== es) return false;
-    if (cs === "Cloudbet") { if (t.casa !== "Cloudbet" && !t.cb) return false; }
-    else if (cs && (t.casa || "Sem casa") !== cs) return false;
+    if (tp.length && !tp.includes(t.tipster)) return false;
+    if (es.length && !es.includes(t.esporte)) return false;
+    if (cs.length && !naCasa(t) && !(cb && t.cb)) return false;
     if (b && ![t.jogo, t.aposta, t.casa, t.tipster].join(" ").toLowerCase().includes(b)) return false;
     return true;
-  }).map(t => cs === "Cloudbet" && t.casa !== "Cloudbet" ? naCloudbet(t) : t);
+  }).map(t => cs.length && cb && !naCasa(t) ? naCloudbet(t) : t);
 }
 function resumoFiltros() {
   const p = $("#fPeriodo"), partes = [p.options[p.selectedIndex].text.replace("📅 ", "")];
-  for (const id of ["fTipster", "fEsporte", "fCasa"]) { const el = $("#" + id); if (el.value) partes.push(el.options[el.selectedIndex].text); }
+  for (const id of ["fTipster", "fEsporte", "fCasa"]) if (vals(id).length) partes.push(vals(id).map(nomeMulti[id]).join(" + "));
   if ($("#fBusca").value.trim()) partes.push(`“${$("#fBusca").value.trim()}”`);
   $("#resumoFiltros").textContent = partes.join(" · ");
 }
@@ -536,12 +579,12 @@ function kpis(s, abertas) {
 
 // ---------- ranking + análise ----------
 function ranking(lista) {
-  const tpEscolhido = $("#fTipster").value;
-  const base = tpEscolhido ? filtradas(false, true) : lista;  // com um tipster escolhido, o ranking continua mostrando todos
+  const tpEscolhido = vals("fTipster");
+  const base = tpEscolhido.length ? filtradas(false, true) : lista;  // com um tipster escolhido, o ranking continua mostrando todos
   const linhas = tipsters.map(n => { const l = base.filter(t => t.tipster === n); return {nome: n, ...resumo(l), ...quedas(l)}; })
     .filter(x => x.total).sort((a, b) => b.lucro - a.lucro);
   $("#ranking").innerHTML = linhas.map((x, i) => `
-    <div class="rk ${tpEscolhido === x.nome ? "escolhido" : ""}" style="--cor:${tipCor(x.nome)}" data-tipster="${esc(x.nome)}">
+    <div class="rk ${tpEscolhido.includes(x.nome) ? "escolhido" : ""}" style="--cor:${tipCor(x.nome)}" data-tipster="${esc(x.nome)}">
       <div class="rk-top"><div class="avatar">${esc(iniciais(x.nome))}</div>
         <div><div class="rk-nome">${esc(x.nome)}</div><div class="forma" title="Últimos 10 resultados">${
           x.forma.map(s => `<i class="${s === "green" || s === "meio_green" ? "g" : s === "red" || s === "meio_red" ? "r" : "d"}"></i>`).join("") ||
@@ -554,13 +597,14 @@ function ranking(lista) {
         <div>Reds seguidos<b>${x.piorSeq || "—"}</b></div></div>
     </div>`).join("") || '<div class="vazio">Nenhuma tip no período.</div>';
   $("#ranking").querySelectorAll(".rk").forEach(el => el.onclick = () => {
-    $("#fTipster").value = $("#fTipster").value === el.dataset.tipster ? "" : el.dataset.tipster; desenhar();
+    const n = el.dataset.tipster, v = vals("fTipster");  // toque: marca/desmarca esse tipster (vários ao mesmo tempo)
+    marcarMulti("fTipster", v.includes(n) ? v.filter(x => x !== n) : [...v, n]); desenhar();
   });
 }
 const FAIXAS = [[0, 1.5, "até 1,49"], [1.5, 2, "1,50 – 1,99"], [2, 2.5, "2,00 – 2,49"], [2.5, 3.5, "2,50 – 3,49"], [3.5, 1e9, "3,50 ou mais"]];
 function analise(lista) {
-  const tp = $("#fTipster").value;
-  $("#tituloAnalise").textContent = tp ? `Onde ${tp} é bom` : "Onde cada um é bom";
+  const tp = vals("fTipster");
+  $("#tituloAnalise").textContent = tp.length ? `Onde ${tp.join(" + ")} ${tp.length > 1 ? "são bons" : "é bom"}` : "Onde cada um é bom";
   const liq = lista.filter(t => t.status !== "aberta");
   const grupos = [["Esporte", t => NOME_ESPORTE[t.esporte] || t.esporte || "—"], ["Mercado", t => t.mercado || "—"],
                   ["Faixa de odd", t => t.odd ? (FAIXAS.find(([a, b]) => t.odd >= a && t.odd < b) || [])[2] : "sem odd"], ["Casa", t => t.casa || "Sem casa"]];
@@ -872,8 +916,8 @@ function desenharGrafico(itens) {
     return;
   }
   const rotulos = ["início", ...liq.map(t => t.fim.slice(8, 10) + "/" + t.fim.slice(5, 7) + " " + t.fim.slice(11, 16))];
-  const soTipster = $("#fTipster").value;
-  const nomes = (soTipster ? [soTipster] : tipsters).filter(n => liq.some(t => t.tipster === n));
+  const soTipster = vals("fTipster");
+  const nomes = (soTipster.length ? soTipster : tipsters).filter(n => liq.some(t => t.tipster === n));
   const acumulado = f => { let s = 0; return [0, ...liq.map(t => (s += f(t) ? t.pl : 0))]; };
   const series = nomes.map(n => {
     const data = acumulado(t => t.tipster === n);
@@ -1055,7 +1099,7 @@ function desenhar() {
   if (abaAtual === "simulador") simulador();
   if (window.Chart) desenharGrafico(itens);
   marcarRapidos();
-  guardar("cupula-filtros", Object.fromEntries(["fPeriodo", "fTipster", "fEsporte", "fCasa", "fOrdem", "fDe", "fAte"].map(id => [id, document.getElementById(id).value])));
+  guardar("cupula-filtros", Object.fromEntries(["fPeriodo", "fTipster", "fEsporte", "fCasa", "fOrdem", "fDe", "fAte"].map(id => [id, MULTI[id] ? vals(id) : document.getElementById(id).value])));
 }
 function abrirAba(aba) {
   abaAtual = aba;
@@ -1074,7 +1118,7 @@ document.querySelectorAll(".aba[data-aba], #maisMenu button[data-aba]").forEach(
 try { if (localStorage.getItem("cupula-dono") === "1") document.querySelectorAll(".so-dono").forEach(x => x.hidden = false); } catch (e) {}
 $("#bMais").onclick = e => { e.stopPropagation(); document.body.classList.toggle("mais-aberto"); };
 document.addEventListener("click", e => { if (!e.target.closest("#maisMenu")) document.body.classList.remove("mais-aberto"); });
-["fTipster", "fEsporte", "fCasa", "fDe", "fAte"].forEach(id => document.getElementById(id).onchange = desenhar);
+["fDe", "fAte"].forEach(id => document.getElementById(id).onchange = desenhar);
 const mostrarDatas = () => {  // "📅 Escolher no calendário…": um dia só, ou de/até
   const dia = $("#fPeriodo").value === "dia";
   $("#caixaDatas").hidden = !dia;
