@@ -2364,7 +2364,8 @@ def _linhas_print(ocr):
     """[(lado, linha, odd)] do print da Cloudbet, na ordem e sem repetir: "O 2.5 @ 1.94" / "U 1.5 @ 2.25". O OCR lê o
     "O" como "0" ("02.5 @ 1.94") e às vezes perde o ponto ("U15 @ 2.25" = 1.5: linha de prop termina em .5)."""
     achados = []
-    for m in re.finditer(r"(?<![\w.,])([OU0])\s?(\d{1,2}(?:[.,]\d)?)\s*@\s*(\d{1,2}[.,]\d{2})(?!\d)", ocr or ""):
+    # (16/11: a tabela da Cloudbet vem sem o "@": "O 17.5 | 1.82" / "017.5 1.82" — ESCADA do Oca 15682 não foi lida)
+    for m in re.finditer(r"(?<![\w.,])([OU0])\s?(\d{1,2}(?:[.,]\d)?)\s*(?:@|\|)?\s*(\d{1,2}[.,]\d{2})(?![\d.,])", ocr or ""):
         lin = m.group(2).replace(",", ".")
         if "." not in lin and len(lin) == 2 and lin.endswith("5"):
             lin = f"{lin[0]}.5"
