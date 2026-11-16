@@ -224,9 +224,15 @@ def avisar_tip_cupula(tipster, msg_id, tip):
             origem = "Águas Profundas" if all(o.get("tipster") == NOME for o in rep) else "já enviada"
             partes.append(f"🔁 <b>{quem}: mesma aposta</b> ({descricao(perna)}) — {origem}:\n"
                           + "\n".join(linha_aviso(o) for o in rep))
-        if sob:
+        # (16/11, pedido do usuário: o MESMO mercado com outra linha não é "sobrecarga" — aviso separado)
+        mesmo = [o for o in sob if o.get("stat") == perna.get("stat")]
+        outro = [o for o in sob if o.get("stat") != perna.get("stat")]
+        if outro:
             partes.append(f"⚖️ <b>Sobrecarga em {quem}</b> — já tem aposta puxando o mesmo número:\n"
-                          + "\n".join(linha_aviso(o) for o in sob))
+                          + "\n".join(linha_aviso(o) for o in outro))
+        if mesmo:
+            partes.append(f"⚠️ <b>{quem}: mesmo mercado, outra linha</b> ({descricao(perna)}):\n"
+                          + "\n".join(linha_aviso(o) for o in mesmo))
     if partes:
         responder_tip(tipster, msg_id, "\n\n".join(partes))
         log.info(f"Águas: {tipster}:{msg_id} repetida={len(repetidas)} sobrecarga={len(sobre)}")
@@ -249,6 +255,9 @@ def avisar_post_aguas(tip):
         for perna in pernas_de(o):  # simples, ou cada perna da dupla/múltipla
             if resultados._mesma_aposta(perna, tip):
                 texto = f"🔁 <b>{perna.get('jogador')}: chegou igual no Águas Profundas</b>:\n{linha_aviso(tip)}"
+            elif sobrecarregam(perna, tip) and perna.get("stat") == tip.get("stat"):
+                texto = (f"⚠️ <b>{perna.get('jogador')}: mesmo mercado, outra linha</b> — chegou no Águas Profundas:\n"
+                         f"{linha_aviso(tip)}")
             elif sobrecarregam(perna, tip):
                 texto = f"⚖️ <b>Sobrecarga em {perna.get('jogador')}</b> — chegou no Águas Profundas:\n{linha_aviso(tip)}"
             if texto:
