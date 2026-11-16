@@ -27,7 +27,8 @@ _trava = threading.Lock()
 PEDACOS = {"PTS": {"P"}, "REB": {"R"}, "AST": {"A"}, "PRA": {"P", "R", "A"}, "PR": {"P", "R"}, "PA": {"P", "A"},
            "RA": {"R", "A"}, "3PM": {"P", "3"}, "STL": {"S"}, "BLK": {"B"}, "SB": {"S", "B"},
            "PASS_YDS": {"PY"}, "PASS_CMP": {"PC"}, "PASS_ATT": {"PT"}, "RUSH_YDS": {"RY"}, "RUSH_ATT": {"RT"},
-           "REC": {"RC"}, "REC_YDS": {"RCY"}, "TGT": {"TG"}, "SOG": {"SOG"}, "G": {"G"}}
+           "REC": {"RC"}, "REC_YDS": {"RCY"}, "TGT": {"TG"}, "SOG": {"SOG"}, "G": {"G"},
+           "PASS_TD": {"PTD"}, "INT": {"INT"}, "FGM": {"FG"}, "ANY_TD": {"TD"}}
 
 
 def _ler():

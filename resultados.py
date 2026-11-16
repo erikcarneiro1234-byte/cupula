@@ -120,9 +120,14 @@ STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     (r"passes? (?:para|de) touchdowns?|passing touchdowns?|pass(?:ing)? tds?\b", "PASS_TD"),
     (r"tentativas? de passes?|pass(?:ing)? attempts?", "PASS_ATT"),
     (r"passes? complet\w*|pass(?:ing)? completions?", "PASS_CMP"),
+    # Águas (16/11): "Cam Ward mais de 0.5 - Total de interceptações", "DJ Moore 1+ - Touchdowns" (fazer 1 TD na partida,
+    # correndo ou recebendo), "Chris Boswell mais de 1.5 - Total de field goals"
+    (r"intercepta\w*|interceptions?", "INT"),
+    (r"field goals?", "FGM"),
+    (r"\btouchdowns?\b|anytime td", "ANY_TD"),
     # Stake traduz "rushing" como "invasão" (08/11 Oca 10891 "Jonathan Taylor Abaixo 16.5 Tentativas de Invasão" virou total)
     (r"tentativas? de (?:invas\w*|corridas?)|rushing attempts?|rush(?:ing)? att\w*|\bcarries\b", "RUSH_ATT"),
-    (r"jardas (?:de |em )?(?:corridas?|invas\w*)|rushing yards|rush(?:ing)? yds", "RUSH_YDS"),
+    (r"jardas (?:de |em |por )?(?:corridas?|invas\w*)|rushing yards|rush(?:ing)? yds", "RUSH_YDS"),
     (r"jardas (?:de |em )?recep\w*|receiving yards|rec(?:eiving)? yds", "REC_YDS"),
     # alvos de passe (08/11 Oca 10870 "CeeDee Lamb DAL Targets" virou total de pontos)
     (r"\btargets?\b|\balvos?\b", "TGT"),
@@ -272,7 +277,7 @@ def _esporte(texto):
                                  r"dallas stars|florida panthers|winnipeg jets|new york rangers|los angeles kings|"
                                  r"st\W{0,2}louis blues|minnesota wild|tampa bay lightning|new jersey devils|anaheim ducks", t):
         return "hockey"
-    if "🏈" in texto or re.search(r"\bnfl\b|receptions|recep", t):
+    if "🏈" in texto or re.search(r"\bnfl\b|futebol americano|american football|touchdowns?|field goals?|jardas|receptions|recep", t):
         return "football"
     if any(e in texto for e in ("🏀", "⛹")) or re.search(r"\bnba\b|\bwnba\b|basquete|rebot|assist|cestas", t):
         return "basketball"
@@ -3785,6 +3790,15 @@ def _linha_jogador(resumo, nome):
     return stats
 
 
+def _zero_se_jogou_nfl(stats):
+    """NFL: o jogador está no box score (em QUALQUER tabela: defesa, times especiais...) mas não na da estatística = 0.
+    (16/11: Roschon Johnson, Under 16.5 jardas de corrida, só fez 2 tackles nos times especiais -> 0 jardas, não "sem
+    número")"""
+    if stats.get("_dnp"):
+        return None
+    return 0.0 if any(":" in str(k) for k in stats) else None
+
+
 def _valor_stat(stats, stat):
     if "SH" in stats and "SOT" in stats:  # futebol (já vem com as chaves certas)
         x = stats.get(stat)
@@ -3806,13 +3820,27 @@ def _valor_stat(stats, stat):
         return v(simples[stat]) if v(simples[stat]) is not None else v({"SOG": "SOG", "REC": "R"}.get(stat, ""))
     if stat in ("PASS_YDS", "RUSH_YDS", "REC_YDS"):  # NFL: a coluna YDS do grupo certo
         x = stats.get({"PASS_YDS": "passing", "RUSH_YDS": "rushing", "REC_YDS": "receiving"}[stat] + ":YDS")
-        return float(x) if x not in (None, "", "--") else None
+        return float(x) if x not in (None, "", "--") else _zero_se_jogou_nfl(stats)
     if stat == "TGT":  # NFL: coluna TGTS (alvos) do grupo de recepção
         x = stats.get("receiving:TGTS")
-        return float(x) if x not in (None, "", "--") else None
+        return float(x) if x not in (None, "", "--") else _zero_se_jogou_nfl(stats)
     if stat == "RUSH_ATT":  # NFL: coluna CAR (corridas) do grupo de corrida
         x = stats.get("rushing:CAR")
+        return float(x) if x not in (None, "", "--") else _zero_se_jogou_nfl(stats)
+    if stat == "ANY_TD":  # NFL: touchdown do jogador = TDs correndo + recebendo (16/11, Águas "DJ Moore 1+ - Touchdowns")
+        tds = [stats.get(f"{g}:TD") for g in ("rushing", "receiving")]
+        tds = [float(x) for x in tds if x not in (None, "", "--")]
+        if tds:
+            return sum(tds)
+        return _zero_se_jogou_nfl(stats)
+    if stat == "INT":  # NFL: interceptações lançadas (coluna INT do grupo de passe)
+        x = stats.get("passing:INT")
         return float(x) if x not in (None, "", "--") else None
+    if stat == "FGM":  # NFL: field goals convertidos ("FG": "2/3")
+        x = stats.get("kicking:FG")
+        if x in (None, "", "--") or "/" not in str(x):
+            return None
+        return float(str(x).split("/")[0])
     if stat == "PASS_TD":  # NFL: coluna TD do grupo de passe
         x = stats.get("passing:TD")
         return float(x) if x not in (None, "", "--") else None
@@ -5435,7 +5463,7 @@ NOME_STAT = {"PF": "Faltas", "PTS": "Pontos", "REB": "Rebotes", "AST": "Assistê
              "DD": "Duplo-duplo", "TD": "Triplo-duplo",
              "SH_FORA": "Chutes de fora da área", "SH_DENTRO": "Chutes de dentro da área", "SH_OFF": "Chutes para fora",
              "FC": "Faltas cometidas", "FS": "Faltas sofridas", "TKL": "Desarmes", "OFF": "Impedimentos", "FTA": "Tentativas de lance livre", "FTM": "Lances livres convertidos",
-             "PASS_YDS": "Jardas de passe", "PASS_ATT": "Tentativas de passe", "PASS_CMP": "Passes completos", "PASS_TD": "Passes para touchdown",
+             "PASS_YDS": "Jardas de passe", "PASS_ATT": "Tentativas de passe", "PASS_CMP": "Passes completos", "PASS_TD": "Passes para touchdown", "ANY_TD": "Touchdowns", "INT": "Interceptações lançadas", "FGM": "Field goals",
              "RUSH_YDS": "Jardas de corrida", "RUSH_ATT": "Tentativas de corrida", "TGT": "Alvos (targets)", "REC_YDS": "Jardas de recepção"}
 
 
