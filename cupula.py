@@ -1839,3 +1839,38 @@ def responder_link_depois(tipster, msg_id):
             with _links_trava:
                 _links_andando.discard(base)
     threading.Thread(target=rodar, daemon=True).start()
+
+
+# ---------- odd de fechamento (CLV) — pedido 16/11 ----------
+
+def capturar_fechamento():
+    """A cada minuto (thread _rever do servidor): nos 15 min antes do início do jogo, guarda a odd ATUAL da Cloudbet de
+    cada aposta que o bot achou lá. A última antes do jogo começar = odd de fechamento. O painel compara com a odd da tip
+    (CLV: pegar odd maior que a de fechamento é o melhor sinal de tipster bom no longo prazo)."""
+    agora = datetime.now(timezone.utc)
+    precos, detalhes = {}, {}
+    for oid, o in list(_ler()["ofertas"].items()):
+        m = o.get("mercado") or {}
+        if not (m.get("marketUrl") and m.get("evento") and m.get("inicio")):
+            continue
+        try:
+            ini = datetime.fromisoformat(m["inicio"].replace("Z", "+00:00"))
+        except Exception:
+            continue
+        if not (ini - timedelta(minutes=15) <= agora <= ini):
+            continue
+        url = m["marketUrl"]
+        if url not in precos:
+            try:
+                if m["evento"] not in detalhes:
+                    detalhes[m["evento"]] = _detalhe(m["evento"])
+                d = detalhes[m["evento"]]
+                chave = url.split("/")[0]
+                precos[url] = next((float(sel["price"]) for s in (d.get("markets", {}).get(chave) or {}).get("submarkets", {}).values()
+                                    for sel in s.get("selections", [])
+                                    if sel.get("marketUrl") == url and sel.get("status") == "SELECTION_ENABLED" and sel.get("price")), None)
+            except Exception as ex:
+                log.error(f"Fechamento {oid}: {ex}")
+                precos[url] = None
+        if precos[url] and precos[url] != o.get("odd_fechamento"):
+            _atualizar_oferta(oid, odd_fechamento=precos[url], fechamento_em=agora.isoformat(timespec="seconds"))

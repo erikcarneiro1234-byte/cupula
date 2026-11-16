@@ -99,6 +99,10 @@ def _rever():
             cupula.rever()
         except Exception as e:
             log.error(f"rever: {e}")
+        try:  # odd de fechamento da Cloudbet (CLV), nos 15 min antes de cada jogo
+            cupula.capturar_fechamento()
+        except Exception as e:
+            log.error(f"fechamento: {e}")
         time.sleep(60)
 
 

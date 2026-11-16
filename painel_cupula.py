@@ -40,6 +40,18 @@ def _odd_cloudbet(t, por_msg):
     return ofs[0]["mercado"]["odd"] if len(ofs) == 1 else None
 
 
+def _fechamento_cloudbet(t, por_msg):
+    """Odd de fechamento da Cloudbet para a tip (a última antes do jogo; capturada pelo bot desde 16/11)."""
+    base = str(t.get("msg_id", "")).split("#")[0]
+    if not base.isdigit() or t.get("tipo") == "combo":
+        return None
+    ofs = por_msg.get((t.get("tipster"), int(base))) or []
+    if len(ofs) > 1 or "#" in str(t.get("msg_id")):
+        ofs = [o for o in ofs if (o.get("tip") or {}).get("lado") == t.get("lado") and (o.get("tip") or {}).get("linha") == t.get("linha")
+               and (not t.get("jogador") or resultados._mesmo_nome(t["jogador"], (o.get("tip") or {}).get("jogador") or ""))]
+    return ofs[0].get("odd_fechamento") if len(ofs) == 1 else None
+
+
 def _dia(t, jogo, rec):
     """Dia em que o resultado conta no painel: o do jogo. Jogo da NBA que começa de 00:00 a 03:59 (Brasília) é da rodada
     da noite anterior e conta no dia anterior, junto com o resto (pedido do usuário, 03/11)."""
@@ -151,6 +163,7 @@ def _linha(chave, t, por_msg=None):
         # hora em que saiu o green/red, no horário de Brasília (o arquivo guarda em UTC)
         "liquidada": datetime.fromisoformat(t["liquidada_em"]).astimezone(BRT).strftime("%Y-%m-%d %H:%M") if t.get("liquidada_em") else "",
         "cb": _odd_cloudbet(t, por_msg or {}),  # odd da mesma aposta na Cloudbet (quando o bot achou)
+        "cbf": _fechamento_cloudbet(t, por_msg or {}),  # odd de fechamento da Cloudbet (CLV)
         # painel novo (03/11): link da mensagem, quem conferiu, mercado
         "link": _link(t), "link_jogo": _link_jogo(t), "fonte": t.get("fonte") or "", "manual": bool(t.get("manual") or t.get("fonte") == "manual"),
         "conferindo": bool(t.get("pedido_conferir")) and t.get("status") == "aberta", "mercado": _mercado(t),
