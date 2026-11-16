@@ -634,6 +634,13 @@ def _api(metodo, **dados):
     token = _env("CUPULA_BOT_TOKEN") or _env("TELEGRAM_BOT_TOKEN")
     espera = dados.get("timeout", 0)
     r = requests.post(f"https://api.telegram.org/bot{token}/{metodo}", json=dados, timeout=20 + espera)
+    if r.status_code == 400 and dados.get("message_thread_id") and dados.get("reply_parameters") and \
+            "thread not found" in r.text:
+        # 16/11: o tópico do Lucxs mudou de número (o 54 não existe mais) e TODO aviso respondendo tip do Lucxs falhava.
+        # Respondendo a tip, o Telegram já põe a resposta no tópico dela: manda de novo sem o nº do tópico
+        log.error(f"Telegram: tópico {dados['message_thread_id']} não existe; respondendo sem o nº do tópico")
+        dados = {k: v for k, v in dados.items() if k != "message_thread_id"}
+        r = requests.post(f"https://api.telegram.org/bot{token}/{metodo}", json=dados, timeout=20 + espera)
     r.raise_for_status()
     return r.json()["result"]
 
