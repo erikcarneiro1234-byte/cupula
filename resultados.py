@@ -13,6 +13,7 @@ import difflib
 import json
 import logging
 import math
+import pickle
 import re
 import unicodedata
 import uuid
@@ -35,10 +36,20 @@ log = logging.getLogger("resultados")
 def _ler():
     """Lê as tips. Arquivo existe mas não deu para ler (sendo trocado bem nessa hora): tenta de novo; se não der, ERRO —
     nunca devolve "nenhuma tip" (03/11: a leitura vazia foi gravada por cima e sobraram 8 tips de ~1050)."""
+    # 15/11 (servidor lento): o arquivo (4 MB) era relido a cada chamada (~0,2 s cada). Agora fica uma cópia na memória
+    # enquanto o arquivo não muda (data/tamanho/inode) e cada chamada recebe uma cópia independente (pickle, ~2x mais
+    # rápido que reler o JSON) — quem mexe na cópia sem gravar não afeta os outros, como antes.
     import time
     for tentativa in range(6):
         try:
-            return json.loads(ARQ.read_text(encoding="utf-8"))
+            sig = _assinatura()
+            with _CACHE_TRAVA:
+                if _CACHE["sig"] == sig and _CACHE["bytes"] is not None:
+                    return pickle.loads(_CACHE["bytes"])
+            d = json.loads(ARQ.read_text(encoding="utf-8"))
+            with _CACHE_TRAVA:
+                _CACHE.update(sig=sig, bytes=pickle.dumps(d, protocol=5), n=len(d.get("tips") or {}))
+            return d
         except FileNotFoundError:
             if tentativa == 5:
                 return {"topico": None, "tips": {}}  # (primeira vez: ainda não existe)
@@ -48,16 +59,32 @@ def _ler():
         time.sleep(0.3)
 
 
+_CACHE = {"sig": None, "bytes": None, "n": None}
+_CACHE_TRAVA = __import__("threading").Lock()
+
+
+def _assinatura():
+    st = ARQ.stat()
+    return (st.st_mtime_ns, st.st_size, st.st_ino)
+
+
 def _gravar(d):
     # trava: gravar MUITO menos tips do que tem no arquivo é sinal de leitura errada -> não grava (e avisa no log)
     try:
-        no_arquivo = len(json.loads(ARQ.read_text(encoding="utf-8")).get("tips") or {})
+        sig = _assinatura()
+        with _CACHE_TRAVA:
+            no_arquivo = _CACHE["n"] if _CACHE["sig"] == sig and _CACHE["n"] is not None else None
+        if no_arquivo is None:
+            no_arquivo = len(json.loads(ARQ.read_text(encoding="utf-8")).get("tips") or {})
     except Exception:
         no_arquivo = 0
     if no_arquivo > 50 and len(d.get("tips") or {}) < no_arquivo * 0.9 - 20:
         log.error(f"Resultados: NÃO gravei: ia ficar {len(d.get('tips') or {})} tips de {no_arquivo} (leitura incompleta?)")
         raise RuntimeError("gravação das tips recusada: ia apagar muitas tips")
-    __import__("seguro").gravar_json(ARQ, d, ensure_ascii=False, indent=1)
+    # sem recuo: o gravador rápido do Python (0,2 s em vez de 0,8 s para 4 MB)
+    __import__("seguro").gravar_json(ARQ, d, ensure_ascii=False)
+    with _CACHE_TRAVA:  # a próxima leitura relê o arquivo (seguro mesmo com outro processo gravando junto)
+        _CACHE.update(sig=None, bytes=None, n=None)
 
 
 def _norm(t):

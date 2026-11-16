@@ -86,9 +86,22 @@ _trava = threading.RLock()  # reentrante: a mesma linha de trabalho pode pegar d
 
 # ---------- estado (ofertas e última mensagem lida de cada tópico) ----------
 
+_CACHE_EST = {"sig": None, "bytes": None}  # cópia na memória enquanto o arquivo não muda (15/11: servidor lento)
+_CACHE_EST_TRAVA = threading.Lock()
+
+
 def _ler():
+    import pickle
     try:
-        return json.loads(ESTADO.read_text(encoding="utf-8"))
+        st = ESTADO.stat()
+        sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+        with _CACHE_EST_TRAVA:
+            if _CACHE_EST["sig"] == sig:
+                return pickle.loads(_CACHE_EST["bytes"])
+        e = json.loads(ESTADO.read_text(encoding="utf-8"))
+        with _CACHE_EST_TRAVA:
+            _CACHE_EST.update(sig=sig, bytes=pickle.dumps(e, protocol=5))
+        return e
     except Exception:
         return {"ultimo": {}, "ofertas": {}}
 
@@ -926,6 +939,8 @@ def _registrar_resultado(tipster, msg_id, texto, arquivo=None, ocr=None, recebid
         if arquivo and ocr is None:
             ocr = ler_print(arquivo)
         resultados.registrar(tipster, msg_id, texto, ocr or "", recebida)
+        if recebida is None:  # tip nova: repetida do Águas Profundas / sobrecarga no jogador (15/11)
+            threading.Thread(target=__import__("aguas").checar_novas, args=(tipster, msg_id), daemon=True).start()
     except Exception as ex:
         log.error(f"Resultados {tipster} msg {msg_id}: ERRO -> {ex}")
     if final:  # última tentativa: parece aposta e não virou tip -> pergunta no seu privado (AUTOMAÇÃO)
@@ -1268,6 +1283,48 @@ async def _escutar_async():
 
     await atualizar_topicos()
 
+    # Peixe Esperto - Águas Profundas (15/11): os posts do canal chegam encaminhados no CHAT -> guarda e confere
+    # repetida/sobrecarga com as tips da Cúpula (aguas.py)
+    import aguas
+    try:
+        chat_aguas = await cliente.get_entity(aguas.CHAT)
+    except Exception as ex:
+        chat_aguas = None
+        log.error(f"Águas: chat não encontrado ({ex})")
+    aguas_vistos = set()
+
+    def _post_aguas(m):
+        f = m.fwd_from
+        return bool(f and getattr(f, "channel_post", None) and getattr(getattr(f, "from_id", None), "channel_id", None) == aguas.CANAL)
+
+    async def tratar_aguas(m, avisar=True):
+        if m.id in aguas_vistos or not _post_aguas(m):
+            return
+        aguas_vistos.add(m.id)
+        recente = m.date >= datetime.now(timezone.utc) - timedelta(minutes=30)
+
+        def fazer():
+            tip = aguas.ler_post(m.fwd_from.channel_post, m.message or "", m.date)
+            if tip and avisar and recente:
+                aguas.avisar_post_aguas(tip)
+        try:
+            await laco.run_in_executor(_exec_tips, fazer)
+        except Exception as ex:
+            log.error(f"Águas msg {m.id}: {ex}")
+
+    async def conferir_aguas(limite=40, avisar=True):
+        if chat_aguas is None:
+            return
+        async for m in cliente.iter_messages(chat_aguas, limit=limite):
+            if m.id not in aguas_vistos:
+                _tarefa(tratar_aguas(m, avisar))
+
+    if chat_aguas is not None:
+        try:
+            await conferir_aguas(400, avisar=False)  # ao ligar: guarda as tips de antes (sem avisar de novo)
+        except Exception as ex:
+            log.error(f"Águas: leitura inicial falhou ({ex})")
+
     # canal @NBAInjuries: INJURY REPORT (foto) e notícias "❌Fulano OUT" -> aviso nas tips de jogador abertas de hoje
     import lesoes
     # + canal @nba_injurynews: notícias, lista do dia, liberados e escalações confirmadas
@@ -1394,6 +1451,8 @@ async def _escutar_async():
 
     # tempo real (o Telegram às vezes não entrega mensagens de grupo com tópicos para a conexão)...
     cliente.add_event_handler(lambda ev: tratar(ev.message), events.NewMessage(chats=[grupo]))
+    if chat_aguas is not None:
+        cliente.add_event_handler(lambda ev: tratar_aguas(ev.message), events.NewMessage(chats=[chat_aguas]))
     log.info("Cúpula: escutando as tips em tempo real + conferindo o grupo a cada 2 s")
     # ...então confere o grupo a cada 2 s: pega o que chegou e também o que estava atrasado (até JANELA_MIN)
     volta = 0
@@ -1419,6 +1478,11 @@ async def _escutar_async():
                 await ler_respostas()
             except Exception as ex:
                 log.error(f"Privado: respostas falharam ({ex})")
+        if volta % 15 == 7:  # ~30 s: Águas Profundas (o tempo real perde mensagens de grupo grande)
+            try:
+                await conferir_aguas()
+            except Exception as ex:
+                log.error(f"Águas: conferência falhou ({ex})")
         if volta % 30 == 20:  # ~1 min: 👍/👎 nas tips (mais 👎 depois de 5 min = sai do painel)
             try:
                 await checar_votos()

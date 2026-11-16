@@ -21,7 +21,7 @@ CHAVE=~/.ssh/vps_bot
 OPT=/opt/cupula
 NOVO=/tmp/cupula_novo
 REG=.ultima_atualizacao.md5   # md5 de cada arquivo como ficou no servidor na última atualização
-ARQS=(apresentar.py banca.py banca_modelo.html bilhete.py cloudbet.py cupula.py cupula_servidor.py leitor_visao.py lesoes.py ocr_tesseract.py
+ARQS=(aguas.py apresentar.py banca.py banca_modelo.html bilhete.py cloudbet.py cupula.py cupula_servidor.py leitor_visao.py lesoes.py ocr_tesseract.py
       painel_cupula.py painel_cupula_modelo.html privado.py resultados.py seguro.py)
 
 SIM=0; FORCAR=0
