@@ -124,11 +124,12 @@ STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     # correndo ou recebendo), "Chris Boswell mais de 1.5 - Total de field goals"
     (r"intercepta\w*|interceptions?", "INT"),
     (r"field goals?", "FGM"),
+    (r"turnovers?|perdas? de (?:bola|posse)|\btov\b", "TOV"),
     (r"\btouchdowns?\b|anytime td", "ANY_TD"),
     # Stake traduz "rushing" como "invasão" (08/11 Oca 10891 "Jonathan Taylor Abaixo 16.5 Tentativas de Invasão" virou total)
     (r"tentativas? de (?:invas\w*|corridas?)|rushing attempts?|rush(?:ing)? att\w*|\bcarries\b", "RUSH_ATT"),
     (r"jardas (?:de |em |por )?(?:corridas?|invas\w*)|rushing yards|rush(?:ing)? yds", "RUSH_YDS"),
-    (r"jardas (?:de |em )?recep\w*|receiving yards|rec(?:eiving)? yds", "REC_YDS"),
+    (r"jardas (?:de |em )?recep\w*|jardas recebidas|receiving yards|rec(?:eiving)? yds", "REC_YDS"),
     # alvos de passe (08/11 Oca 10870 "CeeDee Lamb DAL Targets" virou total de pontos)
     (r"\btargets?\b|\balvos?\b", "TGT"),
     # futebol (365scores: estatísticas do jogador + mapa de chutes)
@@ -2335,6 +2336,30 @@ def _odd_secao(ocr, sinal, linha, time):
     return odds.pop().replace(",", ".") if len(odds) == 1 else None
 
 
+def _ou_mais_menos(s):
+    """"Kyle Kuzma 2.5 ou menos assistências" -> "Kyle Kuzma Menos de 2.5 assistências" (Oca 14966, 16/11) e
+    "Bey, Saddiq Abaixo de 5.5 rebotes" -> "Saddiq Bey Abaixo de 5.5 rebotes" (Oca 15539: nome da Cloudbet ao contrário)."""
+    s = re.sub(r"(\d+(?:[.,]\d+)?)\s+ou\s+(menos|mais)\b", lambda m: f"{m.group(2).capitalize()} de {m.group(1)}", s or "",
+               flags=re.I)
+    return re.sub(r"(?m)^(\s*(?:•\s*)?)([A-ZÀ-Ú][\w'.-]+(?:\s(?:Jr\.?|Sr\.?|II|III|IV))?),\s*([A-ZÀ-Ú][\w'.-]+)"
+                  r"(?=\s+(?i:acima|abaixo|mais|menos|over|under|\d|-|·))",
+                  lambda m: f"{m.group(1)}{m.group(3)} {m.group(2)}", s)
+
+
+def _leitura_alt(msg_id):
+    """Texto do print desta mensagem pelo 2º leitor (leitor2/RapidOCR), se o print existe ("" se não)."""
+    base = str(msg_id).split("#")[0]
+    arq = cupula.PASTA / "cupula_prints" / f"{base}.jpg"
+    if not base.isdigit() or not arq.exists():
+        return ""
+    try:
+        import leitor2
+        return leitor2.ler(arq)
+    except Exception as ex:
+        log.error(f"Resultados: 2º leitor {msg_id}: {ex}")
+        return ""
+
+
 def _linhas_print(ocr):
     """[(lado, linha, odd)] do print da Cloudbet, na ordem e sem repetir: "O 2.5 @ 1.94" / "U 1.5 @ 2.25". O OCR lê o
     "O" como "0" ("02.5 @ 1.94") e às vezes perde o ponto ("U15 @ 2.25" = 1.5: linha de prop termina em .5)."""
@@ -2616,17 +2641,26 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         # 07/11 Oca 9441/9442: "Mikal Bridges - Total de assistências" sem lado/linha na legenda; o lado e a linha só no
         # print da Cloudbet ("O 2.5 @ 1.94"). Liga pela odd (simples) ou pela ordem + produto das odds (múltipla).
         do_print = _linhas_print(ocr)
+        # 16/11: o Tesseract perde o ponto ("U05@191" = U 0.5 @ 1.91, Giannis do Oca 15666 ficou sem registrar); o 2º
+        # leitor (RapidOCR) lê esses números certo -> vale a lista dele quando ela acha mais linhas
+        if ocr:
+            do_alt = _linhas_print(_leitura_alt(msg_id))
+            if len(do_alt) > len(do_print):
+                do_print = do_alt
         sem_lado = lambda s: not re.search(r"\b(mais|menos|over|under|acima|abaixo)\b|\d\s*\+|\b[ou]\s?\d", s, re.I)
-        if re.search(r"m[uú]ltipla de \d+ jogos", cabeca, re.I) and not re.search(r"individua", cabeca, re.I):
+        # "MÚLTIPLA de 4 jogos" (e "DUPLA"/"TRIPLA", 16/11: o Oca vai mandar duplas): UMA aposta com todas as seleções
+        if re.search(r"(?:m[uú]ltipla|dupla|tripla) de \d+ jogos|^\W*(?:dupla|tripla)\b", cabeca.strip(), re.I) \
+                and not re.search(r"individua", cabeca, re.I):
             # "MÚLTIPLA de 2 jogos: 1️⃣ A x B • Fulano mais 4,5 pontos + Fulano mais 4,5 rebotes 2️⃣ C x D • ... 💰 0,25u @ 26,10"
             # -> UMA aposta (todas as seleções de todos os jogos); as partes NÃO são simples
             pernas = []
             usadas = []  # (lado, linha, odd) do print usados nas seleções sem lado
             jogo_ant = None
             for i in range(1, len(partes) - 1, 2):
-                seg = re.split(r"💰|🔗|🔒", partes[i + 1])[0]
-                # "Paris x Mónaco" / "Paris vs Mónaco" / "Paris - Mónaco" (1win, 01/11)
-                jogo = re.match(r"\s*([^\n•]+?)\s+(?:x|vs\.?|-)\s+([^\n•]+?)\s*(?:\n|•)", seg)
+                seg = _ou_mais_menos(re.split(r"💰|🔗|🔒", partes[i + 1])[0])
+                # "Paris x Mónaco" / "Paris vs Mónaco" / "Paris - Mónaco" (1win, 01/11) / "UTA Jazz v SA Spurs" (Cloudbet,
+                # 16/11: a MÚLTIPLA de 4 jogos do Oca 15047 não era lida)
+                jogo = re.match(r"\s*([^\n•]+?)\s+(?:x|vs\.?|v|-)\s+([^\n•]+?)\s*(?:\n|•)", seg)
                 selecoes = " ".join(seg.split("•", 1)[-1].split()) if "•" in seg else ""
                 if not jogo and not selecoes:
                     # 05/11 Oca 8167 (Bet Builder): "1️⃣ Bet Builder" é cabeçalho; "3️⃣ Collin Gillespie Total Rebounds Under 3.5"
@@ -2682,6 +2716,9 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                             # ⚽ no post manda ("CS U Craiova" virava esports, 05/11 Oca 8244)
                             esporte="soccer" if "⚽" in (texto or "") else p.get("esporte") or _esporte(texto) or "soccer"))
                         continue
+                    if p.get("lado") is None or p.get("linha") is None or not p.get("stat"):
+                        pernas = []  # seleção de jogador sem linha (só no print, que ainda não foi lido): espera
+                        break
                     pernas.append(dict({k: p[k] for k in ("tipo", "jogador", "candidatos", "stat", "lado", "linha") if k in p},
                                        times=times, esporte=_esporte(texto) or "basketball"))
                 if not pernas:
@@ -2697,7 +2734,7 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         pernas = []
         casa = (re.search(r"🔗[^🔒\n]*", texto or "") or [""])[0]  # "🔗 99play": a casa vale para cada simples
         for i in range(1, len(partes) - 1, 2):
-            pedaco = re.split(r"🎯\s*m[uú]ltipla|🔗|🔒", partes[i + 1], flags=re.I)[0] + "\n" + casa
+            pedaco = _ou_mais_menos(re.split(r"🎯\s*m[uú]ltipla|🔗|🔒", partes[i + 1], flags=re.I)[0]) + "\n" + casa
             # sem lado/linha na legenda: a linha do print com a MESMA odd (só se for uma)
             if sem_lado(pedaco.split("💰")[0]) and (oc := re.search(r"💰\s*[\d.,]+\s*u\s*@\s*(\d+[.,]\d+)", pedaco)):
                 certas = [x for x in do_print if abs(x[2] - _num(oc.group(1))) < 0.005]
@@ -3873,7 +3910,7 @@ def _valor_stat(stats, stat):
         if x in (None, "", "--"):
             return None
         return float(str(x).split("-")[0]) if "-" in str(x) and rot in ("3PT", "FG", "FT") else float(x)
-    simples = {"PTS": "PTS", "REB": "REB", "AST": "AST", "STL": "STL", "BLK": "BLK", "3PM": "3PT",
+    simples = {"PTS": "PTS", "REB": "REB", "AST": "AST", "STL": "STL", "BLK": "BLK", "3PM": "3PT", "TOV": "TO",
                "SOG": "S", "G": "G", "SV": "SV", "REC": "REC", "PF": "PF"}
     # hóquei: a coluna "S" da ESPN é a de chutes ao gol (bate com a Stake: Dobson 2, Hutson 1); a "SOG" vem sempre 0
     # NFL: recepções SEMPRE da tabela de recepção — a de fumbles também tem "REC" (bola recuperada) e sobrescrevia
@@ -5527,7 +5564,7 @@ NOME_STAT = {"PF": "Faltas", "PTS": "Pontos", "REB": "Rebotes", "AST": "Assistê
              "DD": "Duplo-duplo", "TD": "Triplo-duplo",
              "SH_FORA": "Chutes de fora da área", "SH_DENTRO": "Chutes de dentro da área", "SH_OFF": "Chutes para fora",
              "FC": "Faltas cometidas", "FS": "Faltas sofridas", "TKL": "Desarmes", "OFF": "Impedimentos", "FTA": "Tentativas de lance livre", "FTM": "Lances livres convertidos",
-             "PASS_YDS": "Jardas de passe", "PASS_ATT": "Tentativas de passe", "PASS_CMP": "Passes completos", "PASS_TD": "Passes para touchdown", "ANY_TD": "Touchdowns", "INT": "Interceptações lançadas", "FGM": "Field goals",
+             "PASS_YDS": "Jardas de passe", "PASS_ATT": "Tentativas de passe", "PASS_CMP": "Passes completos", "PASS_TD": "Passes para touchdown", "ANY_TD": "Touchdowns", "TOV": "Perdas de bola", "INT": "Interceptações lançadas", "FGM": "Field goals",
              "RUSH_YDS": "Jardas de corrida", "RUSH_ATT": "Tentativas de corrida", "TGT": "Alvos (targets)", "REC_YDS": "Jardas de recepção"}
 
 

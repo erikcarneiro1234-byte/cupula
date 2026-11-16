@@ -1332,19 +1332,18 @@ async def _escutar_async():
 
     await atualizar_topicos()
 
-    # Peixe Esperto - Águas Profundas (15/11): os posts do canal chegam encaminhados no CHAT -> guarda e confere
-    # repetida/sobrecarga com as tips da Cúpula (aguas.py)
+    # Peixe Esperto - Águas Profundas: desde 16/11 lido DIRETO do canal de tips (a conta entrou nele; antes: os posts
+    # encaminhados no CHAT) -> guarda só props de NBA/NFL/NHL e confere repetida/sobrecarga com a Cúpula (aguas.py)
     import aguas
     try:
-        chat_aguas = await cliente.get_entity(aguas.CHAT)
+        chat_aguas = await cliente.get_entity(aguas.CANAL_ID)
     except Exception as ex:
         chat_aguas = None
-        log.error(f"Águas: chat não encontrado ({ex})")
+        log.error(f"Águas: canal não encontrado ({ex})")
     aguas_vistos = set()
 
     def _post_aguas(m):
-        f = m.fwd_from
-        return bool(f and getattr(f, "channel_post", None) and getattr(getattr(f, "from_id", None), "channel_id", None) == aguas.CANAL)
+        return bool(m.message)
 
     async def tratar_aguas(m, avisar=True):
         if m.id in aguas_vistos or not _post_aguas(m):
@@ -1353,7 +1352,7 @@ async def _escutar_async():
         recente = m.date >= datetime.now(timezone.utc) - timedelta(minutes=30)
 
         def fazer():
-            tip = aguas.ler_post(m.fwd_from.channel_post, m.message or "", m.date)
+            tip = aguas.ler_post(m.id, m.message or "", m.date)  # (nº do post no canal: o mesmo de antes)
             if tip and avisar and recente:
                 aguas.avisar_post_aguas(tip)
         try:
@@ -1373,9 +1372,8 @@ async def _escutar_async():
 
     if chat_aguas is not None:
         try:
-            # ao ligar: guarda as tips das últimas 30 h (sem avisar de novo). O chat é movimentado: 400 mensagens davam
-            # só ~2 h (16/11, na troca de máquina faltaram as tips da tarde)
-            await conferir_aguas(8000, avisar=False, horas=30)
+            # ao ligar: guarda as tips das últimas 30 h (sem avisar de novo)
+            await conferir_aguas(500, avisar=False, horas=30)
         except Exception as ex:
             log.error(f"Águas: leitura inicial falhou ({ex})")
 

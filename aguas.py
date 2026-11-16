@@ -1,7 +1,7 @@
 """Tips do Peixe Esperto - Águas Profundas (pedido 15/11/2026).
 
-A conta não está no canal de tips, mas os posts do canal chegam encaminhados no grupo "CHAT | Peixe Esperto - águas
-profundas" (no meio da conversa). O bot guarda só esses posts ("🏠 Casa / 🆚 Jogo / 📌 aposta / 🏷 odd / 🛑 %") e:
+Desde 16/11 a conta está no CANAL de tips e o bot lê direto dele (antes: os posts encaminhados no CHAT). Guarda SÓ props de
+jogador de NBA, NFL e NHL (pedido do usuário: o Águas manda todo esporte/mercado; futebol etc. não interessa) e:
 - avisa no tópico da Cúpula quando uma tip de lá é REPETIDA de uma do Águas;
 - avisa SOBRECARGA no jogador: mesmo jogador e jogo, mesmo lado, estatísticas que se somam (ex.: Over 12.5 assistências
   no Águas + Over 15.5 assistências + rebotes no Lemos).
@@ -16,8 +16,11 @@ from pathlib import Path
 
 PASTA = Path(__file__).resolve().parent
 ARQ = PASTA / "aguas_tips.json"
-CHAT = -1002534702486  # CHAT | Peixe Esperto - águas profundas
-CANAL = 2455542600  # canal de tips (privado para a conta): os posts dele chegam encaminhados no chat
+CHAT = -1002534702486  # CHAT | Peixe Esperto - águas profundas (não é mais lido: só o canal)
+CANAL = 2455542600  # canal de tips "Peixe Esperto - águas profundas"
+CANAL_ID = -1002455542600
+# linha do esporte no post ("⚽️ Basquete" / "Futebol Americano" / "Hóquei no Gelo") -> esporte do bot; só estes 3 entram
+ESPORTES = {"basquete": "basketball", "futebol americano": "football", "hoquei no gelo": "hockey", "hoquei": "hockey"}
 NOME = "Peixe Águas"
 BRT = timezone(timedelta(hours=-3))
 log = logging.getLogger("aguas")
@@ -47,9 +50,15 @@ def _num(s):
 
 
 def ler_post(msg_id, texto, data):
-    """Post do canal (encaminhado no chat) -> tip guardada. Devolve a tip nova ou None (conversa, já guardada)."""
-    if not texto or "📌" not in texto or "🏠" not in texto:
+    """Post do canal -> tip guardada. Devolve a tip nova ou None (conversa, já guardada, ou não é prop de NBA/NFL/NHL)."""
+    if not texto or not ("📌" in texto or re.search(r"limite da aposta", texto, re.I)):
         return None
+    # a linha do esporte decide (alguns posts vêm sem os emojis: "Magic Markets / Islândia x Luxemburgo / Futebol / ...")
+    linhas = [re.sub(r"^[^\wÀ-ú]+", "", l).strip() for l in texto.splitlines()]
+    norm = lambda x: __import__("unicodedata").normalize("NFKD", x).encode("ascii", "ignore").decode().lower()
+    esporte = next((ESPORTES[norm(l)] for l in linhas if norm(l) in ESPORTES), None)
+    if not esporte:
+        return None  # futebol, vôlei, tênis, MMA...: fora (pedido 16/11)
     chave = str(msg_id)
     with _trava:
         d = _ler()
@@ -61,12 +70,16 @@ def ler_post(msg_id, texto, data):
     except Exception as ex:
         log.error(f"Águas {msg_id}: não li ({ex})")
         return None
-    if not tip or not tip.get("tipo"):
-        log.info(f"Águas {msg_id}: post sem aposta entendida: {texto[:80]!r}")
-        return None
-    if m := re.search(r"🏷\s*(\d+[.,]\d+)", texto):
+    if not tip or tip.get("tipo") != "jogador":
+        if not tip or not tip.get("tipo"):
+            log.info(f"Águas {msg_id}: post sem aposta entendida: {texto[:80]!r}")
+        return None  # só PROPS de jogador (vencedor, handicap, total do jogo: fora)
+    if re.search(r"clique|aqui|link|odds?|total", tip.get("jogador") or "", re.I) or len((tip.get("jogador") or "").split()) < 2:
+        return None  # "Clique AQUI Under 57.5 Pontos" (texto do link virou jogador, 16/11): não é prop de jogador
+    tip["esporte"] = esporte
+    if m := re.search(r"(?m)^\W*(\d{1,2}[.,]\d{2,3})\s*$", texto):  # "🏷 2.27" ou "1.72" sozinho na linha
         tip["odd"] = _num(m.group(1))
-    if m := re.search(r"🛑\s*(\d+(?:[.,]\d+)?)\s*%", texto):
+    if m := re.search(r"(\d+(?:[.,]\d+)?)\s*%", texto):
         tip["unidades"] = _num(m.group(1))
     tip = {k: v for k, v in tip.items() if not k.startswith("_")}
     tip.update(tipster=NOME, msg_id=chave, status="aberta", recebida=data.astimezone(timezone.utc).isoformat(timespec="seconds"),
@@ -76,9 +89,10 @@ def ler_post(msg_id, texto, data):
         if chave in d:
             return None
         d[chave] = tip
-        # guarda só os últimos 7 dias
+        # guarda só os últimos 7 dias, e só props de NBA/NFL/NHL (limpa o que entrou antes do filtro)
         limite = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
-        d = {k: v for k, v in d.items() if v.get("recebida", "") >= limite}
+        d = {k: v for k, v in d.items() if v.get("recebida", "") >= limite and v.get("tipo") == "jogador"
+             and v.get("esporte") in ("basketball", "football", "hockey")}
         _gravar(d)
     log.info(f"Águas {msg_id}: {tip.get('jogador') or tip.get('times')} {tip.get('stat') or tip.get('tipo')} "
              f"{tip.get('lado') or ''} {tip.get('linha')}")
