@@ -1312,16 +1312,21 @@ async def _escutar_async():
         except Exception as ex:
             log.error(f"Águas msg {m.id}: {ex}")
 
-    async def conferir_aguas(limite=40, avisar=True):
+    async def conferir_aguas(limite=40, avisar=True, horas=None):
         if chat_aguas is None:
             return
+        desde = datetime.now(timezone.utc) - timedelta(hours=horas) if horas else None
         async for m in cliente.iter_messages(chat_aguas, limit=limite):
+            if desde and m.date < desde:
+                break
             if m.id not in aguas_vistos:
                 _tarefa(tratar_aguas(m, avisar))
 
     if chat_aguas is not None:
         try:
-            await conferir_aguas(400, avisar=False)  # ao ligar: guarda as tips de antes (sem avisar de novo)
+            # ao ligar: guarda as tips das últimas 30 h (sem avisar de novo). O chat é movimentado: 400 mensagens davam
+            # só ~2 h (16/11, na troca de máquina faltaram as tips da tarde)
+            await conferir_aguas(8000, avisar=False, horas=30)
         except Exception as ex:
             log.error(f"Águas: leitura inicial falhou ({ex})")
 
