@@ -947,6 +947,20 @@ def _registrar_resultado(tipster, msg_id, texto, arquivo=None, ocr=None, recebid
         try:
             import privado
             import leitor_visao
+            if arquivo:
+                # 2º leitor (RapidOCR, 16/11): confere linha/odd da tip lida do print; se o Tesseract não entendeu, tenta
+                # montar a tip com ele (só registra se bater com o que o Tesseract/legenda também viram)
+                import leitor2
+                import resultados
+                base = str(msg_id).split("#")[0]
+                feita = any(k == f"{tipster}:{base}" or k.startswith(f"{tipster}:{base}#") for k in resultados._ler()["tips"])
+                try:
+                    if feita:
+                        leitor2.conferir(tipster, msg_id, texto, ocr, arquivo)
+                    else:
+                        feita = leitor2.tentar_registrar(tipster, msg_id, texto, ocr, arquivo, recebida)
+                except Exception as ex:
+                    log.error(f"2º leitor {tipster} msg {msg_id}: {ex}")
             if arquivo and leitor_visao.ligado():
                 import resultados
                 base = str(msg_id).split("#")[0]

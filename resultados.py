@@ -2450,6 +2450,58 @@ def _linha_escada(item, link, ocr):
     return f"{nome} {n}+ {mercado} {u}u{odd}\n{link}".strip(), (m.group(0) if m else "")
 
 
+def _dupla_lemos(texto, ocr):
+    """Dupla do Lemos (pedido do usuário, 16/11): "Donovan Mitchell +4.5 Rebotes e Jerami Grant +1.5 Cestas de 3 🏀 /
+    2u na Dupla / link / Grant individual vale 2,5u ..." + print da Cloudbet "Parlay efetuado ... O 4.5 @ 2.20 |
+    Mitchell, Donovan - Total De Rebotes | O 1.5 @ 1.92 | Grant, Jerami - Total De Arremessos De 3 Pontos Convertidos".
+    Vale SÓ a dupla: as 2 seleções (nome e mercado do print, lado/linha conferidos com o texto), odd = produto das odds
+    das seleções, unidade = a de "Xu na Dupla" (as "individual vale" não contam). -> (pernas, odd, unidades) ou None."""
+    un = re.search(r"(\d+(?:[.,]\d+)?)\s*u\s+na\s+dupla", texto or "", re.I)
+    if not un:
+        return None
+    sels, vistos = [], set()
+    # "O 4.5 @ 2.20 | Mitchell, Donovan - Total De Rebotes" (o OCR às vezes troca o "@" por "O"/"(O" e lê "U3.5" grudado)
+    for m in re.finditer(r"(?<![\w.])([OU0])\s?(\d{1,3}[.,]5)\s*(?:@|\(?O|0)\s*(\d{1,2}[.,]\d{2})\s*\|"
+                         r"(?:\s*[^|]{0,6}\|)*?\s*(?:[^|]{0,5}?[)»>]\s*)?[^|A-Za-zÀ-ú]{0,4}([A-Za-zÀ-ú'.\- ]+?(?:,\s*[A-Za-zÀ-ú'.\- ]+?)?)\s+-\s+(Total [^|]+)",
+                         ocr or "", re.I):
+        lado = "under" if m.group(1).upper() == "U" else "over"
+        linha, odd = _num(m.group(2)), _num(m.group(3))
+        # escudo do time lido como letras soltas antes do nome ("yp Ball, Lamelo", "à Tristan Da Silva"): fora
+        nome = re.sub(r"^(?:[a-zà-ú]{1,2}\s+)+", "", m.group(4).strip())
+        if "," in nome:  # Cloudbet: "Sobrenome, Nome"
+            sob, pre = [x.strip() for x in nome.split(",", 1)]
+            nome = f"{pre} {sob}"
+        chave = (lado, linha, odd)  # o OCR lê o print 2x: a mesma seleção não conta de novo
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        sels.append((nome, m.group(5).strip(), lado, linha, odd))
+    if len(sels) != 2:
+        return None
+    # o texto do Lemos tem as mesmas 2 linhas com o lado ("+" = Over, "-" = Under)
+    do_texto = [("over" if s_ == "+" else "under", _num(l)) for s_, l in re.findall(r"([+-])\s*(\d{1,3}(?:[.,]\d)?)\s+[A-Za-zÀ-ú]", texto or "")]
+    pernas = []
+    for nome, mercado, lado, linha, odd in sels:
+        if (lado, linha) not in do_texto:
+            return None
+        # o nome e o mercado vêm prontos do print: o leitor geral confundia "Tristan Da Silva" com time
+        stat = _stat_de(mercado)
+        if not stat or len(nome.split()) < 2:
+            return None
+        esporte = _esporte(f"{texto} {mercado}") or "basketball"
+        pernas.append({"tipo": "jogador", "esporte": esporte, "times": None, "jogador": nome, "candidatos": [nome],
+                       "stat": stat, "lado": lado, "linha": linha, "periodo": "ft", "odd": odd})
+    produto = sels[0][4] * sels[1][4]
+    odd = round(produto, 2)
+    # o print traz a odd da dupla ("4.22"; a Cloudbet CORTA a 3ª casa: 1.88 x 1.84 = 3.4592 aparece "3.45", e o OCR às
+    # vezes lê "3:45"): tem que bater com o produto (senão alguma odd foi mal lida)
+    opcoes = {f"{odd:.2f}", f"{int(produto * 100 + 1e-9) / 100:.2f}"}
+    if not any(re.search(r"(?<![\d.,:])" + o.replace(".", "[.,:]") + r"(?![\d])", ocr or "") for o in opcoes):
+        log.info(f"Resultados: dupla do Lemos com odd {odd} que não aparece no print — fica para conferir")
+        return None
+    return pernas, odd, _num(un.group(1))
+
+
 def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     """Guarda a tip (só mensagens que parecem tip: têm unidades/% ou odd + mercado).
     tip_pronta: a tip já montada (leitura do print com visão, leitor_visao.py) — pula a leitura do texto/OCR."""
@@ -2459,6 +2511,18 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # (02/11: a alternativa do Kuminga foi descartada e não apareceu como a mesma aposta)
     if re.search(r"alternativa adicionada", texto or "", re.I):
         return _registrar_alternativa(tipster, msg_id, texto, recebida)
+    # dupla do Lemos ("2u na Dupla" + print do parlay da Cloudbet): só a dupla vale (16/11). Sem o print ainda (1ª passada,
+    # só o texto) não registra nada: antes virava simples do 1º jogador
+    if re.search(r"\d\s*u\s+na\s+dupla\b", texto or "", re.I):
+        if not ocr or tip_pronta is not None:
+            return
+        dupla = _dupla_lemos(texto, ocr)
+        if dupla:
+            pernas, odd, unidades = dupla
+            _registrar_combo(tipster, str(msg_id), pernas, unidades, odd, texto, recebida)
+            import threading
+            threading.Thread(target=vincular, args=(f"{tipster}:{msg_id}",), daemon=True).start()
+        return
     # Chimpa Sniper: só "🎯 PASSOU O FILTRO" é tip (pedido do usuário, 06/11). O bot dele EDITA a mensagem para
     # "✅ GREEN +2.66u — ..." depois do jogo: isso (e qualquer outra coisa) não entra
     if tipster == "Chimpa Sniper" and not re.match(r"\W*passou o filtro", texto or "", re.I):
