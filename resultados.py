@@ -260,7 +260,17 @@ def _esporte(texto):
         return "tennis"
     if re.search(r"handebol|handball|superliga", t):
         return "handball"
-    if "🏒" in texto or re.search(r"\bnhl\b|\bkhl\b|\bmhl\b|hoquei|hockey", t):
+    # times da NHL sem nome repetido em outro esporte (15/11: print da Stake do 2% "Abaixo 2.5 Chutes | Nick Suzuki |
+    # Montreal Canadiens | Colorado Avalanche", link só com betId, saía futebol e não liquidava)
+    # SÓ nome completo quando o apelido existe em outro esporte (16/11: "Sydney Uni Flames x Southside Flyers" e
+    # "Seton Hall x LIU Sharks" são basquete; Bruins/Hurricanes/Islanders também são universidades)
+    if "🏒" in texto or re.search(r"\bnhl\b|\bkhl\b|\bmhl\b|hoquei|hockey|canadiens|avalanche|maple leafs|edmonton oilers|"
+                                 r"buffalo sabres|blackhawks|jos[eé] sharks|utah mammoth|new york islanders|philadelphia flyers|"
+                                 r"pittsburgh penguins|boston bruins|red wings|ottawa senators|carolina hurricanes|"
+                                 r"washington capitals|nashville predators|seattle kraken|golden knights|canucks|calgary flames|"
+                                 r"blue jackets|"
+                                 r"dallas stars|florida panthers|winnipeg jets|new york rangers|los angeles kings|"
+                                 r"st\W{0,2}louis blues|minnesota wild|tampa bay lightning|new jersey devils|anaheim ducks", t):
         return "hockey"
     if "🏈" in texto or re.search(r"\bnfl\b|receptions|recep", t):
         return "football"
@@ -1129,7 +1139,9 @@ def _bilhete_futamina(texto, ocr):
     A odd é ganho ÷ valor (o OCR erra a odd do botão: "[235]", "€3"). O esporte não aparece: fica para a fonte que achar
     o jogo. Uma seleção que não der para entender -> None (não registra pela metade)."""
     # o logo sai "FUTAMINA", "FEUTAMINA", "PFUTAMINA" (2% 13111 virou "HULIGANI x FEUTAMINA", 12/11)
-    corpo = re.split(r"cota[cç][aã]o\b|\w{0,2}utamina\b|\+10\b|\bapostas\b|aposta total|cota[cç][oõ]es atuais", ocr, flags=re.I)[0]
+    # "CONFIRMANDO APOSTA AO VIVO... Jogo ao vivo: a cotação é conferida de novo" vem ANTES das seleções (Lemos 14712)
+    ocr = re.sub(r"jogo ao vivo:\s*a cota[cç][aã]o[^|]*", " ", ocr or "", flags=re.I)
+    corpo =re.split(r"cota[cç][aã]o\b|\w{0,2}utamina\b|\+10\b|\bapostas\b|aposta total|cota[cç][oõ]es atuais", ocr, flags=re.I)[0]
     segs = [s.strip() for s in corpo.split("|")]
     segs = [s for s in segs if len(re.findall(r"[A-Za-zÀ-ú0-9]", s)) >= 2]
     limpa_sel = lambda s: re.sub(r"\s*(?:[\[({€]|\bED\b|\bWw\b).*$|[^\wÀ-ú)+.]+$", "", _sem_lixo(s)).strip()
@@ -1138,7 +1150,21 @@ def _bilhete_futamina(texto, ocr):
         segs = [s for s in segs if not re.search(r"\b(?:simples|m[uú]ltipla)\b.*\d|em aberto|aposta feita|apusta", s, re.I)]
         for i, s in enumerate(segs):
             if (m := re.fullmatch(r"(.+?)\s+x\s+(.+)", s)) and i >= 2:
-                selecoes.append((limpa_sel(segs[i - 1]), limpa_sel(segs[i - 2]), [m.group(1).strip(), m.group(2).strip()], None))
+                mercado, sel = limpa_sel(segs[i - 1]), limpa_sel(segs[i - 2])
+                # "APOSTA FEITA!" com prop de jogador (Lemos 14-15/11): "8 Reed Sheppard - HOU Rockets 300) | Reb.-Ast
+                # (incluindo Prorrogação) | HOU Rockets x WAS Wizards" = Reed Sheppard 8+ rebotes + assistências (Over 7.5)
+                # (no segmento cru: o limpa_sel apaga o "8 " de um dígito só)
+                if pj := re.fullmatch(r"(\d{1,2})\s+([A-Za-zÀ-ú'.\- ]+?)\s+-\s+[A-Z]{2,4}\s+[A-Za-zÀ-ú0-9 ]+?(?:\s+\d{2,3}\)?)?",
+                                      re.sub(r"\s*\(.*$", "", segs[i - 2]).strip()):
+                    nomes_est = {"pts": "pontos", "pontos": "pontos", "reb": "rebotes", "rebotes": "rebotes",
+                                 "ast": "assistências", "assist": "assistências"}
+                    est = [nomes_est[w] for w in re.findall(r"\b(pts|pontos|reb|rebotes|ast|assist)", segs[i - 1].lower())]
+                    est = list(dict.fromkeys(est))
+                    if est:
+                        mercado, sel = f"{pj.group(2).strip()} {' + '.join(est)}", f"Mais de {int(pj.group(1)) - 0.5}"
+                # "Ao vivo Chapecoense x Vasco da Gama": o selo de jogo ao vivo não é parte do nome (Lemos 14712)
+                times = [re.sub(r"^ao vivo\s+", "", m.group(1).strip(), flags=re.I), m.group(2).strip()]
+                selecoes.append((mercado, sel, times, None))
     else:  # bilhete
         hora = re.search(r"\b(hoje|amanh[aã]|\d{2}/\d{2}),?\s*(\d{1,2}):(\d{2})", corpo, re.I)
         segs = [s for s in segs if not re.search(r"\b(?:hoje|amanh[aã])\b|^\d{2}/\d{2}", s, re.I)]
@@ -1179,6 +1205,7 @@ def _bilhete_futamina(texto, ocr):
             mercado = re.sub(r"\s*-?\s*[+-]?\d+(?:[.,]\d+)?\s*$", "", mercado)
         # "Total de pontos | Menos de 144.5" é o total do JOGO ("pontos" sozinho o leitor toma por ponto de jogador)
         games = bool(re.search(r"total de (?:games|jogos)", mercado, re.I))
+        gols = bool(re.search(r"\bgols\b", mercado, re.I))  # "Total de gols alternativo 5.5" = futebol (Lemos 14712)
         mercado = re.sub(r"total de (?:pontos|gols|games|jogos)\b", "Total", mercado, flags=re.I)
         p = _entender(f"{times[0]} x {times[1]} | {mercado} | {sel}", "")
         if re.search(r"empate anula", mercado, re.I):
@@ -1214,7 +1241,11 @@ def _bilhete_futamina(texto, ocr):
         if not perna["esporte"] and perna.get("tipo") == "total" and perna.get("periodo", "ft") == "ft" and \
                 45 <= (perna.get("linha") or 0) <= 70:  # (1º tempo de basquete fica nessa faixa: 2% 12744 Over 73.5)
             perna["esporte"] = "handball"  # total 45 a 70 = handebol (13/11: 2% 12687 Selestat x Saran 61.5 sem esporte)
-        if perna["esporte"] == "esports" and (mm := re.search(r"\bmapa\s*([1-5I])\b", mercado, re.I)):
+        if not perna["esporte"] and perna.get("tipo") == "jogador" and perna.get("stat") in ("PTS", "REB", "AST", "RA", "PA", "PR", "PRA"):
+            perna["esporte"] = "basketball"  # "Dylan Harper - SA Spurs | Pontos (incluindo Prorrogação)" (Lemos 15180)
+        if not perna["esporte"] and gols and perna.get("tipo") in ("total", "time_total"):
+            perna["esporte"] = "soccer"
+        if perna["esporte"] == "esports" and (mm :=re.search(r"\bmapa\s*([1-5I])\b", mercado, re.I)):
             perna["mapa"] = 1 if mm.group(1) in "Il" else int(mm.group(1))
         if hora:
             agora = datetime.now(BRT)
@@ -1837,8 +1868,11 @@ def _entender(texto, ocr=""):
         stat = "SOT"  # "chutes ao gol" no futebol = chutes no alvo
     if stat in STATS_365_SO:
         tip["esporte"] = "soccer"
-    if stat in ("SH", "SOT") and tip.get("esporte") in (None, "hockey") and not re.search(r"hoquei|nhl|🏒", _norm(bruto) + bruto):
+    if stat in ("SH", "SOT") and tip.get("esporte") in (None, "hockey") and not re.search(r"hoquei|nhl|🏒", _norm(bruto) + bruto) \
+            and _esporte(bruto) != "hockey":  # (times da NHL no print também valem: 2% 14352 Suzuki, 15/11)
         tip["esporte"] = "soccer"
+    if stat == "SH" and tip.get("esporte") == "hockey":
+        stat = "SOG"  # "Chutes" de jogador no hóquei = chutes ao gol (coluna "S" da ESPN)
     # estatística de TIME (1x2 de faltas, impedimentos do time...) antes de prop de jogador
     if tip.get("times") and (est := _estat_do_time(re.sub(r"https?://\S+", " ", t), tip)):
         tip.update(est)
