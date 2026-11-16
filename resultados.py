@@ -5740,6 +5740,7 @@ def conferir():
     anular_fora_do_jogo()
     agora = datetime.now(timezone.utc)
     d = _ler()
+    a_conferir = []
     for chave, t in list(d["tips"].items()):
         if t["status"] != "aberta":
             continue
@@ -5780,11 +5781,39 @@ def conferir():
             continue
         if not t.get("tipo"):
             continue  # (antigo) sem mercado: não é tip
+        a_conferir.append((chave, t, v, recebida))
+    # 16/11 (máquina nova): os resultados das tips são buscados AO MESMO TEMPO (antes um por vez: numa noite com 40 tips
+    # abertas a última esperava todas); a gravação continua uma por vez, com a trava, na ordem em que cada uma chega
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    def _buscar(item):
+        chave, t = item[0], item[1]
         try:
-            r = _resultado(t)
+            return _resultado(t)
         except Exception as ex:
             log.error(f"Resultados {chave}: {ex}")
-            r = None
+            return None
+    with ThreadPoolExecutor(max_workers=8, thread_name_prefix="conferir") as ex_:
+        futuros = {ex_.submit(_buscar, item): item for item in a_conferir}
+        for fut in as_completed(futuros):
+            chave, t, v, recebida = futuros[fut]
+            try:
+                (cupula.PASTA / "batimento.txt").write_text(datetime.now().isoformat(timespec="seconds"))
+            except Exception:
+                pass
+            try:
+                _aplicar_conferencia(chave, t, v, recebida, fut.result(), agora)
+            except Exception as ex:
+                log.error(f"Resultados {chave}: gravar resultado -> {ex}")
+    try:
+        reconferir_ao_vivo()
+    except Exception as ex:
+        log.error(f"Resultados: reconferência falhou ({ex})")
+
+
+def _aplicar_conferencia(chave, t, v, recebida, r, agora):
+    """Grava o que a conferência achou para uma tip (mesma regra de antes, agora fora do laço)."""
+    if True:
         _conferida_mem[chave] = agora.isoformat(timespec="seconds")
         if r is None:
             # 48 h depois do INÍCIO do jogo (se conhecido): tip de NFL mandada na quinta para o jogo de domingo
@@ -5793,30 +5822,27 @@ def conferir():
             if agora - base <= timedelta(hours=48):
                 # sem resultado ainda: NÃO regrava o arquivo (4 MB) só para marcar a hora (14/11: dezenas de gravações
                 # por minuto seguravam a trava e o aviso da Cloudbet saía minutos depois da tip)
-                continue
+                return
         with cupula._trava:
             d2 = _ler()
-            t2 = d2["tips"][chave]
+            t2 = d2["tips"].get(chave)
+            if not t2 or t2["status"] != "aberta":
+                return  # mudou enquanto o resultado era buscado (corrigida/liquidada à mão): não mexe
             t2["conferida_em"] = agora.isoformat(timespec="seconds")
             if r is None:
-                if t2["status"] == "aberta":
-                    t2["status"] = "nao_encontrada"  # jogo não achado na ESPN: fica fora, sem te incomodar
+                t2["status"] = "nao_encontrada"  # jogo não achado na ESPN: fica fora, sem te incomodar
                 _gravar(d2)
-                continue
+                return
             frac, info = r
             if frac == "conferir":
                 _gravar(d2)
                 _mandar_conferir(chave, t2, info)
-                continue
+                return
             t2.update(status=_status(frac), placar=info, pl_u=_pl(t2, frac), liquidada_em=agora.isoformat(timespec="seconds"),
                       jogo_inicio=t.get("_jogo_inicio"), fonte=t.get("_fonte"))
             _gravar(d2)
         log.info(f"Resultados: {chave} {t2['status']} ({info})")
         postar_fila()  # posta (com intervalo seguro); o que não sair agora fica na fila
-    try:
-        reconferir_ao_vivo()
-    except Exception as ex:
-        log.error(f"Resultados: reconferência falhou ({ex})")
 
 
 def reconferir_ao_vivo():

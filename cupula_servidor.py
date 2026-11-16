@@ -120,6 +120,37 @@ def _resultados():
         time.sleep(max(5, 30 - (time.time() - inicio)))
 
 
+MOTIVO = cupula.PASTA / "reinicio_motivo.txt"  # o vigia escreve o motivo antes de derrubar o processo
+LIGADO_EM = cupula.PASTA / "ligado_em.txt"  # atualizado a cada minuto: dá para saber se o bot caiu sem aviso
+
+
+def _avisar_reinicio():
+    """Ao ligar: se foi o vigia que derrubou (travou) ou se o bot tinha caído sem ninguém pedir (sem atualização/parada
+    pelo systemd), te avisa no privado. Reinício por atualização não avisa."""
+    import privado
+    motivo = None
+    try:
+        if MOTIVO.exists():
+            motivo = MOTIVO.read_text(encoding="utf-8").strip()
+            MOTIVO.unlink()
+    except Exception:
+        pass
+    if motivo:
+        try:
+            privado.enviar(f"🔄 <b>Vigia:</b> o bot reiniciou sozinho porque {motivo}. Já está ligado de novo.")
+        except Exception as ex:
+            log.error(f"Vigia: aviso de reinício falhou ({ex})")
+
+    def marcar():
+        while True:
+            try:
+                LIGADO_EM.write_text(datetime.now().isoformat(timespec="seconds"))
+            except Exception:
+                pass
+            time.sleep(60)
+    threading.Thread(target=marcar, daemon=True).start()
+
+
 def _vigia():
     """Se a conferência ficar parada > 5 min (travou), encerra o processo: o systemd religa em 10 s."""
     import os
@@ -131,6 +162,10 @@ def _vigia():
             parado = 0
         if parado > 300:
             log.error(f"Vigia: conferência parada há {parado:.0f} s — reiniciando o serviço")
+            try:  # ao religar, o bot te avisa no privado (16/11)
+                MOTIVO.write_text(f"a conferência de resultados ficou parada {parado / 60:.0f} min")
+            except Exception:
+                pass
             os._exit(1)
         time.sleep(30)
 
@@ -150,6 +185,7 @@ def main():
     threading.Thread(target=__import__("painel_cupula").ao_vivo, daemon=True).start()  # aba "Ao vivo" (rodada atrás de rodada)
     threading.Thread(target=__import__("banca").vigiar, daemon=True).start()  # "Minha banca" (página do dono)
     log.info("Servidor da Cúpula ligado")
+    _avisar_reinicio()
     offset = None
     while True:
         try:

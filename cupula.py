@@ -1070,7 +1070,7 @@ def _processar_imagem(tipster, msg_id, legenda, arquivo):
     responder_link_depois(tipster, msg_id)
     ocr = None
     try:
-        ocr = ler_print(arquivo)
+        ocr = ler_print(arquivo) if arquivo else ""  # (print que não baixou: segue com a legenda)
         _registrar_resultado(tipster, msg_id, legenda, arquivo, ocr)  # repetida? avisa logo depois de ler o print
         tip = ler_imagem(legenda, ocr) or _tip_da_planilha(tipster, msg_id)
         if tip:
@@ -1121,6 +1121,25 @@ from concurrent.futures import ThreadPoolExecutor
 _exec_tips = ThreadPoolExecutor(8, thread_name_prefix="tip")
 _exec_marcas = ThreadPoolExecutor(1, thread_name_prefix="marca")
 
+# vigia (16/11): tips sendo processadas agora -> hora em que começaram. Passou de 5 min = travou: aviso no privado
+_em_andamento = {}
+_ja_avisei_travada = set()
+VIGIA_MIN = 5
+
+
+def vigiar_tips_travadas():
+    """Chamado a cada ~30 s: tip parada há mais de VIGIA_MIN minutos (download, leitura, Cloudbet) -> te avisa uma vez."""
+    agora = time.time()
+    for (nome, mid), desde in list(_em_andamento.items()):
+        if agora - desde > VIGIA_MIN * 60 and (nome, mid) not in _ja_avisei_travada:
+            _ja_avisei_travada.add((nome, mid))
+            log.error(f"Vigia: {nome} msg {mid} parada há {int((agora - desde) / 60)} min")
+            try:
+                __import__("privado").enviar(f"⏳ <b>Vigia:</b> a tip de <b>{nome}</b> (msg {mid}) está há "
+                                             f"{int((agora - desde) / 60)} min sendo lida e ainda não terminou. Confira no grupo.")
+            except Exception as ex:
+                log.error(f"Vigia: aviso falhou ({ex})")
+
 BOT_ID = None  # id do @CupulaTips_Bot (o número antes do ":" no token): mensagens dele nos tópicos nunca são tip
 
 
@@ -1168,19 +1187,35 @@ async def _escutar_async():
             return
         if m.date < datetime.now(timezone.utc) - timedelta(minutes=JANELA_MIN):
             return  # tip velha (o bot estava desligado): não oferece
+        _em_andamento[(nome, m.id)] = time.time()  # vigia (16/11): tip que passar de 5 min aqui dentro -> aviso no privado
         try:
             if m.photo and (nome in COM_IMAGEM or not (LEITORES.get(nome) or LEITOR_PADRAO)(m.message or "")):
                 # 2% / Envios / tópico novo sem tip no texto: o mercado está no print
-                arquivo = await m.download_media(file=str(PASTA / "cupula_prints" / f"{m.id}.jpg"))
+                arquivo = await _baixar(m)
                 await laco.run_in_executor(_exec_tips, _processar_imagem, nome, m.id, m.message or "", arquivo)
                 return
             arquivo = None
             if m.photo:  # Lemos: o print mostra a odd da Cloudbet que ele pegou
-                arquivo = await m.download_media(file=str(PASTA / "cupula_prints" / f"{m.id}.jpg"))
+                arquivo = await _baixar(m)
             # achar o mercado faz consultas na Cloudbet: roda fora do laço do Telegram para não travar as próximas
             await laco.run_in_executor(_exec_tips, _processar, nome, m.id, m.message or "", arquivo)
         except Exception as ex:
             log.error(f"Cúpula {nome} msg {m.id}: ERRO -> {ex}")
+        finally:
+            _em_andamento.pop((nome, m.id), None)
+
+    async def _baixar(m):
+        """Baixa o print com limite de tempo (15/11: o download do print do Aldama travou, o arquivo ficou vazio e a tip
+        nunca foi lida). Tenta 2 vezes; se não der, segue só com o texto (a tip vai para as não lidas se precisar do print)."""
+        destino = str(PASTA / "cupula_prints" / f"{m.id}.jpg")
+        for tentativa in range(2):
+            try:
+                arq = await asyncio.wait_for(m.download_media(file=destino), timeout=90)
+                if arq and Path(arq).stat().st_size > 0:
+                    return arq
+            except Exception as ex:
+                log.error(f"Cúpula msg {m.id}: download do print falhou ({ex}), tentativa {tentativa + 1}")
+        return None
 
     # 1ª vez: só marca onde parou (não oferece tips antigas)
     for topico in TOPICOS:
@@ -1497,6 +1532,11 @@ async def _escutar_async():
                 await ler_respostas()
             except Exception as ex:
                 log.error(f"Privado: respostas falharam ({ex})")
+        if volta % 15 == 11:  # ~30 s: vigia das tips travadas
+            try:
+                await laco.run_in_executor(None, vigiar_tips_travadas)
+            except Exception as ex:
+                log.error(f"Vigia: {ex}")
         if volta % 15 == 7:  # ~30 s: Águas Profundas (o tempo real perde mensagens de grupo grande)
             try:
                 await conferir_aguas()
