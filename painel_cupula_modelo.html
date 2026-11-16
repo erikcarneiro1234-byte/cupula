@@ -83,6 +83,8 @@
   .aba { padding: 8px 13px; border-radius: 9px; color: var(--suave); font-weight: 600; border: 0; background: none; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
   .aba .ic { font-size: 15px; }
   .aba.ativa { color: var(--texto); background: var(--card2); box-shadow: inset 0 -2px 0 var(--verde); }
+  /* formato das tips (16/11): por jogo (caixas) ou lista (uma linha por tip) */
+  .aba.formato { margin-left: auto; border: 1px solid var(--borda); color: var(--texto); }
   .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 14px; }
   .card { background: var(--card); border: 1px solid var(--borda); border-radius: 14px; padding: 14px 16px; }
   .rotulo { color: var(--suave); font-size: 12px; }
@@ -337,6 +339,7 @@
     <button class="aba extra" data-aba="simulador"><span class="ic">🧮</span>Simulador</button>
     <button class="aba extra" data-aba="casas"><span class="ic">🏦</span>Casas</button>
     <a class="aba extra so-dono" href="/minha-banca/" style="text-decoration:none" hidden><span class="ic">💰</span>Minha banca</a>
+    <button class="aba extra formato" id="bFormato" title="Trocar o jeito de mostrar as tips: por jogo ou em lista"></button>
     <!-- celular: 5 abas embaixo; Calendário, Simulador e Casas ficam no "Mais" (05/11) -->
     <button class="aba so-celular" id="bMais"><span class="ic">☰</span>Mais</button>
   </nav>
@@ -345,6 +348,7 @@
     <button data-aba="simulador">🧮 Simulador</button>
     <button data-aba="casas">🏦 Casas</button>
     <button class="so-dono" onclick="location.href='/minha-banca/'" hidden>💰 Minha banca</button>
+    <button id="bFormatoCel"></button>
   </div>
 
   <section data-sec="tipsters">
@@ -1081,6 +1085,22 @@ function ordenar(itens) {
   return [...itens].sort(por);
 }
 
+// ---------- formato: por jogo ou lista (fica salvo neste aparelho) ----------
+let FORMATO = (() => { try { return localStorage.getItem("cupula-formato") || "jogo"; } catch (e) { return "jogo"; } })();
+function rotuloFormato() {
+  // o botão mostra para onde ele leva
+  const txt = FORMATO === "lista" ? "▦ Ver por jogo" : "☰ Ver em lista";
+  $("#bFormato").textContent = txt;
+  $("#bFormatoCel").textContent = txt;
+}
+function trocarFormato() {
+  FORMATO = FORMATO === "lista" ? "jogo" : "lista";
+  try { localStorage.setItem("cupula-formato", FORMATO); } catch (e) {}
+  rotuloFormato();
+  document.body.classList.remove("mais-aberto");
+  desenhar();
+}
+
 // ---------- desenhar ----------
 let abaAtual = "resultados";
 function desenhar() {
@@ -1091,8 +1111,10 @@ function desenhar() {
   resumoFiltros();
   ranking(itens);
   analise(itens);
-  listaPorJogo("listaResultados", itens.filter(t => t.status !== "aberta"));
-  listaPorJogo("listaAbertas", abertas, true);  // por jogo também (pedido do usuário, 12/11)
+  // por jogo (pedido 12/11) ou em LISTA, uma tip por linha na ordem do filtro "Mais recentes primeiro" (pedido 16/11)
+  const mostra = FORMATO === "lista" ? lista : listaPorJogo;
+  mostra("listaResultados", itens.filter(t => t.status !== "aberta"));
+  mostra("listaAbertas", abertas, true);
   tabAoVivo(itens);
   tabCasas(itens);
   if (abaAtual === "calendario") calendario();
@@ -1117,6 +1139,9 @@ document.querySelectorAll(".aba[data-aba], #maisMenu button[data-aba]").forEach(
 // "Minha banca" (07/11): só aparece no aparelho que já abriu /minha-banca/ com a senha (a página é protegida no servidor)
 try { if (localStorage.getItem("cupula-dono") === "1") document.querySelectorAll(".so-dono").forEach(x => x.hidden = false); } catch (e) {}
 $("#bMais").onclick = e => { e.stopPropagation(); document.body.classList.toggle("mais-aberto"); };
+$("#bFormato").onclick = trocarFormato;
+$("#bFormatoCel").onclick = trocarFormato;
+rotuloFormato();
 document.addEventListener("click", e => { if (!e.target.closest("#maisMenu")) document.body.classList.remove("mais-aberto"); });
 ["fDe", "fAte"].forEach(id => document.getElementById(id).onchange = desenhar);
 const mostrarDatas = () => {  // "📅 Escolher no calendário…": um dia só, ou de/até
