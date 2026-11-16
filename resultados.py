@@ -3424,6 +3424,11 @@ def _varias_cloudbet(texto, ocr):
     jogos = [(j.start(), j.group(1), j.group(2)) for j in re.finditer(
         r"([A-Z]{2,3} ?[A-Z0-9][\w.'-]+(?: [A-Z][\w.'-]+)?) v ([A-Z]{2,3} [A-Z0-9][\w.'-]+(?: [A-Z][\w.'-]+)?)", ocr)]
     vistos, sels = set(), []
+    # tela "2 Confrontos" da Cloudbet (16/11 2%:15722/15751): "U3.5 @ 1.98" / "U3.5 O 1.98" (o @ lido como O) e o mercado
+    # ANTES do nome ("Total de assistências + rebotes de Mitchell, Davion") -> o formato de sempre
+    ocr = re.sub(r"(?<![\w.,])([OU0])\s?(\d+[.,]5)\s*(?:@|\(?O|©)\s*(\d{1,2}[.,]\d{2})(?!\d)", r"\1\2 \3", ocr)
+    ocr = re.sub(r"\|\s*(Total\s+de\s+[^|]+?)\s+de\s+([A-Z][\w.'-]+(?: [A-Z][\w.'-]+)?,\s*[A-Z][\w.'-]+)\s*(?=\||$)",
+                 r"| \2 - \1 ", ocr)
     # (09/11 2% 11850: "| 06.5 | 2.20 | Jefferson, Justin - ..." com barra entre a linha e a odd; "Totalderecepcées")
     for m in re.finditer(r"(?:^|\|)\s*([OU0])?\s*\|?\s*0?(\d+[.,]5|\d{1,2}5(?=\s))\s*\|?\s+(\d{1,2}[.,]\d{2}|[1-9]\d{2}(?=\s*\|))\s*\|\s*([A-Z][\w.'-]+(?:,? [A-Z][\w.'-]+){1,3})"
                          r"\s+-\s+(Total\s*de\s*[^|]+?)\s*(?:\bf\w?\b|\||$)", ocr):
