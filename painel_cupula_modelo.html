@@ -577,20 +577,11 @@ function kpis(s, abertas) {
       <div class="det">das liquidadas</div></div>`;
 }
 
-// CLV (16/11): odd da tip contra a odd de fechamento da Cloudbet (a última antes do jogo, capturada pelo bot)
-function clv(lista) {
-  const com = lista.filter(t => t.odd && t.cbf);
-  if (!com.length) return {clv: null, nClv: 0, bateu: null};
-  const vals_ = com.map(t => (t.odd / t.cbf - 1) * 100);
-  return {clv: vals_.reduce((a, b) => a + b, 0) / vals_.length, nClv: com.length,
-          bateu: vals_.filter(v => v > 0).length / vals_.length * 100};
-}
-
 // ---------- ranking + análise ----------
 function ranking(lista) {
   const tpEscolhido = vals("fTipster");
   const base = tpEscolhido.length ? filtradas(false, true) : lista;  // com um tipster escolhido, o ranking continua mostrando todos
-  const linhas = tipsters.map(n => { const l = base.filter(t => t.tipster === n); return {nome: n, ...resumo(l), ...quedas(l), ...clv(l)}; })
+  const linhas = tipsters.map(n => { const l = base.filter(t => t.tipster === n); return {nome: n, ...resumo(l), ...quedas(l)}; })
     .filter(x => x.total).sort((a, b) => b.lucro - a.lucro);
   $("#ranking").innerHTML = linhas.map((x, i) => `
     <div class="rk ${tpEscolhido.includes(x.nome) ? "escolhido" : ""}" style="--cor:${tipCor(x.nome)}" data-tipster="${esc(x.nome)}">
@@ -603,8 +594,7 @@ function ranking(lista) {
       <div class="rk-num"><div>ROI<b class="${cls(x.roi)}">${pct(x.roi)}</b></div><div>Acerto<b>${pct(x.acerto).replace("+", "")}</b></div>
         <div>Tips<b>${x.liq}${x.abertas ? ` <span class="pequeno">+${x.abertas}</span>` : ""}</b></div>
         <div>Odd média<b>${x.oddMedia ? num(x.oddMedia) : "—"}</b></div><div>Pior queda<b class="neg">${x.queda ? "−" + num(x.queda) + "u" : "—"}</b></div>
-        <div>Reds seguidos<b>${x.piorSeq || "—"}</b></div>
-        <div title="CLV: quanto a odd da tip ficou acima (+) ou abaixo (−) da odd de fechamento da Cloudbet, em média. Positivo no longo prazo = tipster bom.">CLV<b class="${cls(x.clv)}">${x.clv == null ? "—" : pct(x.clv)}</b>${x.nClv ? `<span class="pequeno">${x.nClv} tips · ${pct(x.bateu).replace("+", "")} acima</span>` : ""}</div></div>
+        <div>Reds seguidos<b>${x.piorSeq || "—"}</b></div></div>
     </div>`).join("") || '<div class="vazio">Nenhuma tip no período.</div>';
   $("#ranking").querySelectorAll(".rk").forEach(el => el.onclick = () => {
     const n = el.dataset.tipster, v = vals("fTipster");  // toque: marca/desmarca esse tipster (vários ao mesmo tempo)
@@ -707,7 +697,7 @@ function cartao(t, vivo) {
     <div class="tc-jogo">${esc(EMOJI_ESPORTE[t.esporte] || "")} ${partida(t)}${t.jogo_em ? ` · ${esc(t.jogo_em)}` : ""}</div>
     ${vivo ? barra(t) + `<div class="tc-agora"><span class="pisca"></span>${esc(AO_VIVO.situacao[t.id] || "")}</div>` : ""}
     <div class="tc-pe">
-      <div class="tc-info">${t.odd ? `<span>@<b>${num(t.odd)}</b></span>` : ""}${t.cbf ? `<span class="pequeno ${cls(t.odd / t.cbf - 1)}" title="Odd de fechamento na Cloudbet (CLV ${pct((t.odd / t.cbf - 1) * 100)})">fech. @${num(t.cbf)}</span>` : ""}${t.u != null ? `<span><b>${u(t.u)}</b>${UNIDADE ? ` (${fmtR(t.u * UNIDADE)})` : ""}</span>` : ""}
+      <div class="tc-info">${t.odd ? `<span>@<b>${num(t.odd)}</b></span>` : ""}${t.u != null ? `<span><b>${u(t.u)}</b>${UNIDADE ? ` (${fmtR(t.u * UNIDADE)})` : ""}</span>` : ""}
         ${t.casa ? `<span>${esc(t.casa)}</span>` : ""}${t.link ? `<a class="link" href="${esc(t.link)}" target="_blank" rel="noopener">abrir ↗</a>` : ""}</div>
       <div class="tc-res">${aberta ? `<span class="selo s-aberta">${vivo ? "Ao vivo" : "Em aberto"}</span>` :
         `<span class="selo s-${t.status}">${STATUS[t.status] || t.status}</span><div class="tc-pl ${cls(t.pl)}">${t.pl == null ? "—" : u(t.pl, true)}</div>
@@ -795,7 +785,7 @@ function caixaResultado(tips, aberta) {
         <div class="pv-res"><span class="selo s-${t.status}">${STATUS[t.status] || t.status}</span>
           <b class="${cls(t.pl)}">${t.pl == null ? "—" : u(t.pl, true)}</b></div></div>
       <div class="pv-l2"><span class="pv-sit">${t.placar ? esc(t.placar) : ""}</span><span class="pequeno">${esc(dataTip(t))}</span></div>
-      <div class="tc-info">${t.odd ? `<span>@<b>${num(t.odd)}</b></span>` : ""}${t.cbf ? `<span class="pequeno ${cls(t.odd / t.cbf - 1)}" title="Odd de fechamento na Cloudbet (CLV ${pct((t.odd / t.cbf - 1) * 100)})">fech. @${num(t.cbf)}</span>` : ""}${t.u != null ? `<span><b>${u(t.u)}</b>${UNIDADE ? ` (${fmtR(t.u * UNIDADE)})` : ""}</span>` : ""}
+      <div class="tc-info">${t.odd ? `<span>@<b>${num(t.odd)}</b></span>` : ""}${t.u != null ? `<span><b>${u(t.u)}</b>${UNIDADE ? ` (${fmtR(t.u * UNIDADE)})` : ""}</span>` : ""}
         ${t.casa ? `<span>${esc(t.casa)}</span>` : ""}${t.link ? `<a class="link" href="${esc(t.link)}" target="_blank" rel="noopener">abrir ↗</a>` : ""}</div>
       ${selos(t) ? `<div>${selos(t)}</div>` : ""}
     </div>`).join("")}</section>`;
@@ -813,7 +803,7 @@ function caixaAberta(tips) {
       <div class="pv-l1"><div>${tagTip(t.tipster)} <span class="pv-aposta">${esc(t.aposta)}</span></div>
         <div class="pv-res"><span class="selo s-aberta">${AO_VIVO.situacao[t.id] ? "Ao vivo" : "Em aberto"}</span></div></div>
       <div class="pv-l2"><span class="pv-sit">${esc(AO_VIVO.situacao[t.id] || "")}</span><span class="pequeno">${esc(dataTip(t))}</span></div>
-      <div class="tc-info">${t.odd ? `<span>@<b>${num(t.odd)}</b></span>` : ""}${t.cbf ? `<span class="pequeno ${cls(t.odd / t.cbf - 1)}" title="Odd de fechamento na Cloudbet (CLV ${pct((t.odd / t.cbf - 1) * 100)})">fech. @${num(t.cbf)}</span>` : ""}${t.u != null ? `<span><b>${u(t.u)}</b>${UNIDADE ? ` (${fmtR(t.u * UNIDADE)})` : ""}</span>` : ""}
+      <div class="tc-info">${t.odd ? `<span>@<b>${num(t.odd)}</b></span>` : ""}${t.u != null ? `<span><b>${u(t.u)}</b>${UNIDADE ? ` (${fmtR(t.u * UNIDADE)})` : ""}</span>` : ""}
         ${t.casa ? `<span>${esc(t.casa)}</span>` : ""}${t.link ? `<a class="link" href="${esc(t.link)}" target="_blank" rel="noopener">abrir ↗</a>` : ""}</div>
       ${selos(t) ? `<div>${selos(t)}</div>` : ""}
     </div>`).join("")}</section>`;
