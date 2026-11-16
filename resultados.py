@@ -3409,6 +3409,10 @@ def _varias_cloudbet(texto, ocr):
                       principal, re.I):
         multipla = (_num(m.group(1)), _num(m.group(2)) if m.group(2) else None)
         principal = principal[:m.start()] + principal[m.end():]
+    # "0.25% - @9.29" sem a palavra (16/11 2%:15718: 3 simples + a múltipla delas; nada foi registrado)
+    elif m := re.search(r"(?<![\d.,@])(\d+(?:[.,]\d+)?)\s*%\s*[-–—]?\s*@\s*(\d+(?:[.,]\d+)?)", principal):
+        multipla = (_num(m.group(1)), _num(m.group(2)))
+        principal = principal[:m.start()] + principal[m.end():]
     # as unidades JUNTAS, uma atrás da outra ("1.5% 2.00% 1.25%"); "Stake @1.95 / 1.25%" é alternativa, não conta
     seq = re.search(r"(?<![\d.,@])((?:\d+(?:[.,]\d+)?\s*%\s+){1,5}\d+(?:[.,]\d+)?\s*%)", principal)
     if not seq:
@@ -3418,7 +3422,7 @@ def _varias_cloudbet(texto, ocr):
     ocr = re.sub(r"\bHomets\b", "Hornets", ocr)
     # cada aposta é do jogo escrito LOGO ACIMA dela (02/11 2%:5825: 4 apostas de 3 jogos ficaram todas em DEN x POR)
     jogos = [(j.start(), j.group(1), j.group(2)) for j in re.finditer(
-        r"([A-Z]{2,3} ?[A-Z][\w.'-]+(?: [A-Z][\w.'-]+)?) v ([A-Z]{2,3} [A-Z][\w.'-]+(?: [A-Z][\w.'-]+)?)", ocr)]
+        r"([A-Z]{2,3} ?[A-Z0-9][\w.'-]+(?: [A-Z][\w.'-]+)?) v ([A-Z]{2,3} [A-Z0-9][\w.'-]+(?: [A-Z][\w.'-]+)?)", ocr)]
     vistos, sels = set(), []
     # (09/11 2% 11850: "| 06.5 | 2.20 | Jefferson, Justin - ..." com barra entre a linha e a odd; "Totalderecepcées")
     for m in re.finditer(r"(?:^|\|)\s*([OU0])?\s*\|?\s*0?(\d+[.,]5|\d{1,2}5(?=\s))\s*\|?\s+(\d{1,2}[.,]\d{2}|[1-9]\d{2}(?=\s*\|))\s*\|\s*([A-Z][\w.'-]+(?:,? [A-Z][\w.'-]+){1,3})"
