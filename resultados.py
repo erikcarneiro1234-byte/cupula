@@ -1137,6 +1137,17 @@ def _multipla_99play(texto, ocr):
 
 
 def _bilhete_futamina(texto, ocr):
+    """Print da Futamina: a leitura de sempre; se não der, tenta de novo com o rótulo novo do cupom convertido (16/11,
+    Andershow): "1º período 1 · Mais de 1.5: Total 1 · Mais de 1.5" = total do 1º período; "Linhas do jogo Total · Menos
+    de 67.5: Kadetten Schaffhausen total · ..." = total do jogo. (Converter SEMPRE estragava o 2% 12687, que já era lido.)"""
+    if tip := _bilhete_futamina_1(texto, ocr):
+        return tip
+    novo = re.sub(r"[^|]*?(\d)\s*º\s*per[ií]odo[^|:]*:\s*Total[^|]*", r"\1º tempo - Total:", ocr or "", count=1, flags=re.I)
+    novo = re.sub(r"Linhas do jogo Total[^:]*:[^|]*", "Total:", novo, count=1, flags=re.I)
+    return _bilhete_futamina_1(texto, novo) if novo != ocr else None
+
+
+def _bilhete_futamina_1(texto, ocr):
     """Print da Futamina (11/11; antes ia para as pendências marcado como e-sports). Dois formatos:
     - bilhete: "1º tempo - Total (mais opções): | Mais de 73.5 [235] | sax Santa Clara | nor North Texas | Hoje, 22:00 |
       FUTAMINA ... Aposta total R$ 125,00 | Ganho potencial R$ 293,75" (cada seleção = "mercado: seleção" + os 2 times);
@@ -1174,6 +1185,8 @@ def _bilhete_futamina(texto, ocr):
     else:  # bilhete
         hora = re.search(r"\b(hoje|amanh[aã]|\d{2}/\d{2}),?\s*(\d{1,2}):(\d{2})", corpo, re.I)
         segs = [s for s in segs if not re.search(r"\b(?:hoje|amanh[aã])\b|^\d{2}/\d{2}", s, re.I)]
+        # escudo lido como sujeira antes do nome: "[x] Kadetten Schaffhausen", "4 FTC Telecom" (16/11)
+        segs = [re.sub(r"^\W*(?:\[[^\]]{0,3}\]\s*|\d\s+(?=[A-Za-zÀ-ú]{2}))+", "", s) for s in segs]
         # cabeçalho = "mercado: seleção"; "9 coos O :" (o botão de odd lido como texto) não conta (2% 13114, 12/11)
         cab = [i for i, s in enumerate(segs) if re.search(r"(?:[A-Za-zÀ-ú)]{2}|\d)\s*:(?!\d{2})", s)]
         if not cab:
@@ -1198,6 +1211,14 @@ def _bilhete_futamina(texto, ocr):
                     nome = " ".join(w[1:])
                 times.append(nome)
             selecoes.append((" ".join(mercado.split()), limpa_sel(sel), times, hora))
+    # o OCR lê o mesmo bilhete 2-3 vezes ("Vencedor: CA Antoniano" x3, Envios 13379): a mesma seleção conta uma vez só
+    unicas = []
+    for s in selecoes:
+        # (o OCR lê o nome de um jeito em cada cópia: "Xerez CD" / "yerez co" — basta um dos times bater)
+        if not any(_norm(s[0]) == _norm(u[0]) and _norm(s[1]) == _norm(u[1]) and
+                   any(_parecido(a, b) >= 0.6 for a in s[2] for b in u[2]) for u in unicas):
+            unicas.append(s)
+    selecoes = unicas
     if not selecoes:
         return None
     pernas = []
@@ -1532,7 +1553,24 @@ def _entender(texto, ocr=""):
         cab = re.search(r"\b(m[uú]ltipla|simples)\b(.*?)cota[cç][oõ]es totais", ocr or "", re.I | re.S)
         if cab and (cab.group(1).lower().startswith("m") or re.search(r"criar aposta|\sx\s[^|]+/", cab.group(2), re.I)):
             return {"esporte": "soccer", "casa": "99play", "texto": " ".join(bruto.split())[:600], "alternativas": []}
-    if re.search(r"futamina", bruto, re.I) and ocr:
+    # 99play, tênis: "= Lukas Neumayer 1,80 | © Ritschard, Alexander | Handicap de jogos | Lukas Neumayer (+3,5) | 17/11 ...
+    # | Cotações totais 1,80" (16/11 2%:15736 virou handicap de "ver original tava 1 83...")
+    if ocr and (hg := re.search(r"handicap de (?:jogos|games)\s*\|\s*([^|(]+?)\s*\(\s*([+-]?\d+(?:[.,]\d+)?)\s*\)", ocr, re.I)):
+        antes = [s.strip() for s in ocr[:hg.start()].split("|") if s.strip()][-2:]
+        # (tira a odd "1,80" e o símbolo do escudo ANTES de desinverter "Ritschard, Alexander")
+        limpa = lambda s: re.sub(r"^([^,]+),\s*(.+)$", r"\2 \1", re.sub(r"^\W+|\s*\d+[.,]\d+\s*$", "", s).strip()).strip()
+        jogadores = [limpa(s) for s in antes]
+        alvo = _sem_lixo(hg.group(1)).strip()
+        odd = re.search(r"cota[cç][oõ]es totais\s*\|?\s*(\d+[.,]\d{2})", ocr, re.I) or re.search(r"(\d+[.,]\d{2})", ocr[:hg.start()])
+        un = re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", re.sub(r"https?://\S+", " ", texto or ""))
+        if len(jogadores) == 2 and all(_parece_time(j) for j in jogadores) and \
+                any(_parecido(alvo, j) >= 0.8 for j in jogadores) and odd:
+            return {"tipo": "handicap_games", "esporte": "tennis", "casa": _casa_da_tip(bruto) or "99play", "times": jogadores,
+                    "time": next(j for j in jogadores if _parecido(alvo, j) >= 0.8), "handicap": _num(hg.group(2)),
+                    "periodo": "ft", "odd": _num(odd.group(1)), "unidades": _num(un.group(1)) if un else None,
+                    "texto": " ".join(bruto.split())[:600], "alternativas": []}
+    # (16/11 2%:15736: links da 99play E da Futamina com o print da 99play ("Cotações totais") -> não é bilhete da Futamina)
+    if re.search(r"futamina", bruto, re.I) and ocr and not re.search(r"cota[cç][oõ]es totais", ocr, re.I):
         # bilhete que não deu para entender inteiro: não registra (o leitor geral lia "+1.5" como -10)
         return _bilhete_futamina(texto, ocr) or {"casa": "Futamina", "texto": " ".join(bruto.split())[:600], "alternativas": []}
     if re.search(r"cldbt|cloudbet", bruto, re.I) and re.search(r"\d+\s*confrontos\s*[@©O]", ocr or "", re.I):
@@ -1723,7 +1761,12 @@ def _entender(texto, ocr=""):
         # print: "Futebol • Espanha • Taça do Rei | Atlético Calatayud | Osasuna | 29 de outubro..." (o OCR às vezes lê • como «)
         partes = [p.strip().replace("«", "•") for p in leitura.split("|") if p.strip()]
         # o "•" da liga ("Futebol • Espanha"), não o da data/hora ("29/10 • 23:00" da 99play)
-        i = next((k for k, p in enumerate(partes) if "•" in p and not re.search(r"\d{1,2}/\d{1,2}|\d{1,2}:\d{2}", p)), None)
+        # (16/11 1win 2%:15759: "Aberto « Simples" vinha antes de "Hóquei no Gelo « Rússia « KHL" -> prefere o trecho com 2+
+        # "•", que é esporte • país • liga)
+        sem_hora = lambda p: not re.search(r"\d{1,2}/\d{1,2}|\d{1,2}:\d{2}", p)
+        i = next((k for k, p in enumerate(partes) if p.count("•") >= 2 and sem_hora(p)), None)
+        if i is None:
+            i = next((k for k, p in enumerate(partes) if "•" in p and sem_hora(p)), None)
         nomes = [re.sub(r"[^\w .'-]", "", x).strip() for x in partes[i + 1:i + 3]] if i is not None else []
         if (len(nomes) != 2 or not all(_parece_time(x) for x in nomes)) and ocr and not _jogo_do_link(original):
             # 99play (link "shareCode", sem o jogo): "@ ® LAGalaxy x AustinFC @ x | Total cartoes" — o pedaço do print
@@ -2839,6 +2882,14 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         log.info(f"Resultados: {tipster}:{msg_id} bilhete Campeonbet -> {descricao(cb)} @{cb['odd']} {cb['unidades']:g}u")
         tip_pronta = cb
     tip = dict(tip_pronta) if tip_pronta else entender(texto, ocr)
+    # odd que só o 2º leitor enxerga (16/11 Shuffle 2%:15753: o "2.85" do canto do print não saiu no Tesseract): vale se
+    # ele vê UMA odd só no print (todas as leituras do mesmo número)
+    if ocr and tip.get("tipo") and tip.get("tipo") != "combo" and not tip.get("odd") and not tip_pronta:
+        alt_odds = {_num(o) for o in re.findall(r"(?<![\d.,:/$])(\d{1,2}[.,]\d{2})(?![\d.,:/%])", _leitura_alt(msg_id))
+                    if 1.01 <= _num(o) <= 50}
+        if len(alt_odds) == 1:
+            tip["odd"] = alt_odds.pop()
+            log.info(f"Resultados: {tipster}:{msg_id} odd {tip['odd']} lida pelo 2º leitor")
     if tip.get("tipo") == "combo" and tip.get("casa") == "CopaWin" and not tip_pronta:
         base = dict(tip, recebida=recebida or datetime.now(timezone.utc).isoformat(timespec="seconds"))
         jogos = tip.pop("jogos", None) or []
@@ -4174,6 +4225,9 @@ def _jogo_do_link(texto):
         return f"{m.group(1).replace('-', ' ')} x {m.group(2).replace('-', ' ')}"
     if m := re.search(r"stake\.\w+(?:/\S*?)?/sports/\S+?/\d+-([a-z0-9-]+)", t):
         return m.group(1).replace("-", " ")
+    # Shuffle: ".../76841656-giovannini-luisina-vs-geerlings-martinez-ariana?tab=..." (16/11 2%:15753, tênis)
+    if m := re.search(r"shuffle\.\w+/\S*?/\d+-([a-z0-9-]+?)-vs-([a-z0-9-]+?)(?=[?#\s]|$)", t):
+        return f"{m.group(1).replace('-', ' ')} x {m.group(2).replace('-', ' ')}"
     if m := re.search(r"cloudbet\.com/\S*?/(\d{6,})", t):
         try:
             nome = cupula._detalhe(int(m.group(1))).get("name") or ""
