@@ -3,11 +3,12 @@
 Sempre em **português**. O usuário acompanha pelo celular: respostas curtas, sem jargão.
 
 ## Onde você está
-- **No servidor** (VPS Oracle 150.230.229.46, usuário `ubuntu`): pasta de trabalho `~/cupula-dev` (git). O que está no ar
-  fica em `/opt/cupula` (serviços systemd `cupula` = bot/resultados/painel e `cupula-painel` = site). Não precisa de ssh:
+- **No servidor** (VPS Oracle A1 163.176.75.30 / interno 10.0.0.51, usuário `ubuntu`; desde 16/11/2026 — a máquina antiga 150.230.229.46
+  só repassa o painel https://150-230-229-46.sslip.io para cá e o bot dela está DESLIGADO de vez: não religar): pasta de trabalho `~/cupula-dev` (git). O que está no ar
+  fica em `/opt/cupula` (serviços systemd `cupula` = bot/resultados/painel e `caddy` = site na porta 80, só para a rede interna). Não precisa de ssh:
   rode os comandos direto. Python do bot: `cd /opt/cupula && sudo PYTHONPATH=/opt/cupula PYTHONDONTWRITEBYTECODE=1 venv/bin/python ...`
 - **No PC** (Windows, pasta `C:\Users\PC\OneDrive\Documentos\Bot Nomade`): o servidor é acessado por
-  `ssh -n -i ~/.ssh/vps_bot ubuntu@150.230.229.46`.
+  `ssh -n -i ~/.ssh/vps_bot ubuntu@163.176.75.30`.
 
 ## Para colocar código no ar
 - No servidor: `./atualizar.sh` (`echo n | ./atualizar.sh --sim` antes; `echo s | ./atualizar.sh` para subir).

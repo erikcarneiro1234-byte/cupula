@@ -16,7 +16,7 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 
-SRV=ubuntu@150.230.229.46
+SRV=ubuntu@163.176.75.30
 CHAVE=~/.ssh/vps_bot
 OPT=/opt/cupula
 NOVO=/tmp/cupula_novo

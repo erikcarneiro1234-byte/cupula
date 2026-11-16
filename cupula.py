@@ -122,7 +122,7 @@ def _atualizar_oferta(oid, **campos):
         return e["ofertas"][oid]
 
 
-SERVIDOR = "ubuntu@150.230.229.46"  # VPS Oracle (São Paulo) onde a Cúpula roda 24 h
+SERVIDOR = "ubuntu@163.176.75.30"  # VPS Oracle A1 (São Paulo) onde a Cúpula roda 24 h (desde 16/11/2026)
 CHAVE_SSH = Path.home() / ".ssh" / "vps_bot"
 
 

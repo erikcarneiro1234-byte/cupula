@@ -4,7 +4,7 @@
 # Não apaga nada: só troca os arquivos que mudaram no servidor e faz um commit "Sincroniza o PC com o servidor".
 set -euo pipefail
 cd "$(dirname "$0")"
-SRV=ubuntu@150.230.229.46
+SRV=ubuntu@163.176.75.30
 CHAVE=~/.ssh/vps_bot
 ARQS=(apresentar.py bilhete.py cloudbet.py cupula.py cupula_servidor.py leitor_visao.py lesoes.py ocr_tesseract.py
       painel_cupula.py painel_cupula_modelo.html privado.py resultados.py seguro.py atualizar.sh CLAUDE.md
