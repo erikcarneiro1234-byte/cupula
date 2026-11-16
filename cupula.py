@@ -1515,7 +1515,9 @@ async def _escutar_async():
                 await atualizar_topicos()
             except Exception as ex:
                 log.error(f"Cúpula: lista de tópicos falhou ({ex})")
-        if volta % 30 == 5:  # ~1 min: 👾 pela conta nas tips (de outro bot) que o usuário já leu
+        # ~4 s: 👾 pela conta nas tips (de outro bot, ex.: 2%) que o usuário já leu. Era 1x por minuto: o usuário abria o
+        # tópico, não via nada e a marca só aparecia depois que ele saía (16/11). Sem pendência não consulta nada.
+        if volta % 2 == 1:
             try:
                 await reacoes_pendentes(cliente)
             except Exception as ex:
