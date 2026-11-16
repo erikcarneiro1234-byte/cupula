@@ -143,22 +143,44 @@ def descricao(t):
 
 
 def linha_aviso(o):
+    if o.get("na_combo"):  # perna de dupla/múltipla
+        hora = datetime.fromisoformat(o["recebida"]).astimezone(BRT).strftime("%H:%M")
+        tipo = "dupla" if o["na_combo"] == 2 else f"múltipla de {o['na_combo']}"
+        odd = f" @{o['combo_odd']:g}" if o.get("combo_odd") else ""
+        unid = f", {o['unidades']:g}u" if o.get("unidades") is not None else ""
+        return f"• <b>{o['tipster']}</b> às {hora}: {descricao(o)} (na {tipo}{odd}{unid})"
     hora = datetime.fromisoformat(o["recebida"]).astimezone(BRT).strftime("%H:%M")
     casa = " ".join(x for x in (o.get("casa") or "", f"@{o['odd']:g}" if o.get("odd") else "") if x)
     unid = f", {o['unidades']:g}u" if o.get("unidades") is not None else ""
     return f"• <b>{o['tipster']}</b> às {hora}: {descricao(o)}" + (f" ({casa}{unid})" if casa or unid else "")
 
 
+def pernas_de(t):
+    """As apostas de jogador de uma tip: ela mesma (simples) ou cada perna da dupla/múltipla (16/11: a dupla do Lemos
+    Sheppard + Yaxel não foi conferida — a perna do Sheppard era a mesma aposta do Oca)."""
+    if t.get("tipo") != "combo":
+        return [t]
+    base = {k: t.get(k) for k in ("tipster", "msg_id", "recebida", "status", "casa", "unidades")}
+    return [dict(p, **base, combo_odd=t.get("odd"), na_combo=len(t.get("pernas") or []))
+            for p in t.get("pernas") or [] if p.get("tipo") == "jogador"]
+
+
 def checar_tip_cupula(tip):
-    """Tip nova da Cúpula: (repetidas do Águas, sobrecargas com Águas + outras tips da Cúpula)."""
+    """Tip nova da Cúpula (simples ou cada perna da dupla/múltipla): ([(perna, repetida)], [(perna, sobrecarga)]).
+    Repetida: a mesma aposta no Águas — e, se a tip nova é dupla/múltipla, também nas outras tips da Cúpula (a repetida
+    "normal" do bot só olha simples). Sobrecarga: Águas + outras tips da Cúpula (simples e pernas de combos)."""
     import resultados
     rec = datetime.fromisoformat(tip["recebida"])
     do_aguas = [o for o in recentes() if resultados._na_janela_repetida(o, rec, so_antes=True)]
-    repetidas = [o for o in do_aguas if resultados._mesma_aposta(o, tip)]
-    outras = do_aguas + [o for o in resultados._ler()["tips"].values()
-                         if o.get("tipster") != tip.get("tipster") and o.get("status") in ("aberta",)
-                         and resultados._na_janela_repetida(o, rec, so_antes=True)]
-    sobre = [o for o in outras if sobrecarregam(tip, o)]
+    da_cupula = [p for o in resultados._ler()["tips"].values()
+                 if o.get("tipster") != tip.get("tipster") and o.get("status") == "aberta"
+                 and resultados._na_janela_repetida(o, rec, so_antes=True) for p in pernas_de(o)]
+    repetidas, sobre = [], []
+    for perna in pernas_de(tip):
+        # (simples x simples da Cúpula já tem o aviso de repetida do bot; aqui entra o que envolve dupla/múltipla)
+        alvo_rep = do_aguas + [o for o in da_cupula if tip.get("tipo") == "combo" or o.get("na_combo")]
+        repetidas += [(perna, o) for o in alvo_rep if resultados._mesma_aposta(o, perna)]
+        sobre += [(perna, o) for o in do_aguas + da_cupula if sobrecarregam(perna, o)]
     return repetidas, sobre
 
 
@@ -193,11 +215,18 @@ def avisar_tip_cupula(tipster, msg_id, tip):
         log.error(f"Águas: checar {tipster}:{msg_id} -> {ex}")
         return
     partes = []
-    if repetidas:
-        partes.append("🔁 <b>Repetida do Águas Profundas</b> — já enviada por:\n" + "\n".join(linha_aviso(o) for o in repetidas))
-    if sobre:
-        partes.append(f"⚖️ <b>Sobrecarga em {tip.get('jogador')}</b> — já tem aposta puxando o mesmo número:\n"
-                      + "\n".join(linha_aviso(o) for o in sobre))
+    chave_p = lambda p: (p.get("jogador"), p.get("stat"), p.get("lado"), p.get("linha"))
+    for perna in pernas_de(tip):  # simples, ou cada perna da dupla/múltipla
+        rep = [o for p, o in repetidas if chave_p(p) == chave_p(perna)]
+        sob = [o for p, o in sobre if chave_p(p) == chave_p(perna)]
+        quem = perna.get("jogador")
+        if rep:
+            origem = "Águas Profundas" if all(o.get("tipster") == NOME for o in rep) else "já enviada"
+            partes.append(f"🔁 <b>{quem}: mesma aposta</b> ({descricao(perna)}) — {origem}:\n"
+                          + "\n".join(linha_aviso(o) for o in rep))
+        if sob:
+            partes.append(f"⚖️ <b>Sobrecarga em {quem}</b> — já tem aposta puxando o mesmo número:\n"
+                          + "\n".join(linha_aviso(o) for o in sob))
     if partes:
         responder_tip(tipster, msg_id, "\n\n".join(partes))
         log.info(f"Águas: {tipster}:{msg_id} repetida={len(repetidas)} sobrecarga={len(sobre)}")
@@ -216,11 +245,15 @@ def avisar_post_aguas(tip):
             continue
         if not 0 <= dt < 24 * 3600:
             continue
-        if resultados._mesma_aposta(o, tip):
-            texto = f"🔁 <b>Chegou igual no Águas Profundas</b>:\n{linha_aviso(tip)}"
-        elif sobrecarregam(o, tip):
-            texto = f"⚖️ <b>Sobrecarga em {o.get('jogador')}</b> — chegou no Águas Profundas:\n{linha_aviso(tip)}"
-        else:
+        texto = None
+        for perna in pernas_de(o):  # simples, ou cada perna da dupla/múltipla
+            if resultados._mesma_aposta(perna, tip):
+                texto = f"🔁 <b>{perna.get('jogador')}: chegou igual no Águas Profundas</b>:\n{linha_aviso(tip)}"
+            elif sobrecarregam(perna, tip):
+                texto = f"⚖️ <b>Sobrecarga em {perna.get('jogador')}</b> — chegou no Águas Profundas:\n{linha_aviso(tip)}"
+            if texto:
+                break
+        if not texto:
             continue
         responder_tip(o["tipster"], o["msg_id"], texto)
         log.info(f"Águas: post {tip['msg_id']} avisado em {chave}")
