@@ -228,7 +228,7 @@ def avisar_tip_cupula(tipster, msg_id, tip):
         mesmo = [o for o in sob if o.get("stat") == perna.get("stat")]
         outro = [o for o in sob if o.get("stat") != perna.get("stat")]
         if outro:
-            partes.append(f"⚖️ <b>Sobrecarga em {quem}</b> — já tem aposta puxando o mesmo número:\n"
+            partes.append(f"⚖️ <b>Sobrecarga em {quem}</b> — já tem apostas puxando estatísticas desse jogador:\n"
                           + "\n".join(linha_aviso(o) for o in outro))
         if mesmo:
             partes.append(f"⚠️ <b>{quem}: mesmo mercado, outra linha</b> ({descricao(perna)}):\n"
