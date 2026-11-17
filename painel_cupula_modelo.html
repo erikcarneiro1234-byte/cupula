@@ -813,7 +813,7 @@ function caixaAberta(tips) {
     </div>`).join("")}</section>`;
 }
 
-// ---------- ao vivo (aovivo.json, servidor a cada 20 s) ----------
+// ---------- ao vivo (aovivo.json: o servidor regrava a cada ~1-2 s; a página busca a cada 1 s) ----------
 let AO_VIVO = {situacao: {}, barras: {}, atualizado: ""};
 function tabAoVivo(itens) {
   const hoje = $("#fPeriodo").value === "hoje";  // só no filtro "Hoje" (pedido do usuário, 03/11)
@@ -1177,7 +1177,7 @@ addEventListener("resize", () => { if (celular() !== eraCelular) { eraCelular = 
 
 abrirAba(ler("cupula-aba", "resultados"));
 desenhar();
-setInterval(buscarAoVivo, 2000);
+setInterval(buscarAoVivo, 1000);  // (16/11: de 2 s para 1 s)
 buscarAoVivo();
 // dados novos a cada 3 s (o servidor regera assim que entra tip ou sai green/red); redesenha só se mudou
 let carregando = false;

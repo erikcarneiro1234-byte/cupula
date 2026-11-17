@@ -3592,7 +3592,7 @@ _cache = {}
 # aba "Ao vivo" do painel (09/11: o usuário pediu de 2 em 2 s): só nessa linha de execução o placar/estatística do jogo
 # (summary da ESPN, jogo/estatística do 365scores) vale no máximo VIVO_VALIDADE s; as listas grandes seguem como estão
 _VIVO = __import__("threading").local()
-VIVO_VALIDADE = 3
+VIVO_VALIDADE = 2  # (16/11: era 3; máquina nova aguenta o painel ao vivo mais rápido)
 
 
 def _get(url, params=None, validade=120):
@@ -6129,7 +6129,7 @@ def ao_vivo_dados(barras=None, partidas=None):
         _VIVO.rapido = rapido
         return _situacao_ao_vivo(item[2])
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(6) as ex:
+    with ThreadPoolExecutor(12) as ex:  # (16/11: 6 -> 12, máquina nova com 4 processadores)
         situacoes = list(ex.map(_uma, fila))
     for (chave, t, copia), situacao in zip(fila, situacoes):
         if situacao:
