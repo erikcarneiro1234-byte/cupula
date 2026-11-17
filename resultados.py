@@ -106,7 +106,7 @@ CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudb
          "betfair": "Betfair", "superbet": "Superbet", "novibet": "Novibet", "sportingbet": "Sportingbet", "estrelabet": "Estrelabet",
          "betnacional": "Betnacional", "kto.": "KTO", "7games": "7Games", "br4bet": "Br4bet", "dbbet": "Dbbet",
          "luckvolt": "LuckVolt", "bingoemcasa": "BingoEmCasa", "copawin": "CopaWin", "overtimemarkets": "Overtime",
-         "bc.game": "BC.Game", "bcgame": "BC.Game", "thunderpick": "Thunderpick"}
+         "bc.game": "BC.Game", "bcgame": "BC.Game", "thunderpick": "Thunderpick", "gamdom": "Gamdom"}
 NBA_TIMES = ["Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Hornets", "Chicago Bulls", "Cleveland Cavaliers",
              "Dallas Mavericks", "Denver Nuggets", "Detroit Pistons", "Golden State Warriors", "Houston Rockets", "Indiana Pacers",
              "LA Clippers", "Los Angeles Clippers", "Los Angeles Lakers", "Memphis Grizzlies", "Miami Heat", "Milwaukee Bucks",
@@ -1790,7 +1790,8 @@ def _entender(texto, ocr=""):
                                                 "basketball" if re.search(r"basquete", liga, re.I) else
                                                 "hockey" if re.search(r"h[oó]quei", liga, re.I) else None)
     if not tip.get("odd") and ocr:  # odd do print: número com 2-3 casas que não é data
-        odds = [_num(o) for o in re.findall(r"(?<![\d.,:/$])(\d{1,2}[.,]\d{2,3})(?![\d.,:/])", ocr)
+        # (nem handicap com sinal/parênteses: "Brazil (-4.25) 2.21" virou odd 4.25 — 16/11 Envios 15519)
+        odds = [_num(o) for o in re.findall(r"(?<![\d.,:/$+\-−(])(\d{1,2}[.,]\d{2,3})(?![\d.,:/)])", ocr)
                 if 1.01 <= _num(o) <= 50 and not cupula._parece_data(o)]
         if odds:
             tip["odd"] = odds[0]

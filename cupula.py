@@ -325,13 +325,19 @@ def ler_imagem(legenda, ocr):
     # cabeçalho do encaminhamento ("📍 2% - Alts · ver original 👤 2%"): o "2%" é o nome do canal/autor, não unidade
     so_texto = re.sub(r"\b2\s*%\s*-\s*Alts\b|👤\s*\S+", " ", so_texto, flags=re.I)
     un = re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", so_texto)
-    na_cloudbet = _print_da_cloudbet(texto) or "cloudbet" in (legenda or "").lower()
+    # "Cloud / 1u / Min. @1.90" (SolciaNBA): "Min. @" é a odd MÍNIMA aceitável, não a odd da tip (17/11: todo aviso
+    # "📈 Odd maior" do Solcia comparava a Cloudbet com o mínimo e saía "@1.92 > @1.90", que era a própria odd do print)
+    so_texto = re.sub(r"\bm[ií]n(?:imo|\.)?\s*@\s*\d+[.,]\d+", " ", so_texto, flags=re.I)
+    na_cloudbet = _print_da_cloudbet(texto) or "cloudbet" in (legenda or "").lower() or \
+        bool(re.match(r"\W*cloud\b", re.sub(r"📍[^\n]*\n|👤[^\n]*\n", "", legenda or "").strip(), re.I))
     # odd da tip: a da legenda ("💰 3u @ 1,50") — MENOS quando o "@" é de outra casa ("ou stake @1.93"): aí é alternativa,
     # e a odd da tip é a do print (no print da Cloudbet, a odd que o tipster pegou)
     od = re.search(r"(?<![a-z])([a-z0-9]{3,12})?\s*@\s*(\d+[.,]\d+)", so_texto, re.I)
     outra_casa = od and od.group(1) and od.group(1).lower() not in ("cloudbet", "cldbt") and \
         any(c in od.group(1).lower() for c in ("stake", "99", "play", "1win", "bet", "pari", "win", "spin", "poly", "kalshi"))
     odd_tip = _num(od.group(2)) if od and not outra_casa else (odds[0] if odds else None)
+    if na_cloudbet and odds and not (od and not outra_casa):
+        odd_tip = odds[0]  # tip da própria Cloudbet: a odd da tip é a do print (a que o tipster pegou)
     if b := re.search(r"ODD_BOTAO (\d+\.\d+)", texto):  # botão azul da 1win = SEMPRE a odd da aposta
         odd_tip = _num(b.group(1))
     return {"imagem": True, "texto_img": texto, "jogador": "?", "mercado": texto, "lado": lado, "linha": linha,
