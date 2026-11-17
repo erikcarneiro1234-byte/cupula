@@ -282,7 +282,8 @@ def _esporte(texto):
         return "football"
     if any(e in texto for e in ("🏀", "⛹")) or re.search(r"\bnba\b|\bwnba\b|basquete|rebot|assist|cestas", t):
         return "basketball"
-    if "⚽" in texto or re.search(r"futebol|gols?|cantos|escanteios|cart(oes|ao)|cards|ambas|empate", t):
+    # ("gol" só como palavra: "GOLDEN State Warriors" virava futebol — 16/11 Solcia 15939 Lendeborg duplo-duplo)
+    if "⚽" in texto or re.search(r"futebol|\bgols?\b|cantos|escanteios|cart(oes|ao)|cards|ambas|empate", t):
         return "soccer"
     return None
 
@@ -1909,6 +1910,10 @@ def _entender(texto, ocr=""):
     # 99play: "Cooper Flagg (DAL) mais 34,5" — o jogador é o nome antes da sigla do time entre parênteses
     if m := re.search(r"([A-ZÀ-Ú][\w'.-]+(?: [A-ZÀ-Ú][\w'.-]+){1,3})\s*\([A-Z]{2,4}\)\s*(?:mais|menos|over|under|acima|abaixo)", bruto):
         candidatos = [m.group(1)] + [c for c in candidatos if c != m.group(1)]
+    if stat in ("DD", "TD") and lado and linha is not None and linha < 1:
+        # Stake "Acima 0.5 Duplo-Duplo" = fazer o duplo-duplo (16/11 Solcia 15939 virou total do jogo Over 0.5): aqui DD
+        # conta as estatísticas com 10+, então Acima 0.5 = Over 1.5 (TD: 2.5); Abaixo 0.5 = Under
+        linha = 1.5 if stat == "DD" else 2.5
     if stat in ("DD", "TD") and (lado is None or linha is None or linha > 3):
         # "Caleb Wilson para fazer um Duplo Duplo": é sim/não, sem linha -> Sim = 2 (ou 3) estatísticas com 10+
         nao = re.search(r"\bn[aã]o\b|\bno\b|não fazer", t, re.I)
@@ -1930,6 +1935,8 @@ def _entender(texto, ocr=""):
             (tip.get("esporte") != "soccer" or stat in ("SH", "SOT", "G", "AST") + tuple(STATS_365_SO)):
         # "Anthony Davis WAS" / "Jrue Holiday POR": a sigla do time no fim não é parte do nome (III, IV, Jr ficam)
         candidatos = [re.sub(r"\s(?!(?:II|III|IV|JR|SR)$)[A-Z]{2,3}$", "", c) for c in candidatos]
+        # o mercado não é nome ("Acima 0.5 Duplo-Duplo | 4,05 | Yaxel Lendeborg": "Duplo-Duplo" vinha antes do jogador)
+        candidatos = [c for c in candidatos if not re.search(r"duplo|triplo|double|acima|abaixo|\btotal\b", c, re.I)]
         # o nome de um dos times não é jogador ("Caicedo desarmes ... Chelsea x Manchester United")
         candidatos = [c for c in candidatos if not any(_parecido(c, x) >= 0.85 or _norm(c) == _norm(x) for x in tip.get("times") or [])
                       and not re.search(r"\s[x×]\s\W{0,3}" + re.escape(c) + r"|" + re.escape(c) + r"\W{0,3}\s[x×]\s", bruto)

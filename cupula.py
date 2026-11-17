@@ -1771,6 +1771,25 @@ def _link_polymarket(times, inicio_utc):
     return f"https://polymarket.com/event/{achados[0]}" if len(set(achados)) == 1 else None
 
 
+STAKE_LIGAS = {"basketball/nba": "basketball/usa/nba", "hockey/nhl": "ice-hockey/usa/nhl", "football/nfl": "american-football/usa/nfl"}
+
+
+def _link_stake(t):
+    """Link do jogo na Stake SEM acessar a Stake (ela bloqueia o servidor), pelo jeito que ela monta o endereço:
+    ".../nba/<início do jogo em ms>-<time da casa>-<visitante>" (16/11: conferido com 46 links do Lucxs, 44 iguais; os 2
+    diferentes eram jogo com horário 30 min diferente na ESPN). Só NBA/NHL/NFL, com o jogo ligado na ESPN."""
+    import resultados
+    espn = (t.get("vinculo") or {}).get("espn")
+    if not espn or espn[0] not in STAKE_LIGAS:
+        return None
+    s = resultados._get(f"https://site.api.espn.com/apis/site/v2/sports/{espn[0]}/summary", {"event": espn[1]}, validade=3600)
+    comp = s["header"]["competitions"][0]
+    nome = lambda lado: next(c for c in comp["competitors"] if c["homeAway"] == lado)["team"]["displayName"]
+    slug = lambda n: re.sub(r"[^a-z0-9]+", "-", resultados._norm(n).replace(".", "")).strip("-")
+    ms = int(datetime.fromisoformat(comp["date"].replace("Z", "+00:00")).timestamp() * 1000)
+    return f"https://stake.com/pt/sports/{STAKE_LIGAS[espn[0]]}/{ms}-{slug(nome('home'))}-{slug(nome('away'))}"
+
+
 def _link_cloudbet(tipster, chave_msg):
     tip = _tip_da_planilha(tipster, chave_msg)
     if not tip:
@@ -1809,6 +1828,8 @@ def _responder_link(tipster, msg_id):
                 link = _link_kalshi(times, inicio)
             elif casa == "Polymarket" and len(times) == 2:
                 link = _link_polymarket(times, inicio)
+            elif casa == "Stake" and t.get("tipo") != "combo":  # pedido 16/11
+                link = _link_stake(t)
             else:
                 link = None
         except Exception as ex:
@@ -1816,7 +1837,7 @@ def _responder_link(tipster, msg_id):
             link = None
         if link and (casa, link) not in links:
             links.append((casa, link))
-        elif casa in ("Cloudbet", "Kalshi", "Polymarket") and not link:
+        elif casa in ("Cloudbet", "Kalshi", "Polymarket", "Stake") and not link:
             log.info(f"Cúpula: link {chave}: não achei o jogo na {casa} (times {times})")
     if not links:
         return
