@@ -2527,31 +2527,59 @@ def _linha_escada(item, link, ocr):
     return f"{nome} {n}+ {mercado} {u}u{odd}\n{link}".strip(), (m.group(0) if m else "")
 
 
-def _dupla_lemos(texto, ocr):
+def _dupla_lemos(texto, ocr, msg_id=None):
     """Dupla do Lemos (pedido do usuário, 16/11): "Donovan Mitchell +4.5 Rebotes e Jerami Grant +1.5 Cestas de 3 🏀 /
     2u na Dupla / link / Grant individual vale 2,5u ..." + print da Cloudbet "Parlay efetuado ... O 4.5 @ 2.20 |
     Mitchell, Donovan - Total De Rebotes | O 1.5 @ 1.92 | Grant, Jerami - Total De Arremessos De 3 Pontos Convertidos".
     Vale SÓ a dupla: as 2 seleções (nome e mercado do print, lado/linha conferidos com o texto), odd = produto das odds
     das seleções, unidade = a de "Xu na Dupla" (as "individual vale" não contam). -> (pernas, odd, unidades) ou None."""
-    un = re.search(r"(\d+(?:[.,]\d+)?)\s*u\s+na\s+dupla", texto or "", re.I)
+    un = re.search(r"(\d+(?:[.,]\d+)?)\s*u\s+na\s+dupla", texto or "", re.I) or \
+        (_texto_dupla(texto) and re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*u\b(?!\w)(?!.{0,12}\bind)",
+                                           re.sub(r"https?://\S+", " ", texto or ""), re.I))
     if not un:
         return None
+    # 18/11: 8 duplas de 16-17/11 ficaram de fora (OCR leu "3.9" no lugar de "3.5", a odd da dupla "3.00"/"S77", o formato
+    # "U 12.5 @ 2.01 | Total De Assistências + Rebotes De Scottie Barnes"): tenta o 1º leitor, o 2º (RapidOCR) e os dois
+    alt = _leitura_alt(msg_id) if msg_id is not None else ""
+    for fonte in dict.fromkeys(f for f in (ocr, alt, f"{ocr or ''} | {alt}") if f and f.strip()):
+        r = _dupla_lemos_de(texto, fonte, f"{ocr or ''} | {alt}", un)
+        if r:
+            return r
+    log.info(f"Resultados: dupla {msg_id} sem as 2 seleções/odd confirmadas no print — fica para conferir")
+    return None
+
+
+def _texto_dupla(texto):
+    """ "Tatum -7.5 Rebotes e Edey -7.5 Rebotes🏀 1,25u" (dupla do Lemos SEM o "na Dupla"; 16/11 virou simples do Tatum)."""
+    return bool(re.search(r"[+-]\s*\d{1,3}(?:[.,]\d)?\s+[A-Za-zÀ-ú][^\n]{0,40}?\s+e\s+[A-ZÀ-Ú][\wÀ-ú.'-]*(?:\s+[A-ZÀ-Ú][\wÀ-ú.'-]*)?\s*[+-]\s*\d",
+                          texto or ""))
+
+
+def _dupla_lemos_de(texto, ocr, tudo, un):
     sels, vistos = [], set()
+    # formato com o mercado antes: "U 12.5 @ 2.01 | Total De Assistências + Rebotes De Scottie Barnes" -> "Scottie Barnes -
+    # Total De Assistências + Rebotes"
+    ocr = re.sub(r"\|\s*(Total De [^|]+?)\s+De\s+([A-ZÀ-Ú][^|,]+?(?:,\s*[A-Za-zÀ-ú'.\- ]+?)?)\s*(?=\||$)",
+                 lambda m: f"| {m.group(2).strip()} - {m.group(1).strip()} ", ocr or "")
     # "O 4.5 @ 2.20 | Mitchell, Donovan - Total De Rebotes" (o OCR às vezes troca o "@" por "O"/"(O" e lê "U3.5" grudado)
-    for m in re.finditer(r"(?<![\w.])([OU0])\s?(\d{1,3}[.,]5)\s*(?:@|\(?O|0)\s*(\d{1,2}[.,]\d{2})\s*\|"
-                         r"(?:\s*[^|]{0,6}\|)*?\s*(?:[^|]{0,5}?[)»>]\s*)?[^|A-Za-zÀ-ú]{0,4}([A-Za-zÀ-ú'.\- ]+?(?:,\s*[A-Za-zÀ-ú'.\- ]+?)?)\s+-\s+(Total [^|]+)",
+    # e "2 Seleções @ 5.04 | U1.5 | Toumani Camara - Total de assistências" (sem a odd de cada seleção: vale a do bilhete)
+    for m in re.finditer(r"(?<![\w.])([OU0])\s?(\d{1,3}[.,]5)\s*(?:(?:@|\(?O|0)\s*(\d{1,2}[.,]\d{2})\s*)?\|"
+                         r"(?:\s*[^|]{0,6}\|)*?\s*(?:[^|]{0,5}?[)»>]\s*)?[^|A-Za-zÀ-ú]{0,4}([A-Za-zÀ-ú'.\- ]+?(?:,\s*[A-Za-zÀ-ú'.\- ]+?)?)\s*-\s*(Total [^|]+)",
                          ocr or "", re.I):
         lado = "under" if m.group(1).upper() == "U" else "over"
-        linha, odd = _num(m.group(2)), _num(m.group(3))
+        linha, odd = _num(m.group(2)), (_num(m.group(3)) if m.group(3) else None)
         # escudo do time lido como letras soltas antes do nome ("yp Ball, Lamelo", "à Tristan Da Silva"): fora
-        nome = re.sub(r"^(?:[a-zà-ú]{1,2}\s+)+", "", m.group(4).strip())
+        # ("Y Henderson, Scoot" virou "Scoot Y Henderson": letra maiúscula sozinha também sai)
+        nome = re.sub(r"^(?:[a-zà-ú]{1,2}\s+|[A-Z]\s+(?=[A-ZÀ-Ú]))+", "", m.group(4).strip())
         if "," in nome:  # Cloudbet: "Sobrenome, Nome"
             sob, pre = [x.strip() for x in nome.split(",", 1)]
             nome = f"{pre} {sob}"
-        chave = (lado, linha, odd)  # o OCR lê o print 2x: a mesma seleção não conta de novo
-        if chave in vistos:
+        # o OCR lê o print 2x: a mesma seleção não conta de novo (mesmo lado/linha e mesma odd ou mesmo sobrenome;
+        # Tatum U7.5 e Edey U7.5 são 2)
+        sobre = _norm(nome).split()[-1:] if nome.strip() else []
+        if any(s_[2] == lado and s_[3] == linha and ((odd and s_[4] == odd) or _norm(s_[0]).split()[-1:] == sobre)
+               for s_ in sels):
             continue
-        vistos.add(chave)
         sels.append((nome, m.group(5).strip(), lado, linha, odd))
     if len(sels) != 2:
         return None
@@ -2568,14 +2596,26 @@ def _dupla_lemos(texto, ocr):
         esporte = _esporte(f"{texto} {mercado}") or "basketball"
         pernas.append({"tipo": "jogador", "esporte": esporte, "times": None, "jogador": nome, "candidatos": [nome],
                        "stat": stat, "lado": lado, "linha": linha, "periodo": "ft", "odd": odd})
-    produto = sels[0][4] * sels[1][4]
-    odd = round(produto, 2)
-    # o print traz a odd da dupla ("4.22"; a Cloudbet CORTA a 3ª casa: 1.88 x 1.84 = 3.4592 aparece "3.45", e o OCR às
-    # vezes lê "3:45"): tem que bater com o produto (senão alguma odd foi mal lida)
-    opcoes = {f"{odd:.2f}", f"{int(produto * 100 + 1e-9) / 100:.2f}"}
-    if not any(re.search(r"(?<![\d.,:])" + o.replace(".", "[.,:]") + r"(?![\d])", ocr or "") for o in opcoes):
-        log.info(f"Resultados: dupla do Lemos com odd {odd} que não aparece no print — fica para conferir")
-        return None
+    # conferência da odd: o "Para ganhar / Aposta" do bilhete ($179.40 / $50.00 = 3.588) é a prova mais firme
+    dinheiro = [_num(x) for x in re.findall(r"\$\s?(\d{1,6}(?:[.,]\d{2}))", tudo or "")]
+    razoes = {round(g / a, 4) for a in dinheiro for g in dinheiro if a and g > a and 1.3 < g / a < 60}
+    if sels[0][4] and sels[1][4]:
+        produto = sels[0][4] * sels[1][4]
+        odd = round(produto, 2)
+        # o print traz a odd da dupla ("4.22"; a Cloudbet CORTA a 3ª casa: 1.88 x 1.84 = 3.4592 aparece "3.45", e o OCR às
+        # vezes lê "3:45"): tem que bater com o produto (senão alguma odd foi mal lida)
+        opcoes = {f"{odd:.2f}", f"{int(produto * 100 + 1e-9) / 100:.2f}"}
+        if not any(re.search(r"(?<![\d.,:])" + o.replace(".", "[.,:]") + r"(?![\d])", tudo or "") for o in opcoes) and \
+                not any(abs(r - produto) / produto < 0.004 for r in razoes):
+            return None
+    else:
+        # sem as odds de cada seleção: a do bilhete ("2 Seleções @ 5.04"), confirmada pelo Para ganhar / Aposta
+        tot = [_num(x) for x in re.findall(r"\d\s*Sele[cç][oõ]es\s*@\s*\|?\s*(\d{1,3}[.,]\d{2})", tudo or "", re.I)]
+        # (bilhete ainda não feito, "Para retornar: $0.00": vale se "2 Confrontos @ X" diz a mesma odd)
+        conf = [_num(x) for x in re.findall(r"\d\s*Confrontos\s*@\s*(\d{1,3}[.,]\d{2})", tudo or "", re.I)]
+        if not tot or not (any(abs(r - tot[0]) / tot[0] < 0.004 for r in razoes) or tot[0] in conf):
+            return None
+        odd = tot[0]
     return pernas, odd, _num(un.group(1))
 
 
@@ -2590,10 +2630,13 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         return _registrar_alternativa(tipster, msg_id, texto, recebida)
     # dupla do Lemos ("2u na Dupla" + print do parlay da Cloudbet): só a dupla vale (16/11). Sem o print ainda (1ª passada,
     # só o texto) não registra nada: antes virava simples do 1º jogador
-    if re.search(r"\d\s*u\s+na\s+dupla\b", texto or "", re.I):
+    # 18/11: "Tatum -7.5 Rebotes e Edey -7.5 Rebotes🏀 1,25u" (sem o "na Dupla") + print do parlay também é dupla
+    if re.search(r"\d\s*u\s+na\s+dupla\b", texto or "", re.I) or (
+            tipster == "Lemos" and _texto_dupla(texto) and
+            (not ocr or re.search(r"parlay|combinada|\d\s*sele[cç][oõ]es\s*@", ocr, re.I))):
         if not ocr or tip_pronta is not None:
             return
-        dupla = _dupla_lemos(texto, ocr)
+        dupla = _dupla_lemos(texto, ocr, msg_id)
         if dupla:
             pernas, odd, unidades = dupla
             _registrar_combo(tipster, str(msg_id), pernas, unidades, odd, texto, recebida)
