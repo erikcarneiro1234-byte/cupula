@@ -3677,6 +3677,14 @@ def _achar_jogo(tip):
 
 def _achar_jogo_busca(tip):
     esportes = [tip["esporte"]] if tip.get("esporte") in ESPORTES else list(ESPORTES)
+    # prop de jogador SEM o jogo e com nome completo: primeiro pelo TIME ATUAL do jogador na ESPN (nome completo igual).
+    # Procurar o nome nos box scores de todos os jogos do dia achava homônimo: 17/11 Lemos 16281 "Scoot Henderson" virou
+    # "Shelton Henderson" de Miami x Rider (universitário; mesmo sobrenome e mesma inicial) e deu green errado
+    if not tip.get("times") and not tip.get("slug") and tip.get("tipo") == "jogador" and \
+            len(_norm(tip.get("jogador") or "").split()) >= 2:
+        achado = _jogo_pelo_time_do_jogador(tip, esportes)
+        if achado[0]:
+            return achado
     cands, vistos = [], set()
     for esporte in esportes:
         for dia in _dias(tip):
