@@ -2717,6 +2717,11 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # SolciaNBA "Daily Recap - Nov. 9th | Analysis: 12 | P/L: +4.21u" também (11585 em 09/11 e 12209 em 10/11 viraram tip)
     if re.search(r"lista de entradas|total de entradas|entradas no total|daily recap|\bP/L:\s*[+-]", texto or "", re.I):
         return
+    # anúncio de grupo/planilha (18/11: Lucxs "lancei na hubla, um grupo... planilha com todas as entradas" + print do
+    # painel do modelo dele virou tip do jogador "Entradas Lucro"): convite de grupo/planilha sem unidade não é tip
+    if re.search(r"t\.me/\+|docs\.google\.com/spreadsheets|planilha com todas", texto or "", re.I) and \
+            not re.search(r"(?<![\d.,])\d+(?:[.,]\d+)?\s*(?:u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I):
+        return
     # print do rastreador de odds ("Best preferred 2.50 at Bet365 - (+12.4% vs fair)", "PRICES BY BOOK", "MOVEMENTS | TIME
     # FAIR PRICE MAX BET") que o Envios manda junto da tip: é a análise, não a aposta (12/11: 13330 virou 59u, 13481/13487/
     # 13489 viraram tips com time "tennis itf men..." e jogador "Pinnacle"; a tip de verdade é a mensagem seguinte)
