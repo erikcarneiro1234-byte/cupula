@@ -2555,8 +2555,48 @@ def _texto_dupla(texto):
                           texto or ""))
 
 
-def _dupla_lemos_de(texto, ocr, tudo, un):
-    sels, vistos = [], set()
+def _multipla_lemos(texto, ocr, msg_id=None):
+    """Múltipla do Lemos SÓ com o print (18/11: "Quádrupla @16.6🏀 0,25u link Individuais já postadas" + Parlay da Cloudbet
+    "2 Seleções @ 3.81 | O 2.5 | Jordan Walsh - Total de rebotes | O 4.5 | Gordon, Aaron - ... | U 3.5 @ 2.05 | Pascal Siakam
+    - ..."; virou simples do Walsh com a linha do Gordon). Vale só a múltipla (as individuais já foram postadas à parte):
+    as N seleções do print, odd = a do texto (pedido do usuário), confirmada pelo Para ganhar / Aposta ($166.36 / $10.00)
+    ou pelo produto das odds. -> (pernas, odd, unidades) ou None."""
+    m = re.match(r"\W*(dupla|tripla|qu[aá]drupla|qu[ií]ntupla|m[uú]ltipla)\s*@\s*(\d+(?:[.,]\d+)?)", texto or "", re.I)
+    un = re.search(r"(?<![\d.,@])(\d+(?:[.,]\d+)?)\s*u\b(?!\w)", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+    if not m or not un:
+        return None
+    tipo = _norm(m.group(1))
+    n = {"dupla": 2, "tripla": 3, "quadrupla": 4, "quintupla": 5}.get(tipo)
+    odd_txt = _num(m.group(2))
+    alt = _leitura_alt(msg_id) if msg_id is not None else ""
+    tudo = f"{ocr or ''} | {alt}"
+    dinheiro = [_num(x) for x in re.findall(r"\$\s?(\d{1,6}(?:[.,]\d{2}))", tudo)]
+    razoes = {g / a for a in dinheiro for g in dinheiro if a and g > a and 1.3 < g / a < 500}
+    for fonte in dict.fromkeys(f for f in (ocr, alt, tudo) if f and f.strip()):
+        sels = _sels_parlay(fonte)
+        if (n and len(sels) != n) or len(sels) < 2:
+            continue
+        pernas = []
+        for nome, mercado, lado, linha, odd in sels:
+            stat = _stat_de(mercado)
+            if not stat or len(nome.split()) < 2:
+                break
+            pernas.append({"tipo": "jogador", "esporte": _esporte(f"{texto} {mercado}") or "basketball", "times": None,
+                           "jogador": nome, "candidatos": [nome], "stat": stat, "lado": lado, "linha": linha,
+                           "periodo": "ft", "odd": odd})
+        else:
+            prod = 1
+            for s_ in sels:
+                prod *= s_[4] or 0
+            if any(abs(r - odd_txt) / odd_txt < 0.005 for r in razoes) or (prod and abs(prod - odd_txt) / odd_txt < 0.005):
+                return pernas, odd_txt, _num(un.group(1))
+    log.info(f"Resultados: múltipla {msg_id} sem as seleções/odd confirmadas no print — fica para conferir")
+    return None
+
+
+def _sels_parlay(ocr):
+    """As seleções do print do parlay da Cloudbet: [(nome, mercado, lado, linha, odd ou None)]."""
+    sels = []
     # formato com o mercado antes: "U 12.5 @ 2.01 | Total De Assistências + Rebotes De Scottie Barnes" -> "Scottie Barnes -
     # Total De Assistências + Rebotes"
     ocr = re.sub(r"\|\s*(Total De [^|]+?)\s+De\s+([A-ZÀ-Ú][^|,]+?(?:,\s*[A-Za-zÀ-ú'.\- ]+?)?)\s*(?=\||$)",
@@ -2581,6 +2621,11 @@ def _dupla_lemos_de(texto, ocr, tudo, un):
                for s_ in sels):
             continue
         sels.append((nome, m.group(5).strip(), lado, linha, odd))
+    return sels
+
+
+def _dupla_lemos_de(texto, ocr, tudo, un):
+    sels = _sels_parlay(ocr)
     if len(sels) != 2:
         return None
     # o texto do Lemos tem as mesmas 2 linhas com o lado ("+" = Over, "-" = Under)
@@ -2631,6 +2676,18 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # dupla do Lemos ("2u na Dupla" + print do parlay da Cloudbet): só a dupla vale (16/11). Sem o print ainda (1ª passada,
     # só o texto) não registra nada: antes virava simples do 1º jogador
     # 18/11: "Tatum -7.5 Rebotes e Edey -7.5 Rebotes🏀 1,25u" (sem o "na Dupla") + print do parlay também é dupla
+    # 18/11: "Quádrupla @16.6🏀 0,25u ... Individuais já postadas" + print do parlay: só a múltipla, pernas do print
+    if tipster == "Lemos" and re.match(r"\W*(?:dupla|tripla|qu[aá]drupla|qu[ií]ntupla|m[uú]ltipla)\s*@\s*\d", texto or "", re.I) \
+            and (not ocr or re.search(r"parlay|combinada|\d\s*sele[cç][oõ]es\s*@", ocr, re.I)):
+        if not ocr or tip_pronta is not None:
+            return
+        mult = _multipla_lemos(texto, ocr, msg_id)
+        if mult:
+            pernas, odd, unidades = mult
+            _registrar_combo(tipster, str(msg_id), pernas, unidades, odd, texto, recebida)
+            import threading
+            threading.Thread(target=vincular, args=(f"{tipster}:{msg_id}",), daemon=True).start()
+        return
     if re.search(r"\d\s*u\s+na\s+dupla\b", texto or "", re.I) or (
             tipster == "Lemos" and _texto_dupla(texto) and
             (not ocr or re.search(r"parlay|combinada|\d\s*sele[cç][oõ]es\s*@", ocr, re.I))):
