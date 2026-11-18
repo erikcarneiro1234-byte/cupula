@@ -635,6 +635,10 @@ def entender(texto, ocr=""):
         ocr = re.sub(r"ganho extra.{0,200}?m[uú]ltipla|adicione mais \d+\s*evento\(?s?\)?[^|]{0,120}", " ", ocr, flags=re.I | re.S)
         # odd turbinada "1,47 » 1,70" (o OCR lê "+47 » 1,70"): fica só a nova (06/11 Oca 8982 "Thunder vence" virou Over 47)
         ocr = re.sub(r"[+]?\d{0,2}[.,]?\d{1,2}\s*[»›→⇒➜]+\s*(\d{1,2}[.,]\d{2})", r"\1", ocr)
+        # Stake: o "x" de fechar do bilhete solto entre o jogador e a 2ª leitura ("Abaixo 1.5 Roubos 1,82 | Bam Adebayo |
+        # x | Miami Heat - Milwaukee Bucks") virava o jogo "Bam Adebayo x Miami Heat" (18/11 SolciaNBA 16563/16606)
+        if re.search(r"(?:Abaixo|Acima)\s+\d+[.,]5\b", ocr):
+            ocr = re.sub(r"\|\s*[xX×]\s*\|(?=\s*[A-ZÀ-Ú][^|]{2,40}?\s-\s)", "|", ocr)
     tip = _entender(texto, ocr)
     if odd_overtime:
         tip["odd"] = odd_overtime
