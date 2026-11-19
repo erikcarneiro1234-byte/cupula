@@ -639,6 +639,9 @@ def entender(texto, ocr=""):
         # x | Miami Heat - Milwaukee Bucks") virava o jogo "Bam Adebayo x Miami Heat" (18/11 SolciaNBA 16563/16606)
         if re.search(r"(?:Abaixo|Acima)\s+\d+[.,]5\b", ocr):
             ocr = re.sub(r"\|\s*[xX×]\s*\|(?=\s*[A-ZÀ-Ú][^|]{2,40}?\s-\s)", "|", ocr)
+            # mercado quebrado em 2 linhas: "Abaixo 16.5 Pontos + Assistências + 1,94 | Rebotes" = Pts+Ast+Reb (14/11
+            # SolciaNBA 14035 Claxton e 15/11 15319 Okongwu: o leitor via só Pontos + Assistências)
+            ocr = re.sub(r"(\+)\s*(\d{1,2}[.,]\d{2})\s*\|\s*(Rebotes|Assist[eêé]ncias|Pontos)\b", r"\1 \3 \2", ocr)
     tip = _entender(texto, ocr)
     if odd_overtime:
         tip["odd"] = odd_overtime
@@ -976,7 +979,7 @@ def _perna_completa(p):
     tipo = p.get("tipo")
     if tipo in ("vencedor", "chance_dupla", "dnb", "sem_sofrer"):
         return bool(p.get("time"))
-    if tipo in ("handicap",):
+    if tipo in ("handicap", "handicap_escanteios", "handicap_cartoes"):
         return bool(p.get("time")) and p.get("handicap") is not None
     if tipo in ("estat_1x2", "escanteios_1x2", "cartoes_1x2"):
         return bool(p.get("time") or p.get("empate"))
@@ -1191,12 +1194,14 @@ def _bilhete_futamina_1(texto, ocr):
         hora = re.search(r"\b(hoje|amanh[aã]|\d{2}/\d{2}),?\s*(\d{1,2}):(\d{2})", corpo, re.I)
         segs = [s for s in segs if not re.search(r"\b(?:hoje|amanh[aã])\b|^\d{2}/\d{2}", s, re.I)]
         # escudo lido como sujeira antes do nome: "[x] Kadetten Schaffhausen", "4 FTC Telecom" (16/11)
-        segs = [re.sub(r"^\W*(?:\[[^\]]{0,3}\]\s*|\d\s+(?=[A-Za-zÀ-ú]{2}))+", "", s) for s in segs]
+        segs = [re.sub(r"^\W*(?:\[[^\]]{0,3}\]\s*|\(\d\)\s*|\d\s+(?=[A-Za-zÀ-ú]{2}))+", "", s) for s in segs]
         # cabeçalho = "mercado: seleção"; "9 coos O :" (o botão de odd lido como texto) não conta (2% 13114, 12/11)
         cab = [i for i, s in enumerate(segs) if re.search(r"(?:[A-Za-zÀ-ú)]{2}|\d)\s*:(?!\d{2})", s)]
         if not cab:
             return None
-        e_nome = lambda s: not re.search(r"\d|[*:\[\]€]", s) and re.search(r"[A-Za-zÀ-ú]{3}", _sem_lixo(s) or "")
+        # (o ano no fim é parte do nome: "Cantoria 2017", 14/11 Envios 14494)
+        e_nome = lambda s: not re.search(r"\d|[*:\[\]€]", re.sub(r"\s(?:19|20)\d{2}$", "", s)) and \
+            re.search(r"[A-Za-zÀ-ú]{3}", _sem_lixo(s) or "")
         for j, h in enumerate(cab):
             ini, fim = (0 if j == 0 else cab[j]), (cab[j + 1] if j + 1 < len(cab) else len(segs))
             nomes = [i for i in range(h + 1, fim) if e_nome(segs[i])]
@@ -1228,6 +1233,16 @@ def _bilhete_futamina_1(texto, ocr):
         return None
     pernas = []
     for mercado, sel, times, hora in selecoes:
+        # linha asiática dividida "0.0,-0.5" / "2.50,3.00" = a média (-0.25 / 2.75) (14/11 Envios 14482, 14510)
+        meia = lambda m: f"{(_num(m.group(1)) + _num(m.group(2))) / 2:g}"
+        mercado = re.sub(r"([+-]?\d+\.\d+),([+-]?\d+\.\d+)", meia, mercado)
+        sel = re.sub(r"([+-]?\d+\.\d+),([+-]?\d+\.\d+)", meia, sel)
+        # "Handicap -0.25: Vilanova Geltru" (o número no título, o time na seleção): vira "Handicap: Vilanova Geltru -0.25"
+        if mhc := re.fullmatch(r"handicap\s+([+\-−]?\d+(?:[.,]\d+)?)", mercado.strip(), re.I):
+            donos = [t for t in times if _norm(t) and _norm(sel).startswith(_norm(t))]
+            if len(donos) != 1:
+                return None
+            mercado, sel = "Handicap", f"{donos[0]} {mhc.group(1).replace('−', '-')}"
         if not sel or not mercado or len(times) != 2 or not all(times):
             return None
         # "Total de games 8.5: Mais | 9 coos O :" (o "de 8.5" quebrou de linha e o OCR leu lixo do botão): a linha é a do mercado
@@ -1240,7 +1255,22 @@ def _bilhete_futamina_1(texto, ocr):
         gols = bool(re.search(r"\bgols\b", mercado, re.I))  # "Total de gols alternativo 5.5" = futebol (Lemos 14712)
         mercado = re.sub(r"total de (?:pontos|gols|games|jogos)\b", "Total", mercado, flags=re.I)
         p = _entender(f"{times[0]} x {times[1]} | {mercado} | {sel}", "")
-        if re.search(r"empate anula", mercado, re.I):
+        # "Cartões handicap asiático +0.5: Palmeiras +0.5" / "Escanteios handicap asiático +3.0: Albion FC +3.0" = handicap
+        # de cartões/escanteios DO TIME (18/11 Envios 16586 virou "Cartões Over 0.5" duas vezes e deu green errado)
+        mh = re.search(r"(escanteios|cantos|cart[oõ]es)\s+handicap|handicap\s+(?:asi[aá]tico\s+)?(?:de\s+)?(escanteios|cantos|cart[oõ]es)",
+                       mercado, re.I)
+        # (o 1º "Nome +0.5" da seleção: a cópia do OCR às vezes junta lixo do card depois, com o nome do outro time)
+        hs = re.search(r"([A-Za-zÀ-ú][\wÀ-ú .'-]*?)\s*([+\-−]\d+(?:[.,]\d+)?)", sel)
+        if mh and hs:
+            nome_sel = _norm(hs.group(1))
+            donos = [t for t in times if _norm(t) and (_norm(t) in nome_sel or _norm(t).split()[-1] in nome_sel.split())]
+            dono = donos[0] if len(donos) == 1 else None  # nenhum ou os dois: não sei de quem é
+            alvo = (mh.group(1) or mh.group(2)).lower()
+            p = {"tipo": "handicap_cartoes" if alvo.startswith("cart") else "handicap_escanteios", "time": dono,
+                 "handicap": _num(hs.group(2).replace("−", "-")), "periodo": "ft", "esporte": "soccer"}
+        elif mh:
+            return None
+        elif re.search(r"empate anula|empate devolve", mercado, re.I):  # "Empate devolve aposta: Stade Payerne" (14/11)
             p["tipo"] = "dnb"
         elif re.fullmatch(r"empate", sel, re.I) and re.search(r"resultado|vencedor|1\s*x\s*2", mercado, re.I):
             p.update(tipo="empate", time=None)
@@ -1270,6 +1300,8 @@ def _bilhete_futamina_1(texto, ocr):
         # "Mapa 1 - Linha vence" (Team Spirit x FUT) = e-sports, vencedor do mapa 1 (bo3.gg desde 13/11)
         perna.update(esporte="esports" if re.search(r"\bmapa\s*[1-5I]\b", mercado, re.I) else
                      "tennis" if games else _esporte(f"{mercado} {sel}"), times=times)
+        if perna.get("tipo") in ("handicap_escanteios", "handicap_cartoes"):
+            perna["esporte"] = "soccer"
         if not perna["esporte"] and perna.get("tipo") == "total" and perna.get("periodo", "ft") == "ft" and \
                 45 <= (perna.get("linha") or 0) <= 70:  # (1º tempo de basquete fica nessa faixa: 2% 12744 Over 73.5)
             perna["esporte"] = "handball"  # total 45 a 70 = handebol (13/11: 2% 12687 Selestat x Saran 61.5 sem esporte)
@@ -1286,6 +1318,29 @@ def _bilhete_futamina_1(texto, ocr):
                 datetime(agora.year, int(dia[3:5]), int(dia[:2])).date()
             perna["inicio"] = datetime(d.year, d.month, d.day, int(hora.group(2)), int(hora.group(3))).isoformat()
         pernas.append(perna)
+    # o OCR lê o card 2-3 vezes com o nome de um time diferente em cada ("EM Aruba" / "Aruba" / "aruba"): a mesma seleção
+    # é uma só (14/11 Envios 14506/14557, 18/11 16586 viraram "múltipla" de pernas iguais, sem odd)
+    sem = lambda p: {c: v for c, v in p.items() if c not in ("times", "inicio")}
+    grupos = []  # [cópias da mesma seleção]
+    for p in pernas:
+        g = next((g for g in grupos if sem(p) == sem(g[0]) and any(_parecido(a, b) >= 0.6 for a in p["times"] for b in g[0]["times"])), None)
+        if g:
+            g.append(p)
+        else:
+            grupos.append([p])
+    # os nomes que mais se repetem entre as cópias (14/11 Envios 14632: uma cópia leu "Skive FH x Mary.")
+    pernas = []
+    for g in grupos:
+        contagem = {}
+        for p in g:
+            chave = tuple(_norm(x) for x in p["times"])
+            contagem[chave] = contagem.get(chave, 0) + 1
+        melhor = max(contagem.values())
+        pernas.append(next(p for p in g if contagem[tuple(_norm(x) for x in p["times"])] == melhor))
+    # card SIMPLES (sem "aposta total/ganho") com 2 seleções diferentes = cópias do OCR que não bateram (14/11 Envios 14482:
+    # "Vilanova Geltru -0.25" + "VIL. -0.25"): não é múltipla; na dúvida não registra
+    if len(pernas) > 1 and not re.search(r"aposta total|ganho (?:potencial|total)|valor apostado|m[uú]ltipla", ocr, re.I):
+        return None
     base = {"casa": "Futamina", "texto": " ".join(f"{texto or ''} {ocr}".split())[:600], "alternativas": []}
     if len(pernas) == 1:
         tip = dict(pernas[0], **base)
@@ -1301,6 +1356,12 @@ def _bilhete_futamina_1(texto, ocr):
     ganho = re.search(r"ganho (?:potencial|total)\s*\|?\s*R[$S]\s*([\d.]+,\d{2})", ocr, re.I)
     if valor and ganho and din(valor.group(1)):
         tip["odd"] = round(din(ganho.group(1)) / din(valor.group(1)), 3)  # 188,50/100 = 1.885 (a cotação do print)
+    elif len(pernas) == 1 and (botoes := {b for b in re.findall(r"(?:^|[\[|])\s*([1-9]\d{2})\s*(?=[\]|)]|$)", ocr)
+                                          if 101 <= int(b) <= 999}) and len(botoes) == 1:
+        # card simples (sem valor/ganho): a odd é o botão laranja, que o OCR lê sem o ponto ("[178]", "| 196 |")
+        tip["odd"] = int(botoes.pop()) / 100
+    if not tip.get("odd"):
+        return None  # card sem a odd legível: não registra pela metade (vai para as não lidas)
     return tip
 
 
