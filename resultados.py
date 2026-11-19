@@ -2729,6 +2729,102 @@ def _dupla_lemos_de(texto, ocr, tudo, un):
     return pernas, odd, _num(un.group(1))
 
 
+_ESPORTE_EMOJI = {"🏀": "basketball", "🏈": "football", "⚽": "soccer", "🏒": "hockey"}
+_PALAVRA_ESPORTE = r"\s*(?:Basquete|Futebol americano|Futebol|H[oó]quei(?: no gelo)?|E-sports|MMA|T[eê]nis|V[oô]lei)\s*$"
+
+
+def _oca_call(texto, ocr, alt=""):
+    """Tip do Oca no formato novo (18/11): "🏀 Matisse Thybulle - Total de roubadas de bola Basquete · LA Lakers x CHA Hornets
+    💰 1u @ 1,78 🔗 Cldbt 🔒 Fecha ... CALL #890", "🏀 2 INDIVIDUAIS · 2 jogos 1️⃣ Podziemski, Brandin - Total de ... · DAL
+    Mavericks x GS Warriors 💰 1,5u @ 1,94 2️⃣ ..." e "🏈 ESCADA · HOU Texans v IND Colts Futebol americano 1️⃣ Laquon
+    Treadwell - Total de recepções 💰 2u @ 2,10 2️⃣ ...". Jogador, mercado, jogo, unidade e odd vêm da legenda; o lado e a
+    linha (que a legenda às vezes não traz) vêm do print, na seleção com AQUELA odd e o sobrenome do jogador logo depois
+    ("015 O 178 | Matisse Thybulle - ..." / "Acimade2.5@1.94 | Podziemski,Brandin - ..."), conferidos nos 2 leitores.
+    -> [tips de jogador] (uma por aposta) ou None (falta alguma coisa: não registra nada)."""
+    t = texto or ""
+    if not re.search(r"\b(?:CALL|INDIVIDUAIS|ESCADA)\s*#\d", t) or re.search(r"M[UÚ]LTIPLA|\bDUPLA\b|COMBO", t, re.I):
+        return None
+    t = re.sub(r"🔗.*", "", t, flags=re.S)  # link/fechamento/número da call
+    esporte = next((e for k, e in _ESPORTE_EMOJI.items() if k in t[:6]), None) or _esporte(t)
+    partes = re.split(r"[1-9]\ufe0f?\u20e3", t)
+    cabeca, pernas_txt = (partes[0], partes[1:]) if len(partes) > 1 else ("", [t])
+    # (a legenda vem em várias linhas: "ESCADA · HOU Texans v IND Colts\nFutebol americano")
+    cabeca, pernas_txt = " ".join(cabeca.split()), [" ".join(x.split()) for x in pernas_txt]
+    jogo_cab = re.search(r"·\s*(.+?\s+(?:x|v|vs)\s+.+?)\s*$", cabeca.strip())
+    fontes = [f for f in (alt, ocr) if f and f.strip()]
+    tips = []
+    for perna in pernas_txt:
+        perna = re.sub(r"^\s*[^\w(]+", "", perna).strip()
+        mu = re.search(r"💰\s*(\d+(?:[.,]\d+)?)\s*u\s*@\s*(\d+[.,]\d+)", perna, re.I)
+        if not mu:
+            return None
+        un, odd = _num(mu.group(1)), _num(mu.group(2))
+        corpo = perna[:mu.start()].strip()
+        jg = re.search(r"·\s*(.+?\s+(?:x|v|vs)\s+.+?)\s*$", corpo)
+        jogo = jg.group(1) if jg else (jogo_cab.group(1) if jogo_cab else None)
+        if jg:
+            corpo = corpo[:jg.start()]
+        jogo = re.sub(_PALAVRA_ESPORTE, "", jogo or "", flags=re.I).strip()
+        times = [x.strip() for x in re.split(r"\s+(?:x|v|vs)\s+", jogo, maxsplit=1)] if jogo else []
+        corpo = re.sub(_PALAVRA_ESPORTE, "", corpo.strip(" ·"), flags=re.I).strip()
+        lado = linha = None
+        # o lado/linha escrito na legenda ("Over 8.5", "U 2.5", "acima de 10.5", "Mais de 2.5", "0 7.5") sai do texto
+        lin = list(re.finditer(r"(?<![\w.])(Over|Under|Acima de|Abaixo de|Mais de|Menos de|[OU0])\s*(\d{1,3}[.,]5)(?![\d])", corpo, re.I))
+        if len(lin) > 1:
+            return None
+        if lin:
+            w = lin[0].group(1).lower()
+            lado, linha = ("under" if w[0] == "u" or w.startswith(("abaixo", "menos")) else "over"), _num(lin[0].group(2))
+            corpo = (corpo[:lin[0].start()] + " " + corpo[lin[0].end():]).strip()
+            corpo = re.sub(r"\s+", " ", corpo)
+        if m := re.match(r"(.+?)\s+-\s+(Total .+)$", corpo, re.I):
+            nome, mercado = m.group(1), m.group(2)
+        elif m := re.match(r"(Total de .+?)\s+de\s+([A-ZÀ-Ú][^,]+,\s*.+)$", corpo):
+            mercado, nome = m.group(1), m.group(2)
+        elif m := re.match(r"(.+?)\s+(Total .+)$", corpo):
+            nome, mercado = m.group(1), m.group(2)
+        elif m := re.match(r"([A-ZÀ-Ú][\w.'-]*,?(?:\s+[A-ZÀ-Ú][\w.'-]*,?){1,3})\s+([a-zà-ú].*)$", corpo):
+            nome, mercado = m.group(1), m.group(2)
+        else:
+            return None
+        if "," in nome:  # Cloudbet: "Sobrenome, Nome"
+            sob, pre = [x.strip() for x in nome.split(",", 1)]
+            nome = f"{pre} {sob}"
+        nome = re.sub(r"\s+[A-Z]{2,3}$", "", nome.strip())  # sigla do time grudada: "Ausar Thompson DET"
+        stat = _stat_de(mercado)
+        # mercado do TIME ("CIN Bengals - Total de pontos", "Atlético Mineiro - Total de chutes"): não é jogador
+        if any(_parecido(nome, x) >= 0.7 or _norm(x) in _norm(nome) or _norm(nome) in _norm(x) for x in times) or \
+                re.match(r"[A-Z]{2,3}\s", nome):
+            return None
+        # nome de jogador: só palavras com maiúscula (e "da/de/Jr."): "Jamal acima de 10.5 Shead" não
+        if not stat or len(times) != 2 or not 2 <= len(nome.split()) <= 4 or re.search(r"\d", nome) or \
+                any(not (w[0].isupper() or w.lower() in ("da", "de", "do", "dos", "van", "von", "le", "la", "di", "del")) for w in nome.split()):
+            return None
+        # lado/linha no print: "(O|U|Acima de|Abaixo de) linha" + a odd desta aposta, com o sobrenome logo depois
+        o = f"{odd:.2f}"
+        odd_re = o[0] + r"[.,]?" + o[2:] if odd < 10 else o.replace(".", r"[.,]?")
+        sobre = re.sub(r"\W", "", _norm(nome.split()[-1]))
+        achados = set()
+        for f in fontes:
+            for m in re.finditer(r"(?<![\w.])(Acima\s*de|Abaixo\s*de|Aba[il1]xo\s*de|[OU0])\s?(\d{1,3}[.,]?5)\s*\|?\s*(?:[@O5E©0]\s*)?\|?\s*@?\s*"
+                                 + odd_re + r"(?!\d)", f, re.I):
+                depois = re.sub(r"\W", "", _norm(f[m.end():m.end() + 140]))
+                if sobre not in depois:
+                    continue
+                l_ = m.group(2) if re.search(r"[.,]", m.group(2)) else f"{m.group(2)[:-1]}.5"
+                achados.add(("under" if m.group(1)[0].upper() in "UA" and m.group(1)[:2].lower() != "ac" else "over", _num(l_)))
+        if lado is None:
+            if len(achados) != 1:
+                return None
+            lado, linha = achados.pop()
+        elif achados and achados != {(lado, linha)}:
+            return None  # a legenda e o print discordam
+        tips.append({"tipo": "jogador", "esporte": esporte or "basketball", "times": times, "jogador": nome,
+                     "candidatos": [nome], "stat": stat, "lado": lado, "linha": linha, "periodo": "ft", "odd": odd,
+                     "unidades": un, "casa": _casa_da_tip(texto or ""), "alternativas": []})
+    return tips or None
+
+
 def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     """Guarda a tip (só mensagens que parecem tip: têm unidades/% ou odd + mercado).
     tip_pronta: a tip já montada (leitura do print com visão, leitor_visao.py) — pula a leitura do texto/OCR."""
@@ -3059,6 +3155,18 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     if tip_pronta is None and "#" not in str(msg_id) and ocr and (cb := _bilhete_campeonbet(texto, ocr)):
         log.info(f"Resultados: {tipster}:{msg_id} bilhete Campeonbet -> {descricao(cb)} @{cb['odd']} {cb['unidades']:g}u")
         tip_pronta = cb
+    # Oca no formato "CALL #" (18/11: Thybulle, Luka, Murray e as "2 INDIVIDUAIS"/"ESCADA" foram para as não lidas): a
+    # legenda diz jogador/mercado/odd/unidade e o print a linha
+    # (só quando o leitor de sempre não deu conta: aposta de jogador única ele já lê certo — 284 de 302 iguais)
+    if tip_pronta is None and tipster == "Oca do indio" and "#" not in str(msg_id) and ocr and \
+            (calls := _oca_call(texto, ocr, _leitura_alt(msg_id))) and \
+            (len(calls) > 1 or entender(texto, ocr).get("tipo") != "jogador"):
+        if len(calls) == 1:
+            tip_pronta = calls[0]
+        else:
+            for i, c in enumerate(calls, 1):
+                registrar(tipster, f"{msg_id}#{i}", texto, "", recebida, tip_pronta=c)
+            return
     tip = dict(tip_pronta) if tip_pronta else entender(texto, ocr)
     # odd que só o 2º leitor enxerga (16/11 Shuffle 2%:15753: o "2.85" do canto do print não saiu no Tesseract): vale se
     # ele vê UMA odd só no print (todas as leituras do mesmo número)
