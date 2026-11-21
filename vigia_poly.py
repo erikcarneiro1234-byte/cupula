@@ -435,6 +435,10 @@ def aviso_noticia(nome, st, quando, fonte, texto=""):
     """Notícia nova de um jogador (canal/ESPN): avisa o Victor se ele joga hoje."""
     if not chat_victor() or st not in ("out", "doubtful", "questionable", "disponivel", "probable"):
         return
+    # 21/11 (pedido do usuário): SÓ jogadores dos prints do Victor — nada do resto do canal
+    obs = _observado(nome)
+    if not obs:
+        return
     jogos = jogos_hoje()
     jogo = _jogo_do(nome, jogos)
     if not jogo:
@@ -442,11 +446,13 @@ def aviso_noticia(nome, st, quando, fonte, texto=""):
     if _ja_avisado(f"{jogo['evento']}:{nome}:{st}"):
         return
     hora = jogo["inicio"].astimezone(BRT).strftime("%H:%M")
-    obs = _observado(nome)
-    linhas = [("👀 <b>DO SEU ALERTA</b>\n" if obs else "") + f"{STATUS_PT.get(st, st)} · <b>{nome}</b>",
+    linhas = ["👀 <b>DO SEU ALERTA</b>\n" + f"{STATUS_PT.get(st, st)} · <b>{nome}</b>",
               f"{jogo['times'][0]} x {jogo['times'][1]} ({hora})", f"📡 Fonte: <b>{fonte}</b> às {quando}"]
     if texto:
-        linhas.append(f"<i>{texto[:200]}</i>")
+        # só a linha desse jogador (a lista do dia do canal tem o time inteiro)
+        sobre = nome.split()[-1].lower()
+        trecho = next((l.strip() for l in texto.splitlines() if sobre in l.lower()), texto.strip().splitlines()[0])
+        linhas.append(f"<i>{trecho[:200]}</i>")
     if obs:
         linhas += _odds_observado(obs[0], obs[1], jogo)
     if st in ("out", "doubtful"):
@@ -467,16 +473,19 @@ def aviso_escalacao(time_nome, nomes, quando, fonte=""):
         return
     jogos = jogos_hoje()
     jogo = next((j for j in jogos if any(time_nome.lower() in t.lower() for t in j["times"])), None)
-    if not jogo or _ja_avisado(f"{jogo['evento']}:titulares:{time_nome}"):
+    if not jogo:
         return
     import resultados as r
-    extra = []
+    # 21/11: só avisa se um jogador dos prints do Victor está entre os titulares (não a escalação de todo time)
     for k, v in (_ler().get("observados") or {}).items():
-        if v.get("evento") == jogo["evento"] and any(r._mesmo_nome(k, n) for n in nomes):
-            extra += [f"👀 <b>{k} (do seu alerta): TITULAR CONFIRMADO</b>"] + _odds_observado(k, v, jogo)
-    _mandar(f"📋 <b>Titulares confirmados — {time_nome}</b>\n{', '.join(nomes)}\n📡 Fonte: <b>{fonte}</b> às {quando}\n"
-            f"{jogo['times'][0]} x {jogo['times'][1]} ({jogo['inicio'].astimezone(BRT).strftime('%H:%M')})"
-            + ("\n\n" + "\n".join(extra) if extra else ""))
+        if v.get("evento") == jogo["evento"] and any(r._mesmo_nome(k, n) for n in nomes) and \
+                not _ja_avisado(f"{jogo['evento']}:{k}:titular"):
+            _mandar("\n".join([f"👀 <b>DO SEU ALERTA</b>\n✅ TITULAR CONFIRMADO · <b>{k}</b>",
+                               f"{jogo['times'][0]} x {jogo['times'][1]} ({jogo['inicio'].astimezone(BRT).strftime('%H:%M')})",
+                               f"📡 Fonte: <b>{fonte}</b> às {quando}", f"<i>Titulares {time_nome}: {' · '.join(nomes)}</i>"]
+                              + _odds_observado(k, v, jogo)
+                              + ([f"🔗 <a href=\"{jogo['link']}\">jogo na Polymarket</a>"] if jogo.get("link") else [])))
+            log.info(f"Vigia: aviso ao Victor — {k} titular")
 
 
 def novas_do_canal(novos, data, texto, canal):
