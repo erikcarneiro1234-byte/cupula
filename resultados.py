@@ -4880,6 +4880,14 @@ def _resultado365(tip):
         nome = "Escanteios" if tipo == "handicap_escanteios" else "Cartões amarelos"
         por_time = {x.get("competitorId"): float(x["value"]) for x in st
                     if x.get("name") == nome and str(x.get("value", "")).replace(".", "").isdigit()}
+        # Velvetspin conta o VERMELHO como 2 cartões no handicap de cartões (21/11 Lemos 17776: Hoffenheim -1 com
+        # 2 amarelos + 1 vermelho x 2 amarelos do Frankfurt = 4 x 2, a casa pagou green)
+        if tipo == "handicap_cartoes" and tip.get("casa") == "Velvetspin":
+            for x in st:
+                if x.get("name") == "Cartões vermelhos" and str(x.get("value", "")).replace(".", "").isdigit() \
+                        and x.get("competitorId") in por_time:
+                    por_time[x["competitorId"]] += 2 * float(x["value"])
+            nome = "Cartões (vermelho = 2, regra da Velvetspin)"
         casa, fora = g["homeCompetitor"], g["awayCompetitor"]
         if casa["id"] not in por_time or fora["id"] not in por_time:
             return "conferir", f"{nome.lower()} por time não disponíveis"
