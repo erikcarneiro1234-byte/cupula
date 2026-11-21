@@ -70,8 +70,10 @@ def _status(st):
     st = st.lower()
     if re.search(r"\bout\b|miss", st):
         return "out"
-    if re.search(r"available|not listed|expected to play|on track to play|cleared", st):
+    if re.search(r"available|not listed|expected to play|on track to play|cleared|will play|active", st):
         return "disponivel"
+    if re.search(r"\bgtd\b|game.time decision", st):
+        return "questionable"
     return next((s for s in ("doubtful", "questionable", "probable") if s in st), None)
 
 
@@ -85,6 +87,12 @@ def ler_noticias(texto):
     if achados:
         return achados
     t = " ".join(texto.split())
+    # 20/11 @nba_injurynews: "✅ De'Andre Hunter (hip) - AVAILABLE for Friday (injury report)." / "🚫 X (knee) - OUT
+    # Saturday" (o leitor só conhecia "X (knee) listed out"; o Hunter liberado não virou aviso)
+    if m := re.search(NOME + r"\s*(?:\([^)]{2,40}\))?\s*[-–—:]\s*(?i:(OUT|ruled out|QUESTIONABLE|DOUBTFUL|PROBABLE|AVAILABLE|GTD|"
+                      r"game[- ]time decision|will play|expected to play|cleared))\b", t):
+        if st := _status(m.group(2)):
+            return [(m.group(1), st)]
     if re.search(r"\bLineup\b|will start", t, re.I):
         return []  # escalação: vai por ler_escalacao
     padrao = NOME + (r"\s*(?:\([^)]{2,40}\))?\s*(?i:(?:is |has been |was |listed |remains |downgraded to |upgraded to |to )*"
@@ -105,6 +113,10 @@ def ler_escalacao(texto):
     t = " ".join(re.split(r"#Ad\b|\bAd \|", texto or "")[0].replace("#", "").split())
     if m := re.search(r"Lineup:\s*([A-Z][\w.' ]{1,25}?) will start (.+?) on \w+day\b", t):
         nomes = [n.strip() for n in re.split(r",\s*|\s+and\s+", m.group(2)) if n.strip()]
+        if len(nomes) == 5:
+            return m.group(1).strip(), nomes
+    if m := re.search(r"([A-Z][\w.' ]{1,25}?) starters\s*\((\w+day)\)\s*:\s*(.+)$", t):
+        nomes = [n.strip(" .") for n in re.split(r"\s*[·•,]\s*", m.group(3)) if n.strip(" .")]
         if len(nomes) == 5:
             return m.group(1).strip(), nomes
     return None

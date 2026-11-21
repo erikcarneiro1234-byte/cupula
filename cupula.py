@@ -1450,7 +1450,27 @@ async def _escutar_async():
         ents = [c["ent"] for c in canais_lesao.values() if c["ent"] is not None]
         if ents:
             cliente.add_event_handler(canal_lesao_novo, events.NewMessage(chats=ents))
-            log.info(f"Lesões: canais em tempo real ({len(ents)})")
+            # o canal EDITA a notícia (20/11: "✅ De'Andre Hunter (hip) - AVAILABLE for Friday" editada às 23:00): a
+            # mensagem editada também é lida
+            from telethon import utils as tg_utils
+            nome_por_id = {tg_utils.get_peer_id(c["ent"]): n for n, c in canais_lesao.items() if c["ent"] is not None}
+
+            async def canal_lesao_editado(ev):
+                m = ev.message
+                nome_canal = nome_por_id.get(ev.chat_id)
+                if not nome_canal or not m.message:
+                    return
+                quando = (m.edit_date or m.date).isoformat(timespec="seconds")
+                try:
+                    novos = lesoes.guardar_noticia(quando, m.message, nome_canal)
+                    if novos:
+                        log.info(f"Lesões: {nome_canal} {m.id} (editada): {m.message[:80]}")
+                        import vigia_poly
+                        await laco.run_in_executor(None, vigia_poly.novas_do_canal, novos, quando, m.message, nome_canal)
+                except Exception as ex:
+                    log.error(f"Lesões: editada falhou ({ex})")
+            cliente.add_event_handler(canal_lesao_editado, events.MessageEdited(chats=ents))
+            log.info(f"Lesões: canais em tempo real ({len(ents)}, novas e editadas)")
     except Exception as ex:
         log.error(f"Lesões: tempo real não ligou ({ex})")
 
