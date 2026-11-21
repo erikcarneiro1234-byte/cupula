@@ -517,4 +517,47 @@ def vigiar_espn():
                 anterior = atual
         except Exception as ex:
             log.error(f"Vigia: ESPN falhou ({ex})")
-        time.sleep(60)
+        time.sleep(15)  # 20/11: era 60 s (a odd da Polymarket cai em 15-30 s depois da notícia)
+
+
+def vigiar_odds():
+    """A cada 5 s: odd das apostas dos jogadores observados (prints do Victor). Caiu 12%+ em até 1 min = provavelmente
+    saiu notícia (às vezes antes de chegar nos canais) -> aviso ⚡ na hora."""
+    historico = {}  # token -> [(hora, odd)]
+    while True:
+        try:
+            obs = (_ler().get("observados") or {}) if chat_victor() else {}
+            agora = datetime.now(timezone.utc)
+            vivos = {k: v for k, v in obs.items()
+                     if agora - timedelta(hours=1) < datetime.fromisoformat(v["inicio"]) + timedelta(minutes=5)
+                     and datetime.fromisoformat(v["inicio"]) > agora}  # só antes do jogo começar
+            if vivos:
+                jogos = {j["evento"]: j for j in jogos_hoje()}
+                for nome, v in vivos.items():
+                    jogo = jogos.get(v.get("evento"))
+                    if not jogo:
+                        continue
+                    for lado, linha, tipo in v.get("apostas") or []:
+                        alvo = next((p for p in jogo["props"].get(nome, []) if p["tipo"] == tipo and p["linha"] == linha), None)
+                        if not alvo:
+                            continue
+                        tok = alvo["sim" if lado == "over" else "nao"]
+                        o = odd_agora(tok)
+                        if not o:
+                            continue
+                        h = [x for x in historico.get(tok, []) if time.time() - x[0] < 60] + [(time.time(), o[0])]
+                        historico[tok] = h
+                        maior = max(x[1] for x in h)
+                        if maior and (maior - o[0]) / maior >= 0.12:
+                            rotulo = f"{TIPOS.get(tipo, '?')} {'Mais' if lado == 'over' else 'Menos'} de {linha:g}"
+                            chave = f"odd:{tok}:{round(o[0], 1)}"
+                            if not _ja_avisado(chave):
+                                _mandar(f"⚡ <b>ODD DESPENCOU — {nome}</b> (do seu alerta)\n💲 {rotulo}: @{maior:.2f} → "
+                                        f"<b>@{o[0]:.2f}</b> em menos de 1 min\n📡 Fonte: livro de ofertas da Polymarket "
+                                        f"(movimento do mercado; pode ter saído notícia que ainda não chegou nos canais)"
+                                        + (f"\n🔗 <a href=\"{jogo['link']}\">jogo na Polymarket</a>" if jogo.get("link") else ""))
+                                historico[tok] = [(time.time(), o[0])]
+                                log.info(f"Vigia: odd de {nome} {rotulo} caiu {maior} -> {o[0]}")
+        except Exception as ex:
+            log.error(f"Vigia: odds falharam ({ex})")
+        time.sleep(5)

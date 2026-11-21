@@ -1436,6 +1436,23 @@ async def _escutar_async():
         return mudou
 
     await ler_canal_lesoes(40)
+    # 20/11 (vigia do Victor: a odd da Polymarket cai em 15-30 s depois da notícia): os canais de lesão em TEMPO REAL —
+    # o Telegram avisa a conta assim que o canal posta (a leitura a cada 1 min fica de reserva)
+    trava_lesoes = asyncio.Lock()
+
+    async def canal_lesao_novo(_ev):
+        async with trava_lesoes:
+            try:
+                await ler_canal_lesoes()
+            except Exception as ex:
+                log.error(f"Lesões: tempo real falhou ({ex})")
+    try:
+        ents = [c["ent"] for c in canais_lesao.values() if c["ent"] is not None]
+        if ents:
+            cliente.add_event_handler(canal_lesao_novo, events.NewMessage(chats=ents))
+            log.info(f"Lesões: canais em tempo real ({len(ents)})")
+    except Exception as ex:
+        log.error(f"Lesões: tempo real não ligou ({ex})")
 
     # suas respostas (03/11): no privado do AUTOMAÇÃO (❓ não entendi / ⏳ pendente) e no tópico 📊 Resultados (corrigir um
     # resultado respondendo a mensagem dele). Lidas pela SUA conta: quem lê as mensagens do bot AUTOMAÇÃO é o PC.

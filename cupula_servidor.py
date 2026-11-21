@@ -181,7 +181,8 @@ def main():
     threading.Thread(target=_rever, daemon=True).start()
     threading.Thread(target=_resultados, daemon=True).start()
     threading.Thread(target=_vigia, daemon=True).start()
-    threading.Thread(target=__import__("vigia_poly").vigiar_espn, daemon=True).start()  # vigia do Victor (lesões, 1 min)
+    threading.Thread(target=__import__("vigia_poly").vigiar_espn, daemon=True).start()  # vigia do Victor (lesões, 15 s)
+    threading.Thread(target=__import__("vigia_poly").vigiar_odds, daemon=True).start()  # odd dos observados despencou (5 s)
     threading.Thread(target=__import__("painel_cupula").vigiar, daemon=True).start()  # painel público: regera na hora
     threading.Thread(target=__import__("painel_cupula").ao_vivo, daemon=True).start()  # aba "Ao vivo" (rodada atrás de rodada)
     threading.Thread(target=__import__("banca").vigiar, daemon=True).start()  # "Minha banca" (página do dono)
