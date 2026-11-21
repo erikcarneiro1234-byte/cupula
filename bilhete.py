@@ -61,7 +61,8 @@ def copawin(codigo):
         if len(jogo) != 2 or not o or (it.get("sport") or "futebol") != "futebol":
             return None
         times = [x.strip() for x in jogo]
-        do_time = re.match(r"\s*(escanteios|cart[oõ]es(?: amarelos)?)\s*[—–-]+\s*(.+?)\s*$", mercado, re.I)
+        # (21/11: "Total de Gols — Dominica" / "Total de Cartões — Middlesbrough" também são do TIME; viravam do jogo)
+        do_time = re.match(r"\s*(?:total de\s+)?(escanteios|cart[oõ]es(?: amarelos)?|gols)\s*[—–-]+\s*(.+?)\s*$", mercado, re.I)
         lado = re.match(r"\s*(mais|menos)\s*(?:de\s*)?(\d+(?:[.,]\d+)?)\s*$", sel, re.I)
         if re.search(r"vencedor\s*\(?sem empate|empate anula", mercado, re.I):
             dono = r._time_citado(sel, times)
@@ -73,7 +74,8 @@ def copawin(codigo):
             if not lado or not certo:
                 return None
             cartoes = do_time.group(1).lower().startswith("cart")
-            p = {"tipo": "cartoes" if cartoes else "escanteios", "time": dono, "periodo": "ft",
+            gols = do_time.group(1).lower() == "gols"
+            p = {"tipo": "time_total" if gols else "cartoes" if cartoes else "escanteios", "time": dono, "periodo": "ft",
                  "lado": "over" if lado.group(1).lower() == "mais" else "under", "linha": r._num(lado.group(2))}
             if cartoes and "amarel" in do_time.group(1).lower():
                 p["amarelos"] = True
@@ -90,6 +92,9 @@ def copawin(codigo):
             return None  # um pedaço que o bot não entende: não registra pela metade (cai na leitura do print)
         if re.search(r"1º\s*tempo", mercado, re.I):
             p["periodo"] = "1t"
+        # "Resultado com Handicap (3 vias)" = handicap EUROPEU (21/11 Envios 17069: Flamengo +1 lido como asiático)
+        if p.get("tipo") == "handicap" and re.search(r"3 vias|europeu", mercado, re.I):
+            p["europeu"] = True
         p = dict(_perna(p), esporte="soccer", times=times)
         pernas.append(p)
         odd *= float(o)
