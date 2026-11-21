@@ -1,0 +1,444 @@
+"""
+Vigia de escalação da NBA para o Victor (pedido do usuário, 20/11/2026): ele tem um sistema (sem API) que apita props
+de valor na Polymarket, e a Polymarket NÃO devolve a aposta se o jogador não entra em quadra. O @CupulaTips_Bot:
+  1. responde no privado do Victor: ele encaminha o print/texto do alerta -> status do jogador (canais de lesão + ESPN)
+     e a odd de agora na Polymarket (livro de ofertas);
+  2. avisa sozinho quando o status de um jogador que joga HOJE muda (FORA / liberado / titulares confirmados), com os
+     props dos companheiros na Polymarket quando alguém fica FORA (oportunidade antes de a odd mexer).
+Fontes: canais @NBAInjuries e @nba_injurynews (lidos pela conta, ~1 min; lesoes.py) e a lista de lesões da ESPN (1 min).
+O bot NÃO aposta nada: só avisa. O Victor se liga mandando "/start <código>" ao @CupulaTips_Bot (código em
+vigia_victor.json, campo "codigo").
+"""
+import json
+import logging
+import re
+import secrets
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+
+import requests
+
+import cupula
+
+log = logging.getLogger("cupula")
+ARQ = cupula.PASTA / "vigia_victor.json"
+GAMMA = "https://gamma-api.polymarket.com"
+CLOB = "https://clob.polymarket.com"
+H = {"User-Agent": "Mozilla/5.0", "Accept-Encoding": "gzip"}
+BRT = timezone(timedelta(hours=-3))
+TIPOS = {"points": "Pontos", "rebounds": "Rebotes", "assists": "Assistências", "threes": "Cestas de 3",
+         "steals": "Roubos", "blocks": "Tocos"}
+PALAVRAS_TIPO = [(r"cestas? de 3|3-?pointers?|threes?|triplos?", "threes"), (r"pontos|points", "points"),
+                 (r"rebotes|rebounds", "rebounds"), (r"assist", "assists"), (r"roubos|steals", "steals"),
+                 (r"tocos|blocks|bloqueios", "blocks")]
+STATUS_PT = {"out": "🚫 FORA", "doubtful": "⚠️ DÚVIDA (improvável)", "questionable": "❓ DÚVIDA",
+             "probable": "🟢 PROVÁVEL", "disponivel": "✅ LIBERADO", "titular": "✅ TITULAR CONFIRMADO"}
+_trava = threading.Lock()
+_cache = {}
+
+
+def _ler():
+    try:
+        return json.loads(ARQ.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _gravar(d):
+    tmp = ARQ.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(ARQ)
+
+
+def codigo():
+    """Código que o Victor manda ao bot ("/start <código>") para ligar o privado dele."""
+    with _trava:
+        d = _ler()
+        if not d.get("codigo"):
+            d["codigo"] = secrets.token_hex(3)
+            _gravar(d)
+        return d["codigo"]
+
+
+def chat_victor():
+    return _ler().get("chat_id")
+
+
+def _mandar(texto, responder_a=None):
+    chat = chat_victor()
+    if not chat:
+        return None
+    dados = {"chat_id": chat, "text": texto, "parse_mode": "HTML", "disable_web_page_preview": True}
+    if responder_a:
+        dados["reply_parameters"] = {"message_id": responder_a, "allow_sending_without_reply": True}
+    try:
+        return cupula._api("sendMessage", **dados)
+    except Exception as ex:
+        log.error(f"Vigia: não consegui mandar ao Victor ({ex})")
+        return None
+
+
+def _get(url, params=None, validade=60):
+    chave = (url, json.dumps(params, sort_keys=True))
+    agora = time.time()
+    if chave in _cache and agora - _cache[chave][0] < validade:
+        return _cache[chave][1]
+    r = requests.get(url, params=params, headers=H, timeout=20)
+    r.raise_for_status()
+    dado = r.json()
+    _cache[chave] = (agora, dado)
+    if len(_cache) > 500:
+        for k in sorted(_cache, key=lambda k: _cache[k][0])[:250]:
+            _cache.pop(k, None)
+    return dado
+
+
+# ---------- jogos de hoje: ESPN (times, horário, elencos) + evento da Polymarket (props) ----------
+
+def jogos_hoje():
+    """[{times, inicio, slug, link, ids_espn, props: {jogador: [mercados]}}] dos jogos da NBA das próximas ~20 h."""
+    import resultados as r
+    agora = datetime.now(timezone.utc)
+    jogos = []
+    for dia in {(agora - timedelta(hours=8)).strftime("%Y%m%d"), (agora + timedelta(hours=8)).strftime("%Y%m%d")}:
+        sb = _get(f"{r.ESPN}/basketball/nba/scoreboard", {"dates": dia}, validade=600)
+        for e in sb.get("events") or []:
+            comp = (e.get("competitions") or [{}])[0]
+            inicio = datetime.fromisoformat(e["date"].replace("Z", "+00:00"))
+            if (comp.get("status") or {}).get("type", {}).get("state") == "post":
+                continue
+            if not timedelta(hours=-4) < inicio - agora < timedelta(hours=20):
+                continue
+            cs = sorted(comp.get("competitors") or [], key=lambda c: c.get("homeAway") != "away")
+            times = [c["team"]["displayName"] for c in cs]
+            ids = [c["team"]["id"] for c in cs]
+            if any(j["times"] == times for j in jogos):
+                continue
+            jogos.append({"times": times, "inicio": inicio, "ids_espn": ids, "evento": e["id"]})
+    for j in jogos:
+        j["link"] = _link_cache(j["times"], j["inicio"])
+        j["slug"] = j["link"].rsplit("/", 1)[-1] if j["link"] else None
+        j["props"] = _props(j["slug"]) if j["slug"] else {}
+    return jogos
+
+
+def _link_cache(times, inicio):
+    chave = ("link", tuple(times), inicio.isoformat())
+    if chave in _cache and time.time() - _cache[chave][0] < 3600 and _cache[chave][1]:
+        return _cache[chave][1]
+    try:
+        link = cupula._link_polymarket(times, inicio)
+    except Exception:
+        link = None
+    _cache[chave] = (time.time(), link)
+    return link
+
+
+def _props(slug):
+    """{jogador: [{tipo, linha, sim, nao, pergunta}]} dos props do evento da Polymarket ("Jalen Smith: Points O/U 14.5")."""
+    try:
+        ev = _get(f"{GAMMA}/events", {"slug": slug}, validade=300)
+    except Exception:
+        return {}
+    props = {}
+    for m in (ev[0].get("markets") or []) if ev else []:
+        tipo = m.get("sportsMarketType")
+        q = m.get("question") or ""
+        if tipo not in TIPOS or ":" not in q or m.get("closed"):
+            continue
+        try:
+            sim, nao = json.loads(m.get("clobTokenIds") or "[]")
+        except Exception:
+            continue
+        nome = q.split(":", 1)[0].strip()
+        props.setdefault(nome, []).append({"tipo": tipo, "linha": m.get("line"), "sim": sim, "nao": nao, "pergunta": q})
+    return props
+
+
+def _elenco(time_id):
+    import resultados as r
+    try:
+        d = _get(f"{r.ESPN}/basketball/nba/teams/{time_id}/roster", None, validade=6 * 3600)
+    except Exception:
+        return []
+    return [a.get("displayName") for a in d.get("athletes") or [] if a.get("displayName")]
+
+
+def odd_agora(token):
+    """Odd de compra agora (1 / menor preço à venda no livro da Polymarket) e quanto há nesse preço (US$)."""
+    try:
+        livro = requests.get(f"{CLOB}/book", params={"token_id": token}, headers=H, timeout=15).json()
+    except Exception:
+        return None
+    # (ordens de US$ 0,01 paradas em todas as linhas do mesmo jogador — 20/11 Jalen Smith 9.5 a 29.5 — não são o preço real)
+    asks = [(float(a["price"]), float(a["size"])) for a in livro.get("asks") or [] if float(a["price"]) >= 0.02]
+    if not asks:
+        return None
+    preco, qtd = min(asks)
+    if not 0 < preco < 1:
+        return None
+    return round(1 / preco, 2), round(preco * qtd)
+
+
+# ---------- status de um jogador ----------
+
+def status(nome, times):
+    """[(fonte, status, quando, detalhe)] do jogador: canais (notícia/relatório/escalação) e ESPN."""
+    import lesoes
+    import resultados as r
+    saida = []
+    try:
+        c = lesoes.status_canal(r._mesmo_nome, nome, times)
+        if c:
+            quando = datetime.fromisoformat(c[2]).astimezone(BRT).strftime("%d/%m %H:%M")
+            saida.append((c[3] or "canal", c[1], quando, ""))
+    except Exception:
+        pass
+    try:
+        e = r._lesao(nome, times, "basketball")
+        if e:
+            saida.append(("ESPN", e[1], e[2], e[3]))
+    except Exception:
+        pass
+    return saida
+
+
+def _texto_status(nome, jogo):
+    st = status(nome, jogo["times"])
+    hora = jogo["inicio"].astimezone(BRT).strftime("%d/%m %H:%M")
+    linhas = [f"🏀 <b>{nome}</b> · {jogo['times'][0]} x {jogo['times'][1]} ({hora})"]
+    if not st:
+        linhas.append("Sem notícia de lesão (canais e ESPN): deve jogar. Titulares saem ~30 min antes do jogo.")
+    for fonte, s, quando, detalhe in st:
+        s_pt = STATUS_PT.get(s, s)
+        linhas.append(f"• {s_pt} — {fonte} ({quando}){': ' + detalhe[:140] if detalhe else ''}")
+    return "\n".join(linhas)
+
+
+# ---------- privado do Victor: ele manda o alerta, o bot responde ----------
+
+def _achar_jogadores(texto, jogos):
+    import resultados as r
+    t = r._norm(texto)
+    achados = []
+    for j in jogos:
+        for nome in j["props"]:
+            n = r._norm(nome)
+            if n and (n in t or (len(n.split()) > 1 and n.split()[-1] in t.split() and n.split()[0] in t.split())):
+                achados.append((nome, j))
+    return achados[:4]
+
+
+def _mercado_no_texto(texto, nome):
+    """(tipo, lado, linha) do alerta: "Jalen Smith · Mais de 14.5 Pontos" (o trecho logo depois do nome)."""
+    i = texto.lower().find(nome.split()[-1].lower())
+    trecho = texto[i:i + 120] if i >= 0 else texto
+    m = re.search(r"(mais|menos|over|under|acima|abaixo)\s*(?:de)?\s*(\d+[.,]5)", trecho, re.I)
+    tipo = next((tp for p, tp in PALAVRAS_TIPO if re.search(p, trecho, re.I)), None)
+    if not m or not tipo:
+        return None
+    lado = "over" if m.group(1).lower() in ("mais", "over", "acima") else "under"
+    return tipo, lado, float(m.group(2).replace(",", "."))
+
+
+def responder(texto, msg_id=None):
+    """Alerta encaminhado pelo Victor (texto ou o OCR do print) -> status + odd de agora."""
+    jogos = jogos_hoje()
+    achados = _achar_jogadores(texto, jogos)
+    if not achados:
+        _mandar("🤔 Não achei jogador da NBA de hoje com props na Polymarket nessa mensagem. Mande o nome (ex.: "
+                "<i>Jalen Smith mais de 14.5 pontos</i>) ou o print do alerta.", msg_id)
+        return
+    partes = []
+    for nome, jogo in achados:
+        txt = _texto_status(nome, jogo)
+        merc = _mercado_no_texto(texto, nome)
+        if merc:
+            tipo, lado, linha = merc
+            alvo = next((p for p in jogo["props"][nome] if p["tipo"] == tipo and p["linha"] == linha), None)
+            if alvo and (o := odd_agora(alvo["sim" if lado == "over" else "nao"])):
+                txt += (f"\n💲 Polymarket agora: {TIPOS[tipo]} {'Mais' if lado == 'over' else 'Menos'} de {linha:g} "
+                        f"<b>@{o[0]:.2f}</b> (até US$ {o[1]})")
+        if jogo.get("link"):
+            txt += f"\n🔗 <a href=\"{jogo['link']}\">jogo na Polymarket</a>"
+        partes.append(txt)
+    _mandar("\n\n".join(partes), msg_id)
+
+
+def tratar_mensagem(m):
+    """Mensagem no privado do @CupulaTips_Bot. Devolve True se era do Victor (ou o /start dele)."""
+    chat = str((m.get("chat") or {}).get("id") or "")
+    if (m.get("chat") or {}).get("type") != "private" or not chat:
+        return False
+    texto = (m.get("text") or m.get("caption") or "").strip()
+    if (c := re.match(r"/start\s+(\S+)", texto)) and c.group(1) == codigo():
+        with _trava:
+            d = _ler()
+            d["chat_id"] = chat
+            d["nome"] = (m.get("from") or {}).get("first_name")
+            _gravar(d)
+        log.info(f"Vigia: Victor ligado (chat {chat})")
+        _mandar("👋 Pronto! Vou te avisar aqui quando sair notícia de jogador da NBA de hoje (fora, liberado, titulares).\n"
+                "Mande o print ou o texto de um alerta da Polymarket e eu respondo se o jogador vai jogar e a odd de agora.")
+        return True
+    if chat != str(chat_victor() or ""):
+        return False
+    msg_id = m.get("message_id")
+
+    def rodar():
+        try:
+            t = texto
+            if m.get("photo"):
+                arq = _baixar_foto(m["photo"][-1]["file_id"], msg_id)
+                t = f"{texto}\n{cupula.ler_print(arq) or ''}"
+            responder(t, msg_id)
+        except Exception as ex:
+            log.exception(f"Vigia: resposta ao Victor falhou ({ex})")
+            _mandar("⚠️ Não consegui ler essa. Tente mandar o nome do jogador e o mercado em texto.", msg_id)
+    threading.Thread(target=rodar, daemon=True).start()
+    return True
+
+
+def _baixar_foto(file_id, msg_id):
+    info = cupula._api("getFile", file_id=file_id)
+    url = f"https://api.telegram.org/file/bot{cupula._env('TELEGRAM_BOT_TOKEN')}/{info['file_path']}"
+    pasta = cupula.PASTA / "vigia_prints"
+    pasta.mkdir(exist_ok=True)
+    arq = pasta / f"{msg_id}.jpg"
+    arq.write_bytes(requests.get(url, timeout=30).content)
+    return arq
+
+
+# ---------- avisos automáticos ----------
+
+def _ja_avisado(chave):
+    with _trava:
+        d = _ler()
+        feitos = d.get("avisados") or []
+        if chave in feitos:
+            return True
+        d["avisados"] = (feitos + [chave])[-1500:]
+        _gravar(d)
+        return False
+
+
+def _jogo_do(nome, jogos):
+    import resultados as r
+    for j in jogos:
+        if any(r._mesmo_nome(nome, n) for n in j["props"]):
+            return j
+    for j in jogos:  # sem props ainda: pelo elenco da ESPN
+        if any(r._mesmo_nome(nome, n) for tid in j["ids_espn"] for n in _elenco(tid)):
+            return j
+    return None
+
+
+def _companheiros(nome, jogo):
+    """Props dos companheiros de time na Polymarket: a linha de pontos mais equilibrada de cada um, com a odd de agora."""
+    import resultados as r
+    time_id = next((tid for tid in jogo["ids_espn"] if any(r._mesmo_nome(nome, n) for n in _elenco(tid))), None)
+    if not time_id:
+        return []
+    elenco = _elenco(time_id)
+    saida = []
+    for jog, mercados in jogo["props"].items():
+        if r._mesmo_nome(jog, nome) or not any(r._mesmo_nome(jog, n) for n in elenco):
+            continue
+        pontos = [p for p in mercados if p["tipo"] == "points"]
+        melhor = None
+        for p in sorted(pontos, key=lambda p: p["linha"] or 0):
+            o = odd_agora(p["sim"])
+            if o and 1.6 <= o[0] <= 2.6:
+                melhor = (p["linha"], o[0])
+                break
+        saida.append((jog, melhor))
+        if len(saida) >= 8:
+            break
+    return saida
+
+
+def aviso_noticia(nome, st, quando, fonte, texto=""):
+    """Notícia nova de um jogador (canal/ESPN): avisa o Victor se ele joga hoje."""
+    if not chat_victor() or st not in ("out", "doubtful", "questionable", "disponivel", "probable"):
+        return
+    jogos = jogos_hoje()
+    jogo = _jogo_do(nome, jogos)
+    if not jogo:
+        return
+    if _ja_avisado(f"{jogo['evento']}:{nome}:{st}"):
+        return
+    hora = jogo["inicio"].astimezone(BRT).strftime("%H:%M")
+    linhas = [f"{STATUS_PT.get(st, st)} · <b>{nome}</b>", f"{jogo['times'][0]} x {jogo['times'][1]} ({hora}) · {fonte} {quando}"]
+    if texto:
+        linhas.append(f"<i>{texto[:200]}</i>")
+    if st in ("out", "doubtful"):
+        comp = _companheiros(nome, jogo)
+        if comp:
+            linhas.append("Companheiros com props na Polymarket (pontos, odd agora):")
+            linhas += [f"• {j}" + (f" — Mais de {m[0]:g} @{m[1]:.2f}" if m else "") for j, m in comp]
+    if st in ("out", "doubtful") and jogo["props"].get(nome):
+        linhas.append(f"⛔ Props do próprio {nome.split()[-1]} na Polymarket NÃO são devolvidos: não entre.")
+    if jogo.get("link"):
+        linhas.append(f"🔗 <a href=\"{jogo['link']}\">jogo na Polymarket</a>")
+    _mandar("\n".join(linhas))
+    log.info(f"Vigia: aviso ao Victor — {nome} {st}")
+
+
+def aviso_escalacao(time_nome, nomes, quando):
+    if not chat_victor():
+        return
+    jogos = jogos_hoje()
+    jogo = next((j for j in jogos if any(time_nome.lower() in t.lower() for t in j["times"])), None)
+    if not jogo or _ja_avisado(f"{jogo['evento']}:titulares:{time_nome}"):
+        return
+    _mandar(f"📋 <b>Titulares confirmados — {time_nome}</b> ({quando})\n{', '.join(nomes)}\n"
+            f"{jogo['times'][0]} x {jogo['times'][1]} ({jogo['inicio'].astimezone(BRT).strftime('%H:%M')})")
+
+
+def novas_do_canal(novos, data, texto, canal):
+    """Chamado pelo leitor dos canais (cupula.py) com o que entrou de novo: [(nome, status)] ou [(time, 'titular')]."""
+    import lesoes
+    if datetime.now(timezone.utc) - datetime.fromisoformat(data) > timedelta(minutes=30):
+        return  # mensagem antiga (releitura do canal depois de reiniciar): não é notícia
+    quando = datetime.fromisoformat(data).astimezone(BRT).strftime("%H:%M")
+    for nome, st in novos:
+        try:
+            if st == "titular":
+                esc = lesoes.ler_escalacao(texto)
+                if esc:
+                    aviso_escalacao(esc[0], esc[1], quando)
+            else:
+                aviso_noticia(nome, st, quando, lesoes.CANAIS.get(canal, canal), texto)
+        except Exception as ex:
+            log.error(f"Vigia: aviso de {nome} falhou ({ex})")
+
+
+def vigiar_espn():
+    """A cada 1 min: lista de lesões da ESPN; status que mudou de jogador que joga hoje -> aviso ao Victor."""
+    import resultados as r
+    anterior = None
+    while True:
+        try:
+            if chat_victor():
+                lista = requests.get(f"{r.ESPN}/basketball/nba/injuries", headers=H, timeout=20).json().get("injuries") or []
+                atual = {}
+                for t in lista:
+                    for i in t.get("injuries") or []:
+                        nome = (i.get("athlete") or {}).get("displayName")
+                        st = (i.get("status") or "").lower()
+                        if nome and st:
+                            atual[nome] = (st, i.get("shortComment") or "")
+                if anterior is not None:
+                    for nome, (st, com) in atual.items():
+                        if anterior.get(nome, (None,))[0] != st:
+                            norm = "out" if st == "out" else "doubtful" if st == "doubtful" else \
+                                "questionable" if st in ("questionable", "day-to-day") else None
+                            if norm:
+                                aviso_noticia(nome, norm, datetime.now(BRT).strftime("%H:%M"), "ESPN", com)
+                    for nome in set(anterior) - set(atual):  # saiu da lista: liberado
+                        aviso_noticia(nome, "disponivel", datetime.now(BRT).strftime("%H:%M"), "ESPN (saiu da lista de lesões)")
+                anterior = atual
+        except Exception as ex:
+            log.error(f"Vigia: ESPN falhou ({ex})")
+        time.sleep(60)

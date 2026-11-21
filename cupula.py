@@ -1424,9 +1424,15 @@ async def _escutar_async():
                     lesoes.guardar_relatorio(quando, jogadores)
                     mudou = True
                     log.info(f"Lesões: INJURY REPORT {m.id} lido ({len(jogadores)} jogadores)")
-            elif m.message and lesoes.guardar_noticia(quando, m.message, nome_canal):
+            elif m.message and (novos_lesao := lesoes.guardar_noticia(quando, m.message, nome_canal)):
                 mudou = True
                 log.info(f"Lesões: {nome_canal} {m.id}: {m.message[:80]}")
+                # vigia do Victor (20/11): notícia nova de jogador que joga hoje -> aviso no privado dele
+                try:
+                    import vigia_poly
+                    laco.run_in_executor(None, vigia_poly.novas_do_canal, novos_lesao, quando, m.message, nome_canal)
+                except Exception as ex:
+                    log.error(f"Vigia: canal -> aviso falhou ({ex})")
         return mudou
 
     await ler_canal_lesoes(40)
@@ -1535,7 +1541,7 @@ async def _escutar_async():
                 await reacoes_pendentes(cliente)
             except Exception as ex:
                 log.error(f"Cúpula: reações pendentes falharam ({ex})")
-        if volta % 60 == 15:  # ~2 min: canal de lesões da NBA
+        if volta % 30 == 15:  # ~1 min (era 2 min; 20/11, vigia do Victor): canal de lesões da NBA
             try:
                 await ler_canal_lesoes()
             except Exception as ex:

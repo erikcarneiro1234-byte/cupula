@@ -12,7 +12,7 @@ OPT=/opt/cupula
 NOVO=/tmp/cupula_novo
 REG=.ultima_atualizacao.md5
 ARQS=(aguas.py apresentar.py bilhete.py cloudbet.py cupula.py cupula_servidor.py leitor_visao.py leitor2.py lesoes.py ocr_tesseract.py
-      painel_cupula.py painel_cupula_modelo.html privado.py resultados.py seguro.py)
+      painel_cupula.py painel_cupula_modelo.html privado.py resultados.py seguro.py vigia_poly.py)
 
 SIM=0; FORCAR=0
 for a in "$@"; do

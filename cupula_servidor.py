@@ -181,6 +181,7 @@ def main():
     threading.Thread(target=_rever, daemon=True).start()
     threading.Thread(target=_resultados, daemon=True).start()
     threading.Thread(target=_vigia, daemon=True).start()
+    threading.Thread(target=__import__("vigia_poly").vigiar_espn, daemon=True).start()  # vigia do Victor (lesões, 1 min)
     threading.Thread(target=__import__("painel_cupula").vigiar, daemon=True).start()  # painel público: regera na hora
     threading.Thread(target=__import__("painel_cupula").ao_vivo, daemon=True).start()  # aba "Ao vivo" (rodada atrás de rodada)
     threading.Thread(target=__import__("banca").vigiar, daemon=True).start()  # "Minha banca" (página do dono)
@@ -201,6 +202,12 @@ def main():
                     except Exception as e:
                         log.exception(f"botão: {e}")
                 m = u.get("message") or {}
+                try:  # privado do Victor (vigia de escalação + Polymarket, 20/11)
+                    import vigia_poly
+                    if vigia_poly.tratar_mensagem(m):
+                        continue
+                except Exception as e:
+                    log.exception(f"vigia: {e}")
                 if str(m.get("chat", {}).get("id")) == cupula._chat() and (m.get("text") or "").lower() in ("criar topico", "/topico"):
                     import resultados
                     try:
