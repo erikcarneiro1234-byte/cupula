@@ -1569,6 +1569,23 @@ async def _escutar_async():
 
     # tempo real (o Telegram às vezes não entrega mensagens de grupo com tópicos para a conexão)...
     cliente.add_event_handler(lambda ev: tratar(ev.message), events.NewMessage(chats=[grupo]))
+
+    # tip EDITADA que ainda não virou tip (21/11 Envios 17918: "1,25" sem o "u" e depois editada para "1,25u" — ficou nas
+    # não lidas): lê de novo com o texto novo. Tip já registrada editada: não mexe
+    async def tip_editada(ev):
+        m = ev.message
+        nome = TOPICOS.get(_topico(m))
+        if not nome or m.id not in vistos:
+            return
+        import resultados as res_ed
+        base = f"{nome}:{m.id}"
+        tips = await laco.run_in_executor(None, lambda: res_ed._ler()["tips"])
+        if base in tips or any(k.startswith(base + "#") for k in tips):
+            return
+        vistos.discard(m.id)
+        log.info(f"Cúpula {nome} msg {m.id}: editada e ainda sem tip — lendo de novo")
+        await tratar(m)
+    cliente.add_event_handler(tip_editada, events.MessageEdited(chats=[grupo]))
     if chat_aguas is not None:
         cliente.add_event_handler(lambda ev: tratar_aguas(ev.message), events.NewMessage(chats=[chat_aguas]))
     log.info("Cúpula: escutando as tips em tempo real + conferindo o grupo a cada 2 s")

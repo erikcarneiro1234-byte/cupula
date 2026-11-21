@@ -2898,7 +2898,7 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # bilhete pelo LINK (CopaWin / Cloudbet compartilhado): jogo, mercado, linha e odd exatos, sem OCR (04/11). Só com UM
     # link de bilhete e UMA unidade na mensagem (várias = várias apostas no mesmo post: segue a leitura normal)
     if tip_pronta is None and "#" not in str(msg_id) and ocr is not None and \
-            len(re.findall(r"copawnbr\.com/b/|/shared/sports/bets/", texto or "", re.I)) == 1 and \
+            len(re.findall(r"(?:copawnbr|wncopa)\.com/b/|/shared/sports/bets/", texto or "", re.I)) == 1 and \
             len(re.findall(r"(?<![\d.,])\d+(?:[.,]\d+)?\s*(?:u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)) <= 1:
         import bilhete
         if pelo_link := bilhete.tip_do_link(texto):

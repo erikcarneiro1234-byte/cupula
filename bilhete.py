@@ -154,7 +154,8 @@ def tip_do_link(texto):
     """A tip lida pelo link do bilhete (o 1º link de bilhete da mensagem), ou None."""
     texto = texto or ""
     try:
-        if m := re.search(r"copawnbr\.com/b/([A-Z0-9]{6,12})", texto, re.I):
+        # (21/11: a CopaWin também usa wncopa.com/b/<código>; o bilhete é o mesmo no copawnbr.com)
+        if m := re.search(r"(?:copawnbr|wncopa)\.com/b/([A-Z0-9]{6,12})", texto, re.I):
             return copawin(m.group(1))
         if m := re.search(r"(?:cloudbet\.com|cldbt\.cloud)/go/[\w-]+/shared/sports/bets/([0-9a-f-]{36})|"
                           r"cloudbet\.com/[\w-]+/shared/sports/bets/([0-9a-f-]{36})", texto, re.I):
