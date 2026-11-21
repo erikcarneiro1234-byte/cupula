@@ -228,39 +228,54 @@ def _achar_jogadores(texto, jogos):
             n = r._norm(nome)
             if n and (n in t or (len(n.split()) > 1 and n.split()[-1] in t.split() and n.split()[0] in t.split())):
                 achados.append((nome, j))
-    return achados[:4]
+    return achados[:6]
 
 
-def _mercado_no_texto(texto, nome):
-    """(tipo, lado, linha) do alerta: "Jalen Smith · Mais de 14.5 Pontos" (o trecho logo depois do nome)."""
-    i = texto.lower().find(nome.split()[-1].lower())
-    trecho = texto[i:i + 120] if i >= 0 else texto
-    m = re.search(r"(mais|menos|over|under|acima|abaixo)\s*(?:de)?\s*(\d+[.,]5)", trecho, re.I)
-    tipo = next((tp for p, tp in PALAVRAS_TIPO if re.search(p, trecho, re.I)), None)
-    if not m or not tipo:
-        return None
-    lado = "over" if m.group(1).lower() in ("mais", "over", "acima") else "under"
-    return tipo, lado, float(m.group(2).replace(",", "."))
+def _apostas_do_alerta(texto):
+    """As apostas do print do sistema do Victor, uma por linha (20/11):
+    "De'Andre Hunter · Mais de 3.5 | Rebotes Prop | Polymarket | Alperen Sengün · Mais de 9.5 | Rebotes Prop ...".
+    -> [(trecho do nome, lado, linha, tipo)] na ordem do print."""
+    t = " ".join((texto or "").replace("\n", " | ").split())
+    saida = []
+    blocos = list(re.finditer(r"(mais|menos|over|under|acima|abaixo)\s*(?:de)?\s*(\d+[.,]5)", t, re.I))
+    for i, m in enumerate(blocos):
+        antes = t[blocos[i - 1].end() if i else 0:m.start()]
+        depois = t[m.end():blocos[i + 1].start() if i + 1 < len(blocos) else len(t)]
+        # o nome: o que vem logo antes do "Mais de" (depois do último "|"/"Prop"/"Polymarket" do bloco anterior)
+        nome = re.split(r"\||\bProp\b|Polymarket|\bPolymarket\b", antes)[-1]
+        nome = re.sub(r"[·•\-–]\s*$", "", nome).strip(" ·•-–|")
+        tipo = next((tp for padrao, tp in PALAVRAS_TIPO if re.search(padrao, depois[:40], re.I)), None)
+        lado = "over" if m.group(1).lower() in ("mais", "over", "acima") else "under"
+        saida.append((nome, lado, float(m.group(2).replace(",", ".")), tipo))
+    return saida
 
 
 def responder(texto, msg_id=None):
-    """Alerta encaminhado pelo Victor (texto ou o OCR do print) -> status + odd de agora."""
+    """Alerta encaminhado pelo Victor (texto ou o OCR do print) -> status de cada jogador + odd de agora de cada aposta."""
+    import resultados as r
     jogos = jogos_hoje()
-    achados = _achar_jogadores(texto, jogos)
-    if not achados:
+    apostas = _apostas_do_alerta(texto)
+    por_jogador = {}  # nome da Polymarket -> (jogo, [apostas])
+    for trecho, lado, linha, tipo in apostas:
+        achado = _achar_jogadores(trecho, jogos)
+        if len({n for n, _ in achado}) == 1:
+            nome, jogo = achado[0]
+            por_jogador.setdefault(nome, (jogo, []))[1].append((lado, linha, tipo))
+    if not por_jogador:  # texto livre ("Jalen Smith mais de 14.5 pontos") ou nome que o OCR leu de outro jeito
+        for nome, jogo in _achar_jogadores(texto, jogos):
+            por_jogador.setdefault(nome, (jogo, []))
+    if not por_jogador:
         _mandar("🤔 Não achei jogador da NBA de hoje com props na Polymarket nessa mensagem. Mande o nome (ex.: "
                 "<i>Jalen Smith mais de 14.5 pontos</i>) ou o print do alerta.", msg_id)
         return
     partes = []
-    for nome, jogo in achados:
+    for nome, (jogo, lista) in por_jogador.items():
         txt = _texto_status(nome, jogo)
-        merc = _mercado_no_texto(texto, nome)
-        if merc:
-            tipo, lado, linha = merc
-            alvo = next((p for p in jogo["props"][nome] if p["tipo"] == tipo and p["linha"] == linha), None)
-            if alvo and (o := odd_agora(alvo["sim" if lado == "over" else "nao"])):
-                txt += (f"\n💲 Polymarket agora: {TIPOS[tipo]} {'Mais' if lado == 'over' else 'Menos'} de {linha:g} "
-                        f"<b>@{o[0]:.2f}</b> (até US$ {o[1]})")
+        for lado, linha, tipo in lista:
+            rotulo = f"{TIPOS.get(tipo, '?')} {'Mais' if lado == 'over' else 'Menos'} de {linha:g}"
+            alvo = next((p for p in jogo["props"][nome] if p["tipo"] == tipo and p["linha"] == linha), None) if tipo else None
+            o = odd_agora(alvo["sim" if lado == "over" else "nao"]) if alvo else None
+            txt += f"\n💲 {rotulo}: " + (f"<b>@{o[0]:.2f}</b> agora (até US$ {o[1]})" if o else "não achei o preço agora")
         if jogo.get("link"):
             txt += f"\n🔗 <a href=\"{jogo['link']}\">jogo na Polymarket</a>"
         partes.append(txt)
