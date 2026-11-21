@@ -3239,7 +3239,9 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
             no_print = round(float(bruto) / cupula.UNIDADE_BRL, 2)
         except ValueError:
             no_print = 0
-        if 0 < no_print < tip["unidades"]:
+        # (R$ 1,00 no print é bilhete de teste para mostrar a odd — 21/11 Envios 17121 "3u" virou 0.02u: abaixo de R$ 10
+        # não vale como aposta)
+        if 0.2 <= no_print < tip["unidades"]:
             log.info(f"Resultados: {tipster}:{msg_id} aposta no print R$ {bruto} = {no_print:g}u (indicada {tip['unidades']:g}u)")
             tip.update(unidades_tip=tip["unidades"], unidades=no_print)
     # print da TELA DO MERCADO (os dois lados: "Más de 5.5 Puntos 2.150 | Menos de 5.5 Puntos 1.653") sem unidade = aviso,
