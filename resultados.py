@@ -6350,6 +6350,10 @@ def _mandar_conferir(chave, t, motivo):
         return
     except Exception as ex:
         log.error(f"Resultados: conferir {chave} no AUTOMAÇÃO falhou ({ex}); vai pelo @CupulaTips_Bot")
+    # 21/11: o @CupulaTips_Bot no privado do usuário fica SÓ com os avisos do vigia do Victor (pedido dele): sem a
+    # reserva pelo bot (o "conferir" vai pelo AUTOMAÇÃO; se ele falhar, fica no log e na lista de pendências)
+    log.info(f"Resultados: conferir {chave} ({motivo}) — sem aviso pelo @CupulaTips_Bot")
+    return
     curto = uuid.uuid5(uuid.NAMESPACE_URL, chave).hex[:10]
     with cupula._trava:
         d = _ler()
@@ -6625,7 +6629,7 @@ def relatorio_noturno():
         d = _ler()
         d["relatorio_dia"] = agora.date().isoformat()
         _gravar(d)
-    if pendentes:
+    if pendentes and False:  # 21/11: desligado a pedido do usuário (o bot fica só com os avisos do Victor)
         cupula._mandar(f"🗒️ <b>Tips ainda sem resultado ({len(pendentes)})</b>\nNão achei o jogo ou o resultado nas fontes. "
                        "Se quiser, confira estas na mão:\n\n" + "\n".join(pendentes[:60]))
 
