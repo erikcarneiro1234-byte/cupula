@@ -552,9 +552,14 @@ def vigiar_odds():
                             rotulo = f"{TIPOS.get(tipo, '?')} {'Mais' if lado == 'over' else 'Menos'} de {linha:g}"
                             chave = f"odd:{tok}:{round(o[0], 1)}"
                             if not _ja_avisado(chave):
+                                # Over caindo forte = o mercado passou a contar que ele JOGA (20/11 Hunter: a odd caiu às
+                                # 23:00 e nenhum canal/ESPN tinha dito que ele foi liberado)
+                                leitura = ("📈 O mercado passou a apostar que ele <b>JOGA</b> (provável liberação — notícia "
+                                           "ainda não chegou nas nossas fontes)") if lado == "over" else \
+                                    "📉 O mercado passou a apostar contra ele (pode estar fora ou com minutos limitados)"
                                 _mandar(f"⚡ <b>ODD DESPENCOU — {nome}</b> (do seu alerta)\n💲 {rotulo}: @{maior:.2f} → "
-                                        f"<b>@{o[0]:.2f}</b> em menos de 1 min\n📡 Fonte: livro de ofertas da Polymarket "
-                                        f"(movimento do mercado; pode ter saído notícia que ainda não chegou nos canais)"
+                                        f"<b>@{o[0]:.2f}</b> em menos de 1 min\n{leitura}\n📡 Fonte: livro de ofertas da "
+                                        f"Polymarket (movimento do mercado, sem notícia confirmada)"
                                         + (f"\n🔗 <a href=\"{jogo['link']}\">jogo na Polymarket</a>" if jogo.get("link") else ""))
                                 historico[tok] = [(time.time(), o[0])]
                                 log.info(f"Vigia: odd de {nome} {rotulo} caiu {maior} -> {o[0]}")
