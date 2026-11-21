@@ -192,13 +192,14 @@ def status(nome, times):
         c = lesoes.status_canal(r._mesmo_nome, nome, times)
         if c:
             quando = datetime.fromisoformat(c[2]).astimezone(BRT).strftime("%d/%m %H:%M")
-            saida.append((c[3] or "canal", c[1], quando, ""))
+            arroba = next((k for k, v in lesoes.CANAIS.items() if v == c[3]), None)
+            saida.append((f"Telegram @{arroba}" if arroba else f"Telegram ({c[3] or 'canal'})", c[1], quando, ""))
     except Exception:
         pass
     try:
         e = r._lesao(nome, times, "basketball")
         if e:
-            saida.append(("ESPN", e[1], e[2], e[3]))
+            saida.append(("site da ESPN (lista de lesões)", e[1], e[2], e[3]))
     except Exception:
         pass
     return saida
@@ -212,7 +213,7 @@ def _texto_status(nome, jogo):
         linhas.append("Sem notícia de lesão (canais e ESPN): deve jogar. Titulares saem ~30 min antes do jogo.")
     for fonte, s, quando, detalhe in st:
         s_pt = STATUS_PT.get(s, s)
-        linhas.append(f"• {s_pt} — {fonte} ({quando}){': ' + detalhe[:140] if detalhe else ''}")
+        linhas.append(f"• {s_pt} — 📡 {fonte} ({quando}){': ' + detalhe[:140] if detalhe else ''}")
     return "\n".join(linhas)
 
 
@@ -302,7 +303,7 @@ def tratar_mensagem(m):
 
 def _baixar_foto(file_id, msg_id):
     info = cupula._api("getFile", file_id=file_id)
-    url = f"https://api.telegram.org/file/bot{cupula._env('TELEGRAM_BOT_TOKEN')}/{info['file_path']}"
+    url = f"https://api.telegram.org/file/bot{cupula._env('CUPULA_BOT_TOKEN') or cupula._env('TELEGRAM_BOT_TOKEN')}/{info['file_path']}"
     pasta = cupula.PASTA / "vigia_prints"
     pasta.mkdir(exist_ok=True)
     arq = pasta / f"{msg_id}.jpg"
@@ -369,7 +370,8 @@ def aviso_noticia(nome, st, quando, fonte, texto=""):
     if _ja_avisado(f"{jogo['evento']}:{nome}:{st}"):
         return
     hora = jogo["inicio"].astimezone(BRT).strftime("%H:%M")
-    linhas = [f"{STATUS_PT.get(st, st)} · <b>{nome}</b>", f"{jogo['times'][0]} x {jogo['times'][1]} ({hora}) · {fonte} {quando}"]
+    linhas = [f"{STATUS_PT.get(st, st)} · <b>{nome}</b>", f"{jogo['times'][0]} x {jogo['times'][1]} ({hora})",
+              f"📡 Fonte: <b>{fonte}</b> às {quando}"]
     if texto:
         linhas.append(f"<i>{texto[:200]}</i>")
     if st in ("out", "doubtful"):
@@ -385,14 +387,14 @@ def aviso_noticia(nome, st, quando, fonte, texto=""):
     log.info(f"Vigia: aviso ao Victor — {nome} {st}")
 
 
-def aviso_escalacao(time_nome, nomes, quando):
+def aviso_escalacao(time_nome, nomes, quando, fonte=""):
     if not chat_victor():
         return
     jogos = jogos_hoje()
     jogo = next((j for j in jogos if any(time_nome.lower() in t.lower() for t in j["times"])), None)
     if not jogo or _ja_avisado(f"{jogo['evento']}:titulares:{time_nome}"):
         return
-    _mandar(f"📋 <b>Titulares confirmados — {time_nome}</b> ({quando})\n{', '.join(nomes)}\n"
+    _mandar(f"📋 <b>Titulares confirmados — {time_nome}</b>\n{', '.join(nomes)}\n📡 Fonte: <b>{fonte}</b> às {quando}\n"
             f"{jogo['times'][0]} x {jogo['times'][1]} ({jogo['inicio'].astimezone(BRT).strftime('%H:%M')})")
 
 
@@ -407,9 +409,9 @@ def novas_do_canal(novos, data, texto, canal):
             if st == "titular":
                 esc = lesoes.ler_escalacao(texto)
                 if esc:
-                    aviso_escalacao(esc[0], esc[1], quando)
+                    aviso_escalacao(esc[0], esc[1], quando, f"Telegram @{canal}")
             else:
-                aviso_noticia(nome, st, quando, lesoes.CANAIS.get(canal, canal), texto)
+                aviso_noticia(nome, st, quando, f"Telegram @{canal}", texto)
         except Exception as ex:
             log.error(f"Vigia: aviso de {nome} falhou ({ex})")
 
@@ -435,9 +437,9 @@ def vigiar_espn():
                             norm = "out" if st == "out" else "doubtful" if st == "doubtful" else \
                                 "questionable" if st in ("questionable", "day-to-day") else None
                             if norm:
-                                aviso_noticia(nome, norm, datetime.now(BRT).strftime("%H:%M"), "ESPN", com)
+                                aviso_noticia(nome, norm, datetime.now(BRT).strftime("%H:%M"), "site da ESPN (lista de lesões)", com)
                     for nome in set(anterior) - set(atual):  # saiu da lista: liberado
-                        aviso_noticia(nome, "disponivel", datetime.now(BRT).strftime("%H:%M"), "ESPN (saiu da lista de lesões)")
+                        aviso_noticia(nome, "disponivel", datetime.now(BRT).strftime("%H:%M"), "site da ESPN (saiu da lista de lesões)")
                 anterior = atual
         except Exception as ex:
             log.error(f"Vigia: ESPN falhou ({ex})")
