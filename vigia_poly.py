@@ -76,6 +76,13 @@ def _mandar(texto, responder_a=None):
     try:
         enviada = cupula._api("sendMessage", **dados)
         log.info(f"Vigia: mensagem ao Victor enviada ({enviada.get('message_id')}, {len(texto)} letras)")
+        # 21/11: o usuário recebe os MESMOS avisos, ao mesmo tempo, no privado dele com o bot
+        try:
+            if str(cupula._chat()) != str(chat):
+                cupula._api("sendMessage", chat_id=cupula._chat(), text=texto, parse_mode="HTML",
+                            disable_web_page_preview=True)
+        except Exception as ex:
+            log.error(f"Vigia: cópia ao usuário falhou ({ex})")
         return enviada
     except Exception as ex:
         log.error(f"Vigia: não consegui mandar ao Victor ({ex})")

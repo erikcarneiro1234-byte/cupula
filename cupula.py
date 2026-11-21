@@ -687,6 +687,16 @@ def tratar_botao(cq):
     return o.get("status") == "apostada"
 
 
+OFERTAS_NO_PRIVADO = False  # 21/11, pedido do usuário: parar os avisos de oferta da Cloudbet no privado dele
+
+
+def _mandar_oferta(texto, botoes=None):
+    """Aviso de oferta da Cloudbet no privado do usuário (desligado desde 21/11: OFERTAS_NO_PRIVADO)."""
+    if not OFERTAS_NO_PRIVADO:
+        return {}
+    return _mandar(texto, botoes) or {}
+
+
 def _oferecer(tipster, msg_id, texto, tip, oid=None):
     if oid is None:
         with _trava:
@@ -703,7 +713,7 @@ def _oferecer(tipster, msg_id, texto, tip, oid=None):
     base = {"tipster": tipster, "msg_tip": msg_id, "tip": tip, "criada": criada or datetime.now().isoformat(timespec="seconds")}
     if not mercado and motivo == "mercado fechado na Cloudbet agora":
         _atualizar_oferta(oid, **base, status="aguardando", motivo=motivo)
-        _mandar(f"⏳ <b>Cúpula – {tipster}</b>: {tip['jogador']} – {tip['mercado']} "
+        _mandar_oferta(f"⏳ <b>Cúpula – {tipster}</b>: {tip['jogador']} – {tip['mercado']} "
                 f"{'Over' if tip['lado'] == 'over' else 'Under'} {tip['linha']:g}\n"
                 "Mercado ainda fechado na Cloudbet: te mando a oferta quando abrir.")
         return
@@ -712,7 +722,7 @@ def _oferecer(tipster, msg_id, texto, tip, oid=None):
         lado = "Over" if tip["lado"] == "over" else "Under"
         o_que = (f"print ({lado} {tip['linha']:g})" if tip.get("imagem") and tip["jogador"] == "?"
                  else f"{tip['jogador']} – {tip['mercado']} {lado} {tip['linha']:g}")
-        _mandar(f"🔎 <b>Cúpula – {tipster}</b>: {o_que}\nNão ofereço na Cloudbet: {motivo}.")
+        _mandar_oferta(f"🔎 <b>Cúpula – {tipster}</b>: {o_que}\nNão ofereço na Cloudbet: {motivo}.")
         return
     duplicada = any(o.get("mercado", {}).get("marketUrl") == mercado["marketUrl"] and o.get("status") in ("pendente", "apostada", "avisada")
                     for o in _ler()["ofertas"].values())
@@ -727,7 +737,7 @@ def _oferecer(tipster, msg_id, texto, tip, oid=None):
             _atualizar_oferta(oid, **o, status="aguardando", motivo=motivo, conferida=datetime.now().isoformat(timespec="seconds"))
             return
         _atualizar_oferta(oid, **o, status="sem_valor", motivo=motivo)
-        _mandar(_texto_oferta(o) + f"\n⚠️ {motivo}: não ofereço.")
+        _mandar_oferta(_texto_oferta(o) + f"\n⚠️ {motivo}: não ofereço.")
         return
     paga_mais = (POSTAR_NO_TOPICO is None or tipster in POSTAR_NO_TOPICO) and tip.get("odd_tip") and mercado["odd"] > tip["odd_tip"]
     if duplicada:
@@ -744,11 +754,11 @@ def _oferecer(tipster, msg_id, texto, tip, oid=None):
         log.error(f"Cúpula: repetida no aviso -> {ex}")
         repetida = ""
     if not APOSTA_PELO_BOT:  # aposta manual: o aviso traz tudo (odd, valor, calculadora) e o link do jogo, sem botão
-        r = _mandar(aviso + _texto_oferta(o) + f"\n🔗 {mercado['link']}" + (f"\n{repetida}" if repetida else "")
+        r = _mandar_oferta(aviso + _texto_oferta(o) + f"\n🔗 {mercado['link']}" + (f"\n{repetida}" if repetida else "")
                     + "\n<i>Aposte manualmente na Cloudbet.</i>")
         _atualizar_oferta(oid, **o, status="avisada", msg_oferta=r.get("message_id"))
     else:
-        r = _mandar(aviso + _texto_oferta(o), [{"text": "✅ Apostar", "callback_data": f"cb:ok:{oid}"},
+        r = _mandar_oferta(aviso + _texto_oferta(o), [{"text": "✅ Apostar", "callback_data": f"cb:ok:{oid}"},
                                        {"text": "❌ Pular", "callback_data": f"cb:no:{oid}"}])
         _atualizar_oferta(oid, **o, status="pendente", msg_oferta=r.get("message_id"))
     log.info(f"Cúpula {tipster}: oferta {oid} {mercado['marketUrl']} @{mercado['odd']} ${valor}")
