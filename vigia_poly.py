@@ -73,7 +73,9 @@ def _mandar(texto, responder_a=None):
     if responder_a:
         dados["reply_parameters"] = {"message_id": responder_a, "allow_sending_without_reply": True}
     try:
-        return cupula._api("sendMessage", **dados)
+        enviada = cupula._api("sendMessage", **dados)
+        log.info(f"Vigia: mensagem ao Victor enviada ({enviada.get('message_id')}, {len(texto)} letras)")
+        return enviada
     except Exception as ex:
         log.error(f"Vigia: não consegui mandar ao Victor ({ex})")
         return None
@@ -254,7 +256,10 @@ def responder(texto, msg_id=None):
     """Alerta encaminhado pelo Victor (texto ou o OCR do print) -> status de cada jogador + odd de agora de cada aposta."""
     import resultados as r
     jogos = jogos_hoje()
-    apostas = _apostas_do_alerta(texto)
+    log.info(f"Vigia: {len(jogos)} jogos de hoje lidos")
+    # (o OCR lê o print 2-3 vezes: a mesma aposta conta uma vez só)
+    apostas = list(dict.fromkeys(_apostas_do_alerta(texto)))
+    log.info(f"Vigia: {len(apostas)} apostas no alerta do Victor")
     por_jogador = {}  # nome da Polymarket -> (jogo, [apostas])
     for trecho, lado, linha, tipo in apostas:
         achado = _achar_jogadores(trecho, jogos)
@@ -271,7 +276,7 @@ def responder(texto, msg_id=None):
     partes = []
     for nome, (jogo, lista) in por_jogador.items():
         txt = _texto_status(nome, jogo)
-        for lado, linha, tipo in lista:
+        for lado, linha, tipo in dict.fromkeys(lista):
             rotulo = f"{TIPOS.get(tipo, '?')} {'Mais' if lado == 'over' else 'Menos'} de {linha:g}"
             alvo = next((p for p in jogo["props"][nome] if p["tipo"] == tipo and p["linha"] == linha), None) if tipo else None
             o = odd_agora(alvo["sim" if lado == "over" else "nao"]) if alvo else None
@@ -305,9 +310,11 @@ def tratar_mensagem(m):
     def rodar():
         try:
             t = texto
+            log.info(f"Vigia: mensagem do Victor ({'print' if m.get('photo') else 'texto'})")
             if m.get("photo"):
                 arq = _baixar_foto(m["photo"][-1]["file_id"], msg_id)
                 t = f"{texto}\n{cupula.ler_print(arq) or ''}"
+                log.info(f"Vigia: print do Victor lido ({len(t)} letras)")
             responder(t, msg_id)
         except Exception as ex:
             log.exception(f"Vigia: resposta ao Victor falhou ({ex})")
