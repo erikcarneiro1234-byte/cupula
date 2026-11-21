@@ -3226,6 +3226,15 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         maximo = round(_num(m.group(1).replace(".", "")) / cupula.UNIDADE_BRL, 2)
         if 0 < maximo < tip["unidades"]:
             tip.update(unidades_tip=tip["unidades"], unidades=maximo)
+    # 21/11: Lemos "Flamengo ML 4u ou limite 10 dol (59 reais)" = R$ 59 (1.18u); 2% "até 4.00% (considerado 0.59%)" = 0.59u
+    if tip.get("unidades") and not tip.get("unidades_tip"):
+        if m := re.search(r"limite[^()\n]{0,25}\(\s*R?\$?\s*(\d+(?:[.,]\d+)?)\s*(?:reais|R\$)?\s*\)", texto or "", re.I):
+            maximo = round(_num(m.group(1)) / cupula.UNIDADE_BRL, 2)
+            if 0 < maximo < tip["unidades"]:
+                tip.update(unidades_tip=tip["unidades"], unidades=maximo)
+        elif m := re.search(r"considerad[oa]\s*(\d+(?:[.,]\d+)?)\s*%", texto or "", re.I):
+            if 0 < _num(m.group(1)) < tip["unidades"]:
+                tip.update(unidades_tip=tip["unidades"], unidades=_num(m.group(1)))
     # valor da aposta no PRINT menor que a unidade indicada = foi o que a casa deixou: vale o do print (pedido do usuário,
     # 07/11: Envios 9525 "2,95%" com "Valor total de aposta R$ 50,00" no print da 99play = 1u)
     if tip.get("unidades") and not tip.get("unidades_tip") and \
