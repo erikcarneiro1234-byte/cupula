@@ -9,6 +9,7 @@ Fontes: canais @NBAInjuries e @nba_injurynews (lidos pela conta, ~1 min; lesoes.
 O bot NÃO aposta nada: só avisa. O Victor se liga mandando "/start <código>" ao @CupulaTips_Bot (código em
 vigia_victor.json, campo "codigo").
 """
+import difflib
 import json
 import logging
 import re
@@ -229,6 +230,10 @@ def _achar_jogadores(texto, jogos):
         for nome in j["props"]:
             n = r._norm(nome)
             if n and (n in t or (len(n.split()) > 1 and n.split()[-1] in t.split() and n.split()[0] in t.split())):
+                achados.append((nome, j))
+            # o OCR troca letras com acento ("Sengün" -> "Sengiin"): 1º nome igual e sobrenome parecido
+            elif len(n.split()) > 1 and n.split()[0] in t.split() and len(n.split()[-1]) >= 4 and any(
+                    difflib.SequenceMatcher(None, n.split()[-1], w).ratio() >= 0.75 for w in t.split()):
                 achados.append((nome, j))
     return achados[:6]
 
