@@ -278,6 +278,7 @@ def responder(texto, msg_id=None):
         _mandar("🤔 Não achei jogador da NBA de hoje com props na Polymarket nessa mensagem. Mande o nome (ex.: "
                 "<i>Jalen Smith mais de 14.5 pontos</i>) ou o print do alerta.", msg_id)
         return
+    _observar(por_jogador)
     partes = []
     for nome, (jogo, lista) in por_jogador.items():
         txt = _texto_status(nome, jogo)
@@ -289,7 +290,44 @@ def responder(texto, msg_id=None):
         if jogo.get("link"):
             txt += f"\n🔗 <a href=\"{jogo['link']}\">jogo na Polymarket</a>"
         partes.append(txt)
+    partes.append("👀 Vou ficar de olho nesses jogadores: aviso aqui se for confirmado titular, liberado, dúvida ou fora.")
     _mandar("\n\n".join(partes), msg_id)
+
+
+def _observar(por_jogador):
+    """Jogadores dos prints do Victor (com as apostas) ficam observados até o jogo: notícia deles vem marcada 👀."""
+    with _trava:
+        d = _ler()
+        obs = d.get("observados") or {}
+        agora = datetime.now(timezone.utc)
+        obs = {k: v for k, v in obs.items() if datetime.fromisoformat(v["inicio"]) > agora - timedelta(hours=4)}
+        for nome, (jogo, lista) in por_jogador.items():
+            o = obs.setdefault(nome, {"inicio": jogo["inicio"].isoformat(), "evento": jogo["evento"],
+                                      "times": jogo["times"], "apostas": []})
+            for ap in lista:
+                if list(ap) not in o["apostas"]:
+                    o["apostas"].append(list(ap))
+        d["observados"] = obs
+        _gravar(d)
+
+
+def _observado(nome):
+    import resultados as r
+    agora = datetime.now(timezone.utc)
+    for k, v in (_ler().get("observados") or {}).items():
+        if r._mesmo_nome(k, nome) and datetime.fromisoformat(v["inicio"]) > agora - timedelta(hours=4):
+            return k, v
+    return None
+
+
+def _odds_observado(nome_poly, obs, jogo):
+    linhas = []
+    for lado, linha, tipo in obs.get("apostas") or []:
+        alvo = next((p for p in jogo["props"].get(nome_poly, []) if p["tipo"] == tipo and p["linha"] == linha), None)
+        o = odd_agora(alvo["sim" if lado == "over" else "nao"]) if alvo else None
+        rotulo = f"{TIPOS.get(tipo, '?')} {'Mais' if lado == 'over' else 'Menos'} de {linha:g}"
+        linhas.append(f"💲 {rotulo}: " + (f"<b>@{o[0]:.2f}</b> agora" if o else "sem preço agora"))
+    return linhas
 
 
 def tratar_mensagem(m):
@@ -397,10 +435,13 @@ def aviso_noticia(nome, st, quando, fonte, texto=""):
     if _ja_avisado(f"{jogo['evento']}:{nome}:{st}"):
         return
     hora = jogo["inicio"].astimezone(BRT).strftime("%H:%M")
-    linhas = [f"{STATUS_PT.get(st, st)} · <b>{nome}</b>", f"{jogo['times'][0]} x {jogo['times'][1]} ({hora})",
-              f"📡 Fonte: <b>{fonte}</b> às {quando}"]
+    obs = _observado(nome)
+    linhas = [("👀 <b>DO SEU ALERTA</b>\n" if obs else "") + f"{STATUS_PT.get(st, st)} · <b>{nome}</b>",
+              f"{jogo['times'][0]} x {jogo['times'][1]} ({hora})", f"📡 Fonte: <b>{fonte}</b> às {quando}"]
     if texto:
         linhas.append(f"<i>{texto[:200]}</i>")
+    if obs:
+        linhas += _odds_observado(obs[0], obs[1], jogo)
     if st in ("out", "doubtful"):
         comp = _companheiros(nome, jogo)
         if comp:
@@ -421,8 +462,14 @@ def aviso_escalacao(time_nome, nomes, quando, fonte=""):
     jogo = next((j for j in jogos if any(time_nome.lower() in t.lower() for t in j["times"])), None)
     if not jogo or _ja_avisado(f"{jogo['evento']}:titulares:{time_nome}"):
         return
+    import resultados as r
+    extra = []
+    for k, v in (_ler().get("observados") or {}).items():
+        if v.get("evento") == jogo["evento"] and any(r._mesmo_nome(k, n) for n in nomes):
+            extra += [f"👀 <b>{k} (do seu alerta): TITULAR CONFIRMADO</b>"] + _odds_observado(k, v, jogo)
     _mandar(f"📋 <b>Titulares confirmados — {time_nome}</b>\n{', '.join(nomes)}\n📡 Fonte: <b>{fonte}</b> às {quando}\n"
-            f"{jogo['times'][0]} x {jogo['times'][1]} ({jogo['inicio'].astimezone(BRT).strftime('%H:%M')})")
+            f"{jogo['times'][0]} x {jogo['times'][1]} ({jogo['inicio'].astimezone(BRT).strftime('%H:%M')})"
+            + ("\n\n" + "\n".join(extra) if extra else ""))
 
 
 def novas_do_canal(novos, data, texto, canal):
