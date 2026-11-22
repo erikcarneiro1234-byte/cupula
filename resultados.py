@@ -2620,6 +2620,45 @@ def _texto_dupla(texto):
                           texto or ""))
 
 
+def _oca_handicaps(texto, ocr):
+    """Oca "🏐 2 INDIVIDUAIS + MÚLTIPLA · 2 jogos / 1️⃣ Perugia -8.5 · LPR Piacenza x Perugia 💰 1,5u @ 1,85 / 2️⃣ Olympiacos BC
+    -3.5 · AS Karditsas x Olympiacos BC 💰 2u @ 2,01 / 🎯 Múltipla de 2 💰 0,5u @ 3,72" (22/11 18253 ficou nas não lidas: o
+    leitor só conhecia props de jogador). Esporte e "1º quarto" vêm do print ("Basquete • Grécia ... Handicap. 1º quarto,
+    Olympiacos BC"). -> ([tips], (unidades, odd) da múltipla ou None) ou None."""
+    t = " ".join((texto or "").split())
+    if not re.search(r"INDIVIDUAIS", t) or not ocr:
+        return None
+    pernas = re.findall(r"[1-9]\ufe0f?\u20e3\s*([A-ZÀ-Ú][^·💰]{1,40}?)\s+([+-]\d+(?:[.,]\d+)?)\s*·\s*([^·💰]+?)\s+(?:x|v|vs)\s+([^·💰]+?)\s*"
+                        r"💰\s*(\d+(?:[.,]\d+)?)\s*u\s*@\s*(\d+[.,]\d+)", t)
+    if len(pernas) < 2 and not re.search(r"\b1 INDIVIDUAL", t):
+        return None
+    o = " ".join(ocr.split())
+    tips = []
+    for time, hc, a, b, un, odd in pernas:
+        time, a, b = time.strip(), a.strip(), b.strip()
+        if _norm(time) not in (_norm(a), _norm(b)):
+            return None
+        # o bloco do print desse jogo: o esporte vem antes dos times; o "1º quarto" no mercado dele
+        i = o.find(f"{a}")
+        bloco = o[max(0, i - 80):i + 260] if i >= 0 else ""
+        # (até o próximo jogo do print: "Basquete • Grécia" depois do vôlei não é desse bloco)
+        if prox := re.search(r"(?:v[oô]lei|basquete|futebol|t[eê]nis|h[oó]quei)\s*\W{1,3}\s*[A-ZÀ-Ú]", bloco[90:], re.I):
+            bloco = bloco[:90 + prox.start()]
+        esporte = "volleyball" if re.search(r"v[oô]lei", bloco[:120], re.I) else \
+            "basketball" if re.search(r"basquete", bloco[:120], re.I) else None
+        if not esporte or not re.search(r"handicap", bloco, re.I):
+            return None
+        tip = {"tipo": "handicap", "esporte": esporte, "times": [a, b], "time": time, "handicap": _num(hc),
+               "periodo": "ft", "odd": _num(odd), "unidades": _num(un), "casa": _casa_da_tip(texto or ""), "alternativas": []}
+        if q := re.search(r"handicap[.,]?\s*(\d)\s*[º°o]\s*quarto", bloco, re.I):
+            tip["quarto"] = int(q.group(1))
+        elif re.search(r"quarto|tempo|set\b", bloco, re.I) and esporte == "basketball":
+            return None  # parcial que não entendi
+        tips.append(tip)
+    mult = re.search(r"m[uú]ltipla de \d+\s*💰\s*(\d+(?:[.,]\d+)?)\s*u\s*@\s*(\d+[.,]\d+)", t, re.I)
+    return tips, ((_num(mult.group(1)), _num(mult.group(2))) if mult else None)
+
+
 def _multipla_lemos(texto, ocr, msg_id=None):
     """Múltipla do Lemos SÓ com o print (18/11: "Quádrupla @16.6🏀 0,25u link Individuais já postadas" + Parlay da Cloudbet
     "2 Seleções @ 3.81 | O 2.5 | Jordan Walsh - Total de rebotes | O 4.5 | Gordon, Aaron - ... | U 3.5 @ 2.05 | Pascal Siakam
@@ -3157,6 +3196,21 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         tip_pronta = cb
     # Oca no formato "CALL #" (18/11: Thybulle, Luka, Murray e as "2 INDIVIDUAIS"/"ESCADA" foram para as não lidas): a
     # legenda diz jogador/mercado/odd/unidade e o print a linha
+    # 22/11: handicaps de TIME no formato "INDIVIDUAIS" (vôlei por pontos, basquete do 1º quarto) + a múltipla deles
+    if tip_pronta is None and tipster == "Oca do indio" and "#" not in str(msg_id) and ocr and \
+            (hs := _oca_handicaps(texto, ocr)) and hs[0]:
+        simples, mult = hs
+        for i, c in enumerate(simples, 1):
+            registrar(tipster, f"{msg_id}#{i}", texto, "", recebida, tip_pronta=c)
+        if mult and len(simples) >= 2:
+            pernas = [{k: v for k, v in c.items() if k not in ("odd", "unidades", "casa", "alternativas")} for c in simples]
+            _registrar_combo(tipster, f"{msg_id}#M", pernas, mult[0], mult[1], texto, recebida)
+            with cupula._trava:
+                d = _ler()
+                if f"{tipster}:{msg_id}#M" in d["tips"]:
+                    d["tips"][f"{tipster}:{msg_id}#M"]["casa"] = simples[0].get("casa")
+                    _gravar(d)
+        return
     # (só quando o leitor de sempre não deu conta: aposta de jogador única ele já lê certo — 284 de 302 iguais)
     if tip_pronta is None and tipster == "Oca do indio" and "#" not in str(msg_id) and ocr and \
             (calls := _oca_call(texto, ocr, _leitura_alt(msg_id))) and \
@@ -5703,6 +5757,29 @@ def _resultado_bo3(tip):
 
 def _resultado(tip):
     """(fração, texto) quando o jogo acabou; None se ainda não dá; ('conferir', motivo) se não tem como."""
+    # 22/11 (Oca 18253): handicap/total de PONTOS no vôlei ("Perugia -8.5": o de sets vai até 2.5) e handicap/total/
+    # vencedor de um QUARTO no basquete ("Olympiacos -3.5 no 1º quarto"): os pontos de cada set/quarto vêm do Flashscore
+    pontos_volei = tip.get("esporte") == "volleyball" and (
+        (tip.get("tipo") == "handicap" and abs(tip.get("handicap") or 0) > 2.5) or
+        (tip.get("tipo") == "total" and (tip.get("linha") or 0) > 10))
+    quarto = tip.get("quarto") if tip.get("esporte") == "basketball" and tip.get("tipo") in ("handicap", "total", "vencedor") else None
+    if pontos_volei or quarto:
+        jogo, _ini = _acharFS(tip)
+        if not jogo:
+            return None
+        partes = [(float(x), float(y)) for x, y in jogo.get("partes") or [] if x not in (None, "") and y not in (None, "")]
+        if quarto:
+            if len(partes) < quarto or (not jogo["fim"] and len(partes) <= quarto):
+                return ("conferir", "placar do quarto não disponível") if jogo["fim"] else None
+            h, a = partes[quarto - 1]
+            txt = f"{quarto}º quarto: {jogo['casa']} {h:g} x {a:g} {jogo['fora']}"
+        else:
+            if not jogo["fim"]:
+                return None
+            h, a = sum(x[0] for x in partes), sum(x[1] for x in partes)
+            txt = f"pontos: {jogo['casa']} {h:g} x {a:g} {jogo['fora']} (sets {jogo['placar'][0]} x {jogo['placar'][1]})"
+        tip["_fonte"] = "Flashscore"
+        return _liquidar_placar(tip, {jogo["casa"]: h, jogo["fora"]: a}, txt)
     if tip.get("esporte") == "tennis" and tip.get("tipo") == "handicap" and not tip.get("set") and \
             abs(tip.get("handicap") or 0) > 2.5:  # handicap de sets vai até 2.5: mais que isso é de GAMES (13/11)
         tip["tipo"] = "handicap_games"
