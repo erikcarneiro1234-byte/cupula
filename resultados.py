@@ -6029,7 +6029,8 @@ def descricao(t):
     lado = {"over": "Over", "under": "Under"}.get(t.get("lado"), "")
     linha = f" {lado} {t['linha']:g}" if t.get("linha") is not None and lado else ""
     per = " (1º tempo)" if t.get("periodo") == "1t" else " (innings 1 a 5)" if t.get("periodo") == "5inn" else \
-        f" ({t['set']}º set)" if t.get("set") else ""
+        f" ({t['set']}º set)" if t.get("set") else \
+        f" ({t['quarto']}º quarto)" if t.get("quarto") and t.get("tipo") != "jogador" else ""
     tipo = t.get("tipo")
     # futebol: linha inteira (3.0) ou de quarto (2.25/2.75) é ASIÁTICA (no número exato devolve/meio) — tem que ficar claro
     asiatica = lambda x: x is not None and (x % 0.5 != 0 or x % 1 == 0)
