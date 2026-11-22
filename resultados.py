@@ -101,7 +101,7 @@ def _num(t):
 CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudbet": "Cloudbet", "cldbt": "Cloudbet", "cloud": "Cloudbet",  # SolciaNBA: "Cloud / 1.5u / Min. @1.87 Stake @1.89"
          "1win": "1win", "1wiksm": "1win",
          "polymarket": "Polymarket", "kalshi": "Kalshi", "melbet": "Melbet", "fairpari": "Fairpari", "db-bet": "Dbbet",
-         "shuffle": "Shuffle", "gurubets": "Gurubets", "copawn": "CopaWin", "copawin": "CopaWin", "wncopa": "CopaWin", "velvetspin": "Velvetspin", "granawin": "Granawin",
+         "shuffle": "Shuffle", "gurubets": "Gurubets", "copawn": "CopaWin", "copawin": "CopaWin", "wncopa": "CopaWin", "velvetspin": "Velvetspin", "betazo": "Betazo", "granawin": "Granawin",
          "betano": "Betano", "bet365": "Bet365", "auge.bet": "Augebet", "augebet": "Augebet", "pinnacle": "Pinnacle",
          "betfair": "Betfair", "superbet": "Superbet", "novibet": "Novibet", "sportingbet": "Sportingbet", "estrelabet": "Estrelabet",
          "betnacional": "Betnacional", "kto.": "KTO", "7games": "7Games", "br4bet": "Br4bet", "dbbet": "Dbbet",
