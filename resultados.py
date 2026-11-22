@@ -2991,6 +2991,21 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         else:
             log.info(f"Resultados: {tipster}:{msg_id} múltipla do mesmo jogo sem entender todas as seleções: não registro")
         return
+    # 22/11: handicaps de TIME no formato "INDIVIDUAIS" (vôlei por pontos, basquete do 1º quarto) + a múltipla deles
+    if tip_pronta is None and tipster == "Oca do indio" and "#" not in str(msg_id) and ocr and \
+            (hs := _oca_handicaps(texto, ocr)) and hs[0]:
+        simples, mult = hs
+        for i, c in enumerate(simples, 1):
+            registrar(tipster, f"{msg_id}#{i}", texto, "", recebida, tip_pronta=c)
+        if mult and len(simples) >= 2:
+            pernas = [{k: v for k, v in c.items() if k not in ("odd", "unidades", "casa", "alternativas")} for c in simples]
+            _registrar_combo(tipster, f"{msg_id}#M", pernas, mult[0], mult[1], texto, recebida)
+            with cupula._trava:
+                d = _ler()
+                if f"{tipster}:{msg_id}#M" in d["tips"]:
+                    d["tips"][f"{tipster}:{msg_id}#M"]["casa"] = simples[0].get("casa")
+                    _gravar(d)
+        return
     partes = re.split(r"\s*([1-9])️?⃣\s*", texto or "")
     if len(partes) >= 5 and "#" not in str(msg_id) and tip_pronta is None:
         # "3 INDIVIDUAIS + MÚLTIPLA": 1️⃣ ... 2️⃣ ... 3️⃣ ... -> uma tip para cada aposta simples (a múltipla não entra)
@@ -3196,21 +3211,6 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         tip_pronta = cb
     # Oca no formato "CALL #" (18/11: Thybulle, Luka, Murray e as "2 INDIVIDUAIS"/"ESCADA" foram para as não lidas): a
     # legenda diz jogador/mercado/odd/unidade e o print a linha
-    # 22/11: handicaps de TIME no formato "INDIVIDUAIS" (vôlei por pontos, basquete do 1º quarto) + a múltipla deles
-    if tip_pronta is None and tipster == "Oca do indio" and "#" not in str(msg_id) and ocr and \
-            (hs := _oca_handicaps(texto, ocr)) and hs[0]:
-        simples, mult = hs
-        for i, c in enumerate(simples, 1):
-            registrar(tipster, f"{msg_id}#{i}", texto, "", recebida, tip_pronta=c)
-        if mult and len(simples) >= 2:
-            pernas = [{k: v for k, v in c.items() if k not in ("odd", "unidades", "casa", "alternativas")} for c in simples]
-            _registrar_combo(tipster, f"{msg_id}#M", pernas, mult[0], mult[1], texto, recebida)
-            with cupula._trava:
-                d = _ler()
-                if f"{tipster}:{msg_id}#M" in d["tips"]:
-                    d["tips"][f"{tipster}:{msg_id}#M"]["casa"] = simples[0].get("casa")
-                    _gravar(d)
-        return
     # (só quando o leitor de sempre não deu conta: aposta de jogador única ele já lê certo — 284 de 302 iguais)
     if tip_pronta is None and tipster == "Oca do indio" and "#" not in str(msg_id) and ocr and \
             (calls := _oca_call(texto, ocr, _leitura_alt(msg_id))) and \
