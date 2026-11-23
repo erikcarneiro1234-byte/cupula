@@ -643,6 +643,12 @@ def entender(texto, ocr=""):
             # SolciaNBA 14035 Claxton e 15/11 15319 Okongwu: o leitor via só Pontos + Assistências)
             ocr = re.sub(r"(\+)\s*(\d{1,2}[.,]\d{2})\s*\|\s*(Rebotes|Assist[eêé]ncias|Pontos)\b", r"\1 \3 \2", ocr)
     tip = _entender(texto, ocr)
+    # Stake: a seleção vem em cima, antes do mercado ("@; Cincinnati Bengals 433 1,73A | Vencedor (incluindo prorr... |
+    # © Washington Commanders | Cincinnati Bengals"); o leitor pegava o 1º time do jogo (23/11 2%:18815)
+    if tip.get("tipo") == "vencedor" and tip.get("casa") == "Stake" and len(tip.get("times") or []) == 2 and ocr and             (sel := re.search(r"([A-ZÀ-Ú][\wÀ-ú.' -]{2,40}?)\s+(?:\S{1,4}\s+)?\d,\d{2}\s*A?\s*\|\s*Vencedor", ocr)):
+        nomes = [x for x in tip["times"] if _parecido(sel.group(1), x) >= 0.75 or _norm(sel.group(1)).endswith(_norm(x).split()[-1])]
+        if len(nomes) == 1 and nomes[0] != tip.get("time"):
+            tip["time"] = nomes[0]
     if odd_overtime:
         tip["odd"] = odd_overtime
     # Kalshi/Polymarket de jogador: leitor próprio (08/11 SolciaNBA: Polymarket "Yes" virava Under, "Pts + Reb + Ast"
