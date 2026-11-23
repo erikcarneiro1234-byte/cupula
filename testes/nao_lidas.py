@@ -26,7 +26,11 @@ for ref, it in pendentes:
     if it.get("resposta"):
         print("  o usuário escreveu:", " ".join(it["resposta"].split())[:200])
     print("  print:", " ".join((it.get("ocr") or "").split())[:500])
-    t = r.entender(it.get("texto") or "", it.get("ocr") or "")
+    try:
+        t = r.entender(it.get("texto") or "", it.get("ocr") or "")
+    except Exception as ex:  # uma leitura que quebra não pode parar a lista inteira (23/11)
+        print("  leitor atual: ERRO", ex)
+        continue
     print("  leitor atual:", r.descricao(t) if t.get("tipo") else "-", t.get("odd"), t.get("unidades"), t.get("times"))
     if registrar and t.get("tipo"):
         r.registrar(it["tipster"], int(it["msg_id"]) if str(it["msg_id"]).isdigit() else it["msg_id"],

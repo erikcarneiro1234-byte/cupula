@@ -1015,6 +1015,8 @@ def _bilhete_campeonbet(texto, ocr):
     times = [jogo.group(1).strip(), jogo.group(2).strip()]
     dd, mm, hh, mi = (int(x) for x in jogo.group(3, 4, 5, 6))
     agora = datetime.now(BRT)
+    if not (1 <= mm <= 12 and 1 <= dd <= 31 and hh < 24 and mi < 60):
+        return None  # data lida errado ("19/71", 23/11)
     quando = datetime(agora.year + (mm < agora.month - 6), mm, dd, hh, mi).isoformat()
     corpo = corpo.strip()[:jogo.start()]
     corpo = re.sub(r"^.*?\bABERTO\b", "", corpo, count=1, flags=re.S)
@@ -1095,6 +1097,8 @@ def _multipla_99play(texto, ocr):
         if len(times) != 2 or "/" in " ".join(partes[:k]) and len(partes[:k]) > 2:
             return None
         dd, mm, hh, mi = (int(x) for x in blocos[i + 1:i + 5])
+        if not (1 <= mm <= 12 and 1 <= dd <= 31 and hh < 24 and mi < 60):
+            return None  # data lida errado ("19/71", 23/11)
         quando = datetime(agora.year + (mm < agora.month - 6), mm, dd, hh, mi).isoformat()
         for j in range(k, len(partes), 2):
             mercado, sel = partes[j].replace("°", "º"), partes[j + 1]
