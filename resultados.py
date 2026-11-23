@@ -5168,7 +5168,9 @@ def _resultadoFS(tip):
             return _liquidar("over", -tip["handicap"], (gh - ga) if alvo_casa else (ga - gh)), f"games {gh:g} x {ga:g}"
     if tip.get("periodo") == "1t":
         p1 = jogo["partes"][0]
-        if jogo.get("esporte") == 3:  # basquete vem em quartos: 1º tempo = Q1 + Q2 (04/11 Trento pegou só o Q1)
+        # basquete vem em quartos: 1º tempo = Q1 + Q2 (04/11 Trento pegou só o Q1). Universitário (NCAA) tem 2 TEMPOS:
+        # aí o 1º tempo é a 1ª parte (23/11: Q1+Q2 lá seria o jogo inteiro)
+        if jogo.get("esporte") == 3 and len([x for x in jogo["partes"] if None not in x and "" not in x]) >= 4:
             q1, q2 = jogo["partes"][0], jogo["partes"][1]
             p1 = (None, None) if None in q1 or None in q2 else (float(q1[0]) + float(q2[0]), float(q1[1]) + float(q2[1]))
         if None in p1:
