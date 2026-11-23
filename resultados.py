@@ -2620,6 +2620,36 @@ def _texto_dupla(texto):
                           texto or ""))
 
 
+def _bilhete_betazo(texto, ocr):
+    """Bilhete da Betazo (22/11): "Arthur 1.5 2.63 | Player Fouls. Total | Werder Bremen - Hamburger SV" / "Johnson,
+    Jalen7.5 2.00 | Assistência - Total | Atlanta Hawks - Charlotte Hornets". A Betazo não escreve o lado: é SEMPRE Over
+    (usuário, 22/11). -> tip de jogador pronta ou None."""
+    o = " ".join((ocr or "").split())
+    m = re.search(r"([A-ZÀ-Ú][\wÀ-ú.'-]*(?:,?\s*[A-ZÀ-Ú][\wÀ-ú.'-]*){0,3}?)\s*(\d{1,2}[.,]5)\s+(\d{1,2}[.,]\d{2})\b"
+                  r"(?:[^|]*\|)*?\s*([^|]*?\bTotal\b[^|]*?)\s*\|\s*([^|]+?)\s+[-–]\s+([^|]+?)\s*(?:\||$)", o)
+    if not m:
+        return None
+    nome, linha, odd, mercado, a, b = (x.strip() for x in m.groups())
+    if "," in nome:  # "Johnson, Jalen" -> "Jalen Johnson"
+        sob, pre = [x.strip() for x in nome.split(",", 1)]
+        nome = f"{pre} {sob}"
+    # odd que mudou no bilhete ("Odds changed 2.58 → 2.63"): vale a nova, que é a do botão
+    if ch := re.search(r"odds changed\s*(\d+[.,]\d+)\s*\W{1,3}\s*(\d+[.,]\d+)", o, re.I):
+        odd = ch.group(2)
+    times = [re.sub(r"\s+(?:BA|PR|SP|RJ|MG|RS|SC|GO|CE|PE)$", "", x).strip() for x in (a, b)]
+    esporte = "basketball" if any(_parecido(x, t) >= 0.8 for x in times for t in NBA_TIMES) else \
+        (_esporte(f"{texto} {mercado}") or "soccer")
+    stat = _stat_de(mercado)
+    if esporte == "soccer" and stat == "PF":
+        stat = "FC"  # "Player Fouls" no futebol = faltas cometidas
+    un = re.search(r"(?<![\d.,@])(\d+(?:[.,]\d+)?)\s*u\b", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+    if not stat or not un:
+        return None
+    return {"tipo": "jogador", "esporte": esporte, "times": times, "jogador": nome, "candidatos": [nome], "stat": stat,
+            "lado": "over", "linha": _num(linha), "periodo": "ft", "odd": _num(odd), "unidades": _num(un.group(1)),
+            "casa": "Betazo", "alternativas": []}
+
+
 def _oca_handicaps(texto, ocr):
     """Oca "🏐 2 INDIVIDUAIS + MÚLTIPLA · 2 jogos / 1️⃣ Perugia -8.5 · LPR Piacenza x Perugia 💰 1,5u @ 1,85 / 2️⃣ Olympiacos BC
     -3.5 · AS Karditsas x Olympiacos BC 💰 2u @ 2,01 / 🎯 Múltipla de 2 💰 0,5u @ 3,72" (22/11 18253 ficou nas não lidas: o
@@ -2991,6 +3021,10 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         else:
             log.info(f"Resultados: {tipster}:{msg_id} múltipla do mesmo jogo sem entender todas as seleções: não registro")
         return
+    # 22/11: bilhete da Betazo (sem o lado: sempre Over)
+    if tip_pronta is None and "#" not in str(msg_id) and ocr and re.search(r"betazo", f"{texto or ''}", re.I) and \
+            (bz := _bilhete_betazo(texto, ocr)):
+        tip_pronta = bz
     # 22/11: handicaps de TIME no formato "INDIVIDUAIS" (vôlei por pontos, basquete do 1º quarto) + a múltipla deles
     if tip_pronta is None and tipster == "Oca do indio" and "#" not in str(msg_id) and ocr and \
             (hs := _oca_handicaps(texto, ocr)) and hs[0]:
