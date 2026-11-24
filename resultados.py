@@ -667,6 +667,9 @@ def entender(texto, ocr=""):
             tip["time"] = nome
             if not tip.get("esporte") and any(_parecido(x, t) >= 0.8 for x in tip["times"] for t in NBA_TIMES):
                 tip["esporte"] = "basketball"
+    # rótulo do bilhete da CopaWin não é jogador (23/11 Envios 18995)
+    if tip.get("tipo") == "jogador" and _norm(tip.get("jogador") or "") == "retorno potencial":
+        tip.pop("tipo", None)
     if odd_overtime:
         tip["odd"] = odd_overtime
     # Kalshi/Polymarket de jogador: leitor próprio (08/11 SolciaNBA: Polymarket "Yes" virava Under, "Pts + Reb + Ast"
@@ -3041,7 +3044,8 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # link de bilhete e UMA unidade na mensagem (várias = várias apostas no mesmo post: segue a leitura normal)
     if tip_pronta is None and "#" not in str(msg_id) and ocr is not None and \
             len(re.findall(r"(?:copawnbr|wncopa)\.com/b/|/shared/sports/bets/", texto or "", re.I)) == 1 and \
-            len(re.findall(r"(?<![\d.,])\d+(?:[.,]\d+)?\s*(?:u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)) <= 1:
+            max(len(re.findall(r"(?<![\d.,])\d+(?:[.,]\d+)?\s*" + un, re.sub(r"https?://\S+", " ", texto or ""), re.I))
+                for un in (r"u\b", "%")) <= 1:  # "3u <link> 2.06 - 3,61%" = uma aposta só (23/11 Envios 18995)
         import bilhete
         if pelo_link := bilhete.tip_do_link(texto):
             lido = entender(texto, ocr)
