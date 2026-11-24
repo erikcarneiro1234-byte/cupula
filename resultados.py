@@ -9,6 +9,7 @@ Resultados das tips da Cúpula (TODAS as tips de todos os tópicos, na casa e na
 Fonte do resultado: ESPN (placar, 1º tempo, escanteios, cartões e estatísticas de jogador). Não tem nada a ver
 com a Cloudbet: a tip é conferida como foi enviada (casa, odd, unidades).
 """
+import base64
 import difflib
 import json
 import logging
@@ -1189,14 +1190,26 @@ def _bilhete_finta(texto, ocr):
     Botafogo x São Paulo | Valor Retorno | R$ 100,00 R$ 213,00" ou "SIMPLES Odds total 1.81 | Conrad Wallem - Mais de 1.5 |
     Faltas - Jogador - Saint Louis City x Los Angeles FC". Prop de jogador de futebol: vira o texto de sempre
     ("Fulano mais de 1.5 faltas cometidas · A x B") para o leitor geral. Só simples; não entendeu inteiro -> None."""
-    if not re.search(r"opera[cç][aã]o simples|\bsimples\b", ocr, re.I) or re.search(r"m[uú]ltipla|combinada", ocr, re.I):
+    # o link diz quantas seleções o bilhete tem (24/11 Envios 19741: print cortado, sem a palavra "Simples" legível)
+    n_link = None
+    if l := re.search(r"finta\.win/\S*#ap=([\w-]+)", texto or "", re.I):
+        try:
+            cod = l.group(1)
+            n_link = len(json.loads(base64.urlsafe_b64decode(cod + "=" * (-len(cod) % 4)))["s"])
+        except Exception:
+            n_link = None
+    if n_link is not None and n_link != 1:
         return None
-    m = re.search(r"([A-Za-zÀ-ú][A-Za-zÀ-ú.' -]{2,40}?)\s+-\s+(mais|menos) de (\d+[.,]\d+)\s*\|\s*([A-Za-zÀ-ú ]+?)\s*-\s*jogador\b"
+    if n_link != 1 and (not re.search(r"opera[cç][aã]o simples|\bsimples\b", ocr, re.I)
+                        or re.search(r"m[uú]ltipla|combinada", ocr, re.I)):
+        return None
+    m = re.search(r"([A-Za-zÀ-ú][A-Za-zÀ-ú.' -]{2,40}?)\s+-\s+(mais|menos) de (\d+[.,]\d+)(?:\s+(\d+[.,]\d{2})(?:\s*x)?)?"
+                  r"\s*\|\s*([A-Za-zÀ-ú ]+?)\s*-\s*jogador\b"
                   r"[^|]*?(?:\|\s*(?:\d+[.,]\d+\s*\|\s*)?)?(?:-\s*)?([A-Za-zÀ-ú.' ]+?\sx\s[A-Za-zÀ-ú.' ]+?)(?=\s*\d*\s*(?:\||$))",
                   ocr, re.I)
     if not m:
         return None
-    nome, lado, linha, mercado, jogo = (x.strip() for x in m.groups())
+    nome, lado, linha, odd_sel, mercado, jogo = ((x or "").strip() for x in m.groups())
     mercado = mercado.lower()
     if re.fullmatch(r"faltas?", mercado):
         mercado = "faltas cometidas"  # "Faltas - Jogador" no futebol = faltas que ele comete
@@ -1206,10 +1219,16 @@ def _bilhete_finta(texto, ocr):
     elif (v := re.search(r"R\$\s*([\d.]+,\d{2})\s*\|?\s*R\$\s*([\d.]+,\d{2})", ocr)):
         din = lambda x: _num(x.replace(".", "").replace(",", "."))
         odd = round(din(v.group(2)) / din(v.group(1)), 2) if din(v.group(1)) else None
+    if not odd and odd_sel:  # cupom ainda sem valor ("R$ 0,00"): a odd ao lado da seleção
+        odd = _num(odd_sel)
     unid = re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)
     if not odd or not unid:
         return None
-    tip = entender(f"{unid.group(1)}u {nome} {lado} de {linha} {mercado} · {jogo} @{odd:.2f} fintabet", "")
+    # jogador de um nome só ("Vitao"): o leitor geral quer nome e sobrenome; lê com um "Joao" na frente e devolve o nome certo
+    lido = nome if " " in nome else f"Joao {nome}"
+    tip = entender(f"{unid.group(1)}u {lido} {lado} de {linha} {mercado} · {jogo} @{odd:.2f} fintabet", "")
+    if lido != nome and tip.get("tipo") == "jogador":
+        tip.update(jogador=nome, candidatos=[nome])
     if tip.get("tipo") != "jogador":
         return None
     tip.update(casa="Fintabet", odd=odd, esporte=tip.get("esporte") or "soccer", times=[x.strip() for x in jogo.split(" x ")],
@@ -5479,7 +5498,15 @@ def _jogador_365(tip):
     else:
         if STATS_365.get(stat) is None or (v := st.get(STATS_365[stat])) is None:
             return ("conferir", f"estatística {stat} não disponível no 365scores") if g["statusGroup"] == 4 else None
-        valor = float(v)
+        # "2/5 (40%)" = certos/tentados (24/11 Envios 19443, desarmes): só decide se os dois números dão o mesmo resultado
+        fr = re.match(r"\s*(\d+)\s*/\s*(\d+)", str(v))
+        if fr:
+            certos_, total_ = float(fr.group(1)), float(fr.group(2))
+            if g["statusGroup"] == 4 and _liquidar(tip["lado"], tip["linha"], certos_) != _liquidar(tip["lado"], tip["linha"], total_):
+                return "conferir", f"{nome}: {certos_:g} certos de {total_:g} tentados (a casa pode contar um ou outro)"
+            valor = certos_
+        else:
+            valor = float(v)
     if g["statusGroup"] == 3:  # ao vivo: Over que já passou da linha está decidido
         d = _cedo(tip["lado"], tip["linha"], valor)
         return (d, f"{valor:g} (ao vivo)") if d is not None else None
