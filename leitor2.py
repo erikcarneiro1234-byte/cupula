@@ -126,6 +126,20 @@ def conferir(tipster, msg_id, texto, ocr, arquivo):
                               f"{', '.join(f'{x:g}' for x in sorted(do_alt))} no print, não {t['linha']:g}. Confira.")
         # ODD (só a do print: se a legenda tem a odd, ela vale)
         odd = t.get("odd")
+        # odd turbinada que o Tesseract não viu (verde no verde): "3.65 » 4.20" grudado "3.654.20" (24/11 Envios 19463)
+        if not odd and t.get("casa") == "BC.Game" and len(simples) == 1 and not chave.endswith("#M"):
+            pares = {(float(a), float(b)) for a, b in
+                     re.findall(r"(?<![\d.,])(\d{1,2}\.\d{2})[^\d|]{0,3}(\d{1,2}\.\d{2})(?![\d])", alt)}
+            pares = {(a, b) for a, b in pares if 1 < a < b < a * 1.6}
+            if len(pares) == 1:
+                odd = pares.pop()[1]
+                with cupula._trava:
+                    d = r._ler()
+                    if chave in d["tips"] and d["tips"][chave].get("status") == "aberta" and not d["tips"][chave].get("odd"):
+                        d["tips"][chave]["odd"] = odd
+                        r._gravar(d)
+                log.info(f"2º leitor: {chave} odd que faltava -> {odd}")
+                continue
         if odd and not _tem_numero(alt, odd) and not _tem_numero(texto, odd) and not _digitos_em(alt, odd):
             odds_alt = {float(x.replace(",", ".")) for x in re.findall(r"(?<![\d.,$])(\d{1,2}[.,]\d{2})(?![\d])", alt)}
             odds_alt = {x for x in odds_alt if 1.01 <= x <= 50}

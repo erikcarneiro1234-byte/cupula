@@ -106,7 +106,8 @@ CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudb
          "betfair": "Betfair", "superbet": "Superbet", "novibet": "Novibet", "sportingbet": "Sportingbet", "estrelabet": "Estrelabet",
          "betnacional": "Betnacional", "kto.": "KTO", "7games": "7Games", "br4bet": "Br4bet", "dbbet": "Dbbet",
          "luckvolt": "LuckVolt", "bingoemcasa": "BingoEmCasa", "copawin": "CopaWin", "overtimemarkets": "Overtime",
-         "bc.game": "BC.Game", "bcgame": "BC.Game", "thunderpick": "Thunderpick", "gamdom": "Gamdom"}
+         "bc.game": "BC.Game", "bcgame": "BC.Game", "thunderpick": "Thunderpick", "gamdom": "Gamdom",
+         "finta.win": "Fintabet", "fintabet": "Fintabet", "golazo": "Golazo"}
 NBA_TIMES = ["Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Hornets", "Chicago Bulls", "Cleveland Cavaliers",
              "Dallas Mavericks", "Denver Nuggets", "Detroit Pistons", "Golden State Warriors", "Houston Rockets", "Indiana Pacers",
              "LA Clippers", "Los Angeles Clippers", "Los Angeles Lakers", "Memphis Grizzlies", "Miami Heat", "Milwaukee Bucks",
@@ -649,6 +650,23 @@ def entender(texto, ocr=""):
         nomes = [x for x in tip["times"] if _parecido(sel.group(1), x) >= 0.75 or _norm(sel.group(1)).endswith(_norm(x).split()[-1])]
         if len(nomes) == 1 and nomes[0] != tip.get("time"):
             tip["time"] = nomes[0]
+    # BC.Game: cupom sem legenda ("© Total - 1 | RÁPIDA ... Aposta total 22.98 | GANHO POTENCIAL") é comprovante: o "Total - 1"
+    # do cabeçalho virava "Total Under 1 @22.98" (24/11 Envios 19462)
+    if ocr and not (texto or "").strip() and re.search(r"bc\.game", ocr, re.I) and \
+            re.search(r"aposta total", ocr, re.I) and re.search(r"ganho potencial", ocr, re.I) and tip.get("unidades") is None:
+        tip.pop("tipo", None)
+    # BC.Game, cartão da aposta turbinada: "Dallas Mavericks | 1x2 | @ Denver Nuggets vs Dallas Mave Amanhã, 00:00" (o 2º time
+    # vem cortado) -> o jogo (24/11 Envios 19463 ficou sem jogo)
+    if tip.get("casa") == "BC.Game" and tip.get("tipo") == "vencedor" and tip.get("time") and not tip.get("times") and \
+            (jg := re.search(r"([A-ZÀ-Ú][\wÀ-ú.' -]{2,40}?)\s+vs\.?\s+([A-ZÀ-Ú][\wÀ-ú.' -]{2,40}?)\W{0,3}\s+(?:Amanh[ãa]|Hoje)\b", ocr or "")):
+        a, b = jg.group(1).strip(), jg.group(2).strip()
+        meu = next((i for i, x in enumerate((a, b)) if _norm(tip["time"]).startswith(_norm(x))), None)
+        if meu is not None:
+            nome = tip["time"].title() if tip["time"].islower() else tip["time"]
+            tip["times"] = [nome, b] if meu == 0 else [a, nome]
+            tip["time"] = nome
+            if not tip.get("esporte") and any(_parecido(x, t) >= 0.8 for x in tip["times"] for t in NBA_TIMES):
+                tip["esporte"] = "basketball"
     if odd_overtime:
         tip["odd"] = odd_overtime
     # Kalshi/Polymarket de jogador: leitor próprio (08/11 SolciaNBA: Polymarket "Yes" virava Under, "Pts + Reb + Ast"
@@ -872,6 +890,15 @@ def entender(texto, ocr=""):
             r"[A-ZÀ-Ú][\w.'’-]+(?:\s+[A-ZÀ-Ú][\w.'’-]+)+\s*\([A-Z]{2,4}\)\s*(?:mais|menos)\s*(?:de\s*)?\d",
             f"{texto or ''} | {ocr or ''}"):
         tip.update(tipo=None, lado=None, linha=None)
+    # Golazo (Oca): o print mostra os DOIS botões ("Under 3.5 Over 3.5 | 1.884") e o OCR come o ponto ("Over 15 Under 15"):
+    # lado e linha são os da LEGENDA (23/11: 6 tips do Oca viraram "Over"; LaPorta e Kalif Raymond Under deram red errado)
+    if tip.get("tipo") == "jogador" and re.search(r"golazo", texto or "", re.I):
+        leg = re.split(r"CALL\s*#", texto or "", flags=re.I)[0]
+        lados = re.findall(r"\b(over|under|acima|abaixo|mais|menos)\s*(?:de\s*)?(\d+(?:[.,]\d+)?)", leg, re.I)
+        if len(lados) == 1:
+            tip.update(lado="over" if lados[0][0].lower() in ("over", "acima", "mais") else "under", linha=_num(lados[0][1]))
+        else:
+            tip.update(tipo=None)  # legenda sem um lado claro: não registra (não lidas)
     return tip
 
 
@@ -1151,6 +1178,39 @@ def _multipla_99play(texto, ocr):
         tip["odd"] = round(din(ganho.group(1)) / din(valor.group(1)), 2)
     elif m := re.search(r"cota[cç][oõ]es totais\s*\|?\s*(\d+[.,]\d{2})|(\d+[.,]\d{2})\s*\|\s*cota[cç][oõ]es totais", ocr, re.I):
         tip["odd"] = _num(m.group(1) or m.group(2))
+    return tip
+
+
+def _bilhete_finta(texto, ocr):
+    """Fintabet (finta.win, 23/11): "Operação simples - 1 seleção | Fernando Marcal - Mais de 1.5 | Faltas - Jogador 2.13 |
+    Botafogo x São Paulo | Valor Retorno | R$ 100,00 R$ 213,00" ou "SIMPLES Odds total 1.81 | Conrad Wallem - Mais de 1.5 |
+    Faltas - Jogador - Saint Louis City x Los Angeles FC". Prop de jogador de futebol: vira o texto de sempre
+    ("Fulano mais de 1.5 faltas cometidas · A x B") para o leitor geral. Só simples; não entendeu inteiro -> None."""
+    if not re.search(r"opera[cç][aã]o simples|\bsimples\b", ocr, re.I) or re.search(r"m[uú]ltipla|combinada", ocr, re.I):
+        return None
+    m = re.search(r"([A-Za-zÀ-ú][A-Za-zÀ-ú.' -]{2,40}?)\s+-\s+(mais|menos) de (\d+[.,]\d+)\s*\|\s*([A-Za-zÀ-ú ]+?)\s*-\s*jogador\b"
+                  r"[^|]*?(?:\|\s*(?:\d+[.,]\d+\s*\|\s*)?)?(?:-\s*)?([A-Za-zÀ-ú.' ]+?\sx\s[A-Za-zÀ-ú.' ]+?)(?=\s*\d*\s*(?:\||$))",
+                  ocr, re.I)
+    if not m:
+        return None
+    nome, lado, linha, mercado, jogo = (x.strip() for x in m.groups())
+    mercado = mercado.lower()
+    if re.fullmatch(r"faltas?", mercado):
+        mercado = "faltas cometidas"  # "Faltas - Jogador" no futebol = faltas que ele comete
+    odd = None
+    if o := re.search(r"odds? total\s*(\d+[.,]\d+)", ocr, re.I):
+        odd = _num(o.group(1))
+    elif (v := re.search(r"R\$\s*([\d.]+,\d{2})\s*\|?\s*R\$\s*([\d.]+,\d{2})", ocr)):
+        din = lambda x: _num(x.replace(".", "").replace(",", "."))
+        odd = round(din(v.group(2)) / din(v.group(1)), 2) if din(v.group(1)) else None
+    unid = re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+    if not odd or not unid:
+        return None
+    tip = entender(f"{unid.group(1)}u {nome} {lado} de {linha} {mercado} · {jogo} @{odd:.2f} fintabet", "")
+    if tip.get("tipo") != "jogador":
+        return None
+    tip.update(casa="Fintabet", odd=odd, esporte=tip.get("esporte") or "soccer", times=[x.strip() for x in jogo.split(" x ")],
+               texto=" ".join(f"{texto or ''} {ocr}".split())[:600])
     return tip
 
 
@@ -1646,6 +1706,9 @@ def _entender(texto, ocr=""):
                     "periodo": "ft", "odd": _num(odd.group(1)), "unidades": _num(un.group(1)) if un else None,
                     "texto": " ".join(bruto.split())[:600], "alternativas": []}
     # (16/11 2%:15736: links da 99play E da Futamina com o print da 99play ("Cotações totais") -> não é bilhete da Futamina)
+    if re.search(r"finta\.win|fintabet", bruto, re.I) and ocr:
+        # bilhete da Fintabet: só a operação SIMPLES; o resto não registra (vai para as não lidas)
+        return _bilhete_finta(texto, ocr) or {"casa": "Fintabet", "texto": " ".join(bruto.split())[:600], "alternativas": []}
     if re.search(r"futamina", bruto, re.I) and ocr and not re.search(r"cota[cç][oõ]es totais", ocr, re.I):
         # bilhete que não deu para entender inteiro: não registra (o leitor geral lia "+1.5" como -10)
         return _bilhete_futamina(texto, ocr) or {"casa": "Futamina", "texto": " ".join(bruto.split())[:600], "alternativas": []}
@@ -2986,9 +3049,17 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
             pelo_link["texto"] = " ".join(f"{texto or ''} {ocr or ''}".split())[:600]
             # múltipla da CopaWin com "Odd combinada: 80.00 · Odd ajustada" no print: a casa reduziu a odd e o link só tem
             # as odds de cada seleção (05/11 Envios 8475: 10 x 10 = 100, apostado a 80) -> vale a do print
-            if pelo_link.get("tipo") == "combo" and (oc := re.search(r"odd combinada:?\s*(\d+[.,]\d+)", ocr or "", re.I)) \
-                    and 1 < _num(oc.group(1)) < pelo_link["odd"]:
+            # (23/11 Envios 19002/18921: "3 SELEÇÕES COMBINADAS 4.62" / "ODD TOTAL | 3.86" — mesmo jogo, a casa reduz)
+            if pelo_link.get("tipo") == "combo" and (oc := re.search(
+                    r"(?:odd combinada:?|odd total(?:\s*\|[^|\d]{0,14}){0,3}\|?|ajustada\)|\d+\s*sele[çc][õo]es combinadas\s*\|?)\s*(\d+[.,]\d{2})(?!\d)",
+                    ocr or "", re.I)) and pelo_link["odd"] * 0.65 < _num(oc.group(1)) < pelo_link["odd"]:
                 pelo_link["odd"] = _num(oc.group(1))
+            # só "Odd ajustada" (sem o número): retorno / aposta do print (24/11 Envios 19400: 321,19 / 123 = 2,61)
+            elif pelo_link.get("tipo") == "combo" and re.search(r"odd ajustada", ocr or "", re.I) and (ra := re.search(
+                    r"Aposta\s*R\$\s*([\d.]+,\d{2})\s*\|\s*Retorno Potencial\s*R\$\s*([\d.]+,\d{2})", ocr or "", re.I)):
+                ap, rt = (float(x.replace(".", "").replace(",", ".")) for x in ra.groups())
+                if ap and pelo_link["odd"] * 0.65 < rt / ap < pelo_link["odd"]:
+                    pelo_link["odd"] = round(rt / ap, 2)
             if lido.get("tipo") and lido.get("odd") and abs(lido["odd"] - pelo_link["odd"]) > 0.02:
                 log.info(f"Bilhete {tipster}:{msg_id}: odd do link {pelo_link['odd']} x print {lido['odd']} (vale o link)")
             log.info(f"Bilhete {tipster}:{msg_id}: lido pelo link -> {descricao(pelo_link)} @{pelo_link['odd']}")
