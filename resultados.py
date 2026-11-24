@@ -6853,6 +6853,27 @@ def relatorio_noturno():
 
 
 
+def _achar365_nome_trocado(tip, ini):
+    """Jogo que o Flashscore achou e o 365scores escreve com as palavras trocadas ("Asyut Petroleum" = "Petrol Asyut",
+    24/11 Envios 19610): mesmo horário, um time IGUAL e o outro com uma palavra igual de 5+ letras. Só se for único."""
+    times = [_norm(x).strip() for x in tip.get("times") or []]
+    if len(times) != 2 or not ini.tzinfo:
+        return None
+    pal = lambda x: {w for w in x.split() if len(w) >= 5}
+    achados = {}
+    for dia in _dias(tip):
+        for g in _jogos365(tip.get("esporte"), dia):
+            try:
+                if abs((datetime.fromisoformat(g["startTime"]) - ini).total_seconds()) > 60:
+                    continue
+            except Exception:
+                continue
+            c, f = (_norm(g[x]["name"]).strip() for x in ("homeCompetitor", "awayCompetitor"))
+            if any(a == x and pal(b) & pal(y) for a, b in (times, times[::-1]) for x, y in ((c, f), (f, c))):
+                achados[g["id"]] = g
+    return next(iter(achados.values())) if len(achados) == 1 else None
+
+
 def vincular(chave):
     """Assim que a tip chega: acha a partida em TODAS as fontes e guarda os códigos (365scores, Flashscore, ESPN) e o
     horário. Na hora do jogo o bot vai direto nela, sem procurar de novo."""
@@ -6943,6 +6964,8 @@ def vincular(chave):
             if jogo:
                 v["fs"] = jogo["id"]
                 v.setdefault("inicio", ini.isoformat() if ini else None)
+                if not v.get("365") and ini and (g365 := _achar365_nome_trocado(tip, ini)):
+                    v["365"] = g365["id"]
                 v["_esporte"] = v.get("_esporte") or {1: "soccer", 2: "tennis", 3: "basketball", 4: "hockey", 7: "handball",
                                                       12: "volleyball"}.get(jogo.get("esporte"))
         if tip.get("esporte") in ESPORTES or tip.get("tipo") == "jogador":
