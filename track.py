@@ -179,12 +179,17 @@ def _criar(d, u, chave, t):
     return i
 
 
+def _msg(t):
+    """Nº da mensagem da tip ("20118#1" = uma das várias apostas da mensagem 20118)."""
+    return str((t or {}).get("msg_id")).split("#")[0]
+
+
 def _tentar(d, u, msg_id, tips):
     """👍 de alguém numa mensagem: planilha as tips dela. False = ainda não tem tip (fica esperando)."""
     us = d["usuarios"].get(u)
     if not us or not us.get("unidade"):
         return False
-    achei = [(k, t) for k, t in tips.items() if t.get("msg_id") == msg_id and t.get("status") != "descartada"]
+    achei = [(k, t) for k, t in tips.items() if _msg(t) == str(msg_id) and t.get("status") != "descartada"]
     for k, t in achei:
         if t.get("status") in FRACAO:  # já terminou: pode ser só um "curti"
             _mandar(u, f"Essa tip já terminou, então não planilhei:\n📌 <b>{html.escape(r.descricao(t))}</b>",
@@ -220,7 +225,7 @@ def _reacao(x):
             tips = r._ler()["tips"]
             for i, b in d["apostas"].items():
                 if b["usuario"] == u and not b.get("excluida") and b["status"] == "pendente" and \
-                        (tips.get(b["tip"]) or {}).get("msg_id") == msg:
+                        _msg(tips.get(b["tip"])) == str(msg):
                     b["excluida"] = _agora()
                     if b.get("msg"):
                         _recibo(d, i)
