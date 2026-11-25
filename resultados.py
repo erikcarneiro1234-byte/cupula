@@ -4661,7 +4661,7 @@ SIGLAS_CLUBES = {"psg": "paris saint germain", "paris sg": "paris saint germain"
                  "cs u craiova": "universitatea craiova", "u craiova": "universitatea craiova",
                  "cs universitatea craiova": "universitatea craiova", "egnatia rrogozhine": "egnatia",
                  "kf egnatia": "egnatia",
-                 "sabah masazir": "sabah", "sabah fk": "sabah", "sabah baku": "sabah",
+                 "sabah masazir": "sabah", "sabah fk": "sabah", "sabah baku": "sabah", "sabah baku fc": "sabah", "sabah baku fk": "sabah",
                  "napoles": "napoli", "ssc napoles": "napoli", "ssc napoli": "napoli"}  # BingoEmCasa (25/11 Raphinha sem jogo)
 
 
