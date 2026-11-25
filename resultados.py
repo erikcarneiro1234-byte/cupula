@@ -6719,6 +6719,9 @@ def reconferir_ao_vivo():
                 log.error(f"Resultados: não consegui editar o resultado corrigido de {chave} -> {ex}")
 
 
+SEM_POST = {"2%"}  # 25/11: o 2% saiu da Cúpula — as abertas liquidam (painel/planilhas), mas o resultado não vai para o grupo
+
+
 def postar_fila():
     """Posta no tópico os resultados ainda não postados, 1 a cada 3 s; se o Telegram limitar (429), espera e tenta
     na próxima rodada — nenhum green/red se perde."""
@@ -6728,7 +6731,7 @@ def postar_fila():
     # devolvida também vai (jogador fora do jogo, jogo abandonado), mas só as recentes: as antigas não viram spam no grupo
     pendentes = sorted((k for k, t in d["tips"].items() if t["status"] not in ("aberta", "nao_encontrada")
                         and (t["status"] != "devolvida" or (t.get("liquidada_em") or "") >= recente)
-                        and not t.get("msg_resultado") and t.get("liquidada_em")),
+                        and not t.get("msg_resultado") and t.get("liquidada_em") and t.get("tipster") not in SEM_POST),
                        key=lambda k: d["tips"][k]["liquidada_em"])
     for chave in pendentes:
         t = _ler()["tips"][chave]
