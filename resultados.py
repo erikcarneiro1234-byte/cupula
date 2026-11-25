@@ -1204,6 +1204,13 @@ def _handicap_estat_1win(texto, ocr):
     unid = re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%)(?!\s*(?:\d|=))", re.sub(r"https?://\S+", " ", texto or ""), re.I)
     ms = re.findall(r"([^|]{2,40}?)\s+-\s+([^|]{2,40}?)(?:\s+[xX])?\s*\|\s*Handicap(?:\s+asi[aá]tico)?\s*[.:]\s*([A-Za-zÀ-ú ]{4,30}?)\s*,\s*"
                     r"([^\d|]{2,40}?(?:\|[^\d|]{2,40}?)?)\s*([+-]?\d+(?:[.,]\d+)?)(?![\d:])", ocr or "", re.I)
+    if len(unid) == 1 and not ms:  # Velvetspin (25/11 Oca 20229 virou handicap de GOLS +8.5): "Todos os chutes. Handicap | VfB Stuttgart(+8.5)"
+        vs = re.findall(r"(todos os chutes|chutes|faltas|impedimentos|desarmes|laterais|finaliza[A-Za-zçõã]*)(?: no gol)?\s*\.\s*Handicap\s*\|"
+                        r"\s*(?:\d+[.,]\d{1,2}\s*\|)?\s*([^|(]{2,40}?)\s*\(\s*([+-]?\d+(?:[.,]\d+)?)\s*\)", ocr or "", re.I)
+        jogo = re.search(r"·\s*([^\n·|]{2,40}?)\s+[x×]\s+([^\n·|]{2,40}?)\s*(?:\n|$)", texto or "") or \
+            re.search(r"\d{1,2}:\d{2},\s*([^|]{2,40}?)\s+-\s+([^|]{2,40}?)(?:\s+[xX])?\s*\|", ocr or "")
+        if vs and jogo and len({(a.lower(), c) for a, _, c in vs}) == 1 and not re.search(r"chutes no gol\s*\.\s*handicap", ocr, re.I):
+            ms = [(jogo.group(1), jogo.group(2), re.sub(r"^todos os ", "", vs[0][0], flags=re.I), vs[0][1], vs[0][2])]
     if len(unid) != 1 or not ms:
         return None
     casa, fora, mercado, sel, hc = ms[0]
