@@ -131,6 +131,28 @@
   .fita i { position:absolute; left:0; top:0; bottom:0; border-radius:99px; background:var(--cor); }
   .fita u { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--texto); }
   .fl { display:flex; justify-content:space-between; font-size:12px; color:var(--suave); font-variant-numeric:tabular-nums; }
+  .filtrar { position:fixed; right:18px; bottom:18px; z-index:15; width:54px; height:54px; border-radius:50%; border:0; background:var(--verde); color:#04140b;
+    display:grid; place-items:center; box-shadow:0 8px 24px rgba(0,0,0,.4); }
+  :root[data-theme="light"] .filtrar { color:#fff; }
+  .filtrar svg { width:22px; height:22px; }
+  .filtrar b { position:absolute; top:-4px; right:-4px; min-width:22px; height:22px; border-radius:99px; background:var(--vermelho); color:#fff; font-size:12px; line-height:22px; text-align:center; padding:0 5px; }
+  .gaveta { position:fixed; inset:0 0 0 auto; margin:0; height:100dvh; max-height:none; width:min(520px,100vw); border-radius:0; border-width:0 0 0 1px; padding:0; }
+  .gaveta form { display:flex; flex-direction:column; height:100%; }
+  .gaveta header, .gaveta footer { display:flex; align-items:center; gap:8px; padding:14px 18px; }
+  .gaveta header h2 { margin:0; flex:1; } .gaveta footer { border-top:1px solid var(--borda); justify-content:flex-end; }
+  .gaveta .meio { flex:1; overflow:auto; padding:0 18px 18px; }
+  .duo { display:flex; gap:8px; } .duo .campo { min-width:0; flex:1; }
+  .multi { position:relative; margin-top:4px; }
+  .multi > button { width:100%; text-align:left; background:var(--painel); border:1px solid var(--borda); border-radius:10px; padding:8px 11px; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--suave); }
+  .multi.tem > button { color:var(--texto); border-color:var(--verde); }
+  .multi .op-l { position:absolute; z-index:5; left:0; right:0; top:calc(100% + 4px); max-height:290px; overflow:auto; background:var(--card2); border:1px solid var(--forte); border-radius:10px; padding:6px; box-shadow:0 12px 30px rgba(0,0,0,.45); }
+  .multi .op-l input[type=search] { width:100%; margin-bottom:4px; }
+  .multi .op-l label { display:flex; gap:9px; align-items:center; padding:7px 6px; border-radius:7px; font-size:13px; font-weight:500; color:var(--texto); cursor:pointer; }
+  .multi .op-l label:hover { background:var(--card); } .multi .op-l span { flex:1; overflow-wrap:anywhere; } .multi .op-l em { color:var(--suave); font-style:normal; font-size:12px; }
+  .dica { font-size:12px; color:var(--suave); font-weight:500; margin-top:4px; }
+  .barra .link { background:none; border:0; color:var(--verde); font-weight:700; text-decoration:underline; padding:4px; }
+  #sTag { display:flex; gap:6px; flex-wrap:wrap; } #sTag:not(:empty) { margin-bottom:10px; }
+  .tag { background:var(--fverde); border:1px solid var(--borda); border-radius:99px; padding:4px 10px; font-size:12px; font-weight:600; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .entrar { max-width:400px; margin:12vh auto 0; text-align:center; }
   .entrar img { width:64px; border-radius:18px; }
   .entrar .campo { width:100%; text-align:center; font-size:20px; letter-spacing:.14em; text-transform:uppercase; padding:12px; margin:10px 0; }
@@ -141,6 +163,7 @@
   @media (max-width:760px) {
     .quadro { display:none; } .lista { display:block; }
     .campo, dialog .campo { font-size:16px; }
+    .duo:has(input[type=date]) { flex-direction:column; }
     .topo small { display:none; }
     #rapidos { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; margin-right:-16px; padding-right:16px; }
     .barra { width:calc(100vw - 20px); } .barra .campo { flex:1; }
@@ -176,6 +199,7 @@
   <div class="abas"><button id="aAtu" class="on">Atualizar</button><button id="aViv"><span class="ponto"></span>Ao vivo <span id="nViv"></span></button><button id="aAna">Análise</button></div>
   <div class="cards" id="cards"></div>
   <div class="linha" id="rapidos"></div>
+  <div id="sTag"></div>
   <div class="linha" id="datas" hidden><input type="date" class="campo" id="d1" aria-label="De"> até <input type="date" class="campo" id="d2" aria-label="Até"></div>
 
   <section id="sAtu">
@@ -210,6 +234,15 @@
   <div class="erro" id="eCo" role="alert"></div>
   <div class="pe"><button class="btn perigo" id="cTodos">Sair de todos os aparelhos</button><button class="btn" id="cSair">Sair</button><button class="btn" id="cFecha">Fechar</button><button class="btn prim" id="cSalva">Salvar</button></div>
 </dialog>
+<button class="filtrar" id="bFil" aria-label="Filtros" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M3 5h18l-7 8.5V20l-4-2v-4.500z"/></svg><b id="nFil" hidden></b></button>
+<dialog class="gaveta" id="dFil"><form id="fFil">
+  <header><h2>Filtros</h2><button type="button" class="btn" id="fLimpa">✕ Limpar</button><button type="button" class="btn" id="fX" aria-label="Fechar">Fechar</button></header>
+  <div class="meio"><div class="grade" id="gFil"></div></div>
+  <footer><span class="rot" id="fN" style="margin-right:auto"></span><button class="btn prim">Aplicar filtros</button></footer>
+</form></dialog>
+<dialog id="dMas"><form id="fMas"><h2 id="mT"></h2><p class="dica" style="margin:0 0 12px">Preencha só o que quer mudar. O que ficar em branco continua como está em cada aposta.</p>
+  <div class="grade" id="gMas"></div><div class="erro" id="eMas" role="alert"></div>
+  <div class="pe"><button type="button" class="btn" id="mX">Cancelar</button><button class="btn prim" id="mOk">Aplicar</button></div></form></dialog>
 <dialog id="dSt"><form id="fSt">
   <button type="button" class="xis" id="sX" aria-label="Fechar">✕</button>
   <h2 style="margin:0">Atualizar status</h2><div class="rot" id="sNome" style="margin:2px 0 12px;overflow-wrap:anywhere"></div>
@@ -293,7 +326,7 @@ function naJanela(b) {
 const sem = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 function filtrar() {
   const t = sem($("busca").value).split(/\s+/).filter(Boolean);
-  return AP.filter(b => naJanela(b) && (!fst || (fst === "falta" ? !(b.valor && b.odd && b.casa && b.inicio) : b.status === fst)) &&
+  return AP.filter(b => naJanela(b) && passa(b, F) && (!fst || (fst === "falta" ? !(b.valor && b.odd && b.casa && b.inicio) : b.status === fst)) &&
     t.every(x => sem([b.jogo, b.mercado, b.aposta, b.casa, b.tipster].join(" ")).includes(x)) &&
     Object.entries(filtros).every(([k, v]) => !v || sem(b[k]).includes(sem(v))));
 }
@@ -306,9 +339,10 @@ const COL = [
   {k:"lucro", n:"Retorno", d:1, v:b => b.lucro == null ? "—" : sn(b.lucro)},
 ];
 function ordenar(l) {
-  const [k, s] = ordem;
+  let [k, s] = ordem;
+  if (!k && F.ordem) { k = F.ordem.slice(0, -1); s = F.ordem.endsWith("+") ? 1 : -1; }
   if (!k) return l.sort((a, b) => per === "criadas" ? (+b.id) - (+a.id) : new Date(b.quando) - new Date(a.quando));
-  const v = b => k === "quando" ? +new Date(b.quando) : b[k];
+  const v = b => k === "quando" || k === "criada" ? +new Date(b[k]) : b[k];
   return l.sort((a, b) => { const x = v(a), y = v(b); if (x == null || x === "") return 1; if (y == null || y === "") return -1;
     return s * (typeof x === "number" ? x - y : String(x).localeCompare(String(y), "pt")); });
 }
@@ -400,11 +434,12 @@ function barra() {
   const ids = [...sel], s = el("select", "campo"); s.setAttribute("aria-label", "Marcar selecionadas"); const o0 = el("option", "", "Marcar como…"); o0.value = ""; s.append(o0);
   ST.filter(x => x[0] !== "cashout").forEach(([k, n]) => { const o = el("option", "", n); o.value = k; s.append(o); });
   s.onchange = () => { if (s.value) { const st = s.value; sel.clear(); marcar(ids, st); } };
-  const casa = el("button", "btn", "Mudar casa"); casa.onclick = () => { const v = prompt("Nome da casa:"); if (v) { sel.clear(); faz("editar", {ids, campos:{casa:v}}, "Casa mudada"); } };
+  const casa = el("button", "btn prim", "✏️ Editar em massa"); casa.onclick = () => editarMassa(ids);
+  const fi = filtrar(), todas = el("button", "link", `Selecionar as ${fi.length} filtradas`); todas.hidden = fi.every(q => sel.has(q.id)); todas.onclick = () => { fi.forEach(q => sel.add(q.id)); pinta(); };
   const ex = el("button", "btn perigo", "Excluir"); ex.onclick = () => excluir(ids);
   const x = el("button", "btn", "✕"); x.setAttribute("aria-label", "Limpar seleção"); x.onclick = () => { sel.clear(); pinta(); };
   const tot = AP.filter(q => sel.has(q.id)).reduce((z, q) => z + (q.valor || 0), 0);
-  b.replaceChildren(el("b", "", `${ids.length} · ${rs(tot)}`), s, casa, ex, x);
+  b.replaceChildren(el("b", "", `${ids.length} · ${rs(tot)}`), todas, casa, s, ex, x);
 }
 function analise(l) {
   const fim = l.filter(b => b.lucro != null).sort((a, b) => new Date(a.quando) - new Date(b.quando)), g = $("graf"); g.replaceChildren();
@@ -430,10 +465,11 @@ function pinta() {
   $("sub").textContent = `${D.nome || ""} · 1u = ${D.unidade ? rsR(D.unidade) : "não definida"}`;
   $("aAtu").className = aba === "atu" ? "on" : ""; $("aAna").className = aba === "ana" ? "on" : ""; $("aViv").className = aba === "viv" ? "on" : "";
   $("sAtu").hidden = aba !== "atu"; $("sAna").hidden = aba !== "ana"; $("sViv").hidden = aba !== "viv"; $("bUni").textContent = modo === "u" ? "u" : "R$";
-  if (aba === "viv") { ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaVivo(); }
+  marcaFiltros();
+  if (aba === "viv") { $("sTag").replaceChildren(); ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaVivo(); }
   $("cards").hidden = $("rapidos").hidden = false;
   botoes("rapidos", PER, per, k => per = k); $("datas").hidden = per !== "datas";
-  const l = ordenar(aba === "atu" ? filtrar() : AP.filter(naJanela)), fim = l.filter(b => b.lucro != null), pe = l.filter(b => b.status === "pendente");
+  const l = ordenar(aba === "atu" ? filtrar() : AP.filter(b => naJanela(b) && passa(b, F))), fim = l.filter(b => b.lucro != null), pe = l.filter(b => b.status === "pendente");
   const so = (x, f) => x.reduce((z, b) => z + (f(b) || 0), 0), lu = so(fim, b => b.lucro), ap = so(fim, b => b.valor);
   $("cards").replaceChildren(...[["Lucro", sn(lu), cor(lu)], ["ROI", pct(lu, ap), cor(lu)], ["Apostas", String(l.length), ""], ["Investido", rs(so(l, b => b.valor)), ""], [`Pendente (${pe.length})`, rs(so(pe, b => b.valor)), "esp"]]
     .map(([a, v, c]) => { const k = el("div", "card"); k.append(el("div", "rot", a), el("div", "num " + c, v)); return k; }));
@@ -489,6 +525,79 @@ async function buscaVivo() {
   setTimeout(buscaVivo, aba === "viv" ? 2000 : 15000);
 }
 buscaVivo();
+/* ---------- filtros da gaveta ---------- */
+const VAZIO = () => ({esporte:[], status:[], tipster:[], casa:[], mercado:[], origem:[], texto:"", c1:"", c2:"", o1:"", o2:"", v1:"", v2:"", ordem:""});
+let F = VAZIO(), R = null;
+const ORI = {cupula:"Cúpula (👍)", print:"Print", sharktrack:"SharkTrack", manual:"Lançada à mão"};
+const valorF = {esporte:b => ESP[b.esporte] || "Outro", status:b => NST[b.status], tipster:b => b.tipster || "(sem tipster)", casa:b => b.casa || "(sem casa)", mercado:b => b.mercado || "(sem mercado)", origem:b => ORI[b.origem] || "Outra"};
+const LISTAS = [["esporte","Esporte"],["status","Status"],["tipster","Tipster"],["casa","Casa"],["mercado","Mercado"],["origem","Origem"]];
+const ORDENS = [["","Padrão da tela"],["criada-","Data de criação (mais recente)"],["criada+","Data de criação (mais antiga)"],["quando-","Data do jogo (mais recente)"],["quando+","Data do jogo (mais antiga)"],["valor-","Maior stake"],["odd-","Maior odd"],["lucro-","Maior lucro"],["lucro+","Maior prejuízo"]];
+function passa(b, f) {
+  for (const [k] of LISTAS) if (f[k].length && !f[k].includes(valorF[k](b))) return false;
+  if (f.texto) { const t = sem([b.jogo, b.mercado, b.aposta].join(" ")); if (!sem(f.texto).split(/\s+/).filter(Boolean).every(x => t.includes(x))) return false; }
+  if (f.c1 || f.c2) { const c = dia(b.criada); if (f.c1 && !f.c2 ? c !== f.c1 : (f.c1 && c < f.c1) || (f.c2 && c > f.c2)) return false; }
+  const faixa = (v, a, z) => !((a !== "" && !(v >= lerNum(a))) || (z !== "" && !(v <= lerNum(z))));
+  return faixa(b.odd, f.o1, f.o2) && faixa(b.valor, f.v1, f.v2);
+}
+function nFiltros() { return LISTAS.filter(([k]) => F[k].length).length + (F.texto ? 1 : 0) + (F.c1 || F.c2 ? 1 : 0) + (F.o1 || F.o2 ? 1 : 0) + (F.v1 || F.v2 ? 1 : 0) + (F.ordem ? 1 : 0); }
+function marcaFiltros() {
+  const n = nFiltros(); $("nFil").hidden = !n; $("nFil").textContent = n; $("bFil").hidden = !D || aba === "viv" || sel.size > 0;
+  $("sTag").replaceChildren(...LISTAS.filter(([k]) => F[k].length).map(([k, t]) => { const b = el("button", "tag", `${t}: ${F[k].join(", ")} ✕`); b.onclick = () => { F[k] = []; pinta(); }; return b; }));
+}
+function escolha(k, nome) {
+  const lb = el("label", "", nome), m = el("div", "multi"), bt = el("button"); bt.type = "button";
+  const cont = new Map(); AP.forEach(b => { const v = valorF[k](b); cont.set(v, (cont.get(v) || 0) + 1); }); R[k].forEach(v => cont.has(v) || cont.set(v, 0));
+  const rot = () => { m.classList.toggle("tem", R[k].length > 0); bt.textContent = R[k].length ? R[k].join(", ") : "Selecione…"; contaF(); };
+  bt.onclick = e => { e.preventDefault(); const ab = m.querySelector(".op-l"); document.querySelectorAll(".op-l").forEach(x => x.remove()); if (ab) return;
+    const L = el("div", "op-l"), q = el("input", "campo"); q.type = "search"; q.placeholder = "Buscar"; q.setAttribute("aria-label", "Buscar " + nome);
+    const enche = () => { [...L.querySelectorAll("label")].forEach(x => x.remove()); [...cont].filter(([v]) => sem(v).includes(sem(q.value))).sort((a, b) => b[1] - a[1]).slice(0, 200).forEach(([v, n]) => {
+      const o = el("label"), c = el("input"); c.type = "checkbox"; c.checked = R[k].includes(v); c.onchange = () => { R[k] = c.checked ? [...R[k], v] : R[k].filter(x => x !== v); rot(); }; o.append(c, el("span", "", v), el("em", "", n)); L.append(o); }); };
+    if (cont.size > 8) L.append(q); q.oninput = enche; enche(); m.append(L); };
+  rot(); m.append(bt); lb.append(m); lb.onclick = e => { if (e.target === lb) e.preventDefault(); }; return lb;
+}
+function par(nome, ks, tipo, dica, fonte) {
+  const lb = el("label", "", nome), d = el("div", "duo");
+  ks.forEach((k, n) => { const i = el("input", "campo"); if (tipo === "date") i.type = "date"; else { i.inputMode = "decimal"; i.placeholder = n ? "Máximo" : "Mínimo"; } i.value = R[k] || ""; i.setAttribute("aria-label", nome + (n ? " até" : " de")); i.oninput = () => { R[k] = i.value; contaF(); }; d.append(i); });
+  lb.append(d); if (dica) lb.append(el("div", "dica", dica)); return lb;
+}
+function contaF() {
+  if (!R) return; const j = R.j1 || R.j2;
+  const l = AP.filter(b => passa(b, R) && (j ? (R.j1 && !R.j2 ? dia(b.quando) === R.j1 : (!R.j1 || dia(b.quando) >= R.j1) && (!R.j2 || dia(b.quando) <= R.j2)) : naJanela(b)));
+  $("fN").textContent = `${l.length} aposta${l.length === 1 ? "" : "s"}`;
+}
+function abreFiltros() {
+  R = JSON.parse(JSON.stringify(F)); R.j1 = per === "datas" ? $("d1").value : ""; R.j2 = per === "datas" ? $("d2").value : "";
+  const tx = el("label", "cheio", "Evento, mercado ou aposta"), ti = el("input", "campo"); ti.type = "search"; ti.placeholder = "Digite parte do nome"; ti.value = R.texto; ti.oninput = () => { R.texto = ti.value; contaF(); }; tx.append(ti);
+  const so = el("label", "", "Ordenar por"), os = el("select", "campo"); ORDENS.forEach(([k, n]) => { const o = el("option", "", n); o.value = k; os.append(o); }); os.value = R.ordem; os.onchange = () => R.ordem = os.value; so.append(os);
+  const di = "Só a primeira data = apenas esse dia.";
+  $("gFil").replaceChildren(...LISTAS.map(([k, n]) => escolha(k, n)), tx, par("Data do jogo", ["j1", "j2"], "date", di), par("Data de criação", ["c1", "c2"], "date", di), par("Odd", ["o1", "o2"]), par(modo === "u" ? "Stake (u)" : "Stake (R$)", ["v1", "v2"]), so);
+  contaF(); if (!$("dFil").open) $("dFil").showModal();
+}
+$("bFil").onclick = abreFiltros; $("fX").onclick = () => $("dFil").close();
+$("dFil").addEventListener("click", e => { if (e.target === $("dFil")) $("dFil").close(); else if (!e.target.closest(".multi")) document.querySelectorAll(".op-l").forEach(x => x.remove()); });
+$("fLimpa").onclick = () => { F = VAZIO(); if (per === "datas") { per = "tudo"; $("d1").value = $("d2").value = ""; } abreFiltros(); pinta(); };
+$("fFil").onsubmit = e => { e.preventDefault(); const {j1, j2, ...f} = R; F = f; ordem = ["", -1]; mostrar = 100;
+  if (j1 || j2) { per = "datas"; $("d1").value = j1; $("d2").value = j1 && !j2 ? j1 : j2; } else if (per === "datas") per = "tudo";
+  $("dFil").close(); pinta(); };
+/* ---------- edição em massa ---------- */
+const MASSA = [["tipster","Tipster"],["casa","Casa"],["esporte","Esporte"],["status","Status"],["mercado","Mercado"],["aposta","Aposta"],["jogo","Partida"],["inicio","Data da partida"],["odd","Odd"],["valor","Stake"],["obs","Observação","cheio"]];
+function editarMassa(ids) {
+  const l = AP.filter(b => ids.includes(b.id)), inp = {}; $("mT").textContent = `Editar ${ids.length} aposta${ids.length > 1 ? "s" : ""}`; $("eMas").textContent = "";
+  $("gMas").replaceChildren(...MASSA.map(([k, n, c]) => { const lb = el("label", c || "", k === "valor" ? (modo === "u" ? "Stake (u)" : "Stake (R$)") : n); let i;
+    const vs = [...new Set(l.map(b => b[k] == null ? "" : String(b[k])))];
+    if (k === "status" || k === "esporte") { i = el("select", "campo"); (k === "status" ? [["", "não mudar"], ...ST.filter(x => x[0] !== "cashout")] : [["", "não mudar"], ...Object.entries(ESP)]).forEach(([v, t]) => { const o = el("option", "", t); o.value = v; i.append(o); }); }
+    else { i = el("input", "campo"); if (k === "inicio") i.type = "datetime-local"; if (k === "odd" || k === "valor") i.inputMode = "decimal"; if (k === "casa") i.setAttribute("list", "lCasa"); if (k === "tipster") i.setAttribute("list", "lTip");
+      i.placeholder = vs.length > 1 ? `${vs.length} valores diferentes` : ["inicio", "odd", "valor"].includes(k) ? "não mudar" : vs[0] || "não mudar"; }
+    inp[k] = i; lb.append(i); return lb; }));
+  $("mX").onclick = () => $("dMas").close();
+  $("fMas").onsubmit = async e => { e.preventDefault(); const campos = {}; MASSA.forEach(([k]) => { if (inp[k].value.trim()) campos[k] = inp[k].value; });
+    if (!Object.keys(campos).length) { $("eMas").textContent = "Preencha pelo menos um campo."; return; }
+    if (campos.valor && modo === "u") { const u = [...new Set(l.map(b => b.k))]; if (u.length > 1) { $("eMas").textContent = "Essas apostas têm unidades diferentes: mude a stake em R$."; return; } campos.valor = (lerNum(campos.valor) / u[0]).toFixed(2); }
+    $("mOk").disabled = true;
+    try { const j = await api("editar", {ids, campos}); $("dMas").close(); sel.clear(); recebe(j); avisa(`${ids.length} apostas editadas`, () => faz("desfazer_edicao", {}, "Edição desfeita"), "Desfazer"); } catch (x) { $("eMas").textContent = x.message; }
+    $("mOk").disabled = false; };
+  $("dMas").showModal();
+}
 /* ---------- janela da aposta ---------- */
 const FORM = [["jogo","Partida","cheio"],["mercado","Mercado"],["aposta","Aposta *"],["odd","Odd *"],["valor","Stake (R$) *"],["casa","Casa"],["tipster","Tipster"],["inicio","Data da partida"],["esporte","Esporte"],["status","Status"],["recebido","Cashout recebido (R$)"],["obs","Observação","cheio"]];
 function abrir(b) {
@@ -519,7 +628,7 @@ function exportar() {
   const a = el("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + li.map(x => x.map(q).join(";")).join("\r\n")], {type:"text/csv"})); a.download = "cupula-track.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 /* ---------- entrada ---------- */
-function mostraLogin() { D = null; $("app").hidden = true; $("barra").hidden = true; $("login").hidden = false; }
+function mostraLogin() { D = null; $("bFil").hidden = true; $("app").hidden = true; $("barra").hidden = true; $("login").hidden = false; }
 async function entra(c) {
   $("el").textContent = "";
   try { await api("entrar", {codigo:c}); $("codigo").value = ""; await carrega(); } catch (e) { mostraLogin(); $("el").textContent = e.message; }

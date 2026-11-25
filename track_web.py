@@ -4,6 +4,7 @@ Entrada sem senha: o @CupulaTrack_bot manda um código (/painel), que vale 10 mi
 sessão (no arquivo fica só o hash). A página é fixa (track_modelo.html); os dados vêm da API, por trás do Caddy
 (/track/api/* -> 127.0.0.1:8377).
 """
+import copy
 import hashlib
 import json
 import re
@@ -24,6 +25,7 @@ STATUS = set(T.NOME_STATUS)
 CAMPOS = ("inicio", "criada", "jogo", "mercado", "aposta", "descricao", "casa", "tipster", "esporte", "valor", "odd", "status",
           "recebido", "obs", "unidade")
 _codigos = {}  # código -> (usuário, validade)
+_desfazer = {}  # usuário -> {id: aposta antes da última edição}
 _erros = []  # horários dos códigos errados (freio contra tentativa e erro)
 
 
@@ -147,7 +149,7 @@ def _recibos(ids):
 
 def _planilha(d, u):
     us = d["usuarios"][u]
-    minhas = [dict({c: b.get(c) for c in CAMPOS}, id=i, daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"])
+    minhas = [dict({c: b.get(c) for c in CAMPOS}, id=i, origem="cupula" if b.get("tip") else b.get("origem") or "manual", daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"])
               for i, b in d["apostas"].items() if b["usuario"] == u and not b.get("excluida")]
     j = {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas}
     j["v"] = _hash(json.dumps(j, sort_keys=True))[:16]
@@ -199,14 +201,25 @@ def _acao(u, nome, p):
         d = T._ler()
         if nome == "planilha":
             return _planilha(d, u)
-        ids = [str(i) for i in (p.get("ids") or [])][:500]
+        ids = list(dict.fromkeys(str(i) for i in (p.get("ids") or [])))
+        if len(ids) > 5000:
+            raise Invalido("Muitas apostas de uma vez (máximo 5.000)")
         if any((d["apostas"].get(i) or {}).get("usuario") != u for i in ids):
             raise Invalido("Aposta não encontrada")
         if nome == "editar":
             if not ids or not isinstance(p.get("campos"), dict):
                 raise Invalido("Nada para mudar")
+            antes = {i: copy.deepcopy(d["apostas"][i]) for i in ids}
             for i in ids:
                 _mexer(d["apostas"][i], p["campos"])
+            _desfazer[u] = antes
+        elif nome == "desfazer_edicao":  # volta a última edição (em massa ou não) desta pessoa
+            ids = []
+            for i, b in (_desfazer.pop(u, None) or {}).items():
+                atual = d["apostas"].get(i)
+                if atual and not atual.get("excluida"):
+                    d["apostas"][i] = dict(b, msg=atual.get("msg")) if atual.get("msg") else b
+                    ids.append(i)
         elif nome == "seguir":  # volta a seguir o resultado da Cúpula
             tips = T.r._ler()["tips"]
             for i in ids:
@@ -245,7 +258,7 @@ def _acao(u, nome, p):
         else:
             raise Invalido("Ação desconhecida")
         T._gravar(d)
-        if nome in ("editar", "seguir", "excluir", "desfazer"):
+        if nome in ("editar", "desfazer_edicao", "seguir", "excluir", "desfazer"):
             _recibos(ids)
         return _planilha(d, u)
 
