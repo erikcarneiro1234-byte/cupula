@@ -262,12 +262,12 @@ function naJanela(b) {
 const sem = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 function filtrar() {
   const t = sem($("busca").value).split(/\s+/).filter(Boolean);
-  return AP.filter(b => naJanela(b) && (!fst || (fst === "falta" ? !(b.valor && b.odd && b.casa) : b.status === fst)) &&
+  return AP.filter(b => naJanela(b) && (!fst || (fst === "falta" ? !(b.valor && b.odd && b.casa && b.inicio) : b.status === fst)) &&
     t.every(x => sem([b.jogo, b.mercado, b.aposta, b.casa, b.tipster].join(" ")).includes(x)) &&
     Object.entries(filtros).every(([k, v]) => !v || sem(b[k]).includes(sem(v))));
 }
 const COL = [
-  {k:"quando", n:"Data da partida", v:b => quando(b.quando), ed:"inicio"},
+  {k:"quando", n:"Data da partida", v:b => b.inicio ? quando(b.quando) : "", ed:"inicio"},
   {k:"status", n:"Status"},
   {k:"jogo", n:"Partida", f:1, ed:"jogo"}, {k:"mercado", n:"Mercado", f:1, ed:"mercado"}, {k:"aposta", n:"Aposta", f:1, ed:"aposta"},
   {k:"casa", n:"Casa", f:1, ed:"casa"}, {k:"valor", n:"Stake", d:1, v:b => b.valor ? rs(b.valor) : "", ed:"valor"},
@@ -349,7 +349,7 @@ function tabela(l) {
     const tr = el("tr", sel.has(b.id) ? "sel" : ""), t0 = el("td"); t0.append(caixa(b)); tr.append(t0);
     COL.forEach(c => { const td = el("td", (c.d ? "d " : "") + (c.ed ? "ed " : "") + (c.k === "lucro" && b.lucro != null ? cor(b.lucro) : ""));
       if (c.k === "status") { td.append(seletor(b)); if (b.auto && b.status !== "pendente") { const r = el("span", "raio", "⚡"); r.title = "Liquidada pela Cúpula"; td.append(r); } }
-      else { const x = c.v ? c.v(b) : b[c.k] || ""; td.textContent = x; td.title = x; if (!x && ["casa", "valor", "odd"].includes(c.k)) { td.textContent = "falta"; td.classList.add("falta"); } }
+      else { const x = c.v ? c.v(b) : b[c.k] || ""; td.textContent = x; td.title = x; if (!x && ["quando", "casa", "valor", "odd"].includes(c.k)) { td.textContent = "falta"; td.classList.add("falta"); } }
       if (c.ed) td.ondblclick = td.onclick = e => { if (!td.querySelector("input")) editarCelula(td, b, c); };
       tr.append(td); });
     const tf = el("td", "d"), bt = el("button", "btn", "⋯"); bt.setAttribute("aria-label", "Abrir aposta"); bt.style.padding = "2px 9px"; bt.onclick = () => abrir(b); tf.append(bt); tr.append(tf);
@@ -358,7 +358,7 @@ function tabela(l) {
 function celular(l) {
   $("lista").replaceChildren(...l.slice(0, mostrar).map(b => {
     const it = el("div", "item" + (sel.has(b.id) ? " sel" : "")), a = el("div", "a"), m = el("div");
-    m.append(el("b", "", b.aposta), el("small", "", [b.mercado, b.jogo].filter(Boolean).join(" · ")), el("small", "", [quando(b.quando), b.casa || "⚠️ sem casa", b.tipster].filter(Boolean).join(" · ")));
+    m.append(el("b", "", b.aposta), el("small", "", [b.mercado, b.jogo].filter(Boolean).join(" · ")), el("small", "", [b.inicio ? quando(b.quando) : "⚠️ sem data", b.casa || "⚠️ sem casa", b.tipster].filter(Boolean).join(" · ")));
     a.append(caixa(b), m); const p = el("div", "b"), f = el("div", "fim");
     p.append(seletor(b), el("span", "", (b.valor ? rs(b.valor) : "⚠️ sem stake") + " @ " + (odd(b.odd) || "?")));
     if (b.lucro != null) f.append(el("b", cor(b.lucro), sn(b.lucro)));
@@ -436,7 +436,7 @@ function abrir(b) {
 function exportar() {
   const q = x => { let t = x == null ? "" : String(x); if (/^[=+@\t-]/.test(t) && !/^-?[\d.,]+$/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
   const n = v => v == null ? "" : String(+v.toFixed(4)).replace(".", ",");
-  const li = [["Data", "Status", "Partida", "Mercado", "Aposta", "Casa", "Stake", "Odd", "Tipster", "Lucro"], ...ordenar(filtrar()).map(b => [quando(b.quando), NST[b.status], b.jogo, b.mercado, b.aposta, b.casa, n(b.valor), n(b.odd), b.tipster, n(b.lucro)])];
+  const li = [["Data", "Status", "Partida", "Mercado", "Aposta", "Casa", "Stake", "Odd", "Tipster", "Lucro"], ...ordenar(filtrar()).map(b => [b.inicio ? quando(b.quando) : "", NST[b.status], b.jogo, b.mercado, b.aposta, b.casa, n(b.valor), n(b.odd), b.tipster, n(b.lucro)])];
   const a = el("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + li.map(x => x.map(q).join(";")).join("\r\n")], {type:"text/csv"})); a.download = "cupula-track.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 /* ---------- entrada ---------- */

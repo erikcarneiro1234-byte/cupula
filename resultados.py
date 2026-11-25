@@ -4658,7 +4658,8 @@ SIGLAS_CLUBES = {"psg": "paris saint germain", "paris sg": "paris saint germain"
                  # 1win x 365scores (05/11 Oca 8244: "CS U Craiova - Egnatia Rrogozhine" = "CS Universitatea Craiova x KF Egnatia")
                  "cs u craiova": "universitatea craiova", "u craiova": "universitatea craiova",
                  "cs universitatea craiova": "universitatea craiova", "egnatia rrogozhine": "egnatia",
-                 "kf egnatia": "egnatia"}
+                 "kf egnatia": "egnatia",
+                 "sabah masazir": "sabah", "sabah fk": "sabah", "sabah baku": "sabah"}  # BingoEmCasa (25/11 Raphinha sem jogo)
 
 
 GENERICAS = {"club", "clube", "city", "united", "real", "sport", "sporting", "atletico", "esporte", "women", "region",
@@ -6976,6 +6977,25 @@ def _achar365_nome_trocado(tip, ini):
     return next(iter(achados.values())) if len(achados) == 1 else None
 
 
+def _achar_mais_tarde(tip):
+    """Jogo de 2 a 6 dias à frente (25/11 Envios 20098: tip na quarta, Nottingham x Chelsea na sexta, ficava sem data):
+    os dois times batendo bem, depois da tip, e UM só confronto desses na semana. -> "2026-11-27T17:00:00" (Brasília)."""
+    if tip.get("inicio") or len(tip.get("times") or []) != 2 or tip.get("esporte") not in SPORT365 or not tip.get("esporte"):
+        return None
+    rec = datetime.fromisoformat(tip["recebida"])
+    texto = f"{' '.join(tip['times'])} {tip.get('texto') or ''}"
+    achados = {}
+    for i in range(2, 7):
+        for g in _jogos365(tip["esporte"], rec.astimezone(BRT) + timedelta(days=i)):
+            c, f = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+            if (re.search(BASE_RE, f"{c} {f}", re.I) and not re.search(BASE_RE, texto, re.I)) or _nota_times(tip, c, f) < 0.9:
+                continue
+            achados[g["id"]] = g.get("startTime")
+    if len(achados) != 1 or not next(iter(achados.values())):
+        return None
+    return datetime.fromisoformat(next(iter(achados.values()))).astimezone(BRT).replace(tzinfo=None).isoformat(timespec="seconds")
+
+
 def vincular(chave):
     """Assim que a tip chega: acha a partida em TODAS as fontes e guarda os códigos (365scores, Flashscore, ESPN) e o
     horário. Na hora do jogo o bot vai direto nela, sem procurar de novo."""
@@ -7094,6 +7114,20 @@ def vincular(chave):
                 v["inicio_ultimo"] = max(inis).isoformat()
     except Exception as ex:
         log.error(f"Resultados: vincular {chave} -> {ex}")
+    if not v.get("inicio") and tip.get("tipo") != "combo":
+        try:
+            depois = _achar_mais_tarde(tip)
+        except Exception as ex:
+            depois = None
+            log.error(f"Resultados: vincular {chave} (mais tarde) -> {ex}")
+        if depois:  # com a data, a busca normal acha o jogo em todas as fontes
+            with cupula._trava:
+                d = _ler()
+                if chave in d["tips"]:
+                    d["tips"][chave]["inicio"] = depois
+                    _gravar(d)
+            log.info(f"Resultados: {chave} é de {depois}")
+            return vincular(chave)
     with cupula._trava:
         d = _ler()
         if chave in d["tips"]:
