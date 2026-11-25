@@ -108,7 +108,7 @@ CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudb
          "betnacional": "Betnacional", "kto.": "KTO", "7games": "7Games", "br4bet": "Br4bet", "dbbet": "Dbbet",
          "luckvolt": "LuckVolt", "bingoemcasa": "BingoEmCasa", "copawin": "CopaWin", "overtimemarkets": "Overtime",
          "bc.game": "BC.Game", "bcgame": "BC.Game", "thunderpick": "Thunderpick", "gamdom": "Gamdom",
-         "finta.win": "Fintabet", "fintabet": "Fintabet", "golazo": "Golazo"}
+         "finta.win": "Fintabet", "fintabet": "Fintabet", "golazo": "Golazo", "betonline": "Betonline"}
 NBA_TIMES = ["Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Hornets", "Chicago Bulls", "Cleveland Cavaliers",
              "Dallas Mavericks", "Denver Nuggets", "Detroit Pistons", "Golden State Warriors", "Houston Rockets", "Indiana Pacers",
              "LA Clippers", "Los Angeles Clippers", "Los Angeles Lakers", "Memphis Grizzlies", "Miami Heat", "Milwaukee Bucks",
@@ -240,7 +240,12 @@ def _casa_da_tip(texto):
     # o link da calculadora do Lucxs ("lucxstips.com.br/stake#f=...") não é a casa da aposta
     t = re.sub(r"https?://(?:www\.)?lucxstips\S*", " ", (texto or "").lower())
     achadas = [(t.find(chave), nome) for chave, nome in CASAS.items() if chave in t]
-    return min(achadas)[1] if achadas else None
+    if achadas:
+        return min(achadas)[1]
+    # só o logo no print: o "o" do LuckVolt é um raio e o OCR lê Veslt/Vistt/Vest/Veolt (25/11: sem o link ficava sem casa)
+    if re.search(r"\bluck\s?v[a-z]{1,5}t\b", t):
+        return "LuckVolt"
+    return "Polymarket" if re.match(r"\s*poly\s*/", t) else None  # SolciaNBA: "Poly / 2u"
 
 
 def _casa_do_print(ocr):
@@ -2385,7 +2390,7 @@ def _entender(texto, ocr=""):
             time_sel = next((x for x in lados if x.lower() != "empate"), None)
             tip["tipo"], tip["com_empate"] = "chance_dupla", com_empate
             tip["time"] = _time_citado(time_sel, tip["times"]) if com_empate else None  # sem empate: os dois times
-    elif re.search(r"empate sem aposta|empate anula|draw no bet|sem empate", n):
+    elif re.search(r"empate sem aposta|empate anula|empate dev\w{1,4}ve|draw no bet|sem empate", n):
         # Stake "43 Como 1907 3,65 | Empate sem aposta" (05/11 2% 8207 virou aposta no EMPATE): vencedor, empate devolve
         sel = re.search(r"(?:^|\|)[^A-Za-zÀ-ú|]*([A-Za-zÀ-ú][^|]{2,40}?)\s+\S?\s*\d+[.,]\d{2}\s*\|\s*(?:empate sem aposta|empate anula|"
                         r"draw no bet)", t, re.I)
@@ -2393,7 +2398,7 @@ def _entender(texto, ocr=""):
         # pedaço logo depois da odd (14/11 Envios 14501 pegou o 1º time do jogo e deu red no lugar de green)
         depois = re.search(r"sem empate\)?\s*\d+[.,]\d{2}\s*\|\s*([A-Za-zÀ-ú][^|&]{2,40}?)\s*\|", t, re.I)
         nome = sel.group(1).strip() if sel else depois.group(1).strip() if depois else \
-            re.split(r"empate sem aposta|empate anula|draw no bet|sem empate", t, flags=re.I)[-1]
+            re.split(r"empate sem aposta|empate anula|empate dev\w{1,4}ve|draw no bet|sem empate", t, flags=re.I)[-1]
         tip["tipo"], tip["time"] = "dnb", _time_citado(nome, tip.get("times")) if tip.get("times") else None
         if not tip["time"] and sel and not tip.get("times"):
             tip["time"] = _limpa_time(nome)
