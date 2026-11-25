@@ -82,6 +82,63 @@ def _num(texto):
     return v if 0 < v < 1e7 else None  # (nan e infinito também ficam de fora)
 
 
+_dolar = {}  # dia -> cotação já publicada
+
+
+def dolar(dia=None):
+    """Dólar do dia (PTAX venda do Banco Central, a mesma que o SharkTrack usa). Antes da publicação (~13h), fim de semana e
+    feriado: a última publicada. None se o Banco Central não responder e não houver nenhuma guardada."""
+    dia = dia or datetime.now(BRT).date()
+    if dia in _dolar:
+        return _dolar[dia]
+    try:
+        resp = requests.get("https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoDolarPeriodo(dataInicial=@a,dataFinalCotacao=@b)"
+                            f"?@a='{dia - timedelta(days=10):%m-%d-%Y}'&@b='{dia:%m-%d-%Y}'&$format=json", timeout=8).json()["value"]
+        for x in resp:
+            _dolar[datetime.fromisoformat(x["dataHoraCotacao"][:10]).date()] = round(float(x["cotacaoVenda"]), 4)
+    except Exception as ex:
+        log.error(f"Track: cotação do dólar ({type(ex).__name__})")
+    antes = [d for d in _dolar if d <= dia]
+    valor = _dolar[max(antes)] if antes else None
+    if valor and dia < datetime.now(BRT).date():
+        _dolar[dia] = valor  # dia passado sem cotação (fim de semana): não muda mais
+    return valor
+
+
+def dinheiro(texto, dia=None):
+    """"85" / "R$ 85,00" -> (85.0, None, None) · "US$ 10" / "10 usdt" -> (58.83, 10.0, 5.8825) · None se não entender."""
+    t = (texto or "").strip().lower()
+    num = re.sub(r"us\$|u\$|\$|usdt|usdc|usd|d[oó]lar(?:es)?|r\s*\$|\s", "", t)
+    v = _num(num)
+    if not v:
+        return None
+    if re.match(r"r\s*\$", t) or not re.search(r"\$|usd|d[oó]lar", t):
+        return v, None, None
+    cot = dolar(dia)
+    return (round(v * cot, 2), v, cot) if cot else None
+
+
+def por_valor(b, texto):
+    """Põe a stake na aposta (em reais ou dólar). False se não entender."""
+    x = dinheiro(texto, datetime.fromisoformat(b["criada"]).astimezone(BRT).date())
+    if not x:
+        return False
+    b["valor"] = x[0]
+    b.pop("usd", None)
+    b.pop("cotacao", None)
+    if x[1]:
+        b["usd"], b["cotacao"] = x[1], x[2]
+    return True
+
+
+def _cambio(b):
+    """" (US$10,00 × R$5,8825)" quando a aposta foi em dólar."""
+    if not b.get("usd") or not b.get("cotacao"):
+        return ""
+    return f" (US${_rs(b['usd'])[2:]} × dólar R${b['cotacao']:.4f})".replace(".", ",") if b["usd"] < 1000 else \
+        f" (US${_rs(b['usd'])[2:]} × dólar R${str(round(b['cotacao'], 4)).replace('.', ',')})"
+
+
 def _agora():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -186,7 +243,7 @@ def _texto(b):
             pass
     linhas.append(f"🏠 {e(b['casa'])}" if b.get("casa") else "🏠 ⚠️ falta a casa")
     linhas.append(f"🏷 Odd {b['odd']:g}" if b.get("odd") else "🏷 ⚠️ falta a odd")
-    linhas.append(f"💵 {_rs(b['valor'])}" if b.get("valor") else "💵 ⚠️ falta o valor")
+    linhas.append(f"💵 {_rs(b['valor'])}{_cambio(b)}" if b.get("valor") else "💵 ⚠️ falta o valor")
     if b.get("tipster"):
         linhas.append(f"🗣 {e(b['tipster'])}")
     lucro = _lucro(b)
@@ -329,7 +386,7 @@ def _resumo(d, u):
 
 AJUDA = ("Dê 👍 numa tip da Cúpula e ela entra na sua planilha: só dê 👍 no que apostou. Tirou o 👍, sai.\n\n"
          "📷 Aposta de outro grupo: mande o print aqui com a legenda\n<i>1ª linha: casa\n2ª linha: tipster\n"
-         "3ª linha (opcional): valor ou unidades</i>\n\n"
+         "3ª linha (opcional): valor (R$ ou US$) ou unidades</i>\n\n"
          "/resumo – seu lucro\n/pendentes – apostas em aberto\n/unidade 50 – valor da sua unidade\n"
          "/painel – sua planilha completa, no navegador\n/sair – desconecta o painel de todos os aparelhos\n"
          "/recibo – liga/desliga o recibo de cada aposta")
@@ -383,9 +440,9 @@ def _texto_recebido(m):
                         [[{"text": f"R${v}", "callback_data": f"u:{v}"} for v in (10, 25, 50, 100)]])
         else:
             i, campo = _digitando[u]
-            v = txt[:30] if campo in ("casa", "tipster") else _num(txt)
+            v = txt[:30] if campo in ("casa", "tipster") else txt if campo == "valor" and dinheiro(txt) else None if campo == "valor" else _num(txt)
             if not v or (campo == "odd" and v <= 1):
-                _mandar(u, "Não entendi. Mande só o número, ex.: " + ("2,10" if campo == "odd" else "85,00"))
+                _mandar(u, "Não entendi. Mande só o número, ex.: " + ("2,10" if campo == "odd" else "85,00 (ou US$ 10 para dólar)"))
                 return
             _digitando.pop(u, None)
             if campo == "unidade":
@@ -404,7 +461,10 @@ def _unidade(d, u, v):
 
 def _mudar(d, i, campo, v):
     b = d["apostas"][i]
-    b[campo] = v
+    if campo == "valor" and isinstance(v, str):
+        por_valor(b, v)
+    else:
+        b[campo] = v
     if campo not in b["mao"]:
         b["mao"].append(campo)
     _recibo(d, i, None if b.get("casa") else "casa")
@@ -445,7 +505,7 @@ def _clique(c):
                 b["msg"] = c["message"]["message_id"]
                 if acao == "dig":
                     _digitando[u] = (i, partes[2])
-                    _mandar(u, "✏️ " + {"odd": "Digite a odd (ex.: 2,10)", "valor": "Digite o valor (ex.: 85,00)",
+                    _mandar(u, "✏️ " + {"odd": "Digite a odd (ex.: 2,10)", "valor": "Digite o valor (ex.: 85,00 ou US$ 10)",
                                         "casa": "Digite o nome da casa", "tipster": "Digite o nome do tipster"}[partes[2]])
                 elif acao == "c":
                     casa = ":".join(partes[2:])

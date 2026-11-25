@@ -23,7 +23,7 @@ CODIGO_SEG = 600
 LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 STATUS = set(T.NOME_STATUS)
 CAMPOS = ("inicio", "criada", "jogo", "mercado", "aposta", "descricao", "casa", "tipster", "esporte", "valor", "odd", "status",
-          "recebido", "obs", "unidade", "liquidada")
+          "recebido", "obs", "unidade", "liquidada", "usd", "cotacao")
 _codigos = {}  # código -> (usuário, validade)
 _desfazer = {}  # usuário -> {id: aposta antes da última edição}
 _erros = []  # horários dos códigos errados (freio contra tentativa e erro)
@@ -99,7 +99,11 @@ def _validar(campo, v):
             raise Invalido("Odd inválida")
         return n
     if campo == "valor":
-        return _numero(v, "Stake", 0.01)
+        if v in (None, ""):
+            return None
+        if not T.dinheiro(str(v)):
+            raise Invalido("Stake inválida (ex.: 85,00 ou US$ 10)")
+        return str(v)
     if campo == "recebido":
         return _numero(v, "Valor do cashout", 0)
     if campo == "status":
@@ -123,7 +127,12 @@ def _mexer(b, mud):
     if novo.get("status") == "cashout" and novo.get("recebido", b.get("recebido")) is None:
         raise Invalido("Falta: valor do cashout")
     for c, v in novo.items():
-        b[c] = v
+        if c == "valor":
+            if v is None or not T.por_valor(b, v):
+                b["valor"] = None
+                b.pop("usd", None)
+        else:
+            b[c] = v
         if c not in b["mao"]:
             b["mao"].append(c)
     if {"mercado", "aposta", "jogo"} & set(novo):

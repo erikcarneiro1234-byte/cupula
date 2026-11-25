@@ -89,12 +89,12 @@ def _claude(imagem, texto):
 
 
 def _legenda(texto, unidade):
-    """(tipster, casa, valor em R$) das linhas da legenda: 1ª casa, 2ª tipster, 3ª valor."""
+    """(tipster, casa, valor: número em R$ ou o texto "US$ 10") das linhas da legenda: 1ª casa, 2ª tipster, 3ª valor."""
     ls = [" ".join(x.split())[:60] for x in (texto or "").splitlines() if x.strip()]
     casa, tipster, valor = (ls + [None] * 3)[:3]
     if valor:
         u = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*(?:u|un|unidades?|%)", valor, re.I)
-        valor = round(T._num(u.group(1)) * unidade, 2) if u and unidade and T._num(u.group(1)) else None if u else T._num(valor)
+        valor = round(T._num(u.group(1)) * unidade, 2) if u and unidade and T._num(u.group(1)) else None if u else valor if T.dinheiro(valor) else None
     return tipster, casa, valor
 
 
@@ -226,8 +226,15 @@ def _rascunho(a, legenda, unidade):
     casa = (r._casa_da_tip(casa) or casa) if casa else (r._casa_da_tip(a.get("casa") or "") or _curto(a.get("casa"), 40))
     odd = a.get("odd")
     odd = round(float(odd), 3) if odd and 1 < odd < 100000 else None
-    if valor is None and a.get("valor") and 0 < a["valor"] < 1e7 and (a.get("moeda") or "BRL").upper() in ("BRL", "R$", "REAL", "REAIS"):
-        valor = round(float(a["valor"]), 2)
+    texto_valor = valor if isinstance(valor, str) else None
+    moeda = (a.get("moeda") or "BRL").upper().strip()
+    if valor is None and a.get("valor") and 0 < a["valor"] < 1e7:
+        if moeda in ("BRL", "R$", "REAL", "REAIS"):
+            valor = round(float(a["valor"]), 2)
+        elif moeda in ("USD", "US$", "$", "USDT", "USDC", "U$", "DOLAR", "DÓLAR"):
+            texto_valor = f"US$ {a['valor']:.2f}".replace(".", ",")
+    if texto_valor:
+        valor = None
     inicio = None
     try:
         if a.get("inicio"):
@@ -246,6 +253,8 @@ def _rascunho(a, legenda, unidade):
          "status": {"ganha": "green", "perdida": "red", "devolvida": "devolvida"}.get(a["situacao"], "pendente")}
     if b["status"] != "pendente":
         b["mao"].append("status")
+    if texto_valor:
+        T.por_valor(b, texto_valor)
     if t:
         b["leitura"] = t
     return b

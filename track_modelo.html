@@ -274,6 +274,7 @@ const lerNum = t => { t = String(t).replace(/[R$u\s]/gi, ""); if (t.includes(","
 const sn = v => (v > .004 ? "+" : v < -.004 ? "-" : "") + rs(v);
 const cor = v => v > .004 ? "pos" : v < -.004 ? "neg" : "";
 const pct = (a, b) => b ? dec(a / b * 100, 1) + "%" : "—";
+const cambio = b => b.usd ? `US$ ${dec(b.usd, 2)} × dólar R$ ${dec(b.cotacao, 4)}` : "";
 const odd = v => v ? String(+(+v).toFixed(3)).replace(".", ",") : "";
 const fDia = new Intl.DateTimeFormat("en-CA", {timeZone:"America/Sao_Paulo"});
 const dia = t => fDia.format(new Date(t));
@@ -398,7 +399,7 @@ function editarCelula(td, b, c) {
   if (c.ed === "casa") i.setAttribute("list", "lCasa"); if (c.ed === "tipster") i.setAttribute("list", "lTip");
   i.value = antes; td.replaceChildren(i); i.focus(); if (i.select && i.type === "text") i.select();
   let fim = false;
-  const fecha = salva => { if (fim) return; fim = true; editando = false; if (salva && i.value !== antes) faz("editar", {ids:[b.id], campos:{[c.ed]: c.ed === "valor" && b.k !== 1 && lerNum(i.value) > 0 ? (lerNum(i.value) / b.k).toFixed(2) : i.value}}, "Salvo"); else pinta(); };
+  const fecha = salva => { if (fim) return; fim = true; editando = false; if (salva && i.value !== antes) faz("editar", {ids:[b.id], campos:{[c.ed]: c.ed === "valor" && b.k !== 1 && !/\$|usd|d[oó]lar/i.test(i.value) && lerNum(i.value) > 0 ? (lerNum(i.value) / b.k).toFixed(2) : i.value}}, "Salvo"); else pinta(); };
   i.onkeydown = e => { if (e.key === "Enter") fecha(true); if (e.key === "Escape") fecha(false); };
   i.onblur = () => fecha(true);
 }
@@ -425,7 +426,7 @@ function tabela(l) {
     const tr = el("tr", sel.has(b.id) ? "sel" : ""), t0 = el("td"); t0.append(caixa(b)); tr.append(t0);
     COL.forEach(c => { const td = el("td", (c.d ? "d " : "") + (c.ed ? "ed " : "") + (c.k === "lucro" && b.lucro != null ? cor(b.lucro) : ""));
       if (c.k === "status") { td.append(seletor(b)); if (b.auto && b.status !== "pendente") { const r = el("span", "raio", "⚡"); r.title = "Liquidada pela Cúpula"; td.append(r); } }
-      else { const x = c.v ? c.v(b) : b[c.k] || ""; td.textContent = x; td.title = c.k === "lucro" && b.liquidada ? "Liquidada em " + quando(b.liquidada) : x; if (!x && ["quando", "casa", "valor", "odd"].includes(c.k)) { td.textContent = "falta"; td.classList.add("falta"); } }
+      else { const x = c.v ? c.v(b) : b[c.k] || ""; td.textContent = x; if (c.k === "valor" && b.usd) { td.textContent += " 💵"; } td.title = c.k === "valor" && b.usd ? cambio(b) : c.k === "lucro" && b.liquidada ? "Liquidada em " + quando(b.liquidada) : x; if (!x && ["quando", "casa", "valor", "odd"].includes(c.k)) { td.textContent = "falta"; td.classList.add("falta"); } }
       if (c.ed) td.ondblclick = td.onclick = e => { if (!td.querySelector("input")) editarCelula(td, b, c); };
       tr.append(td); });
     const tf = el("td", "d"), bt = el("button", "btn", "⋯"); bt.setAttribute("aria-label", "Abrir aposta"); bt.style.padding = "2px 9px"; bt.onclick = () => abrir(b); const it = abrirTip(b); if (it) tf.append(it); tf.append(bt); tr.append(tf);
@@ -437,6 +438,7 @@ function celular(l) {
     m.append(el("b", "", b.aposta), el("small", "", [b.mercado, b.jogo].filter(Boolean).join(" · ")), el("small", "", [b.inicio ? quando(b.quando) : "⚠️ sem data", b.casa || "⚠️ sem casa", b.tipster].filter(Boolean).join(" · ")));
     a.append(caixa(b), m); const p = el("div", "b"), f = el("div", "fim");
     p.append(seletor(b), el("span", "", (b.valor ? rs(b.valor) : "⚠️ sem stake") + " @ " + (odd(b.odd) || "?")));
+    if (b.usd) m.append(el("small", "", "💵 " + cambio(b)));
     if (b.lucro != null) f.append(el("b", cor(b.lucro), sn(b.lucro)));
     const bt = el("button", "btn", "✏️"); bt.setAttribute("aria-label", "Editar"); bt.style.padding = "4px 9px"; bt.onclick = () => abrir(b); const lk = abrirTip(b); if (lk) f.append(lk); f.append(bt); p.append(f);
     it.append(a, p); return it; }));
@@ -611,7 +613,7 @@ function editarMassa(ids) {
   $("dMas").showModal();
 }
 /* ---------- janela da aposta ---------- */
-const FORM = [["jogo","Partida","cheio"],["mercado","Mercado"],["aposta","Aposta *"],["odd","Odd *"],["valor","Stake (R$) *"],["casa","Casa"],["tipster","Tipster"],["inicio","Data da partida"],["esporte","Esporte"],["status","Status"],["recebido","Cashout recebido (R$)"],["obs","Observação","cheio"]];
+const FORM = [["jogo","Partida","cheio"],["mercado","Mercado"],["aposta","Aposta *"],["odd","Odd *"],["valor","Stake (R$ ou US$ 10) *"],["casa","Casa"],["tipster","Tipster"],["inicio","Data da partida"],["esporte","Esporte"],["status","Status"],["recebido","Cashout recebido (R$)"],["obs","Observação","cheio"]];
 function abrir(b) {
   $("tAp").textContent = b ? "Editar aposta" : "Nova aposta"; $("eAp").textContent = ""; const inp = {}, ini = {};
   $("gAp").replaceChildren(...FORM.map(([k, n, c]) => {
@@ -619,7 +621,7 @@ function abrir(b) {
     if (k === "status" || k === "esporte") { i = el("select", "campo"); (k === "status" ? ST : [["", "—"], ...Object.entries(ESP)]).forEach(([v, t]) => { const o = el("option", "", t); o.value = v; i.append(o); }); }
     else { i = el("input", "campo"); if (k === "inicio") i.type = "datetime-local"; if (["odd", "valor", "recebido"].includes(k)) i.inputMode = "decimal"; if (k === "casa") i.setAttribute("list", "lCasa"); if (k === "tipster") i.setAttribute("list", "lTip"); }
     const v = b ? (k === "valor" ? b.valorR : b[k]) : null; i.value = k === "inicio" ? paraInput(v) : k === "odd" ? odd(v) : k === "valor" || k === "recebido" ? (v != null ? dec(v, 2) : "") : k === "status" ? v || "pendente" : v || "";
-    inp[k] = i; ini[k] = i.value; lb.append(i); return lb; }));
+    inp[k] = i; ini[k] = i.value; lb.append(i); if (k === "valor" && b && b.usd) lb.append(el("div", "dica", cambio(b))); return lb; }));
   const mostra = () => inp.recebido.parentElement.hidden = inp.status.value !== "cashout"; inp.status.onchange = mostra; mostra();
   const pe = $("pAp"); pe.replaceChildren();
   if (b) { const x = el("button", "btn perigo", "Excluir"); x.type = "button"; x.onclick = () => { $("dAp").close(); excluir([b.id]); }; pe.append(x); }
