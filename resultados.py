@@ -2512,6 +2512,10 @@ def _entender(texto, ocr=""):
     elif re.search(r"\btotal\b|gols?\b|pontos\b|\bover\b|\bunder\b|mais de|menos de|acima|abaixo", n):
         lado, linha = _linha_lado(t)
         tip["tipo"], tip["lado"], tip["linha"] = "total", lado, linha
+        # "Acima 3.5 Assistências · 76ers x Heat" (25/11 Oca 20131: o nome do jogador só no print) é prop de JOGADOR, não total
+        # do jogo (deu green com 6 pontos no começo do jogo): sem o jogador, não registra
+        if re.search(r"assist|rebot|recep|jardas|roubo|toco|bloqueio|cestas? de 3|tr[eê]s convertid|desarme|faltas", n) and                 not re.search(r"total de (pontos|gols)|pontos do jogo", n):
+            tip.pop("tipo"), tip.pop("lado"), tip.pop("linha")
         # total de UM time só quando o nome vem colado no "total" ("Atlético Calatayud total, Abaixo de 0.5");
         # "Auriense x La Coruña | -5.75 Gols" é o total do JOGO
         # (com a vírgula da 1win: "Palmeiras\nTotal de gols" é o 2º time do jogo seguido do mercado do JOGO)
