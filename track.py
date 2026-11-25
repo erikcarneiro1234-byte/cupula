@@ -2,7 +2,7 @@
 Cúpula Track (25/11/2026): planilha de cada membro, pelo bot @CupulaTrack_bot.
 👍 numa tip do grupo = planilha na hora (odd/casa da tip, valor = unidades x unidade da pessoa); tirou o 👍 = sai, se ainda
 estiver pendente. Recibo silencioso no privado com os botões de ajuste. O resultado acompanha a tip (e as correções dela).
-Em teste: só quem está em LIBERADOS. O bot NUNCA escreve no grupo (só no privado de quem tocou em Começar).
+Aberto a todos os MEMBROS do grupo (25/11; quem sai do grupo perde o acesso). O bot NUNCA escreve no grupo (só no privado de quem tocou em Começar).
 Chave em track_token.txt (não vai para o git); dados em cupula_track.json.
 """
 import html
@@ -24,7 +24,6 @@ PASTA = Path(__file__).resolve().parent
 ARQ = PASTA / "cupula_track.json"
 CHAVE = PASTA / "track_token.txt"
 URL = "https://150-230-229-46.sslip.io/track/"  # painel na web (track_web.py)
-LIBERADOS = {1358662817}  # em teste
 ESPERA_TIP = 48 * 3600  # 👍 em mensagem ainda não lida: espera a tip ser registrada
 BRT = timezone(timedelta(hours=-3))
 CASAS = ["CopaWin", "Cloudbet", "Stake", "99play", "1win", "Kalshi", "LuckVolt", "BingoEmCasa", "Shuffle", "Velvetspin",
@@ -76,6 +75,27 @@ def _num(texto):
 
 def _agora():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+_membros = {}  # usuário -> (é membro?, quando conferi)
+
+
+def liberado(u):
+    """É membro do grupo da Cúpula? (confere no Telegram, vale 10 min; falha de conexão = vale a última resposta)"""
+    u = str(u)
+    antes = _membros.get(u)
+    if antes and time.time() - antes[1] < 600:
+        return antes[0]
+    try:
+        m = _api("getChatMember", chat_id=cupula.GRUPO, user_id=int(u))
+        ok = m.get("status") in ("creator", "administrator", "member") or (m.get("status") == "restricted" and bool(m.get("is_member")))
+    except RuntimeError as ex:
+        if "not found" in str(ex).lower() or "participant" in str(ex).lower() or "invalid" in str(ex).lower():
+            ok = False
+        else:
+            return antes[0] if antes else False
+    _membros[u] = (ok, time.time())
+    return ok
 
 
 # ---------------------------------------------------------------- contas
@@ -238,7 +258,7 @@ def _reacao(x):
     if x["chat"]["id"] != cupula.GRUPO or not x.get("user"):
         return
     u = str(x["user"]["id"])
-    if int(u) not in LIBERADOS:
+    if x["user"].get("is_bot"):
         return
 
     def tem(lista):
@@ -247,6 +267,8 @@ def _reacao(x):
     msg = x["message_id"]
     with _trava:
         d = _ler()
+        if not (d["usuarios"].get(u) or {}).get("unidade"):
+            return  # ainda não usa o Track: o 👍 é só um 👍
         if agora and not antes:
             if not _tentar(d, u, msg, r._ler()["tips"]):
                 d["espera"][f"{u}:{msg}"] = time.time()
@@ -281,7 +303,7 @@ def _resumo(d, u):
     return txt + (f"\n⚠️ {len(falta)} sem odd ou valor (fora da conta)" if falta else "")
 
 
-AJUDA = ("Dê 👍 numa tip da Cúpula e ela entra na sua planilha. Tirou o 👍, sai.\n\n"
+AJUDA = ("Dê 👍 numa tip da Cúpula e ela entra na sua planilha: só dê 👍 no que apostou. Tirou o 👍, sai.\n\n"
          "/resumo – seu lucro\n/pendentes – apostas em aberto\n/unidade 50 – valor da sua unidade\n"
          "/painel – sua planilha completa, no navegador\n/sair – desconecta o painel de todos os aparelhos\n"
          "/recibo – liga/desliga o recibo de cada aposta")
@@ -294,8 +316,8 @@ def _usuario(d, pessoa):
 
 def _texto_recebido(m):
     u, txt = str(m["from"]["id"]), (m.get("text") or "").strip()
-    if int(u) not in LIBERADOS:
-        _mandar(u, "O Cúpula Track ainda está em teste. Em breve abre para todos.")
+    if not liberado(u):
+        _mandar(u, "O Cúpula Track é só para membros do grupo da Cúpula.")
         return
     cmd, _, resto = txt.partition(" ")
     with _trava:
@@ -363,7 +385,7 @@ def _clique(c):
     u, partes = str(c["from"]["id"]), c["data"].split(":")
     aviso = None
     try:
-        if int(u) not in LIBERADOS:
+        if not liberado(u):
             return
         with _trava:
             d = _ler()

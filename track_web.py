@@ -232,9 +232,9 @@ class Site(BaseHTTPRequestHandler):
         with T._trava:
             d = T._ler()
             s = d.get("sessoes", {}).get(h)
-            if not s or s["ate"] < time.time() or int(s["u"]) not in T.LIBERADOS or s["u"] not in d["usuarios"]:
+            if not s or s["ate"] < time.time() or s["u"] not in d["usuarios"]:
                 return None, None
-            return s["u"], h
+        return (s["u"], h) if T.liberado(s["u"]) else (None, None)  # (fora da trava: pode consultar o Telegram)
 
     def do_GET(self):
         self._responder(405, {"erro": "use POST"})
