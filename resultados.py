@@ -108,7 +108,7 @@ CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudb
          "betnacional": "Betnacional", "kto.": "KTO", "7games": "7Games", "br4bet": "Br4bet", "dbbet": "Dbbet",
          "luckvolt": "LuckVolt", "bingoemcasa": "BingoEmCasa", "copawin": "CopaWin", "overtimemarkets": "Overtime",
          "bc.game": "BC.Game", "bcgame": "BC.Game", "thunderpick": "Thunderpick", "gamdom": "Gamdom",
-         "finta.win": "Fintabet", "fintabet": "Fintabet", "golazo": "Golazo", "betonline": "Betonline"}
+         "finta.win": "Fintabet", "fintabet": "Fintabet", "golazo": "Golazo", "betonline": "Betonline", "ingoem": "BingoEmCasa"}
 NBA_TIMES = ["Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Hornets", "Chicago Bulls", "Cleveland Cavaliers",
              "Dallas Mavericks", "Denver Nuggets", "Detroit Pistons", "Golden State Warriors", "Houston Rockets", "Indiana Pacers",
              "LA Clippers", "Los Angeles Clippers", "Los Angeles Lakers", "Memphis Grizzlies", "Miami Heat", "Milwaukee Bucks",
