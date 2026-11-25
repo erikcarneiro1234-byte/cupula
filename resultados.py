@@ -4840,7 +4840,9 @@ def _primeiro_gol(tip, g, fim=True):
     if not gols:
         return ("conferir", "terminou sem gols: confira a regra da casa para 'primeiro gol'") if fim else None
     e = gols[0]
-    if re.search(r"own|contra", _norm((e.get("eventType") or {}).get("subTypeName") or "")):
+    # CopaWin: gol contra vale como gol do time beneficiado (24/11 Envios 19654, green no bilhete); a fonte já dá o
+    # lance para o time beneficiado. Outras casas: conferir
+    if tip.get("casa") != "CopaWin" and re.search(r"own|contra", _norm((e.get("eventType") or {}).get("subTypeName") or "")):
         return "conferir", f"o 1º gol foi contra ({e.get('gameTimeDisplay')}): confira na casa"
     casa, fora = g["homeCompetitor"], g["awayCompetitor"]
     alvo = casa if _parecido(tip.get("time") or "", casa["name"]) >= _parecido(tip.get("time") or "", fora["name"]) else fora
@@ -5277,7 +5279,7 @@ def _primeiro_gol_fs(tip):
     if not lf[1]:
         return "conferir", "terminou sem gols: confira a regra da casa para 'primeiro gol'"
     minuto, quem, contra = lf[1][0]
-    if contra:
+    if contra and tip.get("casa") != "CopaWin":
         return "conferir", f"o 1º gol foi contra ({minuto}): confira na casa"
     alvo = 1 if _parecido(tip.get("time") or "", jogo["casa"]) >= _parecido(tip.get("time") or "", jogo["fora"]) else 2
     return (1 if quem == alvo else -1), f"1º gol: {jogo['casa'] if quem == 1 else jogo['fora']} aos {minuto}"
