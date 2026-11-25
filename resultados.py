@@ -6351,6 +6351,12 @@ NOME_STAT = {"PF": "Faltas", "PTS": "Pontos", "REB": "Rebotes", "AST": "Assistê
              "RUSH_YDS": "Jardas de corrida", "RUSH_ATT": "Tentativas de corrida", "TGT": "Alvos (targets)", "REC_YDS": "Jardas de recepção"}
 
 
+def tripla_ht(t):
+    """Método HT (25/11): vencedor do 1º tempo + ambas marcam não no 1º tempo + primeiro a marcar, do MESMO jogo."""
+    ps = t.get("pernas") or []
+    return t.get("tipo") == "combo" and len(ps) == 3 and         sorted((str(p.get("tipo")), p.get("periodo") or "ft") for p in ps) == [("ambas", "1t"), ("primeiro_gol", "ft"), ("vencedor", "1t")]         and not any(p.get("sim") for p in ps) and len({tuple(p.get("times") or t.get("times") or ()) for p in ps}) == 1
+
+
 def descricao(t):
     """A aposta em português, curta: "Jrue Holiday – Assistências Over 3.5" / "Total de gols Under 5.75" """
     if t.get("descricao_fixa"):  # mercado que o bot não monta sozinho (liquidado à mão; 09/11 Oca 11580)

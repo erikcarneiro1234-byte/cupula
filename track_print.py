@@ -238,7 +238,7 @@ def _rascunho(a, legenda, unidade):
     if t:
         if inicio:
             t["inicio"] = inicio
-    mercado, aposta = _curto(a["mercado"]), _curto(a["aposta"], 300)
+    mercado, aposta = "Tripla HT" if t and r.tripla_ht(t) else _curto(a["mercado"]), _curto(a["aposta"], 300)
     b = {"tip": None, "origem": "print", "criada": T._agora(), "mao": [], "unidade": unidade, "jogo": _curto(a.get("jogo"), 200),
          "mercado": mercado, "aposta": aposta, "descricao": ": ".join(x for x in (mercado, aposta) if x) or "Aposta",
          "tipster": tipster or "Outros", "casa": casa, "odd": odd, "valor": valor, "inicio": inicio,

@@ -160,6 +160,8 @@ def _da_tip(b, t, us=None):
     """Copia da tip o que a pessoa não mudou à mão. O valor usa a unidade que ela tinha ao planilhar."""
     desc = r.descricao(t)
     mercado, aposta = mercado_aposta(desc)
+    if r.tripla_ht(t):
+        mercado = "Tripla HT"
     novo = {"descricao": desc, "mercado": mercado, "aposta": aposta, "jogo": " x ".join(t.get("times") or []), "tipster": nome_tipster(us, t.get("tipster")),
             "esporte": t.get("esporte"), "inicio": (t.get("vinculo") or {}).get("inicio") or t.get("inicio"),
             "casa": t.get("casa"), "odd": t.get("odd"),

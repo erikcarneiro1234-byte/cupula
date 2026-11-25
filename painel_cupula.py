@@ -79,6 +79,8 @@ def _mercado(t):
     """Mercado da tip para a análise "onde cada tipster é bom" (painel, 03/11)."""
     if t.get("tipo") == "jogador":
         return "Jogador · " + str(resultados.NOME_STAT.get(t.get("stat"), t.get("stat") or "?"))
+    if resultados.tripla_ht(t):
+        return "Tripla HT"
     return NOMES_MERCADO.get(t.get("tipo"), t.get("tipo") or "?")
 
 
