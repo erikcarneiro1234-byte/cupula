@@ -1234,6 +1234,8 @@ def _bilhete_finta(texto, ocr):
         odd = round(din(v.group(2)) / din(v.group(1)), 2) if din(v.group(1)) else None
     if not odd and odd_sel:  # cupom ainda sem valor ("R$ 0,00"): a odd ao lado da seleção
         odd = _num(odd_sel)
+    if not odd and (o := re.search(r"-\s*jogador\s+(\d+[.,]\d{2})(?![\d.,])", ocr, re.I)):  # "Faltas - Jogador 3.37" (25/11 Envios 20155)
+        odd = _num(o.group(1))
     unid = re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)
     if not odd or not unid:
         return None
