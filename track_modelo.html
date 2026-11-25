@@ -35,8 +35,8 @@
   .btn.prim { background:var(--verde); border-color:var(--verde); color:#04140b; }
   :root[data-theme="light"] .btn.prim { color:#fff; }
   .btn.perigo { color:var(--vermelho); }
-  .abas { display:flex; gap:4px; border-bottom:1px solid var(--borda); margin-bottom:14px; }
-  .abas button { background:none; border:0; border-bottom:2px solid transparent; padding:9px 12px; font-weight:700; color:var(--suave); margin-bottom:-1px; }
+  .abas { display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; border-bottom:1px solid var(--borda); margin-bottom:14px; }
+  .abas button { white-space:nowrap; background:none; border:0; border-bottom:2px solid transparent; padding:9px 12px; font-weight:700; color:var(--suave); margin-bottom:-1px; }
   .abas button.on { color:var(--texto); border-color:var(--verde); }
   .cards { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin-bottom:12px; }
   .card { background:var(--card); border:1px solid var(--borda); border-radius:14px; padding:12px 14px; min-width:0; }
@@ -160,6 +160,35 @@
   .barra .link { background:none; border:0; color:var(--verde); font-weight:700; text-decoration:underline; padding:4px; }
   #sTag { display:flex; gap:6px; flex-wrap:wrap; } #sTag:not(:empty) { margin-bottom:10px; }
   .tag { background:var(--fverde); border:1px solid var(--borda); border-radius:99px; padding:4px 10px; font-size:12px; font-weight:600; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .kpis { display:grid; grid-template-columns:repeat(6,1fr); gap:10px; margin-bottom:12px; }
+  .kpis .card small { color:var(--suave); display:block; font-size:12px; margin-top:2px; }
+  .dg { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:start; }
+  .dg .bloco { margin:0; min-width:0; } .dg .largo { grid-column:1/-1; }
+  .bloco .expl { color:var(--suave); font-size:12px; margin:-6px 0 10px; }
+  .acerto { display:flex; gap:2px; height:12px; margin:8px 0; } .acerto i { border-radius:4px; min-width:3px; }
+  .leg { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--suave); font-weight:600; } .leg span::before { content:""; display:inline-block; width:9px; height:9px; border-radius:3px; background:var(--c); margin-right:6px; }
+  .plot { position:relative; } .plot svg { display:block; width:100%; height:auto; overflow:visible; }
+  .plot text { fill:var(--suave); font-size:11px; font-family:inherit; font-variant-numeric:tabular-nums; }
+  .dica-g { position:absolute; pointer-events:none; z-index:4; background:var(--card2); border:1px solid var(--forte); border-radius:9px; padding:7px 10px; font-size:12px; white-space:nowrap; box-shadow:0 8px 22px rgba(0,0,0,.35); }
+  .dica-g b { display:block; }
+  .barras { display:grid; gap:7px; }
+  .br { display:grid; grid-template-columns:clamp(66px,24%,120px) 1fr; gap:10px; align-items:center; font-size:13px; }
+  .br > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  .br .tr { position:relative; height:22px; } .br .tr i { position:absolute; top:2px; bottom:2px; border-radius:4px; }
+  .br .tr u { position:absolute; top:0; bottom:0; width:1px; background:var(--forte); } .br .tr em { position:absolute; top:0; line-height:22px; font-style:normal; font-size:12px; font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .cal { display:grid; grid-template-columns:repeat(7,1fr); gap:3px; }
+  .cal > b { text-align:center; font-size:11px; color:var(--suave); padding:3px 0; }
+  .cal .d { min-height:66px; border-radius:8px; background:var(--painel); border:1px solid transparent; padding:5px 6px; font-size:12px; text-align:left; display:flex; flex-direction:column; min-width:0; }
+  .cal .d.g { background:var(--fverde); } .cal .d.r { background:var(--fverm); } .cal .d.hj { border-color:var(--verde); } .cal button.d:hover { border-color:var(--forte); }
+  .cal .d span { color:var(--suave); display:flex; justify-content:space-between; gap:4px; } .cal .d strong { margin-top:auto; font-size:12.5px; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mes { display:flex; align-items:center; gap:8px; margin-bottom:8px; } .mes b { flex:1; }
+  .dest { display:grid; grid-template-columns:repeat(6,1fr); gap:10px; }
+  .dest .card b { display:block; font-size:16px; font-variant-numeric:tabular-nums; } .dest small { color:var(--suave); display:block; font-size:12px; overflow-wrap:anywhere; }
+  .resumo { max-height:430px; overflow:auto; }
+  .resumo .it { border-top:1px solid var(--borda); padding:9px 0; font-size:13px; } .resumo .it:first-child { border:0; }
+  .resumo .it > div { display:flex; justify-content:space-between; gap:10px; } .resumo .it small { color:var(--suave); }
+  @media (max-width:1150px) { .kpis, .dest { grid-template-columns:repeat(3,1fr); } }
+  @media (max-width:860px) { .dg { grid-template-columns:minmax(0,1fr); } .kpis, .dest { grid-template-columns:1fr 1fr; } .cal .d { min-height:54px; padding:4px; } .cal .d span em { display:none; } .cal .d strong { font-size:10.5px; letter-spacing:-.03em; } }
   .entrar { max-width:400px; margin:12vh auto 0; text-align:center; }
   .entrar img { width:64px; border-radius:18px; }
   .entrar .campo { width:100%; text-align:center; font-size:20px; letter-spacing:.14em; text-transform:uppercase; padding:12px; margin:10px 0; }
@@ -203,12 +232,13 @@
       <button class="btn prim" id="bNova">+ Nova aposta</button>
     </div>
   </div>
-  <div class="abas"><button id="aAtu" class="on">Atualizar</button><button id="aViv"><span class="ponto"></span>Ao vivo <span id="nViv"></span></button><button id="aAna">Análise</button></div>
+  <div class="abas"><button id="aDash">Dashboard</button><button id="aAtu" class="on">Atualizar</button><button id="aViv"><span class="ponto"></span>Ao vivo <span id="nViv"></span></button><button id="aAna">Análise</button></div>
   <div class="cards" id="cards"></div>
   <div class="linha" id="rapidos"></div>
   <div id="sTag"></div>
   <div class="linha" id="datas" hidden><input type="date" class="campo" id="d1" aria-label="De"> até <input type="date" class="campo" id="d2" aria-label="Até"></div>
 
+  <section id="sDash" hidden></section>
   <section id="sAtu">
     <div class="linha">
       <input class="campo busca" id="busca" type="search" placeholder="Buscar jogo, aposta, casa, tipster…" aria-label="Buscar">
@@ -482,13 +512,14 @@ function analise(l) {
 function pinta() {
   if (!D || editando) return;
   $("sub").textContent = `${D.nome || ""} · 1u = ${D.unidade ? rsR(D.unidade) : "não definida"}`;
-  $("aAtu").className = aba === "atu" ? "on" : ""; $("aAna").className = aba === "ana" ? "on" : ""; $("aViv").className = aba === "viv" ? "on" : "";
+  $("aAtu").className = aba === "atu" ? "on" : ""; $("aAna").className = aba === "ana" ? "on" : ""; $("aDash").className = aba === "dash" ? "on" : ""; $("sDash").hidden = aba !== "dash"; $("aViv").className = aba === "viv" ? "on" : "";
   $("sAtu").hidden = aba !== "atu"; $("sAna").hidden = aba !== "ana"; $("sViv").hidden = aba !== "viv"; $("bUni").textContent = modo === "u" ? "u" : "R$";
   marcaFiltros();
   if (aba === "viv") { $("sTag").replaceChildren(); ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaVivo(); }
-  $("cards").hidden = $("rapidos").hidden = false;
+  $("cards").hidden = aba === "dash"; $("rapidos").hidden = false;
   botoes("rapidos", PER, per, k => per = k); $("datas").hidden = per !== "datas";
   const l = ordenar(aba === "atu" ? filtrar() : AP.filter(b => naJanela(b) && passa(b, F))), fim = l.filter(b => b.lucro != null), pe = l.filter(b => b.status === "pendente");
+  if (aba === "dash") { $("barra").hidden = true; return dashboard(l); }
   const so = (x, f) => x.reduce((z, b) => z + (f(b) || 0), 0), lu = so(fim, b => b.lucro), ap = so(fim, b => b.valor);
   $("cards").replaceChildren(...[["Lucro", sn(lu), cor(lu)], ["ROI", pct(lu, ap), cor(lu)], ["Apostas", String(l.length), ""], ["Investido", rs(so(l, b => b.valor)), ""], [`Pendente (${pe.length})`, rs(so(pe, b => b.valor)), "esp"]]
     .map(([a, v, c]) => { const k = el("div", "card"); k.append(el("div", "rot", a), el("div", "num " + c, v)); return k; }));
@@ -497,6 +528,81 @@ function pinta() {
   const nada = AP.length ? "Nenhuma aposta com esses filtros." : "Dê 👍 numa tip da Cúpula e ela aparece aqui.";
   $("nada").hidden = l.length > 0; $("nada").textContent = nada; if (!l.length) $("lista").replaceChildren(el("div", "vazio", nada));
   $("bMais").hidden = l.length <= mostrar;
+}
+/* ---------- dashboard ---------- */
+const NS = "http://www.w3.org/2000/svg";
+const sv = (t, a) => { const e = document.createElementNS(NS, t); Object.entries(a || {}).forEach(([k, v]) => e.setAttribute(k, v)); return e; };
+const curto = v => { const a = Math.abs(v), s = v < 0 ? "-" : ""; return s + (modo === "u" ? dec(a, a < 10 ? 1 : 0) + "u" : a >= 10000 ? dec(a / 1000, 0) + "k" : a >= 1000 ? dec(a / 1000, 1) + "k" : dec(a, 0)); };
+const brDia = d => d.slice(8) + "/" + d.slice(5, 7);
+let mesCal = null;
+function somaPor(l, f) { const m = new Map(); l.forEach(b => { const k = f(b); let x = m.get(k); if (!x) m.set(k, x = {k, n:0, g:0, r:0, ap:0, lu:0, od:0}); x.n++; x.ap += b.valor || 0; x.lu += b.lucro; x.od += b.odd || 0; if (b.lucro > .004) x.g++; else if (b.lucro < -.004) x.r++; }); return [...m.values()]; }
+function escala(mi, ma) { const p = (ma - mi || 1) / 4, b = 10 ** Math.floor(Math.log10(p)), s = [1, 2, 2.5, 5, 10].map(x => x * b).find(x => x >= p); const a = []; for (let v = Math.floor(mi / s) * s; v <= ma + s * .999; v += s) a.push(+v.toFixed(6)); return a; }
+function bloco(t, expl, cls) { const b = el("div", "bloco " + (cls || "")); b.append(el("h2", "", t)); if (expl) b.append(el("div", "expl", expl)); return b; }
+/* duas faixas com o mesmo eixo de dias: acumulado em cima, lucro de cada dia embaixo */
+function graficoDias(dias) {
+  const W = innerWidth < 760 ? 380 : 760, E = 46, D2 = 8, H1 = 170, H2 = 150, G = 26, H = H1 + G + H2 + 22, P = el("div", "plot"), s = sv("svg", {viewBox:`0 0 ${W} ${H}`, role:"img", "aria-label":"Lucro acumulado e lucro por dia"}); P.append(s);
+  let ac = 0; dias.forEach(d => d.ac = ac += d.lu);
+  const n = dias.length, x = i => n === 1 ? (E + W - D2) / 2 : E + 10 + i * (W - D2 - E - 20) / (n - 1), passo = (W - D2 - E) / Math.max(n, 1);
+  const faixa = (vs, y0, h) => { const t = escala(Math.min(0, ...vs), Math.max(0, ...vs)), a = t[0], b = t[t.length - 1], y = v => y0 + h - (v - a) / (b - a) * h;
+    t.forEach(v => { s.append(sv("line", {x1:E, x2:W - D2, y1:y(v), y2:y(v), style:`stroke:var(${v === 0 ? "--forte" : "--borda"})`, "stroke-width":1})); const tx = sv("text", {x:E - 7, y:y(v) + 4, "text-anchor":"end"}); tx.textContent = curto(v); s.append(tx); }); return y; };
+  const y1 = faixa(dias.map(d => d.ac), 8, H1 - 8), y2 = faixa(dias.map(d => d.lu), H1 + G, H2), lw = Math.min(26, Math.max(2, passo - 2));
+  const pts = dias.map((d, i) => `${x(i).toFixed(1)},${y1(d.ac).toFixed(1)}`).join(" ");
+  if (n > 1) { s.append(sv("polygon", {points:`${x(0)},${y1(0)} ${pts} ${x(n - 1)},${y1(0)}`, style:"fill:var(--azul);opacity:.1"}), sv("polyline", {points:pts, fill:"none", style:"stroke:var(--azul)", "stroke-width":2, "stroke-linejoin":"round"})); }
+  if (n) { const u = sv("circle", {cx:x(n - 1), cy:y1(dias[n - 1].ac), r:4.5, style:"fill:var(--azul);stroke:var(--card)", "stroke-width":2}); s.append(u); }
+  dias.forEach((d, i) => { const a = y2(0), b = y2(d.lu), h = Math.max(1, Math.abs(a - b)); s.append(sv("rect", {x:x(i) - lw / 2, y:Math.min(a, b), width:lw, height:h, rx:Math.min(4, lw / 2, h / 2), style:`fill:var(${d.lu >= 0 ? "--verde" : "--vermelho"})`})); });
+  const sal = Math.ceil(n / (W < 500 ? 5 : 9)); dias.forEach((d, i) => { if (i % sal === 0) { const t = sv("text", {x:x(i), y:H - 4, "text-anchor":"middle"}); t.textContent = brDia(d.k); s.append(t); } });
+  const mira = sv("line", {y1:8, y2:H1 + G + H2, style:"stroke:var(--suave)", "stroke-width":1, "stroke-dasharray":"3 3", visibility:"hidden"}), bola = sv("circle", {r:5, style:"fill:var(--azul);stroke:var(--card)", "stroke-width":2, visibility:"hidden"}); s.append(mira, bola);
+  const dica = el("div", "dica-g"); dica.hidden = true; P.append(dica);
+  const mostra = e => { const r = s.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W; let i = 0; dias.forEach((_, j) => { if (Math.abs(x(j) - px) < Math.abs(x(i) - px)) i = j; }); const d = dias[i]; if (!d) return;
+    [["x1", x(i)], ["x2", x(i)], ["visibility", "visible"]].forEach(([k, v]) => mira.setAttribute(k, v)); [["cx", x(i)], ["cy", y1(d.ac)], ["visibility", "visible"]].forEach(([k, v]) => bola.setAttribute(k, v));
+    dica.replaceChildren(el("b", "", brDia(d.k)), el("div", cor(d.lu), "No dia: " + sn(d.lu)), el("div", "", "Acumulado: " + sn(d.ac)), el("div", "", `${d.n} apostas · ${d.g} green / ${d.r} red`)); dica.hidden = false;
+    const q = x(i) / W * r.width, w = dica.offsetWidth; dica.style.left = Math.max(0, Math.min(r.width - w, q + 12 + w > r.width ? q - w - 12 : q + 12)) + "px"; dica.style.top = "10px"; };
+  s.addEventListener("pointermove", mostra); s.addEventListener("pointerdown", mostra); s.addEventListener("pointerleave", () => { dica.hidden = true; mira.setAttribute("visibility", "hidden"); bola.setAttribute("visibility", "hidden"); });
+  return P;
+}
+/* barras para os dois lados do zero, com o valor escrito */
+function barrasLucro(l, max) {
+  const B = el("div", "barras"), mi = Math.min(0, ...l.map(x => x.lu)), ma = Math.max(0, ...l.map(x => x.lu)), q = innerWidth < 760 ? 36 : 24, esq = mi < 0 ? q : 0, dir = ma > 0 ? q : 0, T = ma - mi || 1, L = 100 - esq - dir, zero = esq + (-mi) / T * L;
+  l.slice(0, max || 99).forEach(x => { const r = el("div", "br"), t = el("div", "tr"), i = el("i"), u = el("u"), e = el("em", "", sn(x.lu)), w = Math.max(.5, Math.abs(x.lu) / T * L); r.append(el("span", "", x.k), t); r.firstChild.title = x.k;
+    i.style.cssText = `left:${x.lu >= 0 ? zero : zero - w}%;width:${w}%;background:var(${x.lu >= 0 ? "--verde" : "--vermelho"})`; u.style.left = zero + "%";
+    e.style.cssText = x.lu >= 0 ? `left:calc(${zero + w}% + 6px)` : `right:calc(${100 - zero + w}% + 6px)`; t.title = `${x.k}: ${x.n} apostas · ${x.g} green / ${x.r} red · ROI ${pct(x.lu, x.ap)}`; t.append(u, i, e); B.append(r); });
+  return B;
+}
+function resumo(t, l) { const b = bloco(t, "Do maior lucro para o maior prejuízo"), R = el("div", "resumo"); l.sort((a, z) => z.lu - a.lu).forEach(x => { const i = el("div", "it"), a = el("div"), c = el("div");
+  a.append(el("b", "", x.k), el("b", cor(x.lu), sn(x.lu))); c.append(el("small", "", `${x.n} apostas · ${x.g} greens (${pct(x.g, x.n)}) · stake média ${rs(x.ap / x.n)}`), el("small", cor(x.lu), "ROI " + pct(x.lu, x.ap))); i.append(a, c); R.append(i); }); b.append(R); return b; }
+function calendario(todas) {
+  const b = bloco("Calendário do lucro", "Pela data do jogo. Toque num dia para ver as apostas dele.", "largo"), hj = dia(Date.now()); if (!mesCal) mesCal = hj.slice(0, 7);
+  const [a, m] = mesCal.split("-").map(Number), doMes = todas.filter(x => dia(x.quando).startsWith(mesCal)), por = new Map(somaPor(doMes.filter(x => x.lucro != null), x => dia(x.quando)).map(x => [x.k, x])), pen = {}; doMes.forEach(x => { if (x.status === "pendente") pen[dia(x.quando)] = (pen[dia(x.quando)] || 0) + 1; });
+  const tot = [...por.values()].reduce((z, x) => z + x.lu, 0), v = [...por.values()].filter(x => x.lu > .004).length, r = [...por.values()].filter(x => x.lu < -.004).length;
+  const cab = el("div", "mes"), an = el("button", "btn", "‹"), px = el("button", "btn", "›"), mv = d => { const q = new Date(Date.UTC(a, m - 1 + d, 1)); mesCal = q.toISOString().slice(0, 7); pinta(); }; an.setAttribute("aria-label", "Mês anterior"); px.setAttribute("aria-label", "Próximo mês"); an.onclick = () => mv(-1); px.onclick = () => mv(1);
+  const tt = el("b", "", new Date(Date.UTC(a, m - 1, 15)).toLocaleDateString("pt-BR", {month:"long", year:"numeric", timeZone:"UTC"}) + " · "); tt.append(el("span", cor(tot), sn(tot)), ` · ${v} dias green · ${r} dias red`); cab.append(tt, an, px); b.append(cab);
+  const C = el("div", "cal"); ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"].forEach(x => C.append(el("b", "", x)));
+  const ini = new Date(Date.UTC(a, m - 1, 1)).getUTCDay(), nd = new Date(Date.UTC(a, m, 0)).getUTCDate(); for (let i = 0; i < ini; i++) C.append(el("div"));
+  for (let d = 1; d <= nd; d++) { const k = `${mesCal}-${String(d).padStart(2, "0")}`, x = por.get(k), p = pen[k] || 0, c = el(x || p ? "button" : "div", "d" + (x ? x.lu > .004 ? " g" : x.lu < -.004 ? " r" : "" : "") + (k === hj ? " hj" : "")), s = el("span", "", d); if (x || p) s.append(el("em", "", `${(x ? x.n : 0) + p} ap.`)); c.append(s);
+    if (x) c.append(el("strong", cor(x.lu), innerWidth < 760 ? (x.lu > 0 ? "+" : "") + curto(x.lu) : sn(x.lu).replace("R$ ", ""))); else if (p) c.append(el("strong", "esp", innerWidth < 760 ? "⏳" : "pendente"));
+    if (x || p) c.onclick = () => { per = "datas"; $("d1").value = $("d2").value = k; aba = "atu"; pinta(); scrollTo(0, 0); }; C.append(c); }
+  b.append(C); return b;
+}
+function dashboard(l) {
+  const fim = l.filter(b => b.lucro != null).sort((a, b) => new Date(a.quando) - new Date(b.quando)), pe = l.filter(b => b.status === "pendente"), so = (x, f) => x.reduce((z, b) => z + (f(b) || 0), 0);
+  const lu = so(fim, b => b.lucro), ap = so(fim, b => b.valor), g = fim.filter(b => b.lucro > .004), r = fim.filter(b => b.lucro < -.004), nt = fim.length - g.length - r.length, S = $("sDash"), K = el("div", "kpis");
+  [["Apostas concluídas", String(fim.length), `de ${l.length} no período`, ""], ["Total investido", rs(ap), `stake média ${fim.length ? rs(ap / fim.length) : "—"}`, ""], ["Lucro", sn(lu), `${g.length} greens · ${r.length} reds`, cor(lu)], ["ROI", pct(lu, ap), "lucro ÷ investido", cor(lu)],
+   ["Odd média", fim.length ? dec(so(fim, b => b.odd) / (fim.filter(b => b.odd).length || 1), 2) : "—", "das concluídas", ""], [`Pendente (${pe.length})`, rs(so(pe, b => b.valor)), "possível " + sn(so(pe, b => b.valor && b.odd ? b.valor * (b.odd - 1) : 0)), "esp"]]
+    .forEach(([a, v, sm, c]) => { const k = el("div", "card"); k.append(el("div", "rot", a), el("div", "num " + c, v), el("small", "", sm)); K.append(k); });
+  const G = el("div", "dg"); S.replaceChildren(K, G);
+  if (!fim.length) { G.append(el("div", "bloco largo vazio", "Nenhuma aposta decidida neste período.")); G.append(calendario(AP.filter(b => passa(b, F)))); return; }
+  const A = bloco("Taxa de acerto", "", "largo"), ba = el("div", "acerto"), le = el("div", "leg"); [["Greens", g.length, "--verde"], ["Reds", r.length, "--vermelho"], ["Devolvidas", nt, "--suave"]].forEach(([n, q, c]) => { if (q) { const i = el("i"); i.style.cssText = `flex:${q};background:var(${c})`; i.title = `${n}: ${q}`; ba.append(i); } const s = el("span", "", `${n}: ${q} (${pct(q, fim.length)})`); s.style.setProperty("--c", `var(${c})`); le.append(s); });
+  A.append(ba, le); G.append(A);
+  const dias = somaPor(fim, b => dia(b.quando)).sort((a, b) => a.k < b.k ? -1 : 1), gd = bloco("Lucro acumulado e por dia", "Em cima, o acumulado; embaixo, o resultado de cada dia. Passe por cima para ver os valores."); gd.append(graficoDias(dias)); G.append(gd);
+  const tp = bloco("Lucro por tipster"); tp.append(barrasLucro(somaPor(fim, b => b.tipster || "(sem tipster)").sort((a, b) => b.lu - a.lu), 18)); G.append(tp);
+  G.append(calendario(AP.filter(b => passa(b, F))));
+  const mel = [...dias].sort((a, b) => b.lu - a.lu), mg = [...fim].sort((a, b) => b.lucro - a.lucro); let sq = 0, tipo = null; for (let i = fim.length - 1; i >= 0; i--) { const t = fim[i].lucro > .004 ? "green" : fim[i].lucro < -.004 ? "red" : null; if (!t) continue; if (!tipo) tipo = t; if (t !== tipo) break; sq++; }
+  let mxg = 0, mxr = 0, cg = 0, cr = 0, pico = 0, acu = 0, queda = 0; fim.forEach(b => { if (b.lucro > .004) { cg++; cr = 0; } else if (b.lucro < -.004) { cr++; cg = 0; } mxg = Math.max(mxg, cg); mxr = Math.max(mxr, cr); acu += b.lucro; pico = Math.max(pico, acu); queda = Math.min(queda, acu - pico); });
+  const De = el("div", "dest largo"); [["Sequência atual", sq ? `${sq} ${tipo}${sq > 1 ? "s" : ""}` : "—", `maior: ${mxg} greens · ${mxr} reds`, tipo === "green" ? "pos" : "neg"], ["Melhor dia", sn(mel[0].lu), `${brDia(mel[0].k)} · ${mel[0].n} apostas`, cor(mel[0].lu)], ["Pior dia", sn(mel.at(-1).lu), `${brDia(mel.at(-1).k)} · ${mel.at(-1).n} apostas`, cor(mel.at(-1).lu)],
+    ["Maior green", sn(mg[0].lucro), mg[0].aposta, cor(mg[0].lucro)], ["Maior red", sn(mg.at(-1).lucro), mg.at(-1).aposta, cor(mg.at(-1).lucro)], ["Maior queda", sn(queda), "do pico até o fundo", cor(queda)]].forEach(([a, v, s, c]) => { const k = el("div", "card"); k.append(el("div", "rot", a), el("b", c, v), el("small", "", String(s).slice(0, 70))); De.append(k); }); G.append(De);
+  const fx = ["até 1,50", "1,50 a 2,00", "2,00 a 3,00", "3,00 a 5,00", "5,00 ou mais", "sem odd"], fo = o => !o ? "sem odd" : o < 1.5 ? fx[0] : o < 2 ? fx[1] : o < 3 ? fx[2] : o < 5 ? fx[3] : fx[4], od = bloco("Lucro por faixa de odd"); od.append(barrasLucro(somaPor(fim, b => fo(b.odd)).sort((a, b) => fx.indexOf(a.k) - fx.indexOf(b.k)))); G.append(od);
+  const ds = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"], sd = bloco("Lucro por dia da semana"); sd.append(barrasLucro(somaPor(fim, b => ds[new Date(dia(b.quando) + "T12:00:00Z").getUTCDay()]).sort((a, b) => ds.indexOf(a.k) - ds.indexOf(b.k)))); G.append(sd);
+  G.append(resumo("Resumo por esporte", somaPor(fim, b => ESP[b.esporte] || "Outro")), resumo("Resumo por casa", somaPor(fim, b => b.casa || "(sem casa)")), resumo("Resumo por mercado", somaPor(fim, b => b.mercado || "(sem mercado)")), resumo("Resumo por tipster", somaPor(fim, b => b.tipster || "(sem tipster)")));
 }
 /* ---------- ao vivo ---------- */
 let VIVO = {vivo:{}, atualizado:null};
@@ -654,7 +760,8 @@ async function entra(c) {
 }
 async function carrega() { const j = await api("planilha"); $("login").hidden = true; $("app").hidden = false; recebe(j); aoVivo(); }
 $("fl").onsubmit = e => { e.preventDefault(); entra($("codigo").value); };
-$("aAtu").onclick = () => { aba = "atu"; pinta(); }; $("aViv").onclick = () => { aba = "viv"; pinta(); if (D) api("vivo").then(j => { VIVO = j; if (aba === "viv") pintaVivo(); }).catch(() => {}); };
+$("aAtu").onclick = () => { aba = "atu"; pinta(); }; $("aDash").onclick = () => { aba = "dash"; if (per === "criadas") per = "mes"; pinta(); };
+$("aViv").onclick = () => { aba = "viv"; pinta(); if (D) api("vivo").then(j => { VIVO = j; if (aba === "viv") pintaVivo(); }).catch(() => {}); };
 $("bUni").onclick = () => { if (modo === "rs" && !D.unidade) return avisa("Defina a sua unidade em Conta."); modo = modo === "u" ? "rs" : "u"; try { localStorage.setItem("track-modo", modo); } catch (e) {} recebe(D); };
 $("aAna").onclick = () => { aba = "ana"; if (per === "criadas") per = "tudo"; pinta(); };
 $("bNova").onclick = () => abrir(null); $("bCsv").onclick = exportar; $("bMais").onclick = () => { mostrar += 200; pinta(); };
