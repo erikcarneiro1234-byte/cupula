@@ -894,6 +894,14 @@ def entender(texto, ocr=""):
             r"[A-ZÀ-Ú][\w.'’-]+(?:\s+[A-ZÀ-Ú][\w.'’-]+)+\s*\([A-Z]{2,4}\)\s*(?:mais|menos)\s*(?:de\s*)?\d",
             f"{texto or ''} | {ocr or ''}"):
         tip.update(tipo=None, lado=None, linha=None)
+    # Kalshi "San Jose vs Houston: Goalscorer | Se Timo Werner: 1+" (25/11 Envios 19924): o ": Goalscorer" não é do time e o
+    # ícone da chuteira vira "Se" na frente do nome (com isso o jogo não era achado)
+    if tip.get("casa") == "Kalshi" and re.search(r"goalscorer", ocr or "", re.I):
+        if tip.get("times"):
+            tip["times"] = [re.sub(r"\s*:?\s*goalscorer\b.*$", "", x, flags=re.I).strip() for x in tip["times"]]
+        if tip.get("jogador") and (w := tip["jogador"].split()) and len(w) >= 3 and len(w[0]) <= 2:
+            tip["jogador"] = " ".join(w[1:])
+            tip["candidatos"] = [tip["jogador"]] + [c for c in tip.get("candidatos") or [] if c != tip["jogador"]]
     # Golazo (Oca): o print mostra os DOIS botões ("Under 3.5 Over 3.5 | 1.884") e o OCR come o ponto ("Over 15 Under 15"):
     # lado e linha são os da LEGENDA (23/11: 6 tips do Oca viraram "Over"; LaPorta e Kalif Raymond Under deram red errado)
     if tip.get("tipo") == "jogador" and re.search(r"golazo", texto or "", re.I):
@@ -3403,6 +3411,12 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # (CR7 VIP 6792, 04/11)
     if re.search(r"super\s*odd|promo[cç][aã]o rel[aâ]mpago|aposta m[aá]xima de R\$\s*1[,.]00|mensagem de teste|teste do encaminhador", f"{texto or ''} {ocr or ''}", re.I):
         return
+    # balanço/arte de resultados ("ATUALIZAÇÕES MÉTODO CUPULA ... Triplas CopaWin - resultado parcial | Greens Reds Em aberto
+    # Saldo registrado | 9 30 6 -16,1", 24/11 Envios 19903 virou tip de jogador @4.62): não é tip
+    if re.search(r"greens?\W{0,5}reds?\W{0,5}(?:em aberto|saldo)|resultado parcial|saldo registrado|atualiza[cç][oõ]es m[eé]todo",
+                 f"{texto or ''} {ocr or ''}", re.I):
+        log.info(f"Resultados: {tipster}:{msg_id} é balanço de resultados, não tip")
+        return
     # fechamento do mês ("Lemos Tips - RESULTADO FINAL OUTUBRO 2026 · 417 APOSTAS · +96.06u · 14.78% ROI") também não (02/11)
     if not tip.get("tipo") or re.search(r"tips \d{2}/\d{2}|dia finalizado|greens?\b.*reds?\b|resultado final (?:de )?[a-z]+ \d{4}|\b\d+ apostas\b.*\broi\b",
                                         t_norm := _norm(texto or ""), re.I):
@@ -5792,6 +5806,8 @@ def _liquidar_estat(tip, casa, fora, h, a, fim):
         return (1 if h == a else -1), txt
     alvo_casa = _parecido(tip["time"], casa["name"]) >= _parecido(tip["time"], fora["name"])
     meu, outro = (h, a) if alvo_casa else (a, h)
+    if tip["tipo"] == "estat_handicap":  # "Todos os chutes. Handicap: Lens (+7.5)" (25/11)
+        return _liquidar("over", -tip["handicap"], meu - outro), txt
     return (1 if meu > outro else -1), txt  # empate na estatística = perde (1x2 tem o "X")
 
 
@@ -5951,6 +5967,10 @@ def _resultado_bo3(tip):
 
 def _resultado(tip):
     """(fração, texto) quando o jogo acabou; None se ainda não dá; ('conferir', motivo) se não tem como."""
+    # duplo/triplo-duplo: o valor conferido é QUANTAS estatísticas chegaram a 10, então "Acima 0.5" (= fazer) é Over 1.5 /
+    # Over 2.5 (25/11 Solcia 19947: Jokic 18/11/5 = 2 deu GREEN com a linha 0.5 gravada)
+    if tip.get("stat") in ("DD", "TD") and tip.get("linha") is not None and tip["linha"] < 1:
+        tip = dict(tip, linha=1.5 if tip["stat"] == "DD" else 2.5)
     # 22/11 (Oca 18253): handicap/total de PONTOS no vôlei ("Perugia -8.5": o de sets vai até 2.5) e handicap/total/
     # vencedor de um QUARTO no basquete ("Olympiacos -3.5 no 1º quarto"): os pontos de cada set/quarto vêm do Flashscore
     pontos_volei = tip.get("esporte") == "volleyball" and (
@@ -6030,7 +6050,7 @@ def _resultado(tip):
             r = _set_fs(tip)
             tip["_fonte"] = "Flashscore" if r is not None else None
         return None if r in (None, ("aguardar",)) else r
-    if tip.get("tipo") in ("estat_time", "estat_1x2"):
+    if tip.get("tipo") in ("estat_time", "estat_1x2", "estat_handicap"):
         # 365scores e Flashscore: as duas têm que bater; se só uma tem o jogo/estatística, vale ela
         decidido = lambda x: isinstance(x, tuple) and len(x) == 2 and isinstance(x[0], (int, float))
         rs = []
@@ -6266,6 +6286,7 @@ def descricao(t):
         "cartoes_1x2": (f"Dupla chance Cartões{' amarelos' if t.get('amarelos') else ''}: {t.get('time') or ''} ou empate{per}"
                         if t.get("com_empate") else f"1x2 Cartões: {'Empate' if t.get('empate') else t.get('time') or ''}{per}"),
         "estat_1x2": f"1x2 {NOME_ESTAT.get(t.get('estat'), '')}: {'Empate' if t.get('empate') else t.get('time') or ''}",
+        "estat_handicap": f"Handicap de {NOME_ESTAT.get(t.get('estat'), '').lower()} {t.get('time') or ''} {t.get('handicap') or 0:+g}",
         "estat_time": f"{NOME_ESTAT.get(t.get('estat'), '')}{' – ' + t['time'] if t.get('time') else ' (jogo)'}{linha}",
         "chance_dupla": (f"Chance dupla: {t.get('time') or ''} ou empate{per}" if t.get("com_empate")
                          else f"Chance dupla: sem empate{per}"),
@@ -6740,7 +6761,7 @@ def _estat_ao_vivo(t, g):
     elif tipo in ("cartoes", "handicap_cartoes", "cartoes_1x2"):  # (1x2 de cartões: 08/11 sem barra nem contagem)
         nomes, rotulo = (("Cartões amarelos",), "amarelos") if t.get("amarelos") or tipo == "handicap_cartoes" else \
             (("Cartões amarelos", "Cartões vermelhos"), "cartões")
-    elif tipo in ("estat_time", "estat_1x2"):
+    elif tipo in ("estat_time", "estat_1x2", "estat_handicap"):
         nomes, rotulo = None, NOME_ESTAT.get(t.get("estat"), "estatística").lower()
     else:
         return None

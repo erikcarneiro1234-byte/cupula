@@ -160,8 +160,7 @@ def checar_nao_entendida(tipster, msg_id, texto, ocr, recebida=None):
         enviar(f"❓ <b>Não consegui ler</b> · {_e(tipster)} · <a href=\"{_link(base)}\">abrir mensagem</a>\n"
                + (f"<i>{_e(legenda)}</i>\n" if legenda else "")
                + aviso_rep
-               + "\nNão precisa fazer nada: ficou na lista de não lidas. Quando quiser, peça ao Claude "
-               "\"corrige as não lidas\" que ele ensina o bot e registra todas.\n"
+               + "\nNão precisa fazer nada: em 1–2 minutos o Claude lê e registra sozinho.\n"
                "Se não for aposta, toque no botão (ou responda <code>ignorar</code>).",
                silencioso=not repetidas, botoes=BOTOES_NAO_LIDA,  # com possível repetida: com som
                item={"tipo": "nao_entendi", "tipster": tipster, "msg_id": base, "texto": texto or "",

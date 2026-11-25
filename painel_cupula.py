@@ -68,7 +68,7 @@ def _dia(t, jogo, rec):
 
 NOMES_MERCADO = {"total": "Total (gols/pontos)", "time_total": "Total do time", "escanteios": "Escanteios", "cartoes": "Cartões",
                  "handicap": "Handicap", "vencedor": "Vencedor", "dnb": "Vencedor (sem empate)", "chance_dupla": "Chance dupla",
-                 "ambas": "Ambas marcam", "empate": "Empate", "estat_time": "Estatística de time", "estat_1x2": "1x2 de estatística",
+                 "ambas": "Ambas marcam", "empate": "Empate", "estat_time": "Estatística de time", "estat_1x2": "1x2 de estatística", "estat_handicap": "Handicap de estatística",
                  "escanteios_1x2": "1x2 de escanteios", "cartoes_1x2": "1x2 de cartões", "handicap_escanteios": "Handicap de escanteios",
                  "handicap_cartoes": "Handicap de cartões", "total_sets": "Total de sets", "total_games": "Total de games",
                  "handicap_games": "Handicap de games", "primeiro_gol": "Primeiro gol", "metodo": "Método de vitória",

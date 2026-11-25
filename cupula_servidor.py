@@ -185,6 +185,7 @@ def main():
     threading.Thread(target=__import__("vigia_poly").vigiar_odds, daemon=True).start()  # odd dos observados despencou (5 s)
     threading.Thread(target=__import__("painel_cupula").vigiar, daemon=True).start()  # painel público: regera na hora
     threading.Thread(target=__import__("painel_cupula").ao_vivo, daemon=True).start()  # aba "Ao vivo" (rodada atrás de rodada)
+    threading.Thread(target=__import__("autolidas").vigiar, daemon=True).start()  # não lidas: o Claude lê e registra sozinho
     threading.Thread(target=__import__("banca").vigiar, daemon=True).start()  # "Minha banca" (página do dono)
     log.info("Servidor da Cúpula ligado")
     _avisar_reinicio()
