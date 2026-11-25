@@ -3083,6 +3083,12 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                 ap, rt = (float(x.replace(".", "").replace(",", ".")) for x in ra.groups())
                 if ap and pelo_link["odd"] * 0.65 < rt / ap < pelo_link["odd"]:
                     pelo_link["odd"] = round(rt / ap, 2)
+            elif pelo_link.get("tipo") == "combo":
+                # não deu para ler a odd ajustada (24/11 Envios 18920/19563/19653/19658/19866): na tripla do mesmo jogo
+                # (1º tempo + ambas não + 1º gol) a CopaWin paga 1 + 68% do lucro do produto (39 bilhetes conferidos)
+                ps = pelo_link.get("pernas") or []
+                if sorted((x.get("tipo") or "", x.get("periodo") or "") for x in ps) ==                         [("ambas", "1t"), ("primeiro_gol", "ft"), ("vencedor", "1t")] and                         len({tuple(x.get("times") or ()) for x in ps}) == 1:
+                    pelo_link["odd"] = round(1 + 0.68 * (pelo_link["odd"] - 1), 2)
             if lido.get("tipo") and lido.get("odd") and abs(lido["odd"] - pelo_link["odd"]) > 0.02:
                 log.info(f"Bilhete {tipster}:{msg_id}: odd do link {pelo_link['odd']} x print {lido['odd']} (vale o link)")
             log.info(f"Bilhete {tipster}:{msg_id}: lido pelo link -> {descricao(pelo_link)} @{pelo_link['odd']}")
@@ -5243,6 +5249,40 @@ def _set_fs(tip):
     return None
 
 
+def _lances_fs(jogo_id):
+    """(placar do 1º tempo, gols em ordem [(minuto, 1 casa/2 fora, contra?)]) pelos lances do Flashscore; None = sem lances."""
+    t = requests.get(f"https://global.flashscore.ninja/401/x/feed/df_sui_1_{jogo_id}",
+                     headers={"User-Agent": H365["User-Agent"], "x-fsign": "SW9D1eZo"}, timeout=25).text
+    m = re.search(r"AC÷1º tempo¬IG÷(\d+)¬IH÷(\d+)", t)
+    if not m:
+        return None
+    gols = []
+    for lance in t.split("~III÷")[1:]:
+        # o gol traz o placar novo (INX/IOX); gol anulado vem noutro registro (IIIX)
+        lance = lance.split("~")[0]
+        c = re.search(r"¬IA÷([12])¬IB÷([^¬]+)", lance)
+        if c and "¬INX÷" in lance and "¬IOX÷" in lance:
+            gols.append((c.group(2), int(c.group(1)), bool(re.search(r"IK÷gol contra", lance, re.I))))
+    return (m.group(1), m.group(2)), gols
+
+
+def _primeiro_gol_fs(tip):
+    """"X marca o 1º gol" pelos lances do Flashscore (jogo que o 365scores não achou). None = não dá."""
+    jogo, _ = _acharFS(tip)
+    if not jogo or not jogo["fim"]:
+        return None
+    lf = _lances_fs(jogo["id"])
+    if not lf or None in jogo["placar"] or len(lf[1]) != sum(int(x) for x in jogo["placar"]):
+        return None  # lances incompletos
+    if not lf[1]:
+        return "conferir", "terminou sem gols: confira a regra da casa para 'primeiro gol'"
+    minuto, quem, contra = lf[1][0]
+    if contra:
+        return "conferir", f"o 1º gol foi contra ({minuto}): confira na casa"
+    alvo = 1 if _parecido(tip.get("time") or "", jogo["casa"]) >= _parecido(tip.get("time") or "", jogo["fora"]) else 2
+    return (1 if quem == alvo else -1), f"1º gol: {jogo['casa'] if quem == 1 else jogo['fora']} aos {minuto}"
+
+
 def _resultadoFS(tip):
     jogo, ini = _acharFS(tip)
     if not jogo:
@@ -5273,7 +5313,9 @@ def _resultadoFS(tip):
         if jogo.get("esporte") == 3 and len([x for x in jogo["partes"] if None not in x and "" not in x]) >= 4:
             q1, q2 = jogo["partes"][0], jogo["partes"][1]
             p1 = (None, None) if None in q1 or None in q2 else (float(q1[0]) + float(q2[0]), float(q1[1]) + float(q2[1]))
-        if None in p1:
+        if (None in p1 or "" in p1) and jogo.get("esporte") == 1 and (lf := _lances_fs(jogo["id"])):
+            p1 = lf[0]  # a lista do dia veio sem o 1º tempo: placar do intervalo nos lances (24/11 Envios 19540/19563)
+        if None in p1 or "" in p1:
             return "conferir", "placar do 1º tempo não disponível"
         h, a = float(p1[0]), float(p1[1])
     if tipo in ("escanteios", "cartoes", "handicap_escanteios", "handicap_cartoes", "booking_vencedor", "booking_total"):
@@ -5502,9 +5544,11 @@ def _jogador_365(tip):
         fr = re.match(r"\s*(\d+)\s*/\s*(\d+)", str(v))
         if fr:
             certos_, total_ = float(fr.group(1)), float(fr.group(2))
-            if g["statusGroup"] == 4 and _liquidar(tip["lado"], tip["linha"], certos_) != _liquidar(tip["lado"], tip["linha"], total_):
+            if not (stat == "TKL" and tip.get("casa") == "BingoEmCasa") and g["statusGroup"] == 4 and _liquidar(tip["lado"], tip["linha"], certos_) != _liquidar(tip["lado"], tip["linha"], total_):
                 return "conferir", f"{nome}: {certos_:g} certos de {total_:g} tentados (a casa pode contar um ou outro)"
             valor = certos_
+            if stat == "TKL" and tip.get("casa") == "BingoEmCasa":
+                valor = total_  # a casa conta os tentados (24/11 Olivera 2/5 no 3+: green no bilhete do usuário)
         else:
             valor = float(v)
     if g["statusGroup"] == 3:  # ao vivo: Over que já passou da linha está decidido
@@ -5973,6 +6017,9 @@ def _resultado(tip):
     if tip.get("tipo") in ("primeiro_gol", "primeiro_cartao", "gol_contra"):  # ordem/tipo dos lances: só o 365scores
         tip["_fonte"] = "365scores"
         r = _resultado365(tip)
+        if r is None and tip["tipo"] == "primeiro_gol":
+            r = _primeiro_gol_fs(tip)
+            tip["_fonte"] = "Flashscore" if r is not None else None
         return None if r in (None, ("aguardar",)) else r
     if tip.get("set"):  # total/handicap/vencedor de UM set: placar de cada set no 365scores; senão no Flashscore
         tip["_fonte"] = "365scores"
