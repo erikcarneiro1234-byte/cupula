@@ -1297,6 +1297,45 @@ def _bilhete_bcgame_marcador(texto, ocr):
     return tip
 
 
+def _limite_unidades(texto, un):
+    """"2u limite 40" / "3u ou limite 50 reais": a aposta é o limite (em R$), não a unidade (regra do usuário, 02/11)."""
+    m = re.search(r"limite\s*(?:de\s*)?(?:R\$\s*)?(\d+(?:[.,]\d+)?)\s*(reais|r\$|dol\w*|usd|\$)?", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+    if not m or not un or (m.group(2) and not re.match(r"reais|r\$", m.group(2), re.I)):
+        return un
+    return round(min(un, _num(m.group(1)) / cupula.UNIDADE_BRL), 2)
+
+
+def _super_odds_finta(texto, ocr):
+    """Finta "Super Odds Relâmpago" (25/11 Envios 20444): "Super Odds Relâmpago: Empate ou 435 2.00 x | Corinthians | Super Odds
+    Relampago | Atletico Mineiro MG x Corinthians SP | ...". A seleção pode quebrar em duas partes; o número solto do meio
+    é a odd riscada. Só os mercados de resultado (vencedor, chance dupla, ambas); o resto fica para a leitura do print."""
+    m = re.search(r"super odds[^:|]{0,20}:\s*([^|]+?)\s*(\d+[.,]\d{2})\s*[xX]?\s*\|\s*([^|]{2,40}?)\s*\|", ocr or "", re.I)
+    jogo = re.search(r"\|\s*([A-Za-zÀ-ú][^|]{1,40}?)\s+x\s+([A-Za-zÀ-ú][^|]{1,40}?)\s*\|", (ocr or "")[m.end() - 1:] if m else "")
+    unid = re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+    if not m or not jogo or len(unid) != 1:
+        return None
+    parte = " ".join(w for w in m.group(1).split() if not re.fullmatch(r"\d+", w))
+    sel = f"{parte} {m.group(3)}" if re.search(r"\bou$", parte, re.I) else parte
+    sel = re.sub(r"(?i)^(empate)ou\b", r"\1 ou", sel.strip())
+    if re.search(r"super odds", sel, re.I):
+        return None
+    casa, fora = jogo.group(1).strip(), jogo.group(2).strip()
+    if re.search(r"\bou\b", sel, re.I):
+        mercado = "Chance dupla"
+    elif re.fullmatch(r"(sim|n[aã]o)", m.group(3).strip(), re.I) and re.search(r"ambas", parte, re.I):
+        mercado, sel = "Ambas marcam", m.group(3).strip()
+    elif re.fullmatch(r"empate", sel, re.I) or _time_citado(sel, [casa, fora]):
+        mercado = "Resultado final"
+    else:
+        return None
+    tip = entender(f"{casa} x {fora} | {mercado} | {sel} | @{_num(m.group(2)):.2f}", "")
+    if tip.get("tipo") not in ("chance_dupla", "vencedor", "empate", "ambas"):
+        return None
+    tip.update(casa="Fintabet", odd=_num(m.group(2)), unidades=_limite_unidades(texto, _num(unid[0])), esporte="soccer",
+               texto=" ".join(f"{texto or ''} {ocr}".split())[:600])
+    return tip
+
+
 def _bilhete_finta(texto, ocr):
     """Fintabet (finta.win, 23/11): "Operação simples - 1 seleção | Fernando Marcal - Mais de 1.5 | Faltas - Jogador 2.13 |
     Botafogo x São Paulo | Valor Retorno | R$ 100,00 R$ 213,00" ou "SIMPLES Odds total 1.81 | Conrad Wallem - Mais de 1.5 |
@@ -1883,7 +1922,7 @@ def _entender(texto, ocr=""):
         return tip
     if re.search(r"finta\.win|fintabet", bruto, re.I) and ocr:
         # bilhete da Fintabet: só a operação SIMPLES; o resto não registra (vai para as não lidas)
-        return _bilhete_finta(texto, ocr) or {"casa": "Fintabet", "texto": " ".join(bruto.split())[:600], "alternativas": []}
+        return _bilhete_finta(texto, ocr) or _super_odds_finta(texto, ocr) or {"casa": "Fintabet", "texto": " ".join(bruto.split())[:600], "alternativas": []}
     if re.search(r"futamina", bruto, re.I) and ocr and not re.search(r"cota[cç][oõ]es totais", ocr, re.I):
         # bilhete que não deu para entender inteiro: não registra (o leitor geral lia "+1.5" como -10)
         return _bilhete_futamina(texto, ocr) or {"casa": "Futamina", "texto": " ".join(bruto.split())[:600], "alternativas": []}
