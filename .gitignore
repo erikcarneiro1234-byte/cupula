@@ -4,6 +4,7 @@
 *.session-journal
 *.pem
 tips_device_id.txt
+track_token.txt
 
 # dados, logs e estado (mudam sozinhos; o backup diário da Cúpula cuida deles)
 *.json

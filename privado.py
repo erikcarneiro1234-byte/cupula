@@ -532,7 +532,8 @@ def corrigir_resultado(alvo, texto):
 
 # ---------------------------------------------------------------- backup diário
 
-ARQUIVOS_BACKUP = ["cupula_tips.json", "cupula_estado.json", "cupula_privado.json", "lesoes_canal.json", "cloudbet_eventos.json"]
+ARQUIVOS_BACKUP = ["cupula_tips.json", "cupula_estado.json", "cupula_privado.json", "lesoes_canal.json", "cloudbet_eventos.json",
+                    "cupula_track.json"]
 
 
 def backup_diario():
