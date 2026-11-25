@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Cúpula Track</title>
+<link rel="icon" href="/icone-192.png">
+<style>
+  :root { --bg:#0b0d0f; --card:#15191d; --card2:#1a1f24; --borda:#22282e; --texto:#eef2f5; --suave:#8b949c;
+          --verde:#00e676; --vermelho:#ff4d6d; --amarelo:#ffc53d; --azul:#4dabf7; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#f3f5f7; --card:#fff; --card2:#f0f3f6; --borda:#e2e7ec; --texto:#12171c; --suave:#5d6872;
+            --verde:#00873f; --vermelho:#d01c42; --amarelo:#9a6b00; --azul:#1c6fc0; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--texto); font:14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:14px 16px 48px; }
+  h1 { font-size:18px; margin:0 0 12px; }
+  h2 { font-size:14px; margin:0 0 8px; }
+  .chips { display:flex; gap:6px; overflow-x:auto; padding-bottom:10px; }
+  .chips button { font:600 13px/1 inherit; font-family:inherit; color:var(--suave); background:var(--card); border:1px solid var(--borda);
+    border-radius:999px; padding:9px 13px; white-space:nowrap; cursor:pointer; }
+  .chips button.on { color:var(--bg); background:var(--texto); border-color:var(--texto); }
+  .cards { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:12px; }
+  .card, .bloco { background:var(--card); border:1px solid var(--borda); border-radius:14px; padding:12px 14px; }
+  .bloco { margin-bottom:12px; }
+  .rot { color:var(--suave); font-size:12px; }
+  .num { font-size:20px; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .pos { color:var(--verde); } .neg { color:var(--vermelho); }
+  svg { display:block; width:100%; height:150px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th { text-align:right; color:var(--suave); font-weight:600; font-size:12px; padding:4px 0 4px 8px; }
+  td { text-align:right; padding:6px 0 6px 8px; border-top:1px solid var(--borda); }
+  th:first-child, td:first-child { text-align:left; padding-left:0; }
+  .ap { border-top:1px solid var(--borda); padding:10px 0; display:flex; gap:10px; justify-content:space-between; }
+  .ap b { display:block; overflow-wrap:anywhere; }
+  .ap small { color:var(--suave); display:block; overflow-wrap:anywhere; }
+  .ap .d { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .vazio { color:var(--suave); padding:10px 0; }
+  @media (max-width:640px) { .cards { grid-template-columns:1fr 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>🏛 Cúpula Track</h1>
+  <div class="chips" id="per"></div>
+  <div class="cards" id="cards"></div>
+  <div class="bloco"><h2>Lucro acumulado</h2><div id="graf"></div></div>
+  <div class="bloco"><h2>Resultado por</h2><div class="chips" id="por"></div><div id="tab"></div></div>
+  <div class="bloco"><h2>Apostas</h2><div class="chips" id="fil"></div><div id="lista"></div></div>
+  <div class="rot" id="rodape"></div>
+</main>
+<script>
+const D = __DADOS__;
+const FR = {green:1, meio_green:.5, devolvida:0, meio_red:-.5, red:-1};
+const NOME = {pendente:"⏳ Pendente", green:"✅ Green", meio_green:"✅ Meio green", devolvida:"↩️ Devolvida", meio_red:"❌ Meio red", red:"❌ Red"};
+const ESP = {soccer:"Futebol", basketball:"Basquete", football:"Fut. americano", hockey:"Hóquei", tennis:"Tênis", volleyball:"Vôlei",
+             mma:"MMA", handball:"Handebol", esports:"E-sports", baseball:"Beisebol"};
+const $ = id => document.getElementById(id);
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const rs = v => "R$" + Math.abs(v).toLocaleString("pt-BR", {minimumFractionDigits:2, maximumFractionDigits:2});
+const sinal = v => (v > 0.004 ? "+" : v < -0.004 ? "-" : "") + rs(v);
+const cor = v => v > 0.004 ? "pos" : v < -0.004 ? "neg" : "";
+const dia = t => new Intl.DateTimeFormat("en-CA", {timeZone:"America/Sao_Paulo"}).format(new Date(t));
+const lerHora = s => s && !/(Z|[+-]\d\d:\d\d)$/.test(s) ? s + "-03:00" : s;
+const AP = D.apostas.map(b => {
+  const f = FR[b.status];
+  const ok = f != null && b.valor && (f <= 0 || b.odd);
+  return Object.assign(b, {quando: lerHora(b.inicio) || b.criada, lucro: ok ? b.valor * f * (f > 0 ? b.odd - 1 : 1) : null});
+}).sort((a, b) => new Date(b.quando) - new Date(a.quando));
+let per = "tudo", por = "tipster", fil = "todas", mostrar = 50;
+function naJanela(b) {
+  const hoje = dia(Date.now()), d = dia(b.quando);
+  if (per === "hoje") return d === hoje;
+  if (per === "mes") return d.slice(0, 7) === hoje.slice(0, 7);
+  if (per === "7" || per === "30") return d > dia(Date.now() - (+per) * 864e5);
+  return true;
+}
+function chips(id, ops, atual, muda) {
+  $(id).replaceChildren(...ops.map(([k, n]) => { const b = el("button", k === atual ? "on" : "", n); b.onclick = () => { muda(k); pinta(); }; return b; }));
+}
+function soma(l) { return l.reduce((s, x) => s + x, 0); }
+function grafico(fim) {
+  const g = $("graf"); g.replaceChildren();
+  if (!fim.length) return g.append(el("div", "vazio", "Ainda não há apostas decididas neste período."));
+  let ac = 0; const ys = [0, ...fim.slice().reverse().map(b => ac += b.lucro)];
+  const mi = Math.min(...ys), ma = Math.max(...ys), h = 140, w = 800, y = v => 5 + (h - 10) * (1 - (v - mi) / ((ma - mi) || 1));
+  const p = ys.map((v, i) => (i * w / (ys.length - 1)).toFixed(1) + "," + y(v).toFixed(1)).join(" ");
+  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg");
+  s.setAttribute("viewBox", `0 0 ${w} ${h}`); s.setAttribute("preserveAspectRatio", "none");
+  s.setAttribute("role", "img"); s.setAttribute("aria-label", "Lucro acumulado: " + sinal(ac));
+  const faz = (pts, c, larg, traco) => { const l = document.createElementNS(ns, "polyline"); l.setAttribute("points", pts); l.setAttribute("fill", "none");
+    l.setAttribute("style", `stroke:var(${c})`); l.setAttribute("stroke-width", larg); l.setAttribute("vector-effect", "non-scaling-stroke");
+    if (traco) l.setAttribute("stroke-dasharray", "4 4"); s.append(l); };
+  faz(`0,${y(0)} ${w},${y(0)}`, "--suave", 1, true);
+  faz(p, ac >= 0 ? "--verde" : "--vermelho", 2.5);
+  g.append(s, el("div", "rot", `máx. ${sinal(ma)} · mín. ${sinal(mi)}`));
+}
+function tabela(fim) {
+  const campo = {tipster: b => b.tipster || "—", casa: b => b.casa || "Sem casa", esporte: b => ESP[b.esporte] || "Outro",
+                 mes: b => dia(b.quando).slice(0, 7).split("-").reverse().join("/")}[por];
+  const m = new Map(); fim.forEach(b => { const k = campo(b); m.set(k, (m.get(k) || []).concat(b)); });
+  if (!m.size) return $("tab").replaceChildren(el("div", "vazio", "Nada por aqui ainda."));
+  const t = el("table"), c = el("tr"); ["", "Apostas", "Lucro", "ROI"].forEach(x => c.append(el("th", "", x))); t.append(c);
+  [...m].map(([k, l]) => [k, l.length, soma(l.map(b => b.lucro)), soma(l.map(b => b.valor))]).sort((a, b) => b[2] - a[2]).forEach(([k, n, lu, ap]) => {
+    const r = el("tr"); r.append(el("td", "", k), el("td", "", n), el("td", cor(lu), sinal(lu)),
+      el("td", cor(lu), ap ? (lu / ap * 100).toFixed(1).replace(".", ",") + "%" : "—")); t.append(r); });
+  $("tab").replaceChildren(t);
+}
+function lista(l) {
+  const f = l.filter(b => fil === "todas" || (fil === "pendente" ? b.status === "pendente" : fil === "green" ? FR[b.status] > 0 : FR[b.status] < 0));
+  const L = $("lista"); L.replaceChildren();
+  if (!f.length) return L.append(el("div", "vazio", "Nenhuma aposta."));
+  f.slice(0, mostrar).forEach(b => {
+    const a = el("div", "ap"), e = el("div"), d = el("div", "d");
+    const q = new Date(b.quando).toLocaleString("pt-BR", {timeZone:"America/Sao_Paulo", day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"});
+    e.append(el("b", "", b.descricao), el("small", "", [b.jogo, q].filter(Boolean).join(" · ")),
+      el("small", "", [b.tipster, b.casa || "sem casa"].filter(Boolean).join(" · ")));
+    d.append(el("div", "", NOME[b.status]), el("div", "", (b.valor ? rs(b.valor) : "sem valor") + " @ " + (b.odd ? String(+b.odd.toFixed(3)).replace(".", ",") : "?")));
+    if (b.lucro != null) d.append(el("div", cor(b.lucro), sinal(b.lucro)));
+    a.append(e, d); L.append(a);
+  });
+  if (f.length > mostrar) { const b = el("button", "", "Ver mais"); b.onclick = () => { mostrar += 100; pinta(); };
+    const c = el("div", "chips"); c.append(b); L.append(c); }
+}
+function pinta() {
+  chips("per", [["hoje", "Hoje"], ["7", "7 dias"], ["30", "30 dias"], ["mes", "Este mês"], ["tudo", "Tudo"]], per, k => per = k);
+  chips("por", [["tipster", "Tipster"], ["casa", "Casa"], ["esporte", "Esporte"], ["mes", "Mês"]], por, k => por = k);
+  chips("fil", [["todas", "Todas"], ["pendente", "Pendentes"], ["green", "Greens"], ["red", "Reds"]], fil, k => fil = k);
+  const l = AP.filter(naJanela), fim = l.filter(b => b.lucro != null), pend = l.filter(b => b.status === "pendente");
+  const lu = soma(fim.map(b => b.lucro)), ap = soma(fim.map(b => b.valor)), g = fim.filter(b => FR[b.status] > 0).length,
+        r = fim.filter(b => FR[b.status] < 0).length;
+  $("cards").replaceChildren(...[["Lucro", sinal(lu), cor(lu)], ["ROI", ap ? (lu / ap * 100).toFixed(1).replace(".", ",") + "%" : "—", cor(lu)],
+    ["Greens / reds", `${g} / ${r}`, ""], [`Pendentes (${pend.length})`, rs(soma(pend.map(b => b.valor || 0))), ""]]
+    .map(([a, v, c]) => { const k = el("div", "card"); k.append(el("div", "rot", a), el("div", "num " + c, v)); return k; }));
+  grafico(fim); tabela(fim); lista(l);
+  $("rodape").textContent = "Atualizado " + new Date(D.gerado).toLocaleString("pt-BR", {timeZone:"America/Sao_Paulo"});
+}
+pinta();
+</script>
+</body>
+</html>
