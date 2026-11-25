@@ -1198,6 +1198,32 @@ def _multipla_99play(texto, ocr):
     return tip
 
 
+def _handicap_estat_1win(texto, ocr):
+    """1win, simples (25/11 Oca 20236 virou "FC Chutes – Under 4.5"): "Lille - FC Bayern Munchen x | Handicap asiático. Chutes, FC |
+    Bayern Munchen -4.5 | ODD_BOTAO 1.85" = handicap de CHUTES do time. Escanteios e cartões têm leitor próprio."""
+    unid = re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%)(?!\s*(?:\d|=))", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+    ms = re.findall(r"([^|]{2,40}?)\s+-\s+([^|]{2,40}?)(?:\s+[xX])?\s*\|\s*Handicap(?:\s+asi[aá]tico)?\s*[.:]\s*([A-Za-zÀ-ú ]{4,30}?)\s*,\s*"
+                    r"([^\d|]{2,40}?(?:\|[^\d|]{2,40}?)?)\s*([+-]?\d+(?:[.,]\d+)?)(?![\d:])", ocr or "", re.I)
+    if len(unid) != 1 or not ms:
+        return None
+    casa, fora, mercado, sel, hc = ms[0]
+    nm = unicodedata.normalize("NFKD", mercado.lower()).encode("ascii", "ignore").decode().strip()
+    sid = next((i for pad, i, _ in STATS_TIME if re.fullmatch(pad, nm)), None)
+    if sid is None or re.search(r"escanteio|cart", nm):
+        return None
+    casa, fora = (re.sub(r"^.*\d{1,2}:\d{2}\s*,?\s*", "", x).strip() for x in (casa, fora))
+    time = _time_citado(" ".join(sel.replace("|", " ").split()).strip(" +-"), [casa, fora])
+    odd = re.search(r"@\s*(\d+[.,]\d+)", texto or "") or re.search(r"ODD_BOTAO\s+(\d+[.,]\d+)", ocr)
+    na_legenda = re.search(r"(?<![\w.,])([+-]\d+(?:[.,]\d+)?)", re.sub(r"https?://\S+", " ", texto or ""))
+    if na_legenda and _num(na_legenda.group(1)) != _num(hc):
+        return None  # sinal/linha do print não bate com a legenda: não registra
+    if not time or not odd:
+        return None
+    return {"tipo": "estat_handicap", "estat": sid, "esporte": "soccer", "times": [casa, fora], "time": time, "handicap": _num(hc),
+            "periodo": "ft", "odd": _num(odd.group(1)), "unidades": _num(unid[0]), "casa": _casa_da_tip(texto or "") or "1win",
+            "alternativas": [], "texto": " ".join(f"{texto or ''} {ocr}".split())[:600]}
+
+
 def _dupla_chance_cartoes(texto, ocr):
     """Velvetspin/1win, simples (25/11 Lemos 20092): "Hoje, 17:00, Atletico Madrid - Viking X | Cartões. Hipótese dupla |
     Atletico Madrid ou empate 2.35" = handicap de cartões +0.5 do time (mesma conta da casa)."""
@@ -1838,6 +1864,8 @@ def _entender(texto, ocr=""):
                     "periodo": "ft", "odd": _num(odd.group(1)), "unidades": _num(un.group(1)) if un else None,
                     "texto": " ".join(bruto.split())[:600], "alternativas": []}
     # (16/11 2%:15736: links da 99play E da Futamina com o print da 99play ("Cotações totais") -> não é bilhete da Futamina)
+    if re.search(r"handicap", ocr or "", re.I) and (tip := _handicap_estat_1win(texto, ocr)):
+        return tip
     if re.search(r"primeiro a marcar", ocr or "", re.I) and (tip := _tripla_copawin(texto, ocr)):
         return tip
     if re.search(r"cart[oõ]es", ocr or "", re.I) and re.search(r"hip[oó]tese dupla", ocr or "", re.I) and \
