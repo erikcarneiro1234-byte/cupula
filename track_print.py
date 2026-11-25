@@ -30,6 +30,7 @@ _fila = queue.Queue(maxsize=60)
 _legendas = {}  # álbum -> {"texto", "fotos"} (o Telegram só põe a legenda em uma das fotos)
 _ultima = {}  # pessoa -> (legenda, quando)
 _andando = {}  # pessoa -> prints dela ainda na fila/lendo
+VIVO = {}  # "print:55" -> situação ao vivo (quem preenche é a rodada do painel)
 _tentado = {}  # aposta -> última vez que procurou o jogo/resultado
 
 ESQUEMA = {"type": "object", "additionalProperties": False, "properties": {
@@ -142,12 +143,22 @@ def _achar_parecido(t):
     return next(iter(achados.values())) if len(achados) == 1 else None
 
 
+def vivas():
+    """Apostas de print pendentes com jogo ligado, para a rodada do ao vivo."""
+    with T._trava:
+        d = T._ler()
+    return {f"print:{i}": copy.deepcopy(b["leitura"]) for i, b in d["apostas"].items()
+            if b.get("leitura") and b["leitura"].get("vinculo") and b["status"] == "pendente" and not b.get("excluida")}
+
+
 def _achar_inicio(t):
     """Início do jogo pelas fontes ("2026-11-25T17:00:00", Brasília) ou None. Nome diferente: ajusta os times de t."""
     brt = lambda d: (d.astimezone(T.BRT) if d.tzinfo else d).replace(tzinfo=None).isoformat(timespec="seconds")
     try:
         g = r._achar365(copy.deepcopy(t)) if t.get("times") else None
         if g and g.get("startTime"):
+            if t.get("tipo") != "combo":
+                t["vinculo"] = {"365": g["id"], "inicio": g["startTime"]}
             return brt(datetime.fromisoformat(g["startTime"]))
         jogo, ini = r._acharFS(copy.deepcopy(t)) if t.get("times") else (None, None)
         if jogo and ini:
@@ -185,6 +196,10 @@ def _data_depois(i):
     if not ini:
         return
     t["inicio"] = ini
+    if t.get("tipo") == "combo":  # jogo da múltipla só se for um só
+        jogos = {tuple(p.get("times") or ()) for p in t.get("pernas") or []}
+        if len(jogos) == 1 and (g := r._achar365(copy.deepcopy(t))):
+            t["vinculo"] = {"365": g["id"], "inicio": g["startTime"]}
     with T._trava:
         d = T._ler()
         ras = d.get("rascunhos", {}).get(i)

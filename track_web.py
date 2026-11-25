@@ -22,7 +22,7 @@ CODIGO_SEG = 600
 LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 STATUS = set(T.NOME_STATUS)
 CAMPOS = ("inicio", "criada", "jogo", "mercado", "aposta", "descricao", "casa", "tipster", "esporte", "valor", "odd", "status",
-          "recebido", "obs")
+          "recebido", "obs", "unidade")
 _codigos = {}  # código -> (usuário, validade)
 _erros = []  # horários dos códigos errados (freio contra tentativa e erro)
 
@@ -152,6 +152,35 @@ def _planilha(d, u):
     j = {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas}
     j["v"] = _hash(json.dumps(j, sort_keys=True))[:16]
     return j
+
+
+_vivo = {"quando": None, "dados": {}}
+
+
+def _ao_vivo(u):
+    """{id da aposta: {situacao, barra, partida}} das apostas pendentes da pessoa com jogo em andamento."""
+    arq = T.PASTA / "site" / "aovivo.json"
+    try:
+        quando = arq.stat().st_mtime
+        if quando != _vivo["quando"]:
+            _vivo.update(dados=json.loads(arq.read_text(encoding="utf-8")), quando=quando)
+    except Exception:
+        pass  # (trocando o arquivo: fica com o anterior)
+    j, dos_prints = _vivo["dados"], __import__("track_print").VIVO
+    if time.time() - (_vivo["quando"] or 0) > 90:
+        j = {}  # parado: melhor nada do que placar velho
+    saida = {}
+    with T._trava:
+        apostas = T._ler()["apostas"]
+    for i, b in apostas.items():
+        if b["usuario"] != u or b["status"] != "pendente" or b.get("excluida"):
+            continue
+        k = b.get("tip")
+        if k and k in (j.get("situacao") or {}):
+            saida[i] = {"situacao": j["situacao"][k], "barra": (j.get("barras") or {}).get(k), "partida": (j.get("partidas") or {}).get(k)}
+        elif not k and f"print:{i}" in dos_prints:
+            saida[i] = dos_prints[f"print:{i}"]
+    return {"vivo": saida, "atualizado": j.get("atualizado")}
 
 
 def _esperar(u, v):
@@ -284,7 +313,8 @@ class Site(BaseHTTPRequestHandler):
                     d.get("sessoes", {}).pop(sessao, None)
                     T._gravar(d)
                 return self._responder(200, {"ok": True}, ("", 0))
-            self._responder(200, _esperar(u, str(p.get("v"))) if nome == "espera" else _acao(u, nome, p))
+            self._responder(200, _esperar(u, str(p.get("v"))) if nome == "espera" else
+                            _ao_vivo(u) if nome == "vivo" else _acao(u, nome, p))
         except (BrokenPipeError, ConnectionResetError):
             pass  # fechou a página
         except Invalido as ex:

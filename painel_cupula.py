@@ -212,7 +212,17 @@ def ao_vivo(intervalo=1):  # (16/11: pausa de 3 s -> 1 s entre rodadas; uma roda
     while True:
         try:
             barras, partidas = {}, {}
-            dados = {"situacao": resultados.ao_vivo_dados(barras, partidas), "barras": barras, "partidas": partidas,
+            try:
+                extras = __import__("track_print").vivas()
+            except Exception:
+                extras = {}
+            situacao = resultados.ao_vivo_dados(barras, partidas, extras)
+            # as apostas de print são de cada membro: vão só para a planilha dele (memória), nunca para o arquivo público
+            meus = {k: {"situacao": situacao.pop(k), "barra": barras.pop(k, None), "partida": partidas.pop(k, None)}
+                    for k in extras if k in situacao}
+            if extras:
+                __import__("track_print").VIVO = meus
+            dados = {"situacao": situacao, "barras": barras, "partidas": partidas,
                      "atualizado": datetime.now(BRT).strftime("%H:%M:%S")}
             PASTA.mkdir(exist_ok=True)
             tmp = PASTA / "aovivo.json.tmp"

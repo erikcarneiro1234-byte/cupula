@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Cúpula Track</title>
 <link rel="icon" href="/icone-192.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -112,6 +112,25 @@
   .an th, .an td { padding:7px 8px; text-align:right; border-top:1px solid var(--borda); white-space:nowrap; }
   .an th { color:var(--suave); font-size:12px; border:0; }
   .an th:first-child, .an td:first-child { text-align:left; padding-left:0; white-space:normal; overflow-wrap:anywhere; }
+  .ponto { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--vermelho); margin-right:7px; animation:pisca 1.4s infinite; }
+  @keyframes pisca { 50% { opacity:.25; } }
+  @media (prefers-reduced-motion:reduce) { .ponto { animation:none; } }
+  .vgrade { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,370px),1fr)); gap:14px; align-items:start; }
+  .jogo { background:var(--card); border:1px solid var(--borda); border-radius:14px; overflow:hidden; }
+  .jogo .cab { background:var(--card2); padding:10px 14px; }
+  .jogo .lig { display:flex; justify-content:space-between; gap:8px; font-size:12px; color:var(--suave); font-weight:600; margin-bottom:6px; }
+  .jogo .lig b { color:var(--vermelho); white-space:nowrap; }
+  .time { display:flex; align-items:center; gap:9px; font-weight:700; padding:2px 0; }
+  .time img { width:20px; height:20px; object-fit:contain; } .time span { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .time em { font-style:normal; font-size:18px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .vap { padding:11px 14px; border-top:1px solid var(--borda); }
+  .vap .l { display:flex; justify-content:space-between; gap:10px; } .vap .l > b { overflow-wrap:anywhere; min-width:0; }
+  .vap small { color:var(--suave); display:block; overflow-wrap:anywhere; }
+  .vap .val { white-space:nowrap; text-align:right; font-variant-numeric:tabular-nums; }
+  .fita { position:relative; height:8px; border-radius:99px; background:var(--card2); margin:9px 0 4px; }
+  .fita i { position:absolute; left:0; top:0; bottom:0; border-radius:99px; background:var(--cor); }
+  .fita u { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--texto); }
+  .fl { display:flex; justify-content:space-between; font-size:12px; color:var(--suave); font-variant-numeric:tabular-nums; }
   .entrar { max-width:400px; margin:12vh auto 0; text-align:center; }
   .entrar img { width:64px; border-radius:18px; }
   .entrar .campo { width:100%; text-align:center; font-size:20px; letter-spacing:.14em; text-transform:uppercase; padding:12px; margin:10px 0; }
@@ -148,12 +167,13 @@
     <img src="/icone-192.png" alt="">
     <div><h1>Cúpula Track</h1><small id="sub"></small></div>
     <div class="fim">
+      <button class="btn" id="bUni" aria-label="Trocar entre reais e unidades" title="Reais / unidades">R$</button>
       <button class="btn" id="bTema" aria-label="Trocar tema">🌓</button>
       <button class="btn" id="bConta">Conta</button>
       <button class="btn prim" id="bNova">+ Nova aposta</button>
     </div>
   </div>
-  <div class="abas"><button id="aAtu" class="on">Atualizar</button><button id="aAna">Análise</button></div>
+  <div class="abas"><button id="aAtu" class="on">Atualizar</button><button id="aViv"><span class="ponto"></span>Ao vivo <span id="nViv"></span></button><button id="aAna">Análise</button></div>
   <div class="cards" id="cards"></div>
   <div class="linha" id="rapidos"></div>
   <div class="linha" id="datas" hidden><input type="date" class="campo" id="d1" aria-label="De"> até <input type="date" class="campo" id="d2" aria-label="Até"></div>
@@ -167,6 +187,12 @@
     <div class="quadro"><table class="ap"><thead><tr id="cab"></tr><tr class="filtro" id="cabf"></tr></thead><tbody id="corpo"></tbody></table><div class="vazio" id="nada" hidden></div></div>
     <div class="lista" id="lista"></div>
     <div class="linha" style="justify-content:center;margin-top:12px"><button class="btn" id="bMais" hidden>Ver mais</button></div>
+  </section>
+
+  <section id="sViv" hidden>
+    <div class="rot" id="vInfo" style="margin-bottom:10px"></div>
+    <div class="vgrade" id="vLista"></div>
+    <div id="vProx"></div>
   </section>
 
   <section id="sAna" hidden>
@@ -204,7 +230,10 @@ const ESP = {soccer:"Futebol", basketball:"Basquete", football:"Fut. americano",
 const $ = i => document.getElementById(i);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 const dec = (v, n) => v.toLocaleString("pt-BR", {minimumFractionDigits:n, maximumFractionDigits:n});
-const rs = v => "R$ " + dec(Math.abs(v), 2);
+let modo = "rs"; try { modo = localStorage.getItem("track-modo") === "u" ? "u" : "rs"; } catch (e) {}
+const rsR = v => "R$ " + dec(Math.abs(v), 2);
+const rs = v => modo === "u" ? dec(Math.abs(v), 2) + "u" : rsR(v);
+const lerNum = t => { t = String(t).replace(/[R$u\s]/gi, ""); if (t.includes(",")) t = t.replace(/\./g, "").replace(",", "."); return t === "" ? NaN : +t; };
 const sn = v => (v > .004 ? "+" : v < -.004 ? "-" : "") + rs(v);
 const cor = v => v > .004 ? "pos" : v < -.004 ? "neg" : "";
 const pct = (a, b) => b ? dec(a / b * 100, 1) + "%" : "—";
@@ -231,10 +260,12 @@ function avisa(t, acao, rot) {
 }
 function recebe(j) {
   D = j;
-  AP = D.apostas.map(b => {
-    const f = FR[b.status]; let l = null;
+  AP = D.apostas.map(bruta => {
+    const b = {...bruta}, f = FR[b.status]; let l = null;
     if (b.status === "cashout") l = b.valor && b.recebido != null ? b.recebido - b.valor : null;
     else if (f != null && b.valor && (f <= 0 || b.odd)) l = b.valor * f * (f > 0 ? b.odd - 1 : 1);
+    b.k = modo === "u" ? 1 / (b.unidade || D.unidade || 1) : 1; b.valorR = b.valor; b.lucroR = l;
+    if (b.valor) b.valor *= b.k; if (l != null) l *= b.k;
     return Object.assign(b, {quando: comHora(b.inicio) || b.criada, lucro: l, mercado: b.mercado || (b.aposta ? "" : ""), aposta: b.aposta || b.descricao || ""});
   });
   const ids = new Set(AP.map(b => b.id)); sel.forEach(i => ids.has(i) || sel.delete(i));
@@ -293,10 +324,9 @@ const ICO = {pendente:"⏱", green:"✓", red:"✕", devolvida:"↺", meio_green
 function abrirStatus(b) {
   let st = b.status; const rec = el("input", "campo"); rec.inputMode = "decimal"; rec.placeholder = "0,00"; rec.value = b.recebido != null ? dec(b.recebido, 2) : ""; rec.setAttribute("aria-label", "Valor recebido no cashout");
   $("sNome").textContent = [b.aposta, b.jogo].filter(Boolean).join(" · "); $("eSt").textContent = "";
-  const lerNum = t => { t = t.replace(/[R$\s]/g, ""); if (t.includes(",")) t = t.replace(/\./g, "").replace(",", "."); return t === "" ? NaN : +t; };
   const valor = () => {
     if (st === "pendente") return 0;
-    if (st === "cashout") return lerNum(rec.value) - b.valor;
+    if (st === "cashout") return lerNum(rec.value) * b.k - b.valor;
     return FR[st] > 0 ? (b.odd ? b.valor * FR[st] * (b.odd - 1) : NaN) : b.valor * FR[st];
   };
   const mostra = () => {
@@ -329,7 +359,7 @@ function editarCelula(td, b, c) {
   if (c.ed === "casa") i.setAttribute("list", "lCasa"); if (c.ed === "tipster") i.setAttribute("list", "lTip");
   i.value = antes; td.replaceChildren(i); i.focus(); if (i.select && i.type === "text") i.select();
   let fim = false;
-  const fecha = salva => { if (fim) return; fim = true; editando = false; if (salva && i.value !== antes) faz("editar", {ids:[b.id], campos:{[c.ed]:i.value}}, "Salvo"); else pinta(); };
+  const fecha = salva => { if (fim) return; fim = true; editando = false; if (salva && i.value !== antes) faz("editar", {ids:[b.id], campos:{[c.ed]: c.ed === "valor" && b.k !== 1 && lerNum(i.value) > 0 ? (lerNum(i.value) / b.k).toFixed(2) : i.value}}, "Salvo"); else pinta(); };
   i.onkeydown = e => { if (e.key === "Enter") fecha(true); if (e.key === "Escape") fecha(false); };
   i.onblur = () => fecha(true);
 }
@@ -397,8 +427,11 @@ function analise(l) {
 }
 function pinta() {
   if (!D || editando) return;
-  $("sub").textContent = `${D.nome || ""} · 1u = ${D.unidade ? rs(D.unidade) : "não definida"}`;
-  $("aAtu").className = aba === "atu" ? "on" : ""; $("aAna").className = aba === "ana" ? "on" : ""; $("sAtu").hidden = aba !== "atu"; $("sAna").hidden = aba !== "ana";
+  $("sub").textContent = `${D.nome || ""} · 1u = ${D.unidade ? rsR(D.unidade) : "não definida"}`;
+  $("aAtu").className = aba === "atu" ? "on" : ""; $("aAna").className = aba === "ana" ? "on" : ""; $("aViv").className = aba === "viv" ? "on" : "";
+  $("sAtu").hidden = aba !== "atu"; $("sAna").hidden = aba !== "ana"; $("sViv").hidden = aba !== "viv"; $("bUni").textContent = modo === "u" ? "u" : "R$";
+  if (aba === "viv") { ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaVivo(); }
+  $("cards").hidden = $("rapidos").hidden = false;
   botoes("rapidos", PER, per, k => per = k); $("datas").hidden = per !== "datas";
   const l = ordenar(aba === "atu" ? filtrar() : AP.filter(naJanela)), fim = l.filter(b => b.lucro != null), pe = l.filter(b => b.status === "pendente");
   const so = (x, f) => x.reduce((z, b) => z + (f(b) || 0), 0), lu = so(fim, b => b.lucro), ap = so(fim, b => b.valor);
@@ -410,6 +443,52 @@ function pinta() {
   $("nada").hidden = l.length > 0; $("nada").textContent = nada; if (!l.length) $("lista").replaceChildren(el("div", "vazio", nada));
   $("bMais").hidden = l.length <= mostrar;
 }
+/* ---------- ao vivo ---------- */
+let VIVO = {vivo:{}, atualizado:null};
+function pintaVivo() {
+  const vivas = AP.filter(b => VIVO.vivo[b.id]), jogos = new Map();
+  vivas.forEach(b => { const p = VIVO.vivo[b.id].partida, w = [...sem(b.jogo).split(/[^a-z0-9]+/), ...sem(p ? p.casa.nome + " " + p.fora.nome : "").split(/[^a-z0-9]+/)].filter(x => x.length > 3),
+    /* o mesmo jogo vem de fontes diferentes com outro código: mesmo horário e um nome em comum = mesmo jogo */
+    igual = [...jogos].find(([, g]) => g.l[0].quando && new Date(g.l[0].quando).getTime() === new Date(b.quando).getTime() && w.some(x => g.w.includes(x))),
+    k = igual ? igual[0] : p ? p.id : "j" + (b.jogo || b.id); if (!jogos.has(k)) jogos.set(k, {p, l:[], w:[]}); const g = jogos.get(k); g.w.push(...w); g.p = g.p || p; g.l.push(b); });
+  const so = f => vivas.reduce((z, b) => z + (f(b) || 0), 0);
+  $("vInfo").textContent = vivas.length ? `${vivas.length} aposta${vivas.length > 1 ? "s" : ""} em jogo · ${rs(so(b => b.valor))} apostados · lucro possível ${rs(so(b => b.valor && b.odd ? b.valor * (b.odd - 1) : 0))}${VIVO.atualizado ? " · " + VIVO.atualizado : ""}` : "";
+  $("vLista").replaceChildren(...[...jogos.values()].map(({p, l}) => {
+    const j = el("div", "jogo"), c = el("div", "cab");
+    if (p) {
+      const li = el("div", "lig"); li.append(el("span", "", p.liga === "ALL" ? "" : p.liga || ""), el("b", "", p.relogio || "ao vivo")); c.append(li);
+      [p.casa, p.fora].forEach(t => { const d = el("div", "time"); if (/^https:\/\//.test(t.logo || "")) { const im = el("img"); im.src = t.logo; im.alt = ""; im.referrerPolicy = "no-referrer"; d.append(im); }
+        d.append(el("span", "", t.nome), el("em", "", t.placar ?? "")); c.append(d); });
+    } else c.append(el("b", "", l[0].jogo || "Ao vivo"));
+    j.append(c); l.forEach(b => j.append(apostaViva(b))); return j; }));
+  if (!vivas.length) $("vLista").replaceChildren(el("div", "vazio", "Nenhuma aposta sua com jogo em andamento agora."));
+  const h = dia(Date.now()), prox = AP.filter(b => b.status === "pendente" && b.inicio && dia(b.quando) === h && new Date(b.quando) > Date.now()).sort((a, b) => new Date(a.quando) - new Date(b.quando));
+  const P = $("vProx"); P.replaceChildren();
+  if (prox.length) { const q = el("div", "bloco"); q.style.marginTop = "14px"; q.append(el("h2", "", `Ainda hoje (${prox.length})`));
+    prox.slice(0, 30).forEach(b => { const d = el("div", "vap"); d.style.padding = "8px 0"; const x = el("div", "l"); x.append(el("b", "", b.aposta), el("span", "val", (b.valor ? rs(b.valor) : "—") + " @ " + (odd(b.odd) || "?")));
+      d.append(x, el("small", "", [quando(b.quando).slice(-5), b.jogo, b.mercado].filter(Boolean).join(" · "))); q.append(d); }); P.append(q); }
+}
+function apostaViva(b) {
+  const v = VIVO.vivo[b.id], f = v.barra, d = el("div", "vap"), l = el("div", "l");
+  l.append(el("b", "", b.aposta), el("span", "val", (b.valor ? rs(b.valor) : "—") + " @ " + (odd(b.odd) || "?")));
+  d.append(l, el("small", "", [b.mercado, b.casa, b.tipster].filter(Boolean).join(" · ")));
+  const num = x => String(+(+x).toFixed(2)).replace(".", ",");
+  if (f && f.tipo !== "vs" && f.linha != null && f.valor != null) {
+    const max = Math.max(f.valor, f.linha) * 1.25 || 1, bate = f.lado === "over" ? f.valor > f.linha : f.valor < f.linha, t = el("div", "fita"), i = el("i"), m = el("u");
+    t.style.setProperty("--cor", bate ? "var(--verde)" : f.lado === "over" ? "var(--amarelo)" : "var(--vermelho)");
+    i.style.width = Math.min(100, f.valor / max * 100) + "%"; m.style.left = f.linha / max * 100 + "%"; t.append(i, m);
+    const p = el("div", "fl"); p.append(el("span", "", `${f.rotulo || ""}: ${num(f.valor)}`), el("span", "", `${f.lado === "over" ? "mais de" : "menos de"} ${num(f.linha)}`)); d.append(t, p);
+  } else if (f && f.tipo === "vs") {
+    const tot = f.h + f.a, t = el("div", "fita"), i = el("i"); t.style.setProperty("--cor", "var(--azul)"); i.style.width = (tot ? f.h / tot * 100 : 50) + "%"; t.append(i);
+    const p = el("div", "fl"); p.append(el("span", "", `${f.casa} ${num(f.h)}`), el("span", "", f.rotulo || ""), el("span", "", `${num(f.a)} ${f.fora}`)); d.append(t, p);
+  }
+  const s = el("small", "", v.situacao); s.style.marginTop = "4px"; d.append(s); return d;
+}
+async function buscaVivo() {
+  if (D && !document.hidden) { try { VIVO = await api("vivo"); const n = AP.filter(b => VIVO.vivo[b.id]).length; $("nViv").textContent = n ? `(${n})` : ""; if (aba === "viv" && !document.querySelector("dialog[open]")) pintaVivo(); } catch (e) {} }
+  setTimeout(buscaVivo, aba === "viv" ? 2000 : 15000);
+}
+buscaVivo();
 /* ---------- janela da aposta ---------- */
 const FORM = [["jogo","Partida","cheio"],["mercado","Mercado"],["aposta","Aposta *"],["odd","Odd *"],["valor","Stake (R$) *"],["casa","Casa"],["tipster","Tipster"],["inicio","Data da partida"],["esporte","Esporte"],["status","Status"],["recebido","Cashout recebido (R$)"],["obs","Observação","cheio"]];
 function abrir(b) {
@@ -418,7 +497,7 @@ function abrir(b) {
     const lb = el("label", c || "", n); let i;
     if (k === "status" || k === "esporte") { i = el("select", "campo"); (k === "status" ? ST : [["", "—"], ...Object.entries(ESP)]).forEach(([v, t]) => { const o = el("option", "", t); o.value = v; i.append(o); }); }
     else { i = el("input", "campo"); if (k === "inicio") i.type = "datetime-local"; if (["odd", "valor", "recebido"].includes(k)) i.inputMode = "decimal"; if (k === "casa") i.setAttribute("list", "lCasa"); if (k === "tipster") i.setAttribute("list", "lTip"); }
-    const v = b ? b[k] : null; i.value = k === "inicio" ? paraInput(v) : k === "odd" ? odd(v) : k === "valor" || k === "recebido" ? (v != null ? dec(v, 2) : "") : k === "status" ? v || "pendente" : v || "";
+    const v = b ? (k === "valor" ? b.valorR : b[k]) : null; i.value = k === "inicio" ? paraInput(v) : k === "odd" ? odd(v) : k === "valor" || k === "recebido" ? (v != null ? dec(v, 2) : "") : k === "status" ? v || "pendente" : v || "";
     inp[k] = i; ini[k] = i.value; lb.append(i); return lb; }));
   const mostra = () => inp.recebido.parentElement.hidden = inp.status.value !== "cashout"; inp.status.onchange = mostra; mostra();
   const pe = $("pAp"); pe.replaceChildren();
@@ -436,7 +515,7 @@ function abrir(b) {
 function exportar() {
   const q = x => { let t = x == null ? "" : String(x); if (/^[=+@\t-]/.test(t) && !/^-?[\d.,]+$/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
   const n = v => v == null ? "" : String(+v.toFixed(4)).replace(".", ",");
-  const li = [["Data", "Status", "Partida", "Mercado", "Aposta", "Casa", "Stake", "Odd", "Tipster", "Lucro"], ...ordenar(filtrar()).map(b => [b.inicio ? quando(b.quando) : "", NST[b.status], b.jogo, b.mercado, b.aposta, b.casa, n(b.valor), n(b.odd), b.tipster, n(b.lucro)])];
+  const li = [["Data", "Status", "Partida", "Mercado", "Aposta", "Casa", "Stake", "Odd", "Tipster", "Lucro"], ...ordenar(filtrar()).map(b => [b.inicio ? quando(b.quando) : "", NST[b.status], b.jogo, b.mercado, b.aposta, b.casa, n(b.valorR), n(b.odd), b.tipster, n(b.lucroR)])];
   const a = el("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + li.map(x => x.map(q).join(";")).join("\r\n")], {type:"text/csv"})); a.download = "cupula-track.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 /* ---------- entrada ---------- */
@@ -447,7 +526,9 @@ async function entra(c) {
 }
 async function carrega() { const j = await api("planilha"); $("login").hidden = true; $("app").hidden = false; recebe(j); aoVivo(); }
 $("fl").onsubmit = e => { e.preventDefault(); entra($("codigo").value); };
-$("aAtu").onclick = () => { aba = "atu"; pinta(); }; $("aAna").onclick = () => { aba = "ana"; if (per === "criadas") per = "tudo"; pinta(); };
+$("aAtu").onclick = () => { aba = "atu"; pinta(); }; $("aViv").onclick = () => { aba = "viv"; pinta(); if (D) api("vivo").then(j => { VIVO = j; if (aba === "viv") pintaVivo(); }).catch(() => {}); };
+$("bUni").onclick = () => { if (modo === "rs" && !D.unidade) return avisa("Defina a sua unidade em Conta."); modo = modo === "u" ? "rs" : "u"; try { localStorage.setItem("track-modo", modo); } catch (e) {} recebe(D); };
+$("aAna").onclick = () => { aba = "ana"; if (per === "criadas") per = "tudo"; pinta(); };
 $("bNova").onclick = () => abrir(null); $("bCsv").onclick = exportar; $("bMais").onclick = () => { mostrar += 200; pinta(); };
 [["", "Todos os status"], ...ST, ["falta", "⚠️ Falta dado"]].forEach(([k, n]) => { const o = el("option", "", n); o.value = k; $("fst").append(o); });
 $("fst").onchange = () => { fst = $("fst").value; pinta(); }; $("busca").oninput = () => { mostrar = 100; pinta(); }; $("d1").onchange = $("d2").onchange = pinta;

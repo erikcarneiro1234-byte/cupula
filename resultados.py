@@ -6823,15 +6823,16 @@ def tratar_botao(cq):
 _RELOGIO = {}  # relógio de cada jogo na rodada atual do ao vivo (o mesmo para todas as tips do jogo)
 
 
-def ao_vivo_dados(barras=None, partidas=None):
+def ao_vivo_dados(barras=None, partidas=None, extras=None):
     """{chave da tip: situação agora} das tips abertas com jogo em andamento (painel público, aba "Ao vivo").
     barras (dict): recebe {chave: {valor, linha, lado, rotulo}} das apostas com linha (barra igual à da bet365).
-    partidas (dict): recebe {chave: {id, liga, relogio, casa:{nome, placar, logo}, fora:{...}}} (aba agrupada por jogo)."""
+    partidas (dict): recebe {chave: {id, liga, relogio, casa:{nome, placar, logo}, fora:{...}}} (aba agrupada por jogo).
+    extras (dict): outras apostas a acompanhar junto, {chave: tip} (prints do Cúpula Track)."""
     saida = {}
     agora_utc = datetime.now(timezone.utc)
     _RELOGIO.clear()
     fila = []
-    for chave, t in _ler()["tips"].items():
+    for chave, t in [*_ler()["tips"].items(), *(extras or {}).items()]:
         if t["status"] != "aberta":
             continue
         if not t.get("vinculo"):
