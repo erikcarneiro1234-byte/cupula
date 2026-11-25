@@ -139,11 +139,16 @@ def mercado_aposta(desc):
     return "", d
 
 
-def _da_tip(b, t):
+def nome_tipster(us, nome):
+    """Nome do tipster no padrão da pessoa (usuarios[u]["nomes"]: {"envios cúpula": "Cupula"})."""
+    return ((us or {}).get("nomes") or {}).get((nome or "").strip().lower(), nome)
+
+
+def _da_tip(b, t, us=None):
     """Copia da tip o que a pessoa não mudou à mão. O valor usa a unidade que ela tinha ao planilhar."""
     desc = r.descricao(t)
     mercado, aposta = mercado_aposta(desc)
-    novo = {"descricao": desc, "mercado": mercado, "aposta": aposta, "jogo": " x ".join(t.get("times") or []), "tipster": t.get("tipster"),
+    novo = {"descricao": desc, "mercado": mercado, "aposta": aposta, "jogo": " x ".join(t.get("times") or []), "tipster": nome_tipster(us, t.get("tipster")),
             "esporte": t.get("esporte"), "inicio": (t.get("vinculo") or {}).get("inicio") or t.get("inicio"),
             "casa": t.get("casa"), "odd": t.get("odd"),
             "valor": round(t["unidades"] * b["unidade"], 2) if t.get("unidades") else None,
@@ -230,7 +235,7 @@ def _criar(d, u, chave, t):
     i = str(d["seq"])
     b = d["apostas"][i] = {"usuario": u, "tip": chave, "criada": _agora(), "mao": [], "status": "pendente",
                            "unidade": d["usuarios"][u]["unidade"]}
-    _da_tip(b, t)
+    _da_tip(b, t, d["usuarios"][u])
     return i
 
 
@@ -476,7 +481,7 @@ def _sincronizar():
             # tip descartada (ou apagada): a aposta da pessoa continua, ela marca o resultado
             if b.get("excluida") or not t or t.get("status") == "descartada":
                 continue
-            if _da_tip(b, t):
+            if _da_tip(b, t, d["usuarios"].get(b["usuario"])):
                 mexeu = True
                 if b.get("msg"):
                     _recibo(d, i)

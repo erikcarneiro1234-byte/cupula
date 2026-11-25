@@ -337,6 +337,8 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
     for n, a in enumerate(resp["apostas"][:10]):
         b = dict(_rascunho(a, legenda, unidade), usuario=u)
         with T._trava:
+            b["tipster"] = T.nome_tipster(T._ler()["usuarios"].get(u), b["tipster"])
+        with T._trava:
             d = T._ler()
             rs = d.setdefault("rascunhos", {})
             for k in [k for k, x in rs.items() if x["criada"] < (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()]:
