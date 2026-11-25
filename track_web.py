@@ -306,12 +306,13 @@ class Site(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         if cookie is not None:
             chave, idade = cookie
-            self.send_header("Set-Cookie", f"track={chave}; Path=/track/; Max-Age={idade}; HttpOnly; Secure; SameSite=Strict")
+            self.send_header("Set-Cookie", f"track={chave}; Path=/track/; Max-Age={idade}; HttpOnly; Secure; SameSite=Lax")
         self.end_headers()
         self.wfile.write(corpo)
 
     def _quem(self):
-        m = re.search(r"(?:^|;\s*)track=([\w-]{20,80})", self.headers.get("Cookie") or "")
+        # cookie; se o navegador perdeu o cookie (navegador de dentro do Telegram, 25/11), a cópia que a página guardou
+        m = re.search(r"(?:^|;\s*)track=([\w-]{20,80})", self.headers.get("Cookie") or "") or             re.fullmatch(r"([\w-]{20,80})", self.headers.get("X-Chave") or "")
         if not m:
             return None, None
         h = _hash(m.group(1))
@@ -341,7 +342,7 @@ class Site(BaseHTTPRequestHandler):
                 chave = _entrar(p.get("codigo"))
                 if not chave:
                     return self._responder(401, {"erro": "Código errado ou vencido. Peça outro ao bot com /painel."})
-                return self._responder(200, {"ok": True}, (chave, SESSAO_DIAS * 86400))
+                return self._responder(200, {"ok": True, "chave": chave}, (chave, SESSAO_DIAS * 86400))
             u, sessao = self._quem()
             if not u:
                 return self._responder(401, {"erro": "entre de novo"})

@@ -317,10 +317,14 @@ const comHora = s => s && !/(Z|[+-]\d\d:\d\d)$/.test(s) ? s + "-03:00" : s;
 const paraInput = t => { if (!t) return ""; const d = new Date(new Date(comHora(t)).getTime() - 3 * 36e5); return d.toISOString().slice(0, 16); };
 let D = null, AP = [], aba = "atu", per = "criadas", fst = "", por = "tipster", ordem = ["", -1], filtros = {}, sel = new Set(), mostrar = 100, editando = false;
 
+/* a sessão fica no cookie e também guardada aqui: alguns navegadores (o de dentro do Telegram) perdem o cookie */
+const chave = {ler() { try { return localStorage.getItem("track-chave") || ""; } catch (e) { return ""; } },
+  por(v) { try { v ? localStorage.setItem("track-chave", v) : localStorage.removeItem("track-chave"); } catch (e) {} }};
 async function api(nome, corpo) {
-  const r = await fetch("/track/api/" + nome, {method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json", "X-Track":"1"}, body:JSON.stringify(corpo || {})});
+  const h = {"Content-Type":"application/json", "X-Track":"1"}; if (chave.ler()) h["X-Chave"] = chave.ler();
+  const r = await fetch("/track/api/" + nome, {method:"POST", credentials:"same-origin", headers:h, body:JSON.stringify(corpo || {})});
   let j = {}; try { j = await r.json(); } catch (e) {}
-  if (r.status === 401 && nome !== "entrar") { mostraLogin(); throw new Error("Entre de novo"); }
+  if (r.status === 401 && nome !== "entrar") { chave.por(""); mostraLogin(); throw new Error("Entre de novo"); }
   if (!r.ok) throw new Error(j.erro || "Sem conexão. Tente de novo.");
   return j;
 }
@@ -756,7 +760,7 @@ function exportar() {
 function mostraLogin() { D = null; $("bFil").hidden = true; $("app").hidden = true; $("barra").hidden = true; $("login").hidden = false; }
 async function entra(c) {
   $("el").textContent = "";
-  try { await api("entrar", {codigo:c}); $("codigo").value = ""; await carrega(); } catch (e) { mostraLogin(); $("el").textContent = e.message; }
+  try { const j = await api("entrar", {codigo:c}); chave.por(j.chave); $("codigo").value = ""; await carrega(); } catch (e) { mostraLogin(); $("el").textContent = e.message; }
 }
 async function carrega() { const j = await api("planilha"); $("login").hidden = true; $("app").hidden = false; recebe(j); aoVivo(); }
 $("fl").onsubmit = e => { e.preventDefault(); entra($("codigo").value); };
@@ -770,8 +774,8 @@ $("fst").onchange = () => { fst = $("fst").value; pinta(); }; $("busca").oninput
 $("bConta").onclick = () => { $("cUn").value = D.unidade ? dec(D.unidade, 2) : ""; $("eCo").textContent = ""; $("dCo").showModal(); };
 $("cFecha").onclick = () => $("dCo").close();
 $("cSalva").onclick = async () => { try { recebe(await api("unidade", {valor:$("cUn").value})); $("dCo").close(); avisa("Unidade salva"); } catch (e) { $("eCo").textContent = e.message; } };
-$("cSair").onclick = async () => { $("dCo").close(); try { await api("sair"); } catch (e) {} mostraLogin(); };
-$("cTodos").onclick = async () => { $("dCo").close(); try { await api("sair_de_tudo"); } catch (e) {} mostraLogin(); };
+$("cSair").onclick = async () => { $("dCo").close(); try { await api("sair"); } catch (e) {} chave.por(""); mostraLogin(); };
+$("cTodos").onclick = async () => { $("dCo").close(); try { await api("sair_de_tudo"); } catch (e) {} chave.por(""); mostraLogin(); };
 const tema = t => { document.documentElement.dataset.theme = t; try { localStorage.setItem("track-tema", t); } catch (e) {} };
 let tm; try { tm = localStorage.getItem("track-tema"); } catch (e) {} tema(tm || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
 $("bTema").onclick = () => tema(document.documentElement.dataset.theme === "light" ? "dark" : "light");
