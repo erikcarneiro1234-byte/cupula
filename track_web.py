@@ -149,7 +149,7 @@ def _recibos(ids):
 
 def _planilha(d, u):
     us = d["usuarios"][u]
-    minhas = [dict({c: b.get(c) for c in CAMPOS}, id=i, origem="cupula" if b.get("tip") else b.get("origem") or "manual", daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"])
+    minhas = [dict({c: b.get(c) for c in CAMPOS}, id=i, link=T.link_tip(b.get("tip")), origem="cupula" if b.get("tip") else b.get("origem") or "manual", daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"])
               for i, b in d["apostas"].items() if b["usuario"] == u and not b.get("excluida")]
     j = {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas}
     j["v"] = _hash(json.dumps(j, sort_keys=True))[:16]

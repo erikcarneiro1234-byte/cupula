@@ -131,6 +131,8 @@
   .fita i { position:absolute; left:0; top:0; bottom:0; border-radius:99px; background:var(--cor); }
   .fita u { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--texto); }
   .fl { display:flex; justify-content:space-between; font-size:12px; color:var(--suave); font-variant-numeric:tabular-nums; }
+  .irtip { color:var(--azul); font-size:12.5px; font-weight:600; text-decoration:none; white-space:nowrap; margin-right:8px; }
+  .irtip:hover { text-decoration:underline; } small .irtip { margin:0; }
   .bliq { background:var(--painel); border:1px solid var(--borda); border-radius:7px; padding:4px 8px; font-size:12px; font-weight:600; color:var(--suave); white-space:nowrap; }
   .bliq.on { background:var(--fverde); border-color:var(--verde); color:var(--verde); }
   .filtrar { position:fixed; right:18px; bottom:18px; z-index:15; width:54px; height:54px; border-radius:50%; border:0; background:var(--verde); color:#04140b;
@@ -404,6 +406,10 @@ function caixa(b) {
   const c = el("input"); c.type = "checkbox"; c.checked = sel.has(b.id); c.setAttribute("aria-label", "Selecionar aposta");
   c.onchange = () => { c.checked ? sel.add(b.id) : sel.delete(b.id); pinta(); }; return c;
 }
+function abrirTip(b) {
+  if (!/^https:\/\/t\.me\//.test(b.link || "")) return null;
+  const a = el("a", "irtip", "abrir ↗"); a.href = b.link; a.target = "_blank"; a.rel = "noopener"; a.title = "Abrir a mensagem da tip no Telegram"; a.onclick = e => e.stopPropagation(); return a;
+}
 function tabela(l) {
   const th0 = el("th"), todos = el("input"); todos.type = "checkbox"; todos.setAttribute("aria-label", "Selecionar todas");
   const vis = l.slice(0, mostrar); todos.checked = vis.length > 0 && vis.every(b => sel.has(b.id));
@@ -422,7 +428,7 @@ function tabela(l) {
       else { const x = c.v ? c.v(b) : b[c.k] || ""; td.textContent = x; td.title = c.k === "lucro" && b.liquidada ? "Liquidada em " + quando(b.liquidada) : x; if (!x && ["quando", "casa", "valor", "odd"].includes(c.k)) { td.textContent = "falta"; td.classList.add("falta"); } }
       if (c.ed) td.ondblclick = td.onclick = e => { if (!td.querySelector("input")) editarCelula(td, b, c); };
       tr.append(td); });
-    const tf = el("td", "d"), bt = el("button", "btn", "⋯"); bt.setAttribute("aria-label", "Abrir aposta"); bt.style.padding = "2px 9px"; bt.onclick = () => abrir(b); tf.append(bt); tr.append(tf);
+    const tf = el("td", "d"), bt = el("button", "btn", "⋯"); bt.setAttribute("aria-label", "Abrir aposta"); bt.style.padding = "2px 9px"; bt.onclick = () => abrir(b); const it = abrirTip(b); if (it) tf.append(it); tf.append(bt); tr.append(tf);
     return tr; }));
 }
 function celular(l) {
@@ -432,7 +438,7 @@ function celular(l) {
     a.append(caixa(b), m); const p = el("div", "b"), f = el("div", "fim");
     p.append(seletor(b), el("span", "", (b.valor ? rs(b.valor) : "⚠️ sem stake") + " @ " + (odd(b.odd) || "?")));
     if (b.lucro != null) f.append(el("b", cor(b.lucro), sn(b.lucro)));
-    const bt = el("button", "btn", "✏️"); bt.setAttribute("aria-label", "Editar"); bt.style.padding = "4px 9px"; bt.onclick = () => abrir(b); f.append(bt); p.append(f);
+    const bt = el("button", "btn", "✏️"); bt.setAttribute("aria-label", "Editar"); bt.style.padding = "4px 9px"; bt.onclick = () => abrir(b); const lk = abrirTip(b); if (lk) f.append(lk); f.append(bt); p.append(f);
     it.append(a, p); return it; }));
 }
 function barra() {
@@ -513,7 +519,7 @@ function pintaVivo() {
 function apostaViva(b) {
   const v = VIVO.vivo[b.id], f = v.barra, d = el("div", "vap"), l = el("div", "l");
   l.append(el("b", "", b.aposta), el("span", "val", (b.valor ? rs(b.valor) : "—") + " @ " + (odd(b.odd) || "?")));
-  d.append(l, el("small", "", [b.mercado, b.casa, b.tipster].filter(Boolean).join(" · ")));
+  const sm = el("small", "", [b.mercado, b.casa, b.tipster].filter(Boolean).join(" · ")), it = abrirTip(b); if (it) sm.append(" · ", it); d.append(l, sm);
   const num = x => String(+(+x).toFixed(2)).replace(".", ",");
   if (f && f.tipo !== "vs" && f.linha != null && f.valor != null) {
     const max = Math.max(f.valor, f.linha) * 1.25 || 1, bate = f.lado === "over" ? f.valor > f.linha : f.valor < f.linha, t = el("div", "fita"), i = el("i"), m = el("u");

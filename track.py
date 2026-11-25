@@ -145,6 +145,12 @@ def mercado_aposta(desc):
     return "", d
 
 
+def link_tip(chave):
+    """Mensagem da tip no grupo ("Envios Cúpula:20264#1" -> t.me/c/4331145790/20264); None para aposta de fora."""
+    m = re.search(r":(\d+)(?:#|$)", chave or "")
+    return f"https://t.me/c/{str(abs(cupula.GRUPO))[3:]}/{m.group(1)}" if m else None
+
+
 def nome_tipster(us, nome):
     """Nome do tipster no padrão da pessoa (usuarios[u]["nomes"]: {"envios cúpula": "Cupula"})."""
     return ((us or {}).get("nomes") or {}).get((nome or "").strip().lower(), nome)
@@ -204,7 +210,8 @@ def _botoes(i, b, parte=None, t=None):
         bs = [bt(NOME_STATUS[s], "s", i, s) for s in ("green", "red", "meio_green", "meio_red", "devolvida", "pendente")]
         return [bs[0:2], bs[2:4], bs[4:6], [bt("🔄 Seguir a Cúpula", "s", i, "auto"), bt("⬅️ Voltar", "menu", i)]]
     return [[bt("✏️ Odd", "dig", i, "odd"), bt("💰 Valor", "dig", i, "valor"), bt("🏠 Casa", "casa", i)],
-            [bt("📊 Resultado", "res", i)] + ([] if b.get("tip") else [bt("🗣 Tipster", "dig", i, "tipster")]) + [bt("🗑 Excluir", "del", i)]]
+            [bt("📊 Resultado", "res", i)] + ([] if b.get("tip") else [bt("🗣 Tipster", "dig", i, "tipster")]) + [bt("🗑 Excluir", "del", i)]] + \
+        ([[{"text": "↗ Abrir a tip", "url": link_tip(b["tip"])}]] if link_tip(b.get("tip")) else [])
 
 
 def _mandar(u, texto, botoes=None):
