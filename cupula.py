@@ -911,7 +911,11 @@ async def reacoes_pendentes(cliente):
         if not topico or lido.get(topico, 0) < msg_id:
             continue  # o usuário ainda não leu: não mexe (senão vira lida e some a notificação)
         try:
-            await cliente(SendReactionRequest(peer=GRUPO, msg_id=msg_id, reaction=[ReactionEmoji(emoticon=emoji)]))
+            # junta com a reação que o usuário já deu (25/11: o 👾 apagava o 👍 dele, que planilha no Cúpula Track)
+            m = await cliente.get_messages(GRUPO, ids=msg_id)
+            minhas = [x.reaction for x in ((m.reactions.results if m and m.reactions else None) or [])
+                      if getattr(x, "chosen_order", None) is not None and getattr(x.reaction, "emoticon", "") != emoji]
+            await cliente(SendReactionRequest(peer=GRUPO, msg_id=msg_id, reaction=minhas + [ReactionEmoji(emoticon=emoji)]))
         except Exception as ex:
             log.error(f"Cúpula: não consegui reagir na msg {msg_id} pela conta -> {ex}")
         with _trava:
