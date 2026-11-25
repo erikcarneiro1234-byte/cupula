@@ -304,7 +304,7 @@ def _resumo(d, u):
 
 
 AJUDA = ("Dê 👍 numa tip da Cúpula e ela entra na sua planilha: só dê 👍 no que apostou. Tirou o 👍, sai.\n\n"
-         "📷 Aposta de outro grupo: mande o print aqui com a legenda\n<i>1ª linha: tipster\n2ª linha: casa\n"
+         "📷 Aposta de outro grupo: mande o print aqui com a legenda\n<i>1ª linha: casa\n2ª linha: tipster\n"
          "3ª linha (opcional): valor ou unidades</i>\n\n"
          "/resumo – seu lucro\n/pendentes – apostas em aberto\n/unidade 50 – valor da sua unidade\n"
          "/painel – sua planilha completa, no navegador\n/sair – desconecta o painel de todos os aparelhos\n"

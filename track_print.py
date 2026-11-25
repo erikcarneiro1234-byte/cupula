@@ -1,6 +1,6 @@
 """
 Cúpula Track: aposta de FORA da Cúpula por print (25/11/2026). No privado do @CupulaTrack_bot a pessoa manda o print com
-    1ª linha: tipster · 2ª linha: casa · 3ª linha (opcional): valor ("85", "R$ 85") ou unidades ("1,5u")
+    1ª linha: casa · 2ª linha: tipster · 3ª linha (opcional): valor ("85", "R$ 85") ou unidades ("1,5u")
 O Claude do servidor (sem ferramentas, só devolve JSON; o print é dado, nunca ordem) lê, o bot mostra o que entendeu e SÓ
 planilha depois do "Planilhar". Se o mercado é um dos que o bot confere, a aposta liquida sozinha pelas mesmas fontes das tips
 (resultados._resultado) — nada disso entra no painel nem nos resultados da Cúpula.
@@ -85,9 +85,9 @@ def _claude(imagem, texto):
 
 
 def _legenda(texto, unidade):
-    """(tipster, casa, valor em R$) das linhas da legenda."""
+    """(tipster, casa, valor em R$) das linhas da legenda: 1ª casa, 2ª tipster, 3ª valor."""
     ls = [" ".join(x.split())[:60] for x in (texto or "").splitlines() if x.strip()]
-    tipster, casa, valor = (ls + [None] * 3)[:3]
+    casa, tipster, valor = (ls + [None] * 3)[:3]
     if valor:
         u = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*(?:u|un|unidades?|%)", valor, re.I)
         valor = round(T._num(u.group(1)) * unidade, 2) if u and unidade and T._num(u.group(1)) else None if u else T._num(valor)
