@@ -124,6 +124,8 @@ def _mexer(b, mud):
         b[c] = v
         if c not in b["mao"]:
             b["mao"].append(c)
+    if {"mercado", "aposta", "jogo"} & set(novo):
+        b.pop("leitura", None)  # print corrigido à mão: o resultado automático era do que foi lido
     if "mercado" in novo or "aposta" in novo:
         b["descricao"] = ": ".join(x for x in (b.get("mercado"), b.get("aposta")) if x) or "Aposta"
         if "descricao" not in b["mao"]:
@@ -145,7 +147,7 @@ def _recibos(ids):
 
 def _planilha(d, u):
     us = d["usuarios"][u]
-    minhas = [dict({c: b.get(c) for c in CAMPOS}, id=i, daTip=bool(b.get("tip")), auto=bool(b.get("tip")) and "status" not in b["mao"])
+    minhas = [dict({c: b.get(c) for c in CAMPOS}, id=i, daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"])
               for i, b in d["apostas"].items() if b["usuario"] == u and not b.get("excluida")]
     return {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas}
 
@@ -171,6 +173,10 @@ def _acao(u, nome, p):
                 if t:
                     b["mao"] = [m for m in b["mao"] if m not in ("status", "recebido")]
                     b["status"] = t["status"] if t.get("status") in T.FRACAO else "pendente"
+                elif b.get("leitura"):
+                    b["mao"] = [m for m in b["mao"] if m not in ("status", "recebido")]
+                    b["status"] = "pendente"
+                    b.pop("conferir", None)
         elif nome == "excluir":
             for i in ids:
                 d["apostas"][i]["excluida"] = T._agora()

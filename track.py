@@ -190,7 +190,7 @@ def _botoes(i, b, parte=None, t=None):
         bs = [bt(NOME_STATUS[s], "s", i, s) for s in ("green", "red", "meio_green", "meio_red", "devolvida", "pendente")]
         return [bs[0:2], bs[2:4], bs[4:6], [bt("🔄 Seguir a Cúpula", "s", i, "auto"), bt("⬅️ Voltar", "menu", i)]]
     return [[bt("✏️ Odd", "dig", i, "odd"), bt("💰 Valor", "dig", i, "valor"), bt("🏠 Casa", "casa", i)],
-            [bt("📊 Resultado", "res", i), bt("🗑 Excluir", "del", i)]]
+            [bt("📊 Resultado", "res", i)] + ([] if b.get("tip") else [bt("🗣 Tipster", "dig", i, "tipster")]) + [bt("🗑 Excluir", "del", i)]]
 
 
 def _mandar(u, texto, botoes=None):
@@ -304,6 +304,8 @@ def _resumo(d, u):
 
 
 AJUDA = ("Dê 👍 numa tip da Cúpula e ela entra na sua planilha: só dê 👍 no que apostou. Tirou o 👍, sai.\n\n"
+         "📷 Aposta de outro grupo: mande o print aqui com a legenda\n<i>1ª linha: tipster\n2ª linha: casa\n"
+         "3ª linha (opcional): valor ou unidades</i>\n\n"
          "/resumo – seu lucro\n/pendentes – apostas em aberto\n/unidade 50 – valor da sua unidade\n"
          "/painel – sua planilha completa, no navegador\n/sair – desconecta o painel de todos os aparelhos\n"
          "/recibo – liga/desliga o recibo de cada aposta")
@@ -318,6 +320,9 @@ def _texto_recebido(m):
     u, txt = str(m["from"]["id"]), (m.get("text") or "").strip()
     if not liberado(u):
         _mandar(u, "O Cúpula Track é só para membros do grupo da Cúpula.")
+        return
+    if m.get("photo") or m.get("document"):
+        __import__("track_print").recebido(m)
         return
     cmd, _, resto = txt.partition(" ")
     with _trava:
@@ -354,7 +359,7 @@ def _texto_recebido(m):
                         [[{"text": f"R${v}", "callback_data": f"u:{v}"} for v in (10, 25, 50, 100)]])
         else:
             i, campo = _digitando[u]
-            v = txt[:30] if campo == "casa" else _num(txt)
+            v = txt[:30] if campo in ("casa", "tipster") else _num(txt)
             if not v or (campo == "odd" and v <= 1):
                 _mandar(u, "Não entendi. Mande só o número, ex.: " + ("2,10" if campo == "odd" else "85,00"))
                 return
@@ -393,6 +398,9 @@ def _clique(c):
             if acao == "u":
                 _usuario(d, c["from"])
                 _unidade(d, u, float(partes[1]))
+            elif acao in ("pok", "pno"):
+                aviso = __import__("track_print").clique(c, u, acao, partes[1])
+                return
             elif acao == "velha":
                 chave = ":".join(partes[1:])
                 t = r._ler()["tips"].get(chave)
@@ -411,7 +419,7 @@ def _clique(c):
                 if acao == "dig":
                     _digitando[u] = (i, partes[2])
                     _mandar(u, "✏️ " + {"odd": "Digite a odd (ex.: 2,10)", "valor": "Digite o valor (ex.: 85,00)",
-                                        "casa": "Digite o nome da casa"}[partes[2]])
+                                        "casa": "Digite o nome da casa", "tipster": "Digite o nome do tipster"}[partes[2]])
                 elif acao == "c":
                     casa = ":".join(partes[2:])
                     t = r._ler()["tips"].get(b["tip"]) or {}
@@ -426,6 +434,7 @@ def _clique(c):
                     if partes[2] == "auto":
                         b["mao"] = [m for m in b["mao"] if m != "status"]
                         st = (r._ler()["tips"].get(b["tip"]) or {}).get("status")
+                        b.pop("conferir", None)
                         b["status"] = st if st in FRACAO else "pendente"
                         _recibo(d, i)
                     elif partes[2] in NOME_STATUS:
@@ -488,6 +497,7 @@ def vigiar():
     except Exception as ex:
         log.error(f"Track: {ex}")
     threading.Thread(target=_laco_tips, daemon=True).start()
+    __import__("track_print").ligar()  # prints de apostas de fora
     threading.Thread(target=__import__("track_web").ligar, daemon=True).start()  # painel na web
     offset = None
     while True:
