@@ -23,7 +23,7 @@ CODIGO_SEG = 600
 LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 STATUS = set(T.NOME_STATUS)
 CAMPOS = ("inicio", "criada", "jogo", "mercado", "aposta", "descricao", "casa", "tipster", "esporte", "valor", "odd", "status",
-          "recebido", "obs", "unidade")
+          "recebido", "obs", "unidade", "liquidada")
 _codigos = {}  # código -> (usuário, validade)
 _desfazer = {}  # usuário -> {id: aposta antes da última edição}
 _erros = []  # horários dos códigos errados (freio contra tentativa e erro)

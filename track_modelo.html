@@ -131,6 +131,8 @@
   .fita i { position:absolute; left:0; top:0; bottom:0; border-radius:99px; background:var(--cor); }
   .fita u { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--texto); }
   .fl { display:flex; justify-content:space-between; font-size:12px; color:var(--suave); font-variant-numeric:tabular-nums; }
+  .bliq { background:var(--painel); border:1px solid var(--borda); border-radius:7px; padding:4px 8px; font-size:12px; font-weight:600; color:var(--suave); white-space:nowrap; }
+  .bliq.on { background:var(--fverde); border-color:var(--verde); color:var(--verde); }
   .filtrar { position:fixed; right:18px; bottom:18px; z-index:15; width:54px; height:54px; border-radius:50%; border:0; background:var(--verde); color:#04140b;
     display:grid; place-items:center; box-shadow:0 8px 24px rgba(0,0,0,.4); }
   :root[data-theme="light"] .filtrar { color:#fff; }
@@ -326,7 +328,7 @@ function naJanela(b) {
 const sem = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 function filtrar() {
   const t = sem($("busca").value).split(/\s+/).filter(Boolean);
-  return AP.filter(b => naJanela(b) && passa(b, F) && (!fst || (fst === "falta" ? !(b.valor && b.odd && b.casa && b.inicio) : b.status === fst)) &&
+  return AP.filter(b => naJanela(b) && passa(b, F) && (!fst || (fst === "liq" ? b.status !== "pendente" : fst === "falta" ? !(b.valor && b.odd && b.casa && b.inicio) : b.status === fst)) &&
     t.every(x => sem([b.jogo, b.mercado, b.aposta, b.casa, b.tipster].join(" ")).includes(x)) &&
     Object.entries(filtros).every(([k, v]) => !v || sem(b[k]).includes(sem(v))));
 }
@@ -340,9 +342,10 @@ const COL = [
 ];
 function ordenar(l) {
   let [k, s] = ordem;
+  if (!k && fst === "liq") { k = "liquidada"; s = -1; }
   if (!k && F.ordem) { k = F.ordem.slice(0, -1); s = F.ordem.endsWith("+") ? 1 : -1; }
   if (!k) return l.sort((a, b) => per === "criadas" ? (+b.id) - (+a.id) : new Date(b.quando) - new Date(a.quando));
-  const v = b => k === "quando" || k === "criada" ? +new Date(b[k]) : b[k];
+  const v = b => ["quando", "criada", "liquidada"].includes(k) ? (b[k] ? +new Date(b[k]) : null) : b[k];
   return l.sort((a, b) => { const x = v(a), y = v(b); if (x == null || x === "") return 1; if (y == null || y === "") return -1;
     return s * (typeof x === "number" ? x - y : String(x).localeCompare(String(y), "pt")); });
 }
@@ -408,12 +411,15 @@ function tabela(l) {
   $("cab").replaceChildren(th0, ...COL.map(c => { const th = el("th", c.d ? "d" : ""), bt = el("button", "", c.n + (ordem[0] === c.k ? (ordem[1] > 0 ? " ▲" : " ▼") : ""));
     bt.onclick = () => { ordem = ordem[0] !== c.k ? [c.k, 1] : ordem[1] > 0 ? [c.k, -1] : ["", -1]; pinta(); }; th.append(bt); return th; }), el("th"));
   if (!$("cabf").childElementCount) $("cabf").append(el("th"), ...COL.map(c => { const th = el("th"); if (c.f) { const i = el("input"); i.placeholder = "filtrar"; i.setAttribute("aria-label", "Filtrar " + c.n);
-    i.oninput = () => { filtros[c.k] = i.value; mostrar = 100; pinta(); }; th.append(i); } return th; }), el("th"));
+    i.oninput = () => { filtros[c.k] = i.value; mostrar = 100; pinta(); }; th.append(i); }
+    if (c.k === "status") { const q = el("button", "bliq", "⚡ Últimas liquidadas"); q.id = "bLiq"; q.onclick = () => { fst = fst === "liq" ? "" : "liq"; $("fst").value = fst; ordem = ["", -1]; mostrar = 100; pinta(); }; th.append(q); }
+    return th; }), el("th"));
+  $("bLiq").classList.toggle("on", fst === "liq"); $("bLiq").setAttribute("aria-pressed", fst === "liq");
   $("corpo").replaceChildren(...vis.map(b => {
     const tr = el("tr", sel.has(b.id) ? "sel" : ""), t0 = el("td"); t0.append(caixa(b)); tr.append(t0);
     COL.forEach(c => { const td = el("td", (c.d ? "d " : "") + (c.ed ? "ed " : "") + (c.k === "lucro" && b.lucro != null ? cor(b.lucro) : ""));
       if (c.k === "status") { td.append(seletor(b)); if (b.auto && b.status !== "pendente") { const r = el("span", "raio", "⚡"); r.title = "Liquidada pela Cúpula"; td.append(r); } }
-      else { const x = c.v ? c.v(b) : b[c.k] || ""; td.textContent = x; td.title = x; if (!x && ["quando", "casa", "valor", "odd"].includes(c.k)) { td.textContent = "falta"; td.classList.add("falta"); } }
+      else { const x = c.v ? c.v(b) : b[c.k] || ""; td.textContent = x; td.title = c.k === "lucro" && b.liquidada ? "Liquidada em " + quando(b.liquidada) : x; if (!x && ["quando", "casa", "valor", "odd"].includes(c.k)) { td.textContent = "falta"; td.classList.add("falta"); } }
       if (c.ed) td.ondblclick = td.onclick = e => { if (!td.querySelector("input")) editarCelula(td, b, c); };
       tr.append(td); });
     const tf = el("td", "d"), bt = el("button", "btn", "⋯"); bt.setAttribute("aria-label", "Abrir aposta"); bt.style.padding = "2px 9px"; bt.onclick = () => abrir(b); tf.append(bt); tr.append(tf);
@@ -639,7 +645,7 @@ $("aAtu").onclick = () => { aba = "atu"; pinta(); }; $("aViv").onclick = () => {
 $("bUni").onclick = () => { if (modo === "rs" && !D.unidade) return avisa("Defina a sua unidade em Conta."); modo = modo === "u" ? "rs" : "u"; try { localStorage.setItem("track-modo", modo); } catch (e) {} recebe(D); };
 $("aAna").onclick = () => { aba = "ana"; if (per === "criadas") per = "tudo"; pinta(); };
 $("bNova").onclick = () => abrir(null); $("bCsv").onclick = exportar; $("bMais").onclick = () => { mostrar += 200; pinta(); };
-[["", "Todos os status"], ...ST, ["falta", "⚠️ Falta dado"]].forEach(([k, n]) => { const o = el("option", "", n); o.value = k; $("fst").append(o); });
+[["", "Todos os status"], ["liq", "⚡ Últimas liquidadas"], ...ST, ["falta", "⚠️ Falta dado"]].forEach(([k, n]) => { const o = el("option", "", n); o.value = k; $("fst").append(o); });
 $("fst").onchange = () => { fst = $("fst").value; pinta(); }; $("busca").oninput = () => { mostrar = 100; pinta(); }; $("d1").onchange = $("d2").onchange = pinta;
 $("bConta").onclick = () => { $("cUn").value = D.unidade ? dec(D.unidade, 2) : ""; $("eCo").textContent = ""; $("dCo").showModal(); };
 $("cFecha").onclick = () => $("dCo").close();

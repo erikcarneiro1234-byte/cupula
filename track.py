@@ -56,6 +56,12 @@ def _ler():
 
 
 def _gravar(d):
+    for b in d["apostas"].values():  # quando foi liquidada ("Últimas liquidadas" do painel); mudou o resultado = hora nova
+        if b["status"] == "pendente":
+            b.pop("liquidada", None)
+            b.pop("liq_status", None)
+        elif b.get("liq_status") != b["status"]:
+            b["liquidada"], b["liq_status"] = _agora(), b["status"]
     seguro.gravar_json(ARQ, d, ensure_ascii=False)
     with _mudou:  # avisa as páginas abertas na hora (track_web: ação "espera")
         _mudou.notify_all()
