@@ -24,7 +24,7 @@
   button, input, select { font:inherit; color:inherit; }
   button { cursor:pointer; }
   :focus-visible { outline:2px solid var(--verde); outline-offset:1px; }
-  main { max-width:1500px; margin:0 auto; padding:16px 16px 90px; }
+  main { max-width:1900px; margin:0 auto; padding:16px 16px 90px; }
   .topo { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
   .topo img { width:38px; height:38px; border-radius:11px; }
   .topo h1 { font-size:20px; font-weight:800; margin:0; letter-spacing:-.02em; line-height:1.15; }
@@ -51,13 +51,16 @@
   .linha .busca { flex:1 1 180px; }
   .quadro { background:var(--painel); border:1px solid var(--borda); border-radius:14px; overflow:auto; }
   table { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; }
-  .ap { min-width:1180px; }
+  .ap { min-width:1120px; }
+  .ap th:last-child, .ap td:last-child { position:sticky; right:0; z-index:1; background:var(--painel); box-shadow:-8px 0 8px -8px rgba(0,0,0,.5); width:1%; }
+  .ap th:last-child { background:var(--card2); z-index:3; }
+  .ap td.fim { max-width:none; overflow:visible; padding-left:10px; }
   .ap th { position:sticky; top:0; z-index:2; background:var(--card2); text-align:left; font-size:12px; color:var(--suave); padding:9px 10px; white-space:nowrap; }
   .ap th button { background:none; border:0; padding:0; font-weight:700; color:inherit; }
   .ap th.d, .ap td.d { text-align:right; }
   .ap .filtro th { top:36px; padding:0 6px 8px; }
   .ap .filtro input, .ap .filtro select { width:100%; background:var(--painel); border:1px solid var(--borda); border-radius:7px; padding:4px 7px; font-size:12px; }
-  .ap td { border-top:1px solid var(--borda); padding:7px 10px; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ap td { border-top:1px solid var(--borda); padding:7px 8px; max-width:clamp(120px,13vw,260px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .ap tr.sel td { background:var(--fverde); }
   .ap tbody tr:hover td { background:var(--card2); }
   .ap td.ed { cursor:text; }
@@ -297,6 +300,8 @@ function avisa(t, acao, rot) {
   a.hidden = false; clearTimeout(avisa.t); avisa.t = setTimeout(() => a.hidden = true, acao ? 8000 : 3000);
 }
 function recebe(j) {
+  /* o site foi atualizado: recarrega sozinho (sem perder o que está sendo digitado) */
+  if (D && D.b && j.b && j.b !== D.b && !editando && !document.querySelector("dialog[open]")) { location.reload(); return; }
   D = j;
   AP = D.apostas.map(bruta => {
     const b = {...bruta}, f = FR[b.status]; let l = null;
@@ -426,10 +431,10 @@ function tabela(l) {
     const tr = el("tr", sel.has(b.id) ? "sel" : ""), t0 = el("td"); t0.append(caixa(b)); tr.append(t0);
     COL.forEach(c => { const td = el("td", (c.d ? "d " : "") + (c.ed ? "ed " : "") + (c.k === "lucro" && b.lucro != null ? cor(b.lucro) : ""));
       if (c.k === "status") { td.append(seletor(b)); if (b.auto && b.status !== "pendente") { const r = el("span", "raio", "⚡"); r.title = "Liquidada pela Cúpula"; td.append(r); } }
-      else { const x = c.v ? c.v(b) : b[c.k] || ""; td.textContent = x; if (c.k === "valor" && b.usd) { td.textContent += " 💵"; } td.title = c.k === "valor" && b.usd ? cambio(b) : c.k === "lucro" && b.liquidada ? "Liquidada em " + quando(b.liquidada) : x; if (!x && ["quando", "casa", "valor", "odd"].includes(c.k)) { td.textContent = "falta"; td.classList.add("falta"); } }
+      else { const x = c.v ? c.v(b) : b[c.k] || ""; td.textContent = x; if (c.k === "valor" && b.usd) { td.textContent = "💵 " + x; } td.title = c.k === "valor" && b.usd ? cambio(b) : c.k === "lucro" && b.liquidada ? "Liquidada em " + quando(b.liquidada) : x; if (!x && ["quando", "casa", "valor", "odd"].includes(c.k)) { td.textContent = "falta"; td.classList.add("falta"); } }
       if (c.ed) td.ondblclick = td.onclick = e => { if (!td.querySelector("input")) editarCelula(td, b, c); };
       tr.append(td); });
-    const tf = el("td", "d"), bt = el("button", "btn", "⋯"); bt.setAttribute("aria-label", "Abrir aposta"); bt.style.padding = "2px 9px"; bt.onclick = () => abrir(b); const it = abrirTip(b); if (it) tf.append(it); tf.append(bt); tr.append(tf);
+    const tf = el("td", "d fim"), bt = el("button", "btn", "⋯"); bt.setAttribute("aria-label", "Abrir aposta"); bt.style.padding = "2px 9px"; bt.onclick = () => abrir(b); const it = abrirTip(b); if (it) tf.append(it); tf.append(bt); tr.append(tf);
     return tr; }));
 }
 function celular(l) {

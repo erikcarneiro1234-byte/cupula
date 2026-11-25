@@ -161,6 +161,7 @@ def _planilha(d, u):
     minhas = [dict({c: b.get(c) for c in CAMPOS}, id=i, link=T.link_tip(b.get("tip")), origem="cupula" if b.get("tip") else b.get("origem") or "manual", daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"])
               for i, b in d["apostas"].items() if b["usuario"] == u and not b.get("excluida")]
     j = {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas}
+    j["b"] = _pagina()
     j["v"] = _hash(json.dumps(j, sort_keys=True))[:16]
     return j
 
@@ -192,6 +193,21 @@ def _ao_vivo(u):
         elif not k and f"print:{i}" in dos_prints:
             saida[i] = dos_prints[f"print:{i}"]
     return {"vivo": saida, "atualizado": j.get("atualizado")}
+
+
+_versao = {"quando": None, "b": ""}
+
+
+def _pagina():
+    """Versão da página (mudou = os painéis abertos recarregam sozinhos)."""
+    try:
+        arq = T.PASTA / "track_modelo.html"
+        q = arq.stat().st_mtime
+        if q != _versao["quando"]:
+            _versao.update(quando=q, b=hashlib.sha256(arq.read_bytes()).hexdigest()[:12])
+    except OSError:
+        pass
+    return _versao["b"]
 
 
 def _esperar(u, v):
