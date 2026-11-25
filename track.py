@@ -264,7 +264,7 @@ def _botoes(i, b, parte=None, t=None):
                 lista.append(a["casa"])
         lista += [c for c in CASAS if c not in lista]
         bs = [bt(c, "c", i, c[:30]) for c in lista[:12]]
-        return [bs[k:k + 3] for k in range(0, len(bs), 3)] + [[bt("✏️ Outra", "dig", i, "casa"), bt("⬅️ Voltar", "menu", i)]]
+        return [bs[k:k + 3] for k in range(0, len(bs), 3)] + [[bt("⬅️ Voltar", "menu", i)]]
     if parte == "status":
         bs = [bt(NOME_STATUS[s], "s", i, s) for s in ("green", "red", "meio_green", "meio_red", "devolvida", "pendente")]
         return [bs[0:2], bs[2:4], bs[4:6], [bt("🔄 Seguir a Cúpula", "s", i, "auto"), bt("⬅️ Voltar", "menu", i)]]
@@ -286,6 +286,11 @@ def _recibo(d, i, parte=None):
     b = d["apostas"][i]
     t = r._ler()["tips"].get(b["tip"]) if parte == "casa" else None
     teclado = _botoes(i, b, parte, t)
+    u = str(b["usuario"])
+    if parte == "casa" and not b.get("excluida"):
+        _digitando[u] = (i, "casa")  # com a lista de casas na tela, dá para só escrever o nome (25/11)
+    elif _digitando.get(u) == (i, "casa"):
+        _digitando.pop(u, None)
     try:
         if b.get("msg"):
             _api("editMessageText", chat_id=int(b["usuario"]), message_id=b["msg"], text=_texto(b), parse_mode="HTML",
