@@ -149,7 +149,20 @@ def _planilha(d, u):
     us = d["usuarios"][u]
     minhas = [dict({c: b.get(c) for c in CAMPOS}, id=i, daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"])
               for i, b in d["apostas"].items() if b["usuario"] == u and not b.get("excluida")]
-    return {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas}
+    j = {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas}
+    j["v"] = _hash(json.dumps(j, sort_keys=True))[:16]
+    return j
+
+
+def _esperar(u, v):
+    """A página fica pendurada aqui e recebe a planilha no instante em que ela muda (ou a mesma, depois de 25 s)."""
+    fim = time.time() + 25
+    while True:
+        with T._mudou:
+            j = _planilha(T._ler(), u)
+            if j["v"] != v or time.time() >= fim:
+                return j
+            T._mudou.wait(min(5, max(0.1, fim - time.time())))
 
 
 def _acao(u, nome, p):
@@ -271,7 +284,9 @@ class Site(BaseHTTPRequestHandler):
                     d.get("sessoes", {}).pop(sessao, None)
                     T._gravar(d)
                 return self._responder(200, {"ok": True}, ("", 0))
-            self._responder(200, _acao(u, nome, p))
+            self._responder(200, _esperar(u, str(p.get("v"))) if nome == "espera" else _acao(u, nome, p))
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # fechou a página
         except Invalido as ex:
             self._responder(400, {"erro": str(ex)})
         except (ValueError, TypeError, AttributeError):

@@ -445,7 +445,7 @@ async function entra(c) {
   $("el").textContent = "";
   try { await api("entrar", {codigo:c}); $("codigo").value = ""; await carrega(); } catch (e) { mostraLogin(); $("el").textContent = e.message; }
 }
-async function carrega() { const j = await api("planilha"); $("login").hidden = true; $("app").hidden = false; recebe(j); }
+async function carrega() { const j = await api("planilha"); $("login").hidden = true; $("app").hidden = false; recebe(j); aoVivo(); }
 $("fl").onsubmit = e => { e.preventDefault(); entra($("codigo").value); };
 $("aAtu").onclick = () => { aba = "atu"; pinta(); }; $("aAna").onclick = () => { aba = "ana"; if (per === "criadas") per = "tudo"; pinta(); };
 $("bNova").onclick = () => abrir(null); $("bCsv").onclick = exportar; $("bMais").onclick = () => { mostrar += 200; pinta(); };
@@ -459,7 +459,19 @@ $("cTodos").onclick = async () => { $("dCo").close(); try { await api("sair_de_t
 const tema = t => { document.documentElement.dataset.theme = t; try { localStorage.setItem("track-tema", t); } catch (e) {} };
 let tm; try { tm = localStorage.getItem("track-tema"); } catch (e) {} tema(tm || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
 $("bTema").onclick = () => tema(document.documentElement.dataset.theme === "light" ? "dark" : "light");
-setInterval(() => { if (D && !document.hidden && !editando && !document.querySelector("dialog[open]") && !["SELECT", "INPUT"].includes((document.activeElement || {}).tagName)) api("planilha").then(recebe).catch(() => {}); }, 20000);
+/* ao vivo: o pedido fica pendurado no servidor e volta no instante em que a planilha muda */
+let vez = 0;
+async function aoVivo() {
+  const minha = ++vez; let erros = 0;
+  while (minha === vez && D && !document.hidden) {
+    try {
+      const j = await api("espera", {v:D.v}); erros = 0;
+      if (minha !== vez || !D) return;
+      if (j.v !== D.v) recebe(j);
+    } catch (e) { if (!D) return; await new Promise(r => setTimeout(r, Math.min(20000, 1000 * 2 ** erros++))); }
+  }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && D) aoVivo(); });
 const cod = location.hash.slice(1); if (cod) history.replaceState(null, "", location.pathname);
 if (/^[A-Z0-9]{8}$/.test(cod)) entra(cod); else carrega().catch(mostraLogin);
 </script>

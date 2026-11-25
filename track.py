@@ -33,6 +33,7 @@ NOME_STATUS = {"pendente": "⏳ Pendente", "green": "✅ Green", "meio_green": "
                "meio_red": "❌ Meio red", "red": "❌ Red", "cashout": "💸 Cashout"}
 log = logging.getLogger("track")
 _trava = threading.RLock()
+_mudou = threading.Condition()
 _digitando = {}  # usuário -> (id da aposta ou None, campo): o próximo texto dele responde isso
 
 
@@ -56,6 +57,8 @@ def _ler():
 
 def _gravar(d):
     seguro.gravar_json(ARQ, d, ensure_ascii=False)
+    with _mudou:  # avisa as páginas abertas na hora (track_web: ação "espera")
+        _mudou.notify_all()
 
 
 def _rs(v):
@@ -250,6 +253,7 @@ def _tentar(d, u, msg_id, tips):
         i = _criar(d, u, k, t)
         b = d["apostas"].get(i) if i else None
         if b and (us.get("recibo", True) or not (b.get("casa") and b.get("odd") and b.get("valor"))):
+            _gravar(d)  # primeiro na planilha, depois o recibo
             _recibo(d, i, None if b.get("casa") else "casa")
     return bool(achei)
 
