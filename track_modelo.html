@@ -65,9 +65,20 @@
   .ap td input.cel { width:100%; min-width:70px; background:var(--bg); border:1px solid var(--verde); border-radius:6px; padding:3px 6px; }
   .st { border:0; border-radius:7px; padding:4px 8px; font-size:12px; font-weight:700; -webkit-appearance:none; appearance:none; cursor:pointer; text-align:center; }
   .st { width:104px; }
-  .st option { background:var(--card); color:var(--texto); }
-  .st.pendente { background:var(--famar); color:var(--amarelo); } .st.green, .st.meio_green { background:var(--fverde); color:var(--verde); }
+    .st.pendente { background:var(--famar); color:var(--amarelo); } .st.green, .st.meio_green { background:var(--fverde); color:var(--verde); }
   .st.red, .st.meio_red { background:var(--fverm); color:var(--vermelho); } .st.devolvida, .st.cashout { background:var(--fazul); color:var(--azul); }
+  #dSt { width:min(400px,calc(100vw - 24px)); }
+  #dSt form { position:relative; }
+  .xis { position:absolute; right:-4px; top:-4px; background:none; border:0; color:var(--suave); padding:4px 8px; }
+  .ops { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .op { display:flex; align-items:center; gap:9px; background:var(--painel); border:1px solid var(--borda); border-radius:10px; padding:11px 12px; font-weight:600; text-align:left; }
+  .op:hover { border-color:var(--forte); }
+  .op i { width:20px; height:20px; border-radius:50%; display:grid; place-items:center; font:700 11px/1 system-ui; color:#0b0d0f; flex:none; background:var(--c); }
+  .op.on { border-color:var(--c); box-shadow:inset 0 0 0 1px var(--c); background:var(--card2); }
+  .op.pendente { --c:var(--amarelo); } .op.green { --c:var(--verde); } .op.red { --c:var(--vermelho); } .op.devolvida { --c:var(--azul); }
+  .op.meio_green { --c:#2fd6a3; } .op.meio_red { --c:#ff8a3d; } .op.cashout { --c:#b67bff; }
+  .srec { margin-top:12px; } .srec .campo { width:100%; margin-top:4px; background:var(--painel); }
+  .resv { background:var(--painel); border:1px solid var(--borda); border-radius:10px; padding:12px; text-align:center; font-size:20px; font-weight:800; font-variant-numeric:tabular-nums; }
   .falta { color:var(--amarelo); }
   .raio { color:var(--verde); font-size:11px; margin-left:4px; }
   .vazio { color:var(--suave); padding:26px 14px; text-align:center; }
@@ -173,6 +184,15 @@
   <div class="erro" id="eCo" role="alert"></div>
   <div class="pe"><button class="btn perigo" id="cTodos">Sair de todos os aparelhos</button><button class="btn" id="cSair">Sair</button><button class="btn" id="cFecha">Fechar</button><button class="btn prim" id="cSalva">Salvar</button></div>
 </dialog>
+<dialog id="dSt"><form id="fSt">
+  <button type="button" class="xis" id="sX" aria-label="Fechar">✕</button>
+  <h2 style="margin:0">Atualizar status</h2><div class="rot" id="sNome" style="margin:2px 0 12px;overflow-wrap:anywhere"></div>
+  <div class="ops" id="sOps"></div>
+  <div id="sRec" class="srec" hidden></div>
+  <div class="rot" style="margin:14px 0 5px">Resultado</div><div class="resv" id="sVal"></div>
+  <div class="erro" id="eSt" role="alert"></div>
+  <div class="pe"><button type="button" class="btn" id="sSeg" style="margin-right:auto">🔄 Seguir a Cúpula</button><button type="button" class="btn" id="sFecha">Fechar</button><button class="btn prim" id="sOk">Salvar</button></div>
+</form></dialog>
 <datalist id="lCasa"></datalist><datalist id="lTip"></datalist>
 
 <script>
@@ -266,17 +286,37 @@ function botoes(id, ops, atual, muda) {
   $(id).replaceChildren(...ops.map(([k, n]) => { const b = el("button", "chip" + (k === atual ? " on" : ""), n); b.onclick = () => { muda(k); mostrar = 100; pinta(); }; return b; }));
 }
 function seletor(b) {
-  const s = el("select", "st " + b.status); s.setAttribute("aria-label", "Status");
-  ST.forEach(([k, n]) => { const o = el("option", "", n); o.value = k; s.append(o); });
-  if (b.daTip && !b.auto) { const o = el("option", "", "🔄 Seguir a Cúpula"); o.value = "seguir"; s.append(o); }
-  s.value = b.status;
-  s.onchange = () => { if (s.value === "seguir") faz("seguir", {ids:[b.id]}, "Seguindo o resultado da Cúpula"); else marcar([b.id], s.value); };
-  return s;
+  const s = el("button", "st " + b.status, NST[b.status]); s.setAttribute("aria-label", "Status: " + NST[b.status] + ". Mudar"); s.onclick = () => abrirStatus(b); return s;
 }
-function marcar(ids, st) {
-  if (st !== "cashout") return faz("editar", {ids, campos:{status:st}}, ids.length > 1 ? `${ids.length} apostas: ${NST[st]}` : NST[st]);
-  const v = prompt("Quanto a casa pagou no cashout? (R$)"); if (!v) return pinta();
-  faz("editar", {ids, campos:{status:st, recebido:v}}, "Cashout registrado");
+function marcar(ids, st) { return faz("editar", {ids, campos:{status:st}}, ids.length > 1 ? `${ids.length} apostas: ${NST[st]}` : NST[st]); }
+const ICO = {pendente:"⏱", green:"✓", red:"✕", devolvida:"↺", meio_green:"↗", meio_red:"↘", cashout:"⚡"};
+function abrirStatus(b) {
+  let st = b.status; const rec = el("input", "campo"); rec.inputMode = "decimal"; rec.placeholder = "0,00"; rec.value = b.recebido != null ? dec(b.recebido, 2) : ""; rec.setAttribute("aria-label", "Valor recebido no cashout");
+  $("sNome").textContent = [b.aposta, b.jogo].filter(Boolean).join(" · "); $("eSt").textContent = "";
+  const lerNum = t => { t = t.replace(/[R$\s]/g, ""); if (t.includes(",")) t = t.replace(/\./g, "").replace(",", "."); return t === "" ? NaN : +t; };
+  const valor = () => {
+    if (st === "pendente") return 0;
+    if (st === "cashout") return lerNum(rec.value) - b.valor;
+    return FR[st] > 0 ? (b.odd ? b.valor * FR[st] * (b.odd - 1) : NaN) : b.valor * FR[st];
+  };
+  const mostra = () => {
+    $("sOps").replaceChildren(...["pendente", "green", "red", "devolvida", "meio_green", "meio_red", "cashout"].map(k => {
+      const x = el("button", "op " + k + (k === st ? " on" : "")); x.type = "button"; x.setAttribute("aria-pressed", k === st); x.append(el("i", "", ICO[k]), el("span", "", NST[k]));
+      x.onclick = () => { st = k; $("eSt").textContent = ""; mostra(); if (k === "cashout") rec.focus(); }; return x; }));
+    $("sRec").hidden = st !== "cashout"; total();
+  };
+  const total = () => { const v = valor(), r = $("sVal"); r.className = "resv " + (isNaN(v) || !b.valor ? "" : cor(v)); r.textContent = st === "pendente" ? "— " + rs(0) : !b.valor ? "falta a stake" : isNaN(v) ? "—" : sn(v); };
+  rec.oninput = total; $("sRec").replaceChildren(el("span", "rot", "Quanto a casa pagou (R$)"), rec);
+  $("sSeg").hidden = !(b.daTip && !b.auto);
+  $("sSeg").onclick = () => { $("dSt").close(); faz("seguir", {ids:[b.id]}, "Seguindo o resultado da Cúpula"); };
+  $("sFecha").onclick = $("sX").onclick = () => $("dSt").close();
+  $("fSt").onsubmit = async e => { e.preventDefault();
+    if (st === b.status && st !== "cashout") return $("dSt").close();
+    const campos = {status:st}; if (st === "cashout") { if (isNaN(lerNum(rec.value))) { $("eSt").textContent = "Informe quanto a casa pagou."; return; } campos.recebido = rec.value; }
+    $("sOk").disabled = true;
+    try { const j = await api("editar", {ids:[b.id], campos}); $("dSt").close(); recebe(j); avisa(NST[st]); } catch (x) { $("eSt").textContent = x.message; }
+    $("sOk").disabled = false; };
+  mostra(); $("dSt").showModal();
 }
 function excluir(ids) {
   sel.clear();
