@@ -8,8 +8,7 @@ Chave em track_token.txt (não vai para o git); dados em cupula_track.json.
 import html
 import json
 import logging
-import secrets
-import shutil
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -24,10 +23,7 @@ import seguro
 PASTA = Path(__file__).resolve().parent
 ARQ = PASTA / "cupula_track.json"
 CHAVE = PASTA / "track_token.txt"
-# painel de cada um: site/track/<segredo>/ (endereço impossível de adivinhar; /novolink troca). Só leitura.
-SITE = PASTA / "site" / "track"
-MODELO = PASTA / "track_modelo.html"
-URL = "https://150-230-229-46.sslip.io/track/"
+URL = "https://150-230-229-46.sslip.io/track/"  # painel na web (track_web.py)
 LIBERADOS = {1358662817}  # em teste
 ESPERA_TIP = 48 * 3600  # 👍 em mensagem ainda não lida: espera a tip ser registrada
 BRT = timezone(timedelta(hours=-3))
@@ -35,7 +31,7 @@ CASAS = ["CopaWin", "Cloudbet", "Stake", "99play", "1win", "Kalshi", "LuckVolt",
          "BC.Game", "Golazo"]
 FRACAO = {"green": 1, "meio_green": 0.5, "devolvida": 0, "meio_red": -0.5, "red": -1}
 NOME_STATUS = {"pendente": "⏳ Pendente", "green": "✅ Green", "meio_green": "✅ Meio green", "devolvida": "↩️ Devolvida",
-               "meio_red": "❌ Meio red", "red": "❌ Red"}
+               "meio_red": "❌ Meio red", "red": "❌ Red", "cashout": "💸 Cashout"}
 log = logging.getLogger("track")
 _trava = threading.RLock()
 _digitando = {}  # usuário -> (id da aposta ou None, campo): o próximo texto dele responde isso
@@ -61,32 +57,6 @@ def _ler():
 
 def _gravar(d):
     seguro.gravar_json(ARQ, d, ensure_ascii=False)
-    try:
-        _gerar(d)
-    except Exception as ex:
-        log.error(f"Track: painel falhou ({type(ex).__name__}: {ex})")
-
-
-_paginas = {}  # usuário -> o que já está na página (só regrava quando muda)
-
-
-def _gerar(d):
-    for u, us in d["usuarios"].items():
-        if not us.get("segredo"):
-            continue
-        campos = ("descricao", "jogo", "tipster", "esporte", "inicio", "criada", "casa", "odd", "valor", "status")
-        ap = [{c: b.get(c) for c in campos} for b in d["apostas"].values() if b["usuario"] == u and not b.get("excluida")]
-        atual = us["segredo"] + json.dumps(ap, ensure_ascii=False)
-        if _paginas.get(u) == atual and (SITE / us["segredo"] / "index.html").exists():
-            continue
-        # "<" escapado: texto de tip não fecha o <script>
-        dados = json.dumps({"apostas": ap, "gerado": _agora()}, ensure_ascii=False).replace("<", "\\u003c")
-        pasta = SITE / us["segredo"]
-        pasta.mkdir(parents=True, exist_ok=True)
-        tmp = pasta / "index.tmp"
-        tmp.write_text(MODELO.read_text(encoding="utf-8").replace("__DADOS__", dados), encoding="utf-8")
-        tmp.replace(pasta / "index.html")
-        _paginas[u] = atual
 
 
 def _rs(v):
@@ -111,6 +81,8 @@ def _agora():
 # ---------------------------------------------------------------- contas
 def _lucro(b):
     """Lucro em R$ da aposta já decidida; None se pendente ou faltando valor/odd."""
+    if b["status"] == "cashout":
+        return round(b["recebido"] - b["valor"], 2) if b.get("valor") and b.get("recebido") is not None else None
     f = FRACAO.get(b["status"])
     if f is None or not b.get("valor"):
         return None
@@ -119,9 +91,36 @@ def _lucro(b):
     return round(b["valor"] * f, 2)
 
 
+def mercado_aposta(desc):
+    """"Isak – Gols Over 0.5" -> ("Gols", "Isak – Over 0.5"); "Vencedor: Lille" -> ("Vencedor", "Lille")."""
+    d = desc or ""
+    if m := re.match(r"(?:Combo|M[uú]ltipla): ?(.+)", d, re.S):
+        return "Múltipla", m.group(1)
+    if m := re.match(r"(.+?) – (.+?) ?\b(Over|Under) ?([\d.]+.*)$", d):
+        nome, merc, lado, resto = m.groups()
+        if re.match(r"(Total|Chutes|Cart|Escanteios|Faltas|Defesas|Laterais|Tiros|Desarmes|Impedimentos)", nome):
+            nome, merc = merc, nome  # "Total de gols – PSG Under 1.5"
+            if not nome.strip():
+                nome = ""
+        return merc.strip() or d, f"{nome} – {lado} {resto}".strip(" –")
+    if m := re.match(r"(Total de gols|Total de pontos|Cart[oõ]es|Escanteios|Chutes[^–]*?|Faltas) – (.+?) (Over|Under) ([\d.]+.*)$", d):
+        return m.group(1), f"{m.group(2)} – {m.group(3)} {m.group(4)}"
+    if m := re.match(r"([^:]{3,40}): (.+)$", d):
+        return m.group(1), m.group(2)
+    if m := re.match(r"(.*?) ?\b(Over|Under) ([\d.]+.*)$", d):
+        return m.group(1) or "Total", f"{m.group(2)} {m.group(3)}"
+    if m := re.match(r"(Handicap(?: de [\wçãõéêí]+)?) (.+)$", d):
+        return m.group(1), m.group(2)
+    if d == "Empate":
+        return "Resultado final", d
+    return "", d
+
+
 def _da_tip(b, t):
     """Copia da tip o que a pessoa não mudou à mão. O valor usa a unidade que ela tinha ao planilhar."""
-    novo = {"descricao": r.descricao(t), "jogo": " x ".join(t.get("times") or []), "tipster": t.get("tipster"),
+    desc = r.descricao(t)
+    mercado, aposta = mercado_aposta(desc)
+    novo = {"descricao": desc, "mercado": mercado, "aposta": aposta, "jogo": " x ".join(t.get("times") or []), "tipster": t.get("tipster"),
             "esporte": t.get("esporte"), "inicio": (t.get("vinculo") or {}).get("inicio") or t.get("inicio"),
             "casa": t.get("casa"), "odd": t.get("odd"),
             "valor": round(t["unidades"] * b["unidade"], 2) if t.get("unidades") else None,
@@ -146,7 +145,8 @@ def _texto(b):
     linhas.append(f"🏠 {e(b['casa'])}" if b.get("casa") else "🏠 ⚠️ falta a casa")
     linhas.append(f"🏷 Odd {b['odd']:g}" if b.get("odd") else "🏷 ⚠️ falta a odd")
     linhas.append(f"💵 {_rs(b['valor'])}" if b.get("valor") else "💵 ⚠️ falta o valor")
-    linhas.append(f"🗣 {e(b.get('tipster') or '')}")
+    if b.get("tipster"):
+        linhas.append(f"🗣 {e(b['tipster'])}")
     lucro = _lucro(b)
     if lucro is not None and not b.get("excluida"):
         linhas.append(f"📊 <b>{'+' if lucro > 0 else '-' if lucro < 0 else ''}{_rs(abs(lucro))}</b>")
@@ -283,7 +283,7 @@ def _resumo(d, u):
 
 AJUDA = ("Dê 👍 numa tip da Cúpula e ela entra na sua planilha. Tirou o 👍, sai.\n\n"
          "/resumo – seu lucro\n/pendentes – apostas em aberto\n/unidade 50 – valor da sua unidade\n"
-         "/painel – sua planilha completa\n/novolink – troca o endereço do seu painel\n"
+         "/painel – sua planilha completa, no navegador\n/sair – desconecta o painel de todos os aparelhos\n"
          "/recibo – liga/desliga o recibo de cada aposta")
 
 
@@ -310,13 +310,14 @@ def _texto_recebido(m):
             linhas = [f"• {html.escape(b['descricao'][:90])} @{b.get('odd') or '?'} · "
                       f"{_rs(b['valor']) if b.get('valor') else 'sem valor'}" for b in p[-30:]]
             _mandar(u, f"⏳ <b>{len(p)} pendentes</b>\n" + "\n".join(linhas))
-        elif cmd in ("/painel", "/novolink"):
-            if cmd == "/novolink" and us.get("segredo"):
-                shutil.rmtree(SITE / us.pop("segredo"), ignore_errors=True)
-            us.setdefault("segredo", secrets.token_hex(16))
-            _gravar(d)
-            _mandar(u, "📈 <b>Seu painel</b> (só você tem esse endereço; não repasse)",
-                    [[{"text": "Abrir painel", "web_app": {"url": f"{URL}{us['segredo']}/"}}]])
+        elif cmd in ("/painel", "/start") and (cmd == "/painel" or resto == "painel"):
+            c = __import__("track_web").novo_codigo(u)
+            _mandar(u, f"📈 <b>Seu painel</b>\n\nEntre em {URL}\ncom o código <code>{c[:4]}-{c[4:]}</code>\n\n"
+                       "Vale 10 minutos e uma vez só. Não mande para ninguém.",
+                    [[{"text": "Abrir no navegador", "url": f"{URL}#{c}"}]])
+        elif cmd == "/sair":
+            __import__("track_web").sair_de_tudo(d, u)
+            _mandar(u, "🔒 Saí de todos os aparelhos. Para entrar de novo: /painel")
         elif cmd == "/recibo":
             us["recibo"] = not us.get("recibo", True)
             _mandar(u, "🔔 Recibos ligados." if us["recibo"] else "🔕 Recibos desligados (só aviso se faltar casa, odd ou valor).")
@@ -461,10 +462,11 @@ def vigiar():
     try:
         _api("setMyCommands", commands=[{"command": c, "description": t} for c, t in (
             ("painel", "Sua planilha completa"), ("resumo", "Seu lucro"), ("pendentes", "Apostas em aberto"),
-            ("unidade", "Valor da sua unidade"), ("recibo", "Liga/desliga os recibos"), ("novolink", "Trocar o link do painel"))])
+            ("unidade", "Valor da sua unidade"), ("recibo", "Liga/desliga os recibos"), ("sair", "Desconectar o painel"))])
     except Exception as ex:
         log.error(f"Track: {ex}")
     threading.Thread(target=_laco_tips, daemon=True).start()
+    threading.Thread(target=__import__("track_web").ligar, daemon=True).start()  # painel na web
     offset = None
     while True:
         try:

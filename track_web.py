@@ -1,0 +1,287 @@
+"""
+Cúpula Track na web (25/11/2026): https://150-230-229-46.sslip.io/track/ — cada membro vê e edita SÓ a planilha dele.
+Entrada sem senha: o @CupulaTrack_bot manda um código (/painel), que vale 10 min e uma vez só; o site guarda um cookie de
+sessão (no arquivo fica só o hash). A página é fixa (track_modelo.html); os dados vêm da API, por trás do Caddy
+(/track/api/* -> 127.0.0.1:8377).
+"""
+import hashlib
+import json
+import re
+import secrets
+import shutil
+import threading
+import time
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import track as T
+
+PORTA = 8377
+SESSAO_DIAS = 90
+CODIGO_SEG = 600
+LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+STATUS = set(T.NOME_STATUS)
+CAMPOS = ("inicio", "criada", "jogo", "mercado", "aposta", "descricao", "casa", "tipster", "esporte", "valor", "odd", "status",
+          "recebido", "obs")
+_codigos = {}  # código -> (usuário, validade)
+_erros = []  # horários dos códigos errados (freio contra tentativa e erro)
+
+
+def _hash(s):
+    return hashlib.sha256(s.encode()).hexdigest()
+
+
+def novo_codigo(u):
+    with T._trava:
+        for c in [c for c, (dono, ate) in _codigos.items() if dono == u or ate < time.time()]:
+            _codigos.pop(c)
+        c = "".join(secrets.choice(LETRAS) for _ in range(8))
+        _codigos[c] = (u, time.time() + CODIGO_SEG)
+        return c
+
+
+def _entrar(codigo):
+    """Código certo -> chave da sessão nova."""
+    c = re.sub(r"[^A-Z0-9]", "", str(codigo or "").upper())
+    with T._trava:
+        agora = time.time()
+        _erros[:] = [x for x in _erros if agora - x < 600]
+        if len(_erros) >= 30:
+            return None
+        u, ate = _codigos.pop(c, (None, 0))
+        if not u or ate < agora:
+            _erros.append(agora)
+            return None
+        chave = secrets.token_urlsafe(32)
+        d = T._ler()
+        ss = d.setdefault("sessoes", {})
+        for k in [k for k, s in ss.items() if s["ate"] < agora]:
+            ss.pop(k)
+        ss[_hash(chave)] = {"u": u, "ate": agora + SESSAO_DIAS * 86400}
+        T._gravar(d)
+        return chave
+
+
+def sair_de_tudo(d, u):
+    for k in [k for k, s in d.get("sessoes", {}).items() if s["u"] == u]:
+        d["sessoes"].pop(k)
+
+
+# ---------------------------------------------------------------- dados
+class Invalido(Exception):
+    pass
+
+
+def _texto(v, nome, obrigatorio=False, tam=160):
+    v = " ".join(str(v or "").split())[:tam]
+    if obrigatorio and not v:
+        raise Invalido(f"Falta: {nome}")
+    return v or None
+
+
+def _numero(v, nome, minimo, obrigatorio=False):
+    if v in (None, ""):
+        if obrigatorio:
+            raise Invalido(f"Falta: {nome}")
+        return None
+    n = T._num(str(v)) if str(v) not in ("0", "0,00", "0.0") else 0.0
+    if n is None or n < minimo:
+        raise Invalido(f"{nome} inválido")
+    return round(n, 4)
+
+
+def _validar(campo, v):
+    if campo == "odd":
+        n = _numero(v, "Odd", 1.0001)
+        if n and n > 100000:
+            raise Invalido("Odd inválida")
+        return n
+    if campo == "valor":
+        return _numero(v, "Stake", 0.01)
+    if campo == "recebido":
+        return _numero(v, "Valor do cashout", 0)
+    if campo == "status":
+        if v not in STATUS:
+            raise Invalido("Status inválido")
+        return v
+    if campo == "inicio":
+        if not v:
+            return None
+        try:
+            return datetime.strptime(str(v)[:16], "%Y-%m-%dT%H:%M").replace(tzinfo=T.BRT).isoformat()
+        except ValueError:
+            raise Invalido("Data inválida") from None
+    if campo in ("jogo", "mercado", "aposta", "casa", "tipster", "esporte", "obs"):
+        return _texto(v, campo, tam=300 if campo == "obs" else 160)
+    raise Invalido("Campo desconhecido")
+
+
+def _mexer(b, mud):
+    novo = {c: _validar(c, v) for c, v in mud.items()}
+    if novo.get("status") == "cashout" and novo.get("recebido", b.get("recebido")) is None:
+        raise Invalido("Falta: valor do cashout")
+    for c, v in novo.items():
+        b[c] = v
+        if c not in b["mao"]:
+            b["mao"].append(c)
+    if "mercado" in novo or "aposta" in novo:
+        b["descricao"] = ": ".join(x for x in (b.get("mercado"), b.get("aposta")) if x) or "Aposta"
+        if "descricao" not in b["mao"]:
+            b["mao"].append("descricao")
+
+
+def _recibos(ids):
+    """Atualiza os recibos do Telegram depois de responder ao site."""
+    def faz():
+        for i in ids[:40]:
+            with T._trava:
+                d = T._ler()
+                b = d["apostas"].get(i)
+                if b and b.get("msg"):
+                    T._recibo(d, i)
+    if ids:
+        threading.Thread(target=faz, daemon=True).start()
+
+
+def _planilha(d, u):
+    us = d["usuarios"][u]
+    minhas = [dict({c: b.get(c) for c in CAMPOS}, id=i, daTip=bool(b.get("tip")), auto=bool(b.get("tip")) and "status" not in b["mao"])
+              for i, b in d["apostas"].items() if b["usuario"] == u and not b.get("excluida")]
+    return {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas}
+
+
+def _acao(u, nome, p):
+    with T._trava:
+        d = T._ler()
+        if nome == "planilha":
+            return _planilha(d, u)
+        ids = [str(i) for i in (p.get("ids") or [])][:500]
+        if any((d["apostas"].get(i) or {}).get("usuario") != u for i in ids):
+            raise Invalido("Aposta não encontrada")
+        if nome == "editar":
+            if not ids or not isinstance(p.get("campos"), dict):
+                raise Invalido("Nada para mudar")
+            for i in ids:
+                _mexer(d["apostas"][i], p["campos"])
+        elif nome == "seguir":  # volta a seguir o resultado da Cúpula
+            tips = T.r._ler()["tips"]
+            for i in ids:
+                b = d["apostas"][i]
+                t = tips.get(b["tip"])
+                if t:
+                    b["mao"] = [m for m in b["mao"] if m not in ("status", "recebido")]
+                    b["status"] = t["status"] if t.get("status") in T.FRACAO else "pendente"
+        elif nome == "excluir":
+            for i in ids:
+                d["apostas"][i]["excluida"] = T._agora()
+        elif nome == "desfazer":
+            for i in ids:
+                d["apostas"][i].pop("excluida", None)
+        elif nome == "nova":
+            c = p.get("campos") or {}
+            if not isinstance(c, dict):
+                raise Invalido("Dados inválidos")
+            for k, rot in (("aposta", "aposta"), ("odd", "odd"), ("valor", "stake")):
+                _texto(c.get(k), rot, True)
+            if len([1 for b in d["apostas"].values() if b["usuario"] == u]) > 20000:
+                raise Invalido("Planilha cheia")
+            b = {"usuario": u, "tip": None, "criada": T._agora(), "mao": [], "status": "pendente",
+                 "unidade": d["usuarios"][u].get("unidade")}
+            _mexer(b, c)
+            d["seq"] += 1
+            d["apostas"][str(d["seq"])] = b
+        elif nome == "unidade":
+            d["usuarios"][u]["unidade"] = _numero(p.get("valor"), "Unidade", 0.01, True)
+        elif nome == "sair_de_tudo":
+            sair_de_tudo(d, u)
+        else:
+            raise Invalido("Ação desconhecida")
+        T._gravar(d)
+        if nome in ("editar", "seguir", "excluir", "desfazer"):
+            _recibos(ids)
+        return _planilha(d, u)
+
+
+# ---------------------------------------------------------------- servidor
+class Site(BaseHTTPRequestHandler):
+    server_version = "track"
+    sys_version = ""
+    timeout = 20
+
+    def log_message(self, *a):
+        pass
+
+    def _responder(self, cod, obj, cookie=None):
+        corpo = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(cod)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if cookie is not None:
+            chave, idade = cookie
+            self.send_header("Set-Cookie", f"track={chave}; Path=/track/; Max-Age={idade}; HttpOnly; Secure; SameSite=Strict")
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def _quem(self):
+        m = re.search(r"(?:^|;\s*)track=([\w-]{20,80})", self.headers.get("Cookie") or "")
+        if not m:
+            return None, None
+        h = _hash(m.group(1))
+        with T._trava:
+            d = T._ler()
+            s = d.get("sessoes", {}).get(h)
+            if not s or s["ate"] < time.time() or int(s["u"]) not in T.LIBERADOS or s["u"] not in d["usuarios"]:
+                return None, None
+            return s["u"], h
+
+    def do_GET(self):
+        self._responder(405, {"erro": "use POST"})
+
+    def do_POST(self):
+        try:
+            # o cabeçalho próprio só sai do nosso site (outro site não consegue mandar sem permissão do navegador)
+            if self.headers.get("X-Track") != "1":
+                return self._responder(403, {"erro": "pedido recusado"})
+            tam = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= tam <= 65536:
+                return self._responder(413, {"erro": "grande demais"})
+            p = json.loads(self.rfile.read(tam) or b"{}")
+            if not isinstance(p, dict):
+                raise Invalido("Dados inválidos")
+            nome = self.path.split("?")[0].rsplit("/", 1)[-1]
+            if nome == "entrar":
+                chave = _entrar(p.get("codigo"))
+                if not chave:
+                    return self._responder(401, {"erro": "Código errado ou vencido. Peça outro ao bot com /painel."})
+                return self._responder(200, {"ok": True}, (chave, SESSAO_DIAS * 86400))
+            u, sessao = self._quem()
+            if not u:
+                return self._responder(401, {"erro": "entre de novo"})
+            if nome == "sair":
+                with T._trava:
+                    d = T._ler()
+                    d.get("sessoes", {}).pop(sessao, None)
+                    T._gravar(d)
+                return self._responder(200, {"ok": True}, ("", 0))
+            self._responder(200, _acao(u, nome, p))
+        except Invalido as ex:
+            self._responder(400, {"erro": str(ex)})
+        except (ValueError, TypeError, AttributeError):
+            self._responder(400, {"erro": "Dados inválidos"})
+        except Exception as ex:
+            T.log.error(f"Track web: {type(ex).__name__}: {ex}")
+            self._responder(500, {"erro": "Erro no servidor. Tente de novo."})
+
+
+def ligar():
+    pasta = T.PASTA / "site" / "track"
+    pasta.mkdir(parents=True, exist_ok=True)
+    for velha in pasta.iterdir():  # páginas do 1º modelo (uma pasta secreta por pessoa): não existem mais
+        if velha.is_dir() and re.fullmatch(r"[0-9a-f]{32}", velha.name):
+            shutil.rmtree(velha, ignore_errors=True)
+    tmp = pasta / "index.tmp"
+    tmp.write_text((T.PASTA / "track_modelo.html").read_text(encoding="utf-8"), encoding="utf-8")
+    tmp.replace(pasta / "index.html")
+    ThreadingHTTPServer(("127.0.0.1", PORTA), Site).serve_forever()
