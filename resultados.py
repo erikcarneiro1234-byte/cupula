@@ -5706,7 +5706,11 @@ def _jogador_365(tip):
             if stat == "TKL" and tip.get("casa") == "BingoEmCasa":
                 valor = total_  # a casa conta os tentados (24/11 Olivera 2/5 no 3+: green no bilhete do usuário)
         else:
-            valor = float(v)
+            # "1(1Pen.)" = 1 gol, de pênalti (25/11 Dembélé 20041: dava erro e só liquidaria no fim do jogo)
+            num = re.match(r"\s*(\d+(?:\.\d+)?)", str(v))
+            if not num:
+                return ("conferir", f"{nome}: número não entendido ({v})") if g["statusGroup"] == 4 else None
+            valor = float(num.group(1))
     if g["statusGroup"] == 3:  # ao vivo: Over que já passou da linha está decidido
         d = _cedo(tip["lado"], tip["linha"], valor)
         return (d, f"{valor:g} (ao vivo)") if d is not None else None
