@@ -6116,12 +6116,6 @@ def _resultado_bo3(tip):
     return None
 
 
-def _anula_reserva(tip, stats):
-    """BingoEmCasa, gols do jogador: só vale para quem está na escalação inicial; quem começa no banco é ANULADO mesmo que
-    entre e marque (regulamento 1.19, print Oca 20164 de 25/11: Raphinha e Dembélé)."""
-    return bool((stats or {}).get("_reserva")) and tip.get("casa") == "BingoEmCasa" and tip.get("stat") == "G"
-
-
 def _resultado(tip):
     """(fração, texto) quando o jogo acabou; None se ainda não dá; ('conferir', motivo) se não tem como."""
     # duplo/triplo-duplo: o valor conferido é QUANTAS estatísticas chegaram a 10, então "Acima 0.5" (= fazer) é Over 1.5 /
@@ -6280,8 +6274,6 @@ def _resultado(tip):
         if estado.get("state") == "in" and tip.get("tipo") == "jogador":  # ao vivo: prop que já passou da linha
             resumo = _get(f"{ESPN}/{caminho}/summary", {"event": e["id"]}, validade=60)
             stats = _stats_da_tip(resumo, tip)
-            if _anula_reserva(tip, stats):
-                return 0, "começou no banco (a BingoEmCasa anula)"
             if (stats or {}).get("_reserva"):
                 return None  # começou no banco: a casa pode devolver -> não decide ao vivo (vai para você no fim)
             valor = _valor_stat(stats, tip["stat"]) if stats else None
@@ -6326,11 +6318,9 @@ def _resultado(tip):
             nao_jogou = False
         if stats.get("_dnp") or nao_jogou:
             return 0, "jogador não jogou (devolvida)"
-        if _anula_reserva(tip, stats):
-            return 0, "começou no banco (a BingoEmCasa anula)"
         if stats.get("_reserva"):
             # começou no banco (05/11 Erick Pulga: deu GREEN e a BC.Game devolveu): cada casa tem a sua regra -> pergunta
-            return "conferir", f"{tip['jogador']} começou no banco — veja se a casa devolveu (BC.Game devolve)"
+            return "conferir", f"{tip['jogador']} começou no banco — veja se a casa devolveu (BC.Game devolve; a Bingo já PAGOU reserva que marcou: 25/11 Dembélé)"
         valor = _valor_stat(stats, tip["stat"])
         if valor is None:
             return "conferir", f"estatística {tip['stat']} não disponível"
