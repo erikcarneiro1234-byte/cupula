@@ -108,7 +108,7 @@ CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudb
          "betnacional": "Betnacional", "kto.": "KTO", "7games": "7Games", "br4bet": "Br4bet", "dbbet": "Dbbet",
          "luckvolt": "LuckVolt", "bingoemcasa": "BingoEmCasa", "copawin": "CopaWin", "overtimemarkets": "Overtime",
          "bc.game": "BC.Game", "bcgame": "BC.Game", "thunderpick": "Thunderpick", "gamdom": "Gamdom",
-         "finta.win": "Fintabet", "fintabet": "Fintabet", "golazo": "Golazo", "betonline": "Betonline", "ingoem": "BingoEmCasa"}
+         "finta.win": "Fintabet", "fintabet": "Fintabet", "golazo": "Golazo", "betonline": "Betonline", "betgreen": "Betgreen", "ingoem": "BingoEmCasa"}
 NBA_TIMES = ["Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Hornets", "Chicago Bulls", "Cleveland Cavaliers",
              "Dallas Mavericks", "Denver Nuggets", "Detroit Pistons", "Golden State Warriors", "Houston Rockets", "Indiana Pacers",
              "LA Clippers", "Los Angeles Clippers", "Los Angeles Lakers", "Memphis Grizzlies", "Miami Heat", "Milwaukee Bucks",
@@ -1198,6 +1198,30 @@ def _multipla_99play(texto, ocr):
     return tip
 
 
+def _dupla_chance_cartoes(texto, ocr):
+    """Velvetspin/1win, simples (25/11 Lemos 20092): "Hoje, 17:00, Atletico Madrid - Viking X | Cartões. Hipótese dupla |
+    Atletico Madrid ou empate 2.35" = handicap de cartões +0.5 do time (mesma conta da casa)."""
+    unid = re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+    achados = re.findall(r"([^|]*?)\s+-\s+([^|]*?)(?:\s+[xX])?\s*\|\s*(Cart[oõ]es(?: amarelos)?)\W{1,3}\s*Hip[oó]tese dupla[^|]*\|"
+                         r"(?:\s*(?:ODD_BOTAO\s*)?\d+[.,]\d+\s*\|)?\s*([^|]+?)\s*(\d+[.,]\d{2})?\s*(?=\||$)", ocr or "", re.I)
+    if len(unid) != 1 or not achados or len(re.findall(r"Hip[oó]tese dupla", ocr, re.I)) > 2:
+        return None
+    casa, fora, mercado, sel, odd = achados[0]
+    casa = re.sub(r"^.*\d{1,2}:\d{2}\s*,?\s*", "", casa).strip()
+    if any(_norm(x[3]) != _norm(sel) for x in achados):
+        return None
+    m = re.fullmatch(r"(?:(.+?) ou empate|empate ou (.+))", sel.strip(), re.I)
+    time = _time_citado((m.group(1) or m.group(2)), [casa, fora]) if m else None
+    odd = re.search(r"ODD_BOTAO\s+(\d+[.,]\d+)", ocr) or re.search(r"@\s*(\d+[.,]\d+)", texto or "") or \
+        (re.search(r"(\d+[.,]\d+)", odd) if odd else None)
+    if not time or not odd:
+        return None
+    return {"tipo": "handicap_cartoes", "esporte": "soccer", "times": [casa, fora.strip()], "time": time, "handicap": 0.5,
+            "descricao_fixa": f"Dupla chance em cartões: {time} ou empate", "periodo": "ft", "odd": _num(odd.group(1)),
+            "unidades": _num(unid[0]), "casa": _casa_da_tip(texto or ""), "alternativas": [], "amarelos": "amarelo" in mercado.lower(),
+            "texto": " ".join(f"{texto or ''} {ocr}".split())[:600]}
+
+
 def _bilhete_bcgame_marcador(texto, ocr):
     """BC.Game "Minhas apostas" (25/11 Envios 20167/20168): "28 de nov., 17:00 | Internacional » Copa Libertadores | Palmeiras
     SP vs Estudiantes de La Plata | ID da aposta: ... | BC.GAME | Marcador a qualquer momento Jose Lopez 1 | Total de odds
@@ -1785,6 +1809,9 @@ def _entender(texto, ocr=""):
                     "periodo": "ft", "odd": _num(odd.group(1)), "unidades": _num(un.group(1)) if un else None,
                     "texto": " ".join(bruto.split())[:600], "alternativas": []}
     # (16/11 2%:15736: links da 99play E da Futamina com o print da 99play ("Cotações totais") -> não é bilhete da Futamina)
+    if re.search(r"cart[oõ]es", ocr or "", re.I) and re.search(r"hip[oó]tese dupla", ocr or "", re.I) and \
+            (tip := _dupla_chance_cartoes(texto, ocr)):
+        return tip
     if re.search(r"ID da aposta", ocr or "", re.I) and re.search(r"marcador a qualquer momento", ocr or "", re.I) and \
             (tip := _bilhete_bcgame_marcador(texto, ocr)):
         return tip
@@ -5159,7 +5186,7 @@ def _resultado365(tip):
                     if x.get("name") == nome and str(x.get("value", "")).replace(".", "").isdigit()}
         # Velvetspin conta o VERMELHO como 2 cartões no handicap de cartões (21/11 Lemos 17776: Hoffenheim -1 com
         # 2 amarelos + 1 vermelho x 2 amarelos do Frankfurt = 4 x 2, a casa pagou green)
-        if tipo == "handicap_cartoes" and tip.get("casa") == "Velvetspin":
+        if tipo == "handicap_cartoes" and tip.get("casa") in ("Velvetspin", "Betgreen"):
             for x in st:
                 if x.get("name") == "Cartões vermelhos" and str(x.get("value", "")).replace(".", "").isdigit() \
                         and x.get("competitorId") in por_time:
