@@ -1198,6 +1198,48 @@ def _multipla_99play(texto, ocr):
     return tip
 
 
+def _bilhete_bcgame_marcador(texto, ocr):
+    """BC.Game "Minhas apostas" (25/11 Envios 20167/20168): "28 de nov., 17:00 | Internacional » Copa Libertadores | Palmeiras
+    SP vs Estudiantes de La Plata | ID da aposta: ... | BC.GAME | Marcador a qualquer momento Jose Lopez 1 | Total de odds
+    ~3.3~ 4.95 | Aposta 21.77 $ | Ganho potencial 107.76 $". O print mostra pedaços de outras apostas: vale o ÚNICO bilhete
+    inteiro. Odd = ganho ÷ aposta dele. Não entendeu inteiro -> None."""
+    cabe = re.compile(r"([A-Za-zÀ-ú][^|]{2,40}?)\s+vs\.?\s+([A-Za-zÀ-ú][^|]{2,40}?)\s*\|\s*(?:[^|]{0,12}\|\s*)?ID da aposta[^|]*\|?"
+                      r"[^|]*(?:\|[^|]*)?\|\s*Marcador a qualquer momento\s+([A-Za-zÀ-ú][A-Za-zÀ-ú.' -]{2,40}?)\s*(?:[^A-Za-zÀ-ú|][^|]{0,4}|\s[iI])?\s*\|"
+                      r"([^#]{0,200})", re.I)
+    unid = re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+    if len(unid) != 1:
+        return None
+    achados = {}
+    for m in cabe.finditer(ocr or ""):
+        conta = re.search(r"Aposta\s+([\d.]+,?\d*)\s*[$S]\s*\|\s*Ganho potencial\s+([\d.]+,?\d*)\s*[$S]", m.group(4), re.I)
+        data = re.findall(r"(\d{1,2}) de ([a-z]{3})[a-zç]*\.?,?\s+(\d{1,2}):(\d{2})\b(?! ABERTA)", ocr[:m.start()], re.I)
+        if conta:
+            achados[_norm(m.group(3)).strip()] = (m, conta, data[-1] if data else None)
+    jogadores = {_norm(m.group(3)).strip() for m in cabe.finditer(ocr or "")}
+    if len(achados) != 1 or jogadores != set(achados):
+        return None
+    m, conta, data = next(iter(achados.values()))
+    aposta, ganho = float(conta.group(1).replace(",", "")), float(conta.group(2).replace(",", ""))
+    if not aposta or not 1.01 < ganho / aposta < 200:
+        return None
+    casa, fora, nome = (x.strip() for x in m.group(1, 2, 3))
+    lido = nome if " " in nome else f"Joao {nome}"
+    tip = entender(f"{unid[0]}u {lido} mais de 0.5 gols · {casa} x {fora} @{ganho / aposta:.2f} bc.game", "")
+    if tip.get("tipo") != "jogador" or tip.get("stat") != "G":
+        return None
+    if lido != nome:
+        tip.update(jogador=nome, candidatos=[nome])
+    tip.update(casa="BC.Game", odd=round(ganho / aposta, 2), esporte="soccer", times=[casa, fora], linha=0.5, lado="over",
+               texto=" ".join(f"{texto or ''} {ocr}".split())[:600])
+    if data and (mes := {k[:3]: v for k, v in MESES.items()}.get(data[1].lower())):
+        hoje = datetime.now(BRT)
+        quando = datetime(hoje.year, mes, int(data[0]), int(data[2]), int(data[3]))
+        if quando < hoje.replace(tzinfo=None) - timedelta(days=60):
+            quando = quando.replace(year=hoje.year + 1)
+        tip["inicio"] = quando.isoformat()
+    return tip
+
+
 def _bilhete_finta(texto, ocr):
     """Fintabet (finta.win, 23/11): "Operação simples - 1 seleção | Fernando Marcal - Mais de 1.5 | Faltas - Jogador 2.13 |
     Botafogo x São Paulo | Valor Retorno | R$ 100,00 R$ 213,00" ou "SIMPLES Odds total 1.81 | Conrad Wallem - Mais de 1.5 |
@@ -1743,6 +1785,9 @@ def _entender(texto, ocr=""):
                     "periodo": "ft", "odd": _num(odd.group(1)), "unidades": _num(un.group(1)) if un else None,
                     "texto": " ".join(bruto.split())[:600], "alternativas": []}
     # (16/11 2%:15736: links da 99play E da Futamina com o print da 99play ("Cotações totais") -> não é bilhete da Futamina)
+    if re.search(r"ID da aposta", ocr or "", re.I) and re.search(r"marcador a qualquer momento", ocr or "", re.I) and \
+            (tip := _bilhete_bcgame_marcador(texto, ocr)):
+        return tip
     if re.search(r"finta\.win|fintabet", bruto, re.I) and ocr:
         # bilhete da Fintabet: só a operação SIMPLES; o resto não registra (vai para as não lidas)
         return _bilhete_finta(texto, ocr) or {"casa": "Fintabet", "texto": " ".join(bruto.split())[:600], "alternativas": []}
