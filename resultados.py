@@ -4175,6 +4175,25 @@ def _varias_cloudbet(texto, ocr):
 REACAO_REGISTRO = "👾"  # pedido do usuário (31/10): marca silenciosa na tip = "o bot leu e está no painel"
 
 
+def remarcar_recentes(minutos=20):
+    """Ao ligar: põe de novo o 👾 nas tips registradas nos últimos minutos. A reação sai numa linha de execução própria e
+    morria se o serviço reiniciasse logo depois de registrar (25/11 Lucxs 20380, Kel'el Ware, ficou sem 👾)."""
+    import time
+    limite = (datetime.now(timezone.utc) - timedelta(minutes=minutos)).isoformat()
+    feitas = set()
+    for t in list(_ler()["tips"].values()):
+        base = str(t.get("msg_id", "")).split("#")[0]
+        if (t.get("recebida") or "") < limite or not base.isdigit() or base in feitas or t.get("tipster") in SEM_POST:
+            continue
+        feitas.add(base)
+        try:
+            cupula._api("setMessageReaction", chat_id=cupula.GRUPO, message_id=int(base),
+                        reaction=[{"type": "emoji", "emoji": REACAO_REGISTRO}])
+        except Exception:
+            pass
+        time.sleep(0.2)
+
+
 def _marcar_registrada(tipster, msg_id):
     """Reage 👾 na mensagem da tip (sem mensagem nova no grupo: não notifica os membros). Tip de outro bot (2%): o bot
     não enxerga a mensagem -> reage pela conta."""

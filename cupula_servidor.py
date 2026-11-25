@@ -189,6 +189,7 @@ def main():
     threading.Thread(target=__import__("track").vigiar, daemon=True).start()  # Cúpula Track: planilha de cada membro
     threading.Thread(target=__import__("banca").vigiar, daemon=True).start()  # "Minha banca" (página do dono)
     log.info("Servidor da Cúpula ligado")
+    threading.Thread(target=__import__("resultados").remarcar_recentes, daemon=True).start()  # 👾 que o reinício cortou
     _avisar_reinicio()
     offset = None
     while True:
