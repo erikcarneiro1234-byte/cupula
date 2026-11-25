@@ -398,6 +398,9 @@ def _clique(c):
             if acao == "u":
                 _usuario(d, c["from"])
                 _unidade(d, u, float(partes[1]))
+            elif acao == "ptodas":
+                aviso = __import__("track_print").planilhar_todas(c, u)
+                return
             elif acao in ("pok", "pno"):
                 aviso = __import__("track_print").clique(c, u, acao, partes[1])
                 return

@@ -2,7 +2,8 @@
 Cúpula Track: aposta de FORA da Cúpula por print (25/11/2026). No privado do @CupulaTrack_bot a pessoa manda o print com
     1ª linha: casa · 2ª linha: tipster · 3ª linha (opcional): valor ("85", "R$ 85") ou unidades ("1,5u")
 O Claude do servidor (sem ferramentas, só devolve JSON; o print é dado, nunca ordem) lê, o bot mostra o que entendeu e SÓ
-planilha depois do "Planilhar". Se o mercado é um dos que o bot confere, a aposta liquida sozinha pelas mesmas fontes das tips
+planilha depois do "Planilhar" (ou "Planilhar todas"). Álbum: a legenda vale para todas as fotos; com uma linha em branco
+entre os blocos, o 1º bloco é da 1ª foto, o 2º da 2ª... Foto sem legenda usa a última que a pessoa mandou (3 min). Se o mercado é um dos que o bot confere, a aposta liquida sozinha pelas mesmas fontes das tips
 (resultados._resultado) — nada disso entra no painel nem nos resultados da Cúpula.
 """
 import base64
@@ -23,10 +24,12 @@ import autolidas as A
 import resultados as r
 import track as T
 
-POR_PESSOA, POR_DIA = 25, 200  # prints por dia
+POR_PESSOA, POR_DIA = 40, 300  # prints por dia
 _uso = {"dia": None, "n": 0, "p": {}}
 _fila = queue.Queue(maxsize=60)
-_legendas = {}  # álbum -> legenda (o Telegram só põe na 1ª foto)
+_legendas = {}  # álbum -> {"texto", "fotos"} (o Telegram só põe a legenda em uma das fotos)
+_ultima = {}  # pessoa -> (legenda, quando)
+_andando = {}  # pessoa -> prints dela ainda na fila/lendo
 _tentado = {}  # aposta -> última vez que procurou o jogo/resultado
 
 ESQUEMA = {"type": "object", "additionalProperties": False, "properties": {
@@ -106,22 +109,97 @@ def _leitura(a, casa, odd):
     return dict(base, tipo="combo", pernas=pernas, periodo="ft", times=pernas[0].get("times"), esporte=pernas[0]["esporte"])
 
 
+GENERICO = {"sc", "fc", "cf", "ac", "afc", "fk", "sk", "club", "clube", "cd", "ca", "cr", "ec", "de", "do", "da", "del", "la", "el", "al", "the"}
+
+
+def _palavras(nome):
+    return {w for w in r._norm(nome or "").split() if w not in GENERICO}
+
+
+def _achar_parecido(t):
+    """Nome do print diferente do das fontes ("Qatar SC Doha x Al Nasr SC" = "Qatar SC x Al Nasr Dubai"): nos DOIS times, as
+    palavras de um estão todas no do outro; de 4 h atrás a 4 dias, e um jogo só. -> jogo do 365scores."""
+    ts = t.get("times") or []
+    if len(ts) != 2 or t.get("esporte") not in r.SPORT365:
+        return None
+    a, b = _palavras(ts[0]), _palavras(ts[1])
+    agora = datetime.now(T.BRT)
+    casa = lambda x, y: bool(x and y) and (x <= y or y <= x)
+    achados = {}
+    for n in range(0, 5):
+        for g in r._jogos365(t["esporte"], agora + timedelta(days=n)):
+            h, f = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+            if re.search(r.BASE_RE, f"{h} {f}", re.I) and not re.search(r.BASE_RE, " ".join(ts), re.I):
+                continue
+            ph, pf = _palavras(h), _palavras(f)
+            if (casa(a, ph) and casa(b, pf)) or (casa(a, pf) and casa(b, ph)):
+                try:
+                    if datetime.fromisoformat(g["startTime"]) < agora - timedelta(hours=4):
+                        continue
+                except Exception:
+                    continue
+                achados[g["id"]] = (g, casa(a, ph) and casa(b, pf))
+    return next(iter(achados.values())) if len(achados) == 1 else None
+
+
 def _achar_inicio(t):
-    """Início do jogo pelas fontes ("2026-11-25T17:00:00", Brasília) ou None."""
+    """Início do jogo pelas fontes ("2026-11-25T17:00:00", Brasília) ou None. Nome diferente: ajusta os times de t."""
+    brt = lambda d: (d.astimezone(T.BRT) if d.tzinfo else d).replace(tzinfo=None).isoformat(timespec="seconds")
     try:
         g = r._achar365(copy.deepcopy(t)) if t.get("times") else None
         if g and g.get("startTime"):
-            return datetime.fromisoformat(g["startTime"]).astimezone(T.BRT).replace(tzinfo=None).isoformat(timespec="seconds")
+            return brt(datetime.fromisoformat(g["startTime"]))
         jogo, ini = r._acharFS(copy.deepcopy(t)) if t.get("times") else (None, None)
         if jogo and ini:
-            return (ini.astimezone(T.BRT) if ini.tzinfo else ini).replace(tzinfo=None).isoformat(timespec="seconds")
+            return brt(ini)
+        if not t.get("inicio") and t.get("tipo") != "combo" and (achado := _achar_parecido(t)):
+            g, mesma_ordem = achado
+            nomes = [g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]]
+            if not mesma_ordem:
+                nomes.reverse()
+            if t.get("time") in t["times"]:
+                t["time"] = nomes[t["times"].index(t["time"])]
+            t["times"] = nomes
+            t["vinculo"] = {"365": g["id"], "inicio": g["startTime"]}
+            return brt(datetime.fromisoformat(g["startTime"]))
         _, e, _ = r._achar_jogo_busca(copy.deepcopy(t))
         if e:
-            return datetime.fromisoformat(e["date"].replace("Z", "+00:00")).astimezone(T.BRT).replace(tzinfo=None).isoformat(timespec="seconds")
+            return brt(datetime.fromisoformat(e["date"].replace("Z", "+00:00")))
         return r._achar_mais_tarde(t)
     except Exception as ex:
         T.log.error(f"Track print: procurar jogo ({type(ex).__name__}: {ex})")
         return None
+
+
+def _data_depois(i):
+    """Com o cartão já na tela, procura o jogo e completa a data (a busca nas fontes era o que mais demorava)."""
+    with T._trava:
+        d = T._ler()
+        b = d.get("rascunhos", {}).get(i) or d["apostas"].get(i)
+        t = copy.deepcopy((b or {}).get("leitura"))
+    if not t:
+        return
+    ini = _achar_inicio(t)
+    if not ini and t.pop("inicio", None):  # a hora do print pode ser de outro fuso: procura sem ela
+        ini = _achar_inicio(t)
+    if not ini:
+        return
+    t["inicio"] = ini
+    with T._trava:
+        d = T._ler()
+        ras = d.get("rascunhos", {}).get(i)
+        b = ras or d["apostas"].get(i)
+        if not b or not b.get("leitura"):
+            return
+        b["leitura"] = t
+        if "inicio" not in b["mao"]:
+            b["inicio"] = ini
+        T._gravar(d)
+        if ras and ras.get("cartao"):
+            T._api("editMessageText", chat_id=int(b["usuario"]), message_id=ras["cartao"], text=_cartao(b), parse_mode="HTML",
+                   reply_markup=_botoes(i))
+        elif not ras and b.get("msg"):
+            T._recibo(d, i)
 
 
 def _curto(x, n=160):
@@ -145,13 +223,6 @@ def _rascunho(a, legenda, unidade):
     if t:
         if inicio:
             t["inicio"] = inicio
-        achado = _achar_inicio(t)
-        if achado:
-            inicio = t["inicio"] = achado
-        elif inicio:  # a hora do print pode ser de outro fuso: procura sem ela
-            achado = _achar_inicio({k: v for k, v in t.items() if k != "inicio"})
-            if achado:
-                inicio = t["inicio"] = achado
     mercado, aposta = _curto(a["mercado"]), _curto(a["aposta"], 300)
     b = {"tip": None, "origem": "print", "criada": T._agora(), "mao": [], "unidade": unidade, "jogo": _curto(a.get("jogo"), 200),
          "mercado": mercado, "aposta": aposta, "descricao": ": ".join(x for x in (mercado, aposta) if x) or "Aposta",
@@ -179,9 +250,22 @@ def _botoes(i):
 def recebido(m):
     """Print no privado (chamado pelo track, já conferido que é membro)."""
     u = str(m["from"]["id"])
-    grupo = m.get("media_group_id")
-    if grupo and m.get("caption"):
-        _legendas[grupo] = m["caption"]
+    hoje = datetime.now(T.BRT).date().isoformat()
+    if _uso["dia"] != hoje:
+        _uso.update(dia=hoje, n=0, p={})
+        _legendas.clear()
+    grupo, legenda, agora = m.get("media_group_id"), m.get("caption"), time.time()
+    n_foto = 0
+    if grupo:
+        g = _legendas.setdefault(grupo, {"texto": None, "fotos": 0})
+        n_foto = g["fotos"]
+        g["fotos"] += 1
+        if legenda:
+            g["texto"] = legenda
+    if legenda:
+        _ultima[u] = (legenda, agora)
+    elif not grupo and agora - _ultima.get(u, ("", 0))[1] < 180:
+        legenda = _ultima[u][0]
     with T._trava:
         us = T._usuario(d := T._ler(), m["from"])
         T._gravar(d)
@@ -194,10 +278,6 @@ def recebido(m):
     if not arq or (arq.get("file_size") or 0) > 8_000_000:
         T._mandar(u, "Mande o print como foto (até 8 MB).")
         return
-    hoje = datetime.now(T.BRT).date().isoformat()
-    if _uso["dia"] != hoje:
-        _uso.update(dia=hoje, n=0, p={})
-        _legendas.clear()
     if _uso["p"].get(u, 0) >= POR_PESSOA or _uso["n"] >= POR_DIA:
         T._mandar(u, f"Limite de prints de hoje atingido ({POR_PESSOA} por pessoa). Dá para lançar pelo painel: {T.URL}")
         return
@@ -205,8 +285,11 @@ def recebido(m):
     _uso["p"][u] = _uso["p"].get(u, 0) + 1
     aviso = T._mandar(u, "🔎 Lendo o print…")["message_id"]
     try:
-        _fila.put_nowait((u, arq["file_id"], m.get("caption"), grupo, unidade, aviso))
+        with T._trava:
+            _andando[u] = _andando.get(u, 0) + 1
+        _fila.put_nowait((u, arq["file_id"], legenda, grupo, n_foto, unidade, aviso))
     except queue.Full:
+        _terminou(u, False)
         T._api("editMessageText", chat_id=int(u), message_id=aviso, text="Muitos prints na fila agora. Tente de novo em alguns minutos.")
 
 
@@ -218,11 +301,16 @@ def _baixar(file_id):
         raise RuntimeError(f"baixar print: {type(ex).__name__}") from None
 
 
-def _ler_print(u, file_id, legenda, grupo, unidade, aviso):
+def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
     def dizer(txt, botoes=None):
         k = {"reply_markup": botoes} if botoes else {}
         return T._api("editMessageText", chat_id=int(u), message_id=aviso, text=txt, parse_mode="HTML", **k)
-    legenda = legenda or _legendas.get(grupo)
+    if grupo:  # a legenda pode estar em outra foto do álbum, que chega junto
+        time.sleep(1.5)
+        legenda = (_legendas.get(grupo) or {}).get("texto") or legenda
+        blocos = [x for x in re.split(r"\n\s*\n", legenda or "") if x.strip()]
+        if len(blocos) > 1:  # um bloco por foto, na ordem
+            legenda = blocos[min(n_foto, len(blocos) - 1)]
     resp = _claude(_baixar(file_id), f"Hoje é {datetime.now(T.BRT):%d/%m/%Y %H:%M} (Brasília).\n<legenda>\n{(legenda or '')[:300]}\n</legenda>\n"
                                      "Devolva o JSON.")
     if not resp:
@@ -242,10 +330,55 @@ def _ler_print(u, file_id, legenda, grupo, unidade, aviso):
             i = str(d["seq"])
             rs[i] = b
             T._gravar(d)
+        msg = aviso
         if n == 0:
             dizer(_cartao(b), _botoes(i))
         else:
-            T._mandar(u, _cartao(b), _botoes(i)["inline_keyboard"])
+            msg = T._mandar(u, _cartao(b), _botoes(i)["inline_keyboard"])["message_id"]
+        with T._trava:
+            d = T._ler()
+            for onde in (d["rascunhos"], d["apostas"]):
+                if i in onde:
+                    onde[i]["msg" if onde is d["apostas"] else "cartao"] = msg
+            T._gravar(d)
+        if b.get("leitura"):
+            threading.Thread(target=_data_depois, args=(i,), daemon=True).start()
+
+
+def _terminou(u, avisar=True):
+    """Acabou um print da pessoa; era o último da leva e há vários esperando: oferece planilhar todos de uma vez."""
+    with T._trava:
+        _andando[u] = max(0, _andando.get(u, 0) - 1)
+        if _andando[u] or not avisar:
+            return
+        ini = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()
+        n = sum(1 for b in T._ler().get("rascunhos", {}).values() if b["usuario"] == u and b["criada"] > ini)
+    if n > 1:
+        T._mandar(u, f"📥 <b>{n} apostas lidas.</b> Confira os cartões acima.",
+                  [[{"text": f"✅ Planilhar todas ({n})", "callback_data": "ptodas:0"}]])
+
+
+def planilhar_todas(c, u):
+    ini = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()
+    with T._trava:
+        d = T._ler()
+        ids = [i for i, b in d.get("rascunhos", {}).items() if b["usuario"] == u and b["criada"] > ini]
+        for i in ids:
+            b = d["apostas"][i] = d["rascunhos"].pop(i)
+            b["msg"] = b.pop("cartao", None)
+        T._gravar(d)
+    T._api("editMessageText", chat_id=int(u), message_id=c["message"]["message_id"], text=f"✅ {len(ids)} apostas planilhadas.")
+
+    def recibos():
+        for i in ids:
+            with T._trava:
+                d = T._ler()
+                if i in d["apostas"]:
+                    T._recibo(d, i, None if d["apostas"][i].get("casa") else "casa")
+                    T._gravar(d)
+            time.sleep(0.1)
+    threading.Thread(target=recibos, daemon=True).start()
+    return "Planilhadas!" if ids else "Nada esperando."
 
 
 def clique(c, u, acao, i):
@@ -257,6 +390,7 @@ def clique(c, u, acao, i):
             return "Esse print já foi resolvido."
         d["rascunhos"].pop(i)
         if acao == "pok":
+            b.pop("cartao", None)
             b["msg"] = c["message"]["message_id"]
             d["apostas"][i] = b
             T._gravar(d)
@@ -279,14 +413,17 @@ def _pendentes():
 def _conferir_uma(i, b):
     agora = datetime.now(T.BRT).replace(tzinfo=None)
     t = b["leitura"]
+    if "inicio" in b["mao"] and b.get("inicio"):  # a pessoa corrigiu a data
+        x = datetime.fromisoformat(b["inicio"])
+        t["inicio"] = (x.astimezone(T.BRT) if x.tzinfo else x).replace(tzinfo=None).isoformat(timespec="seconds")
     if not t.get("inicio"):
         if time.time() - _tentado.get(i, 0) < 1800 or datetime.now(timezone.utc) - datetime.fromisoformat(b["criada"]) > timedelta(days=6):
             return
         _tentado[i] = time.time()
         if not (ini := _achar_inicio(t)):
             return
-        _mudar(i, lambda x: (x["leitura"].update(inicio=ini), x.update(inicio=x.get("inicio") or ini)))
         t["inicio"] = ini
+        _mudar(i, lambda x: x.update(leitura=t, inicio=x.get("inicio") or ini))
     inicio = datetime.fromisoformat(t["inicio"])
     if agora < inicio + timedelta(minutes=50) or agora > inicio + timedelta(days=4) or time.time() - _tentado.get("r" + i, 0) < 180:
         return
@@ -337,9 +474,14 @@ def _laco_fila():
                 T._api("editMessageText", chat_id=int(item[0]), message_id=item[-1], text="Deu erro ao ler esse print. Tente de novo.")
             except Exception:
                 pass
+        finally:
+            try:
+                _terminou(item[0])
+            except Exception as ex:
+                T.log.error(f"Track print: {type(ex).__name__}: {ex}")
 
 
 def ligar():
-    for _ in range(2):
+    for _ in range(6):
         threading.Thread(target=_laco_fila, daemon=True).start()
     threading.Thread(target=_laco_resultados, daemon=True).start()
