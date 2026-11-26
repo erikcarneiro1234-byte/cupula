@@ -213,6 +213,27 @@ def grupo_na_tip(chave, status):
     return len(bs), round(sum(_lucro(dict(b, status=status)) or 0 for b in bs), 2)
 
 
+APELIDOS_CASA = {"finta": "Fintabet", "fintawin": "Fintabet", "bingoemcasa": "BingoEmCasa", "bingo": "BingoEmCasa",
+                 "betonlineag": "Betonline", "betonline": "Betonline", "velvet": "Velvetspin", "bcgame": "BC.Game", "stakecom": "Stake",
+                 "cloud": "Cloudbet", "cldbt": "Cloudbet", "copa": "CopaWin", "99": "99play", "br365": "br365", "golazo44": "Golazo"}
+
+
+def casa_padrao(nome):
+    """Um nome só para cada casa ("finta" = "Fintabet", "polymarket" = "Polymarket", "bet online ag" = "Betonline"), para a
+    mesma casa nunca aparecer duas vezes nas Bancas e nos filtros (25/11). Casa desconhecida fica como foi escrita."""
+    n = " ".join(str(nome or "").split())
+    if not n:
+        return None
+    k = re.sub(r"[^a-z0-9]", "", r._norm(n))
+    if k in APELIDOS_CASA:
+        return APELIDOS_CASA[k]
+    conhecidas = {re.sub(r"[^a-z0-9]", "", r._norm(c)): c for c in [*r.CASAS.values(), *CASAS]}
+    if k in conhecidas:
+        return conhecidas[k]
+    via = r._casa_da_tip(n)  # "Cloudbet (USDT)", "stake.com", "finta.win"
+    return via if via and len(k) >= 4 and re.sub(r"[^a-z0-9]", "", r._norm(via))[:4] == k[:4] else n
+
+
 def valor_dinheiro(texto):
     """Valor em dinheiro: "1.500" = mil e quinhentos (ponto de milhar), "1.500,50", "300", "12.5" = doze e meio."""
     t = re.sub(r"[^\d.,]", "", str(texto or ""))
@@ -233,7 +254,7 @@ def mov_banca(d, u, tipo, casa, valor, obs=None, moeda=None):
             us.setdefault("movs", []).append({"id": secrets.token_hex(4), "casa": "Banco", "tipo": tipo, "valor": round(valor, 2),
                                               "moeda": "BRL", "quando": _agora(), "obs": " ".join(str(obs or "").split())[:80] or None})
         return "Banco"
-    casa = " ".join(str(casa or "").split())[:40]
+    casa = (casa_padrao(casa) or "")[:40]
     if not casa or tipo not in ("deposito", "saque", "saldo") or valor is None or valor < 0 or valor > 1e8:
         raise ValueError("dados inválidos")
     existentes = {c.lower(): c for c in [*(us.get("bancas") or {}), *(b.get("casa") or "" for b in d["apostas"].values() if b["usuario"] == u)] if c}
@@ -268,7 +289,7 @@ def _da_tip(b, t, us=None):
         mercado = "Tripla HT"
     novo = {"descricao": desc, "mercado": mercado, "aposta": aposta, "jogo": " x ".join(t.get("times") or []), "tipster": nome_tipster(us, t.get("tipster")),
             "esporte": t.get("esporte"), "inicio": (t.get("vinculo") or {}).get("inicio") or t.get("inicio"),
-            "casa": t.get("casa"), "odd": t.get("odd"),
+            "casa": casa_padrao(t.get("casa")), "odd": t.get("odd"),
             "valor": round(t["unidades"] * b["unidade"], 2) if t.get("unidades") else None,
             "status": t.get("status") if t.get("status") in FRACAO else "pendente"}
     mudou = [k for k, v in novo.items() if k not in b["mao"] and b.get(k) != v]
@@ -513,7 +534,7 @@ def _texto_recebido(m):
                         [[{"text": f"R${v}", "callback_data": f"u:{v}"} for v in (10, 25, 50, 100)]])
         else:
             i, campo = _digitando[u]
-            v = txt[:30] if campo in ("casa", "tipster") else txt if campo == "valor" and dinheiro(txt) else None if campo == "valor" else _num(txt)
+            v = (casa_padrao(txt[:30]) if campo == "casa" else txt[:30]) if campo in ("casa", "tipster") else txt if campo == "valor" and dinheiro(txt) else None if campo == "valor" else _num(txt)
             if not v or (campo == "odd" and v <= 1):
                 _mandar(u, "Não entendi. Mande só o número, ex.: " + ("2,10" if campo == "odd" else "85,00 (ou US$ 10 para dólar)"))
                 return
@@ -581,7 +602,7 @@ def _clique(c):
                     _mandar(u, "✏️ " + {"odd": "Digite a odd (ex.: 2,10)", "valor": "Digite o valor (ex.: 85,00 ou US$ 10)",
                                         "casa": "Digite o nome da casa", "tipster": "Digite o nome do tipster"}[partes[2]])
                 elif acao == "c":
-                    casa = ":".join(partes[2:])
+                    casa = casa_padrao(":".join(partes[2:]))
                     t = r._ler()["tips"].get(b["tip"]) or {}
                     alt = next((a for a in t.get("alternativas") or [] if a.get("casa") == casa), None)
                     if alt:  # a tip dava odd/unidade para essa casa

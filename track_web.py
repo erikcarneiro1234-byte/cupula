@@ -126,6 +126,8 @@ def _mexer(b, mud):
     novo = {c: _validar(c, v) for c, v in mud.items()}
     if novo.get("status") == "cashout" and novo.get("recebido", b.get("recebido")) is None:
         raise Invalido("Falta: valor do cashout")
+    if novo.get("casa"):
+        novo["casa"] = T.casa_padrao(novo["casa"])
     for c, v in novo.items():
         if c == "valor":
             if v is None or not T.por_valor(b, v):

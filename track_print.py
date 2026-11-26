@@ -223,7 +223,7 @@ def _curto(x, n=160):
 
 def _rascunho(a, legenda, unidade):
     tipster, casa, valor = _legenda(legenda, unidade)
-    casa = (r._casa_da_tip(casa) or casa) if casa else (r._casa_da_tip(a.get("casa") or "") or _curto(a.get("casa"), 40))
+    casa = T.casa_padrao(casa) if casa else T.casa_padrao(r._casa_da_tip(a.get("casa") or "") or _curto(a.get("casa"), 40))
     odd = a.get("odd")
     odd = round(float(odd), 3) if odd and 1 < odd < 100000 else None
     texto_valor = valor if isinstance(valor, str) else None
