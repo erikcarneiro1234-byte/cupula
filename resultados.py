@@ -947,6 +947,13 @@ def _um_x_dois(tip, texto, ocr):
             esc = dc.group(1).lower().startswith("esc")
             return dict(tip, tipo="escanteios_1x2" if esc else "cartoes_1x2", time=quem, empate=False, com_empate=True,
                         amarelos=bool(re.search(r"amarelos", dc.group(1), re.I)) or None, linha=None, lado=None)
+    # Oca: "1️⃣ Real Sociedad cartões · Crystal Palace x Real Sociedad 💰 1u @ 2,28" (sem linha) = Cartões 1x2: Real Sociedad
+    # (26/11 Oca 20861, o print diz "Cartões 1×2 | Real Sociedad"; a seleção ficava "Cartões" sem linha e não registrava)
+    if (oc := re.search(r"(?:^|\n|⃣)\s*([A-ZÀ-Ú][^\n·|\d]{1,40}?)\s+(cart[õo]es|escanteios)\s*·\s*[^\n·]+?\s+x\s+", texto or "")) and \
+            not re.search(r"\b(mais|menos|over|under|acima|abaixo|handicap)\b", oc.group(0), re.I) and \
+            len(quem := [x for x in tip["times"] if _time_citado(oc.group(1), [x])]) == 1:
+        return dict(tip, tipo="escanteios_1x2" if oc.group(2).lower().startswith("esc") else "cartoes_1x2", time=quem[0],
+                    empate=False, linha=None, lado=None)
     m = re.search(r"(cart[aãoõ]+e?s?|escanteios?)\s*1\s*x\s*2|1\s*x\s*2\s*(?:de\s+)?(cart[aãoõ]+e?s?|escanteios?)", bruto, re.I)
     if not m:
         return tip
@@ -3626,6 +3633,11 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # (CR7 VIP 6792, 04/11)
     if re.search(r"super\s*odd|promo[cç][aã]o rel[aâ]mpago|aposta m[aá]xima de R\$\s*1[,.]00|mensagem de teste|teste do encaminhador", f"{texto or ''} {ocr or ''}", re.I):
         return
+    # print de ERRO da casa pedindo ajuda ("A odd da múltipla (1,65) ficou abaixo do mínimo de 1,70... Revise o bilhete",
+    # 26/11 Envios 20858 "alguem ajuda?"): não é tip
+    if re.search(r"ficou abaixo do m[ií]nimo|revise o bilhete", f"{texto or ''} {ocr or ''}", re.I):
+        log.info(f"Resultados: {tipster}:{msg_id} é print de erro da casa, não tip")
+        return
     # balanço/arte de resultados ("ATUALIZAÇÕES MÉTODO CUPULA ... Triplas CopaWin - resultado parcial | Greens Reds Em aberto
     # Saldo registrado | 9 30 6 -16,1", 24/11 Envios 19903 virou tip de jogador @4.62): não é tip
     if re.search(r"greens?\W{0,5}reds?\W{0,5}(?:em aberto|saldo)|resultado parcial|saldo registrado|atualiza[cç][oõ]es m[eé]todo",
@@ -4365,6 +4377,9 @@ def _get_rede(url, params, chave):
                 for c in ("homeCompetitor", "awayCompetitor")):
             g["statusGroup"] = 1
             g["_placar_invalido"] = True
+        # jogo INTERROMPIDO/suspenso (26/11 Besiktas x Beer Sheva) vem como "encerrado": não acabou, pode voltar -> espera
+        if isinstance(g, dict) and g.get("statusGroup") == 4 and re.search(r"interromp|suspens|interrupt", g.get("statusText") or "", re.I):
+            g["statusGroup"] = 1
     _cache[chave] = (agora, dados)
     return _cache[chave][1]
 
@@ -6210,7 +6225,17 @@ def _resultado_bo3(tip):
 
 
 def _resultado(tip):
-    """(fração, texto) quando o jogo acabou; None se ainda não dá; ('conferir', motivo) se não tem como."""
+    """(fração, texto) quando o jogo acabou; None se ainda não dá; ('conferir', motivo) se não tem como.
+    TRAVA (26/11 Besiktas x Hapoel Beer Sheva, jogo INTERROMPIDO: o 365scores deu "encerrado" com placar -1 x -1 e saíram
+    dois RED no grupo): placar negativo nunca é resultado -> espera."""
+    res = _resultado_bruto(tip)
+    if res and isinstance(res[0], (int, float)) and re.search(r"(?<![\w.])-\d+(?:[.,]\d+)?\s*x\s*-?\d|placar\s*-\d|x\s*-\d", str(res[1])):
+        log.info(f"Resultados: placar negativo ({str(res[1])[:80]}): jogo sem resultado ainda, espero")
+        return None
+    return res
+
+
+def _resultado_bruto(tip):
     # duplo/triplo-duplo: o valor conferido é QUANTAS estatísticas chegaram a 10, então "Acima 0.5" (= fazer) é Over 1.5 /
     # Over 2.5 (25/11 Solcia 19947: Jokic 18/11/5 = 2 deu GREEN com a linha 0.5 gravada)
     if tip.get("stat") in ("DD", "TD") and tip.get("linha") is not None and tip["linha"] < 1:
