@@ -344,9 +344,10 @@ let verSem = false, D = null, AP = [], aba = "atu", per = "hoje", perB = "tudo",
 /* a sessão fica no cookie e também guardada aqui: alguns navegadores (o de dentro do Telegram) perdem o cookie */
 const chave = {ler() { try { return localStorage.getItem("track-chave") || ""; } catch (e) { return ""; } },
   por(v) { try { v ? localStorage.setItem("track-chave", v) : localStorage.removeItem("track-chave"); } catch (e) {} }};
+let HIST = null;  /* histórico importado (ids "h…"): vem uma vez; depois o servidor só diz "igual" */
 async function api(nome, corpo) {
   const h = {"Content-Type":"application/json", "X-Track":"1"}; if (chave.ler()) h["X-Chave"] = chave.ler();
-  const r = await fetch("/track/api/" + nome, {method:"POST", credentials:"same-origin", headers:h, body:JSON.stringify(corpo || {})});
+  const r = await fetch("/track/api/" + nome, {method:"POST", credentials:"same-origin", headers:h, body:JSON.stringify(Object.assign({}, corpo, HIST ? {hh:HIST.hh} : {}))});
   let j = {}; try { j = await r.json(); } catch (e) {}
   if (r.status === 401 && nome !== "entrar") { chave.por(""); mostraLogin(); throw new Error("Entre de novo"); }
   if (!r.ok) throw new Error(j.erro || "Sem conexão. Tente de novo.");
@@ -360,6 +361,8 @@ function avisa(t, acao, rot) {
 function recebe(j) {
   /* o site foi atualizado: recarrega sozinho (sem perder o que está sendo digitado) */
   if (D && D.b && j.b && j.b !== D.b && !editando && !document.querySelector("dialog[open]")) { location.reload(); return; }
+  if (j.hist === "igual" && HIST && j.hh === HIST.hh) { j.apostas = HIST.l.concat(j.apostas); delete j.hist; }
+  else if (j.apostas) HIST = j.hh ? {hh:j.hh, l:j.apostas.filter(b => b.id[0] === "h")} : null;
   D = j;
   AP = D.apostas.map(bruta => {
     const b = {...bruta}, f = FR[b.status]; let l = null;

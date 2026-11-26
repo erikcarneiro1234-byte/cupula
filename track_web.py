@@ -175,7 +175,8 @@ def _historico(u):
     return _hlin[u][1], _hlin[u][2]
 
 
-def _planilha(d, u):
+def _planilha(d, u, hh_tem=None):
+    """hh_tem: o histórico importado que a página já tem; se é o mesmo, ele não vai de novo (34 mil apostas = 22 MB)."""
     us = d["usuarios"][u]
     minhas = [_linha(i, b) for i, b in d["apostas"].items() if b["usuario"] == u and not b.get("excluida")]
     j = {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas,
@@ -183,7 +184,11 @@ def _planilha(d, u):
     j["b"] = _pagina()
     hl, hh = _historico(u)
     j["v"] = _hash(json.dumps(j, sort_keys=True) + hh)[:16]
-    j["apostas"] = hl + minhas
+    if hl and hh == hh_tem:
+        j["hist"] = "igual"
+    else:
+        j["apostas"] = hl + minhas
+    j["hh"] = hh
     return j
 
 
@@ -231,12 +236,12 @@ def _pagina():
     return _versao["b"]
 
 
-def _esperar(u, v):
+def _esperar(u, v, hh=None):
     """A página fica pendurada aqui e recebe a planilha no instante em que ela muda (ou a mesma, depois de 25 s)."""
     fim = time.time() + 25
     while True:
         with T._mudou:
-            j = _planilha(T._ler(), u)
+            j = _planilha(T._ler(), u, hh)
             if j["v"] != v:
                 return j
             if time.time() >= fim:
@@ -248,7 +253,7 @@ def _acao(u, nome, p):
     with T._trava:
         d = T._ler()
         if nome == "planilha":
-            return _planilha(d, u)
+            return _planilha(d, u, p.get("hh"))
         ids = list(dict.fromkeys(str(i) for i in (p.get("ids") or [])))
         H = None  # histórico importado: entra junto só para a ação e volta para o arquivo dele no fim
         if any(i.startswith("h") for i in [*ids, *(_desfazer.get(u) or {})]):
@@ -327,7 +332,7 @@ def _acao(u, nome, p):
         T._gravar(d)
         if nome in ("editar", "desfazer_edicao", "seguir", "excluir", "desfazer"):
             _recibos(ids)
-        return _planilha(d, u)
+        return _planilha(d, u, p.get("hh"))
 
 
 # ---------------------------------------------------------------- servidor
@@ -394,7 +399,7 @@ class Site(BaseHTTPRequestHandler):
                     d.get("sessoes", {}).pop(sessao, None)
                     T._gravar(d)
                 return self._responder(200, {"ok": True}, ("", 0))
-            self._responder(200, _esperar(u, str(p.get("v"))) if nome == "espera" else
+            self._responder(200, _esperar(u, str(p.get("v")), p.get("hh")) if nome == "espera" else
                             _ao_vivo(u) if nome == "vivo" else _acao(u, nome, p))
         except (BrokenPipeError, ConnectionResetError):
             pass  # fechou a página
