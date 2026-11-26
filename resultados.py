@@ -2761,10 +2761,33 @@ def _linhas_mercado(texto):
     """Linhas "+4.5 Cards 2u" / "+2.5 Cards Espanhol 1,75u" (Lemos): [(sinal, linha, mercado, time, unidades)].
     Só cartões/escanteios/chutes; menos de 2 linhas = não é esse caso."""
     achadas = []
-    for m in re.finditer(r"(?im)^\s*([+-])\s?(\d+(?:[.,]\d+)?)\s+(cards?|cart[õo]es|escanteios|corners?|sots?|chutes)\b"
+    # (26/11 Lemos 20887: o time também vem ANTES: "Creta +1.5 Cards 1u")
+    for m in re.finditer(r"(?im)^[ \t]*(?:([A-ZÀ-Ú][^\n\d+-]{1,30}?)[ \t]+)?([+-])\s?(\d+(?:[.,]\d+)?)\s+(cards?|cart[õo]es|escanteios|corners?|sots?|chutes)\b"
                          r"[ \t]*([^\n\d]*?)[ \t]*(\d+(?:[.,]\d+)?)\s*u\s*$", texto or ""):
-        achadas.append((m.group(1), m.group(2).replace(",", "."), m.group(3), m.group(4).strip(), m.group(5).replace(",", ".")))
+        time = (m.group(1) or "").strip() or m.group(5).strip()
+        achadas.append((m.group(2), m.group(3).replace(",", "."), m.group(4), time, m.group(6).replace(",", ".")))
     return achadas
+
+
+def _linha_odd_por_ordem(ocr, n, i, time):
+    """Quando a odd não aparece logo depois da linha (o OCR quebra "Acima | De 25"): a i-ésima seleção do print da 1win
+    leva o i-ésimo botão azul (ODD_BOTAO), desde que haja um botão por linha da legenda; a linha do time vem do print
+    ("OFI Creta total, Acima De 2.5"). -> (linha do print ou None, odd) ou None."""
+    leitura = ocr or ""
+    botoes = []
+    for m in re.finditer(r"ODD_BOTAO\s*(\d+[.,]\d{2})", leitura):
+        v = m.group(1).replace(",", ".")
+        if v not in botoes:
+            botoes.append(v)
+    if len(botoes) != n:
+        return None
+    linha = None
+    if time and (tm := re.search(re.escape(time) + r"\s+total", leitura, re.I)):
+        ls = {f"{a}.{b}" for a, b in re.findall(r"(?:acima|abaixo)\W*de\s*(\d{1,2})[.,]?(5)(?!\d)", leitura[tm.end():tm.end() + 60], re.I)}
+        if len(ls) != 1:
+            return None
+        linha = ls.pop()
+    return linha, botoes[i - 1]
 
 
 def _odd_secao(ocr, sinal, linha, time):
@@ -3554,6 +3577,9 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         amarelos = " amarelos" if re.search(r"cart\w*\s+amarelos", ocr or "", re.I) else ""
         for i, (sinal, linha, mercado, time, u) in enumerate(sep, 1):
             odd = _odd_secao(ocr, sinal, linha, time)
+            if not odd and (lo := _linha_odd_por_ordem(ocr, len(sep), i, time)):
+                # o print (a aposta de verdade) manda na linha: 26/11 Lemos 20887 "Creta +1.5" e o bilhete "Acima De 2.5" @2.17
+                linha, odd = lo[0] or linha, lo[1]
             merc = "Cartões" + amarelos if re.match(r"card|cart", mercado, re.I) else mercado
             txt = f"{jogo.group(0) if jogo else ''}\n{sinal}{linha} {merc}{' ' + time + ' total' if time else ''} {u}u" \
                   + (f" @{odd}" if odd else "") + f"\n{link}"
