@@ -1709,22 +1709,27 @@ def _tripla_copawin(texto, ocr):
     unid = re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)
     if not topo or len(unid) != 1:
         return None
+    # OCR que quebra a linha ("Marseille vs Levski | Sofia", "FC Salzburg vs | Ararat Armenia") e lê "1º" como "T°" (26/11 Envios 20845/20848)
+    ocr = re.sub(r"\s+vs\.?\s*\|\s*", " vs ", ocr or "", flags=re.I)
+    ocr = re.sub(r"(Marca o )[TlI|](?=[º°ª])", r"\g<1>1", ocr, flags=re.I)
     ant = r"(?:^|\||\d[.,]\d{2}\s)\W*([A-Za-zÀ-ú0-9][^|]*?)\W*\|(?:\s*[^\w|]{0,4}\s*\|)?\s*[^\w|]{0,3}\s*"
     jogo = r"\s*[-·]\s*([^|]+?)\s+vs\.?\s+([^|]+?)\s*(?:\||-\s*\||[-·]\s*\d)"
     v = re.search(ant + r"(?:Vencedor do|Resultado \(?)\s*1[º°ª\W]{0,2}\s*Tempo\)?" + jogo, ocr, re.I)
     a = re.search(ant + r"Ambas(?: as Equipes)? Marcam\s*\(1[º°ª\W]{0,2}\s*Tempo\)" + jogo, ocr, re.I)
     g = re.search(ant + r"(?:Primeiro a Marcar|Qual Time Marca o 1[º°ª\W]{0,2} Gol)" + jogo, ocr, re.I)
-    if not (v and a and g) or _norm(a.group(1)).strip() not in ("nao", "sim"):
+    sn = (_norm(a.group(1)).split() or [""])[-1] if a else ""  # "o Não": o "o" é o ícone lido pelo OCR
+    if not (v and a and g) or sn not in ("nao", "sim"):
         return None
     times = [v.group(2).strip(), v.group(3).strip()]
-    if any(_parecido(m.group(2), times[0]) < 0.8 or _parecido(m.group(3), times[1]) < 0.8 for m in (a, g)):
+    mesmo = lambda x, y: _parecido(x, y) >= 0.8 or (len(_norm(x)) >= 4 and _norm(y).startswith(_norm(x)))  # "Levski" | "Sofia"
+    if any(not mesmo(m.group(2), times[0]) or not mesmo(m.group(3), times[1]) for m in (a, g)):
         return None
     t1, t2 = _time_citado(v.group(1), times), _time_citado(g.group(1), times)
     if not t1 or not t2:
         return None
     base = {"esporte": "soccer", "times": times}
     return {"tipo": "combo", "pernas": [dict(base, periodo="1t", tipo="vencedor", time=t1),
-                                        dict(base, periodo="1t", tipo="ambas", sim=_norm(a.group(1)).strip() == "sim"),
+                                        dict(base, periodo="1t", tipo="ambas", sim=sn == "sim"),
                                         dict(base, periodo="ft", tipo="primeiro_gol", time=t2)],
             "periodo": "ft", "times": times, "odd": _num(topo.group(1)), "casa": "CopaWin", "esporte": "soccer", "alternativas": [],
             "unidades": _num(unid[0]), "texto": " ".join(f"{texto or ''} {ocr}".split())[:600]}
@@ -1926,7 +1931,7 @@ def _entender(texto, ocr=""):
     # (16/11 2%:15736: links da 99play E da Futamina com o print da 99play ("Cotações totais") -> não é bilhete da Futamina)
     if re.search(r"handicap", ocr or "", re.I) and (tip := _handicap_estat_1win(texto, ocr)):
         return tip
-    if re.search(r"primeiro a marcar|marca o 1[º°ª\W]{0,2} gol", ocr or "", re.I) and (tip := _tripla_copawin(texto, ocr)):
+    if re.search(r"primeiro a marcar|marca o [1TlI][º°ª\W]{0,2} gol", ocr or "", re.I) and (tip := _tripla_copawin(texto, ocr)):
         return tip
     if re.search(r"cart[oõ]es", ocr or "", re.I) and re.search(r"hip[oó]tese dupla", ocr or "", re.I) and \
             (tip := _dupla_chance_cartoes(texto, ocr)):
