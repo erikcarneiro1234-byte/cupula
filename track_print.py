@@ -207,7 +207,15 @@ def _data_depois(i):
     ini = _achar_inicio(t)
     if not ini and t.pop("inicio", None):  # a hora do print pode ser de outro fuso: procura sem ela
         ini = _achar_inicio(t)
-    if not ini:
+    if not ini:  # não achei o jogo em nenhuma fonte: 1 h depois da aposta, só para não ficar sem horário (26/11)
+        with T._trava:
+            d = T._ler()
+            b = d["apostas"].get(i)
+            if b and not b.get("inicio") and "inicio" not in b["mao"] and not b.get("excluida"):
+                b["inicio"], b["inicio_estimado"] = T.inicio_estimado(b), True
+                T._gravar(d)
+                if b.get("msg") and b.get("casa"):
+                    T._recibo(d, i)
         return
     t["inicio"] = ini
     if t.get("tipo") == "combo":  # jogo da múltipla só se for um só
@@ -224,6 +232,7 @@ def _data_depois(i):
             b["leitura"] = t
         if "inicio" not in b["mao"]:
             b["inicio"] = ini
+            b.pop("inicio_estimado", None)
         T._gravar(d)
         if ras and ras.get("cartao"):
             T._api("editMessageText", chat_id=int(b["usuario"]), message_id=ras["cartao"], text=_cartao(b), parse_mode="HTML",
@@ -468,7 +477,12 @@ def _conferir_uma(i, b):
         if not (ini := _achar_inicio(t)):
             return
         t["inicio"] = ini
-        _mudar(i, lambda x: x.update(leitura=t, inicio=x.get("inicio") or ini))
+        def poe(x):  # achou o jogo depois: a hora certa entra no lugar da estimada (1 h depois da aposta)
+            x["leitura"] = t
+            if x.pop("inicio_estimado", None) and "inicio" not in x["mao"]:
+                x["inicio"] = ini
+            x["inicio"] = x.get("inicio") or ini
+        _mudar(i, poe)
     inicio = datetime.fromisoformat(t["inicio"])
     if agora < inicio + timedelta(minutes=50) or agora > inicio + timedelta(days=4) or time.time() - _tentado.get("r" + i, 0) < 180:
         return

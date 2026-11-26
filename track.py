@@ -331,6 +331,12 @@ def nome_tipster(us, nome):
     return ((us or {}).get("nomes") or {}).get((nome or "").strip().lower(), nome)
 
 
+def inicio_estimado(b):
+    """Jogo que não achei em nenhuma fonte (divisões de baixo): 1 h depois da aposta, só para não ficar sem horário (26/11:
+    pedido do dono). Fica marcado em "inicio_estimado" e é trocado pela hora certa se o jogo aparecer depois."""
+    return (datetime.fromisoformat(b["criada"]).astimezone(BRT) + timedelta(hours=1)).isoformat(timespec="seconds")
+
+
 def _da_tip(b, t, us=None):
     """Copia da tip o que a pessoa não mudou à mão. O valor usa a unidade que ela tinha ao planilhar."""
     desc = r.descricao(t)
@@ -342,6 +348,12 @@ def _da_tip(b, t, us=None):
             "casa": casa_padrao(t.get("casa")), "odd": t.get("odd"),
             "valor": round(t["unidades"] * b["unidade"], 2) if t.get("unidades") else None,
             "status": t.get("status") if t.get("status") in FRACAO else "pendente"}
+    if novo["inicio"]:
+        if b.pop("inicio_estimado", None) and "inicio" not in b["mao"]:
+            b["inicio"] = None  # (força trocar a hora estimada pela certa)
+    elif "inicio" not in b["mao"] and (b.get("inicio_estimado") or not b.get("inicio")):
+        novo["inicio"] = b["inicio"] if b.get("inicio_estimado") and b.get("inicio") else inicio_estimado(b)
+        b["inicio_estimado"] = True
     mudou = [k for k, v in novo.items() if k not in b["mao"] and b.get(k) != v]
     b.update({k: novo[k] for k in mudou})
     if us is not None:

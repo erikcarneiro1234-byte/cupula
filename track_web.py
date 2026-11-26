@@ -138,6 +138,8 @@ def _mexer(b, mud, us=None):
             b[c] = v
         if c not in b["mao"]:
             b["mao"].append(c)
+        if c == "inicio":
+            b.pop("inicio_estimado", None)
     if {"casa", "valor"} & set(novo):
         T.moeda_da_casa(b, us)  # casa cadastrada em dólar: a stake vai em dólar
     if {"mercado", "aposta", "jogo"} & set(novo):
