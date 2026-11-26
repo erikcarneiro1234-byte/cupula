@@ -161,7 +161,7 @@ def _planilha(d, u):
     minhas = [dict({c: b.get(c) for c in CAMPOS}, id=i, link=T.link_tip(b.get("tip")), origem="cupula" if b.get("tip") else b.get("origem") or "manual", daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"])
               for i, b in d["apostas"].items() if b["usuario"] == u and not b.get("excluida")]
     j = {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas,
-         "bancas": us.get("bancas") or {}, "movs": us.get("movs") or []}
+         "bancas": us.get("bancas") or {}, "movs": us.get("movs") or [], "dolar": T._dolar.get(max(T._dolar)) if T._dolar else None}
     j["b"] = _pagina()
     j["v"] = _hash(json.dumps(j, sort_keys=True))[:16]
     return j
@@ -279,7 +279,8 @@ def _acao(u, nome, p):
             d["apostas"][str(d["seq"])] = b
         elif nome == "banca":
             try:
-                T.mov_banca(d, u, p.get("tipo"), p.get("casa"), _numero(p.get("valor"), "Valor", 0, True), p.get("obs"))
+                T.mov_banca(d, u, p.get("tipo"), p.get("casa"), (T.valor_dinheiro(p.get("valor")) if T.valor_dinheiro(p.get("valor")) is not None else _numero(p.get("valor"), "Valor", 0, True)), p.get("obs"),
+                            moeda=p.get("moeda"))
             except ValueError:
                 raise Invalido("Confira a casa e o valor") from None
         elif nome == "banca_apagar":
