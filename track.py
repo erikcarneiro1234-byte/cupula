@@ -548,13 +548,15 @@ def _resumo_dia(d, u, dia, agora=None):
     g, r_ = sum(1 for b in fim if _lucro(b) > .004), sum(1 for b in fim if _lucro(b) < -.004)
     pend = [b for b in meus if b["status"] == "pendente"]
     sinal = lambda v: ("+" if v > .004 else "-" if v < -.004 else "") + _rs(abs(v))
-    un = lambda v: f" ({'+' if v > .004 else '-' if v < -.004 else ''}{abs(v) / us['unidade']:.2f}u)".replace(".", ",") if us.get("unidade") else ""
+    # em unidades: cada aposta com a unidade que a pessoa tinha ao planilhar (trocou de R$ 50 para R$ 100: as antigas seguem em 50)
+    lucro_u = sum(_lucro(b) / (b.get("unidade") or us.get("unidade") or 1) for b in fim)
+    un = lambda v: f" ({'+' if v > .004 else '-' if v < -.004 else ''}{abs(v):.2f}u)".replace(".", ",") if us.get("unidade") else ""
     titulo = f"📅 <b>Seu dia até agora</b> ({dia:%d/%m}, {agora:%H:%M})" if agora else f"📅 <b>Resumo de {dia:%d/%m}</b>"
     txt = f"{titulo}\n\n{len(meus)} aposta{'s' if len(meus) > 1 else ''} · ✅ {g} · ❌ {r_}"
     if len(fim) - g - r_:
         txt += f" · ↩️ {len(fim) - g - r_}"
     if fim:
-        txt += f"\nLucro: <b>{sinal(lucro)}</b>{un(lucro)}"
+        txt += f"\nLucro: <b>{sinal(lucro)}</b>{un(lucro_u)}"
         if apostado:
             txt += f" · ROI {lucro / apostado * 100:+.1f}%".replace(".", ",")
         txt += f"\nApostado: {_rs(apostado)}"
