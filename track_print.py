@@ -188,6 +188,10 @@ def _data_depois(i):
         d = T._ler()
         b = d.get("rascunhos", {}).get(i) or d["apostas"].get(i)
         t = copy.deepcopy((b or {}).get("leitura"))
+        so_data = not t and b and b.get("jogo") and not b.get("inicio")
+        if so_data:  # mercado que não confiro (ex.: maior recepção): procura só a data, pelos times do jogo
+            times = [x.strip() for x in re.split(r"\s+(?:x|vs\.?|@|-)\s+", b["jogo"], flags=re.I)]
+            t = {"tipo": "jogo", "times": times, "esporte": b.get("esporte"), "recebida": b["criada"]} if len(times) == 2 else None
     if not t:
         return
     ini = _achar_inicio(t)
@@ -204,15 +208,18 @@ def _data_depois(i):
         d = T._ler()
         ras = d.get("rascunhos", {}).get(i)
         b = ras or d["apostas"].get(i)
-        if not b or not b.get("leitura"):
+        if not b or not (b.get("leitura") or so_data):
             return
-        b["leitura"] = t
+        if not so_data:
+            b["leitura"] = t
         if "inicio" not in b["mao"]:
             b["inicio"] = ini
         T._gravar(d)
         if ras and ras.get("cartao"):
             T._api("editMessageText", chat_id=int(b["usuario"]), message_id=ras["cartao"], text=_cartao(b), parse_mode="HTML",
                    reply_markup=_botoes(i))
+        elif not ras and b.get("msg") and b.get("casa") and "inicio" not in b["mao"]:  # recibo já mandado: mostra a data
+            T._recibo(d, i)
         elif not ras and b.get("msg"):
             T._recibo(d, i)
 
@@ -359,7 +366,7 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
             d["apostas"][i] = b
             T._recibo(d, i, None if b.get("casa") else "casa")
             T._gravar(d)
-        if b.get("leitura"):
+        if b.get("leitura") or b.get("jogo"):
             threading.Thread(target=_data_depois, args=(i,), daemon=True).start()
 
 
