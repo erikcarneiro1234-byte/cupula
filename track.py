@@ -467,12 +467,30 @@ def _resumo(d, u):
 AJUDA = ("Dê 👍 numa tip da Cúpula e ela entra na sua planilha: só dê 👍 no que apostou. Tirou o 👍, sai.\n\n"
          "📷 Aposta de outro grupo: mande o print aqui com a legenda\n<i>1ª linha: casa\n2ª linha: tipster\n"
          "3ª linha (opcional): valor (R$ ou US$) ou unidades</i>\n\n"
-         "/resumo – seu lucro\n/pendentes – apostas em aberto\n/unidade 50 – valor da sua unidade\n"
+         "/tutorial – como funciona, em 3 passos\n/resumo – seu lucro\n/pendentes – apostas em aberto\n/unidade 50 – valor da sua unidade\n"
          "/painel – sua planilha completa, no navegador\n/sair – desconecta o painel de todos os aparelhos\n"
          "/recibo – liga/desliga o recibo de cada aposta\n"
          "/deposito stake 300 · /saque stake 200 · /saldo stake 1500 – controle de cada casa (em dólar: /saldo cloudbet US$ 300)\n"
          "/banco 1000 · /aporte 500 · /retirada 200 – o dinheiro fora das casas\n"
          "/wallet 334 – saldo da carteira (MetaMask), em dólar · /wallet 0x… – lê sozinho da blockchain")
+
+
+TUTORIAL = (
+    "📘 <b>Passo 1 de 3 · Planilhar</b>\n\nApostou numa tip da Cúpula? Dê 👍 nela no grupo e pronto: entra na sua planilha "
+    "com casa, odd e valor. Tirou o 👍, sai.\n\nSó dê 👍 no que você apostou de verdade.",
+    "📷 <b>Passo 2 de 3 · Aposta de fora</b>\n\nApostou em outro grupo ou por conta própria? Mande o print aqui, com a legenda:\n"
+    "<i>1ª linha: casa\n2ª linha: tipster</i>\n\nEu leio o print e planilho. Pode mandar vários de uma vez.",
+    "📈 <b>Passo 3 de 3 · Painel</b>\n\nMande /painel e eu te dou um código para abrir sua planilha no navegador: lucro, gráficos, "
+    "apostas ao vivo e o saldo de cada casa (aba Bancas).\n\nOs resultados das tips da Cúpula entram sozinhos quando o jogo acaba. "
+    "Para ver este tutorial de novo: /tutorial")
+
+
+def _tutorial(u):
+    def vai():
+        for t in TUTORIAL:
+            time.sleep(2)
+            _mandar(u, t)
+    threading.Thread(target=vai, daemon=True).start()
 
 
 def _usuario(d, pessoa):
@@ -543,6 +561,8 @@ def _texto_recebido(m):
                 quanto = f"US${_rs(v)[2:]}" if em_dolar else _rs(v)
                 _mandar(u, {"/saque": "💸 Saque", "/saldo": "🏦 Saldo"}.get(cmd, "💰 Depósito") + f" de {quanto} na {html.escape(casa)} anotado."
                         + ("\nA conta da casa recomeça deste valor." if cmd == "/saldo" else "") + "\nVeja tudo em Bancas, no /painel.")
+        elif cmd == "/tutorial":
+            _tutorial(u)
         elif cmd == "/recibo":
             us["recibo"] = not us.get("recibo", True)
             _mandar(u, "🔔 Recibos ligados." if us["recibo"] else "🔕 Recibos desligados (só aviso se faltar casa, odd ou valor).")
@@ -571,9 +591,15 @@ def _texto_recebido(m):
 
 
 def _unidade(d, u, v):
+    novo = d["usuarios"][u].get("unidade") is None and not d["usuarios"][u].get("tutorial")
     d["usuarios"][u]["unidade"] = v  # vale das próximas em diante: as já planilhadas ficam com o valor que têm
     _digitando.pop(u, None)
-    _mandar(u, f"✅ Sua unidade: <b>{_rs(v)}</b>\n\n{AJUDA}")
+    if not novo:
+        _mandar(u, f"✅ Sua unidade: <b>{_rs(v)}</b>\n\n{AJUDA}")
+    else:  # primeira vez: em vez da lista de comandos, o tutorial em 3 mensagens curtas
+        d["usuarios"][u]["tutorial"] = _agora()
+        _mandar(u, f"✅ Sua unidade: <b>{_rs(v)}</b>\n\nAgora, em 1 minuto, como funciona:")
+        _tutorial(u)
 
 
 def _mudar(d, i, campo, v):
@@ -729,7 +755,7 @@ def vigiar():
         return
     try:
         _api("setMyCommands", commands=[{"command": c, "description": t} for c, t in (
-            ("painel", "Sua planilha completa"), ("resumo", "Seu lucro"), ("pendentes", "Apostas em aberto"),
+            ("painel", "Sua planilha completa"), ("tutorial", "Como funciona, em 3 passos"), ("resumo", "Seu lucro"), ("pendentes", "Apostas em aberto"),
             ("unidade", "Valor da sua unidade"), ("recibo", "Liga/desliga os recibos"), ("deposito", "Depósito numa casa"), ("saque", "Saque de uma casa"), ("saldo", "Saldo real de uma casa"), ("wallet", "Saldo da wallet (US$)"), ("sair", "Desconectar o painel"))])
     except Exception as ex:
         log.error(f"Track: {ex}")
