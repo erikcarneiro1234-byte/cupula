@@ -409,7 +409,8 @@ function ordenar(l) {
   let [k, s] = ordem;
   if (!k && fst === "liq") { k = "liquidada"; s = -1; }
   if (!k && F.ordem) { k = F.ordem.slice(0, -1); s = F.ordem.endsWith("+") ? 1 : -1; }
-  if (!k) return l.sort((a, b) => per === "criadas" ? (+b.id) - (+a.id) : new Date(b.quando) - new Date(a.quando));
+  const nid = b => b.id[0] === "h" ? -1 : +b.id;  /* "h…" = histórico importado */
+  if (!k) return l.sort((a, b) => per === "criadas" ? (new Date(b.criada) - new Date(a.criada)) || nid(b) - nid(a) : new Date(b.quando) - new Date(a.quando));
   const v = b => ["quando", "criada", "liquidada"].includes(k) ? (b[k] ? +new Date(b[k]) : null) : b[k];
   return l.sort((a, b) => { const x = v(a), y = v(b); if (x == null || x === "") return 1; if (y == null || y === "") return -1;
     return s * (typeof x === "number" ? x - y : String(x).localeCompare(String(y), "pt")); });
