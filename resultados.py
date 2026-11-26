@@ -245,7 +245,21 @@ def _casa_da_tip(texto):
     # só o logo no print: o "o" do LuckVolt é um raio e o OCR lê Veslt/Vistt/Vest/Veolt (25/11: sem o link ficava sem casa)
     if re.search(r"\bluck\s?v[a-z]{1,5}t\b", t):
         return "LuckVolt"
-    return "Polymarket" if re.match(r"\s*poly\s*/", t) else None  # SolciaNBA: "Poly / 2u"
+    if re.match(r"\s*poly\s*/", t):  # SolciaNBA: "Poly / 2u"
+        return "Polymarket"
+    return _casa_do_layout(t)
+
+
+def _casa_do_layout(t):
+    """Sem link nem nome: a casa pelo jeito do bilhete no print (26/11). Só frases que, no histórico de tips, aparecem
+    numa casa e em nenhuma outra: CopaWin "Aposta: R$ 100,00 Retorno: R$ 195,00" (149 de 149), "Retorno Potencial" /
+    "Seleções combinadas" (só CopaWin); 99play "Ganhos possíveis" (80 de 80). "Pagamento" (Stake e Shuffle) e "Ganho
+    potencial" (Futamina, Bingo, BC.Game) NÃO decidem."""
+    if re.search(r"aposta:\s*r\$\s*[\d.,]+\s*\|?\s*retorno:\s*r\$|retorno potencial|sele[cç][oõ]es combinadas", t):
+        return "CopaWin"
+    if re.search(r"ganhos? poss[ií]ve", t):
+        return "99play"
+    return None
 
 
 def _casa_do_print(ocr):
