@@ -195,6 +195,7 @@
   .bc .num { font-size:22px; } .bc .ln { display:flex; justify-content:space-between; font-size:12.5px; color:var(--suave); font-variant-numeric:tabular-nums; } .bc .ln b { color:var(--texto); font-weight:600; }
   .bc .ac { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; } .bc .ac .btn { padding:6px 10px; font-size:12px; }
   .bc.semi { border-style:dashed; }
+  .bc .ln.res { font-weight:700; padding-bottom:6px; margin-bottom:4px; border-bottom:1px dashed var(--borda, #2a3138); }
   .bc { position:relative; overflow:hidden; } .bc::before { content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--cor, var(--forte)); }
   .bc h3 > span { display:flex; align-items:center; gap:9px; min-width:0; }
   .av { width:30px; height:30px; border-radius:9px; display:grid; place-items:center; font-size:12px; font-weight:800; flex:none; color:#fff; background:var(--cor); }
@@ -543,7 +544,7 @@ function pinta() {
   $("aAtu").className = aba === "atu" ? "on" : ""; $("aAna").className = aba === "ana" ? "on" : ""; $("aDash").className = aba === "dash" ? "on" : ""; $("sDash").hidden = aba !== "dash"; $("aBan").className = aba === "ban" ? "on" : ""; $("sBan").hidden = aba !== "ban"; $("aViv").className = aba === "viv" ? "on" : "";
   $("sAtu").hidden = aba !== "atu"; $("sAna").hidden = aba !== "ana"; $("sViv").hidden = aba !== "viv"; $("bUni").textContent = modo === "u" ? "u" : "R$";
   marcaFiltros();
-  if (aba === "ban") { ["cards", "rapidos", "datas", "bFil"].forEach(x => $(x).hidden = true); $("sTag").replaceChildren(); $("barra").hidden = true; return bancas(); }
+  if (aba === "ban") { $("cards").hidden = true; $("rapidos").hidden = false; botoes("rapidos", PER, per, k => per = k); $("datas").hidden = per !== "datas"; $("barra").hidden = true; return bancas(); }
   if (aba === "viv") { $("sTag").replaceChildren(); ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaVivo(); }
   $("cards").hidden = aba === "dash"; $("rapidos").hidden = false;
   botoes("rapidos", PER, per, k => per = k); $("datas").hidden = per !== "datas";
@@ -564,7 +565,7 @@ function bancas() {
      Banco = dinheiro fora das casas: depósito numa casa sai dele, saque volta para ele (ideia do Financeiro do SharkTrack). */
   const S = $("sBan"), BS = D.bancas || {}, MV = D.movs || [], hoje = D.dolar || 0, k = () => modo === "u" ? 1 / (D.unidade || 1) : 1, BK = D.banco;
   const usd = v => "US$ " + dec(Math.abs(v), 2), sU = v => (v > .004 ? "+" : v < -.004 ? "-" : "") + usd(v);
-  const casas = new Map(); const pega = c => { const v = c || "(sem casa)", n = sem(v).replace(/[^a-z0-9]/g, ""); if (!casas.has(n)) casas.set(n, {casa:v, ini:null, desde:null, dep:0, saq:0, lu:0, jogo:0, nj:0, n:0, mov:0, moeda:"BRL"}); return casas.get(n); };
+  const casas = new Map(); const pega = c => { const v = c || "(sem casa)", n = sem(v).replace(/[^a-z0-9]/g, ""); if (!casas.has(n)) casas.set(n, {casa:v, ini:null, desde:null, dep:0, saq:0, lu:0, jogo:0, nj:0, n:0, mov:0, res:0, nres:0, moeda:"BRL"}); return casas.get(n); };
   Object.entries(BS).forEach(([c, v]) => Object.assign(pega(c), {casa:c, ini:v.inicial, desde:v.desde, moeda:v.moeda || "BRL"}));
   let banco = BK ? BK.inicial : MV.some(m => m.casa === "Banco") ? 0 : null, apo = 0, ret = 0;
   MV.forEach(m => { const emReal = m.moeda === "USD" ? m.valor * (m.cot || hoje) : m.valor;
@@ -573,6 +574,7 @@ function bancas() {
     const x = pega(m.casa); if (x.desde && m.quando < x.desde) return; x[m.tipo === "saque" ? "saq" : "dep"] += m.valor; });
   AP.forEach(b => { const x = pega(b.casa), dol = x.moeda === "USD", cot = b.cotacao || hoje, f = dol ? (cot ? 1 / cot : 0) : 1;
     const st = dol && b.usd ? b.usd : (b.valorR || 0) * f, lu = b.lucroR == null ? null : b.lucroR * f, antes = x.desde && b.criada < x.desde, fim = b.liquidada || b.criada;
+    if (lu != null && naJanela(b) && passa(b, F)) { x.res += lu; x.nres++; }  /* Resultado: lucro na casa no período/filtro escolhido (sem filtro = desde sempre) */
     if (b.status === "pendente") { x.jogo += st; x.nj++; if (!antes) x.mov -= st; return; }
     if (lu == null || (x.desde && fim < x.desde)) return;
     x.lu += lu; x.n++; x.mov += lu + (antes ? st : 0); });
@@ -610,6 +612,7 @@ function bancas() {
   if (hi.length > 1) { const pr = hi[hi.length - 2], df = hi[hi.length - 1] - pr; const l = el("div", "ln"); l.append(el("span", "", "Desde a anterior"), el("b", df > .004 ? "v" : df < -.004 ? "r" : "", sU(df))); wc.append(l);
     const pri = hi[0], tot = hi[hi.length - 1] - pri, l2 = el("div", "ln"); l2.append(el("span", "", `Desde a primeira (${hi.length} registros)`), el("b", tot > .004 ? "v" : tot < -.004 ? "r" : "", sU(tot))); wc.append(l2); }
   const wa = el("div", "ac"); if (!D.wallet_auto) { const wb = el("button", "btn dep", W ? "Atualizar saldo" : "Informar saldo"); wb.onclick = () => movBanca("wallet", "Wallet", "USD"); wa.append(wb); wc.append(wa); } G.append(wc);
+  const perTxt = (per === "criadas" || per === "tudo") && !nFiltros() ? "desde sempre" : "no período";
   const semC = ctl.length ? L.filter(x => x.ini == null && !x.nj && !x.dep && !x.saq) : [];  /* casas antigas sem saldo e sem nada em jogo: escondidas */
   L.filter(x => verSem || !semC.includes(x)).forEach(x => { const dol = x.moeda === "USD", m = v => dol ? usd(v) : rs(v * k()), ms = v => dol ? sU(v) : sn(v * k());
     const c = el("div", "bc" + (x.ini == null ? " semi" : "")), h = el("h3"), nm = el("span"), av = el("span", "av", x.casa.replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "?");
@@ -617,9 +620,9 @@ function bancas() {
     const dir = el("small", "", x.ini == null ? "sem saldo informado" : "desde " + quando(x.desde).slice(0, 10)); if (dol) { const pl = el("span", "pill", "US$"); dir.prepend(pl, " "); } h.append(dir);
     c.append(h, el("div", "num " + (x.ini == null ? "" : x.saldo < -.004 ? "neg" : x.saldo > .004 ? "pos" : ""), x.ini == null ? "—" : m(x.saldo)));
     if (dol && x.ini != null && hoje) c.append(el("div", "ln", `≈ ${rs(x.saldo * hoje)} (dólar de hoje)`));
-    [["Saldo inicial", x.ini == null ? "—" : m(x.ini), ""], ["Depósitos", "+" + m(x.dep), x.dep ? "v" : ""], ["Saques", "-" + m(x.saq), x.saq ? "r" : ""], [`Apostas decididas (${x.n})`, ms(x.lu), x.lu > .004 ? "v" : x.lu < -.004 ? "r" : ""],
+    [[`Resultado ${perTxt} (${x.nres})`, ms(x.res), x.res > .004 ? "v" : x.res < -.004 ? "r" : ""], ["Saldo inicial", x.ini == null ? "—" : m(x.ini), ""], ["Depósitos", "+" + m(x.dep), x.dep ? "v" : ""], ["Saques", "-" + m(x.saq), x.saq ? "r" : ""], [`Apostas decididas (${x.n})`, ms(x.lu), x.lu > .004 ? "v" : x.lu < -.004 ? "r" : ""],
      [`Em jogo (${x.nj})`, m(x.jogo), x.jogo ? "a" : ""], ["Saldo projetado", x.ini == null ? "—" : m(x.saldo + x.jogo), "z"]]
-      .forEach(([a, v, cl], i) => { const l = el("div", "ln" + (i === 5 ? " proj" : "")); l.append(el("span", "", a), el("b", cl, v)); c.append(l); });
+      .forEach(([a, v, cl], i) => { const l = el("div", "ln" + (i === 6 ? " proj" : "") + (i === 0 ? " res" : "")); l.append(el("span", "", a), el("b", cl, v)); c.append(l); });
     const ac = el("div", "ac"); [["+ Depósito", "deposito"], ["− Saque", "saque"], [x.ini == null ? "Informar saldo" : "Corrigir saldo", "saldo"]].forEach(([t, tp]) => { const b = el("button", "btn" + (tp === "deposito" ? " dep" : tp === "saque" ? " saq" : ""), t); b.onclick = () => movBanca(tp, x.casa, x.moeda); ac.append(b); });
     c.append(ac); G.append(c); });
   if (semC.length) { const vb = el("button", "btn", verSem ? "Esconder as casas sem saldo informado" : `Ver mais ${semC.length} casa${semC.length === 1 ? "" : "s"} sem saldo informado (só histórico)`); vb.onclick = () => { verSem = !verSem; pinta(); }; const vw = el("div", "ac"); vw.style.gridColumn = "1 / -1"; vw.append(vb); G.append(vw); }
