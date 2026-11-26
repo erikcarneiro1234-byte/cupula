@@ -579,11 +579,12 @@ function bancas() {
   L.sort((a, b) => (b.ini != null) - (a.ini != null) || b.saldo - a.saldo);
   const ctl = L.filter(x => x.ini != null), emR = (x, v) => x.moeda === "USD" ? v * hoje : v, soma = f => ctl.reduce((z, x) => z + emR(x, f(x)), 0);
   const dolCasas = ctl.filter(x => x.moeda === "USD"), nasCasas = soma(x => x.saldo), K = el("div", "kpis");
-  [["Banca total", banco == null ? rs(nasCasas * k()) : rs((banco + nasCasas) * k()), banco == null ? "informe o saldo do banco para somar" : "banco + casas", ""],
-   ["No banco", banco == null ? "—" : rs(banco * k()), "fora das casas", ""], ["Nas casas", rs(nasCasas * k()), `${ctl.length} casa${ctl.length === 1 ? "" : "s"} com saldo` + (dolCasas.length ? " (dólar convertido)" : ""), ""],
+  const W = D.wallet, wR = W && hoje ? W.saldo * hoje : 0;  /* wallet (MetaMask) em dólar: entra na banca total pelo dólar de hoje */
+  [["Banca total", rs(((banco || 0) + nasCasas + wR) * k()), ["banco", "casas", W ? "wallet" : ""].filter((x, i) => x && (i || banco != null)).join(" + "), ""],
+   ["No banco", banco == null ? "—" : rs(banco * k()), "fora das casas", ""], ["Wallet", W ? usd(W.saldo) : "—", W ? `≈ ${rsR(wR)} · atualizada ${quando(W.quando)}` : "MetaMask, em dólar", ""], ["Nas casas", rs(nasCasas * k()), `${ctl.length} casa${ctl.length === 1 ? "" : "s"} com saldo` + (dolCasas.length ? " (dólar convertido)" : ""), ""],
    ["Em dólar", dolCasas.length ? usd(dolCasas.reduce((z, x) => z + x.saldo, 0)) : "—", dolCasas.length && hoje ? `≈ ${rsR(dolCasas.reduce((z, x) => z + x.saldo, 0) * hoje)}, já somado em “Nas casas” · dólar R$ ${dec(hoje, 4)}` : "nenhuma casa em dólar", ""],
-   ["Em jogo", rs(soma(x => x.jogo) * k()), `${ctl.reduce((z, x) => z + x.nj, 0)} apostas pendentes`, "esp"], ["Projetado", rs(((banco || 0) + nasCasas + soma(x => x.jogo)) * k()), "se o que está em jogo voltar", ""]]
-    .forEach(([a, v, s, c]) => { const q = el("div", "card"); q.append(el("div", "rot", a), el("div", "num " + c, v), el("small", "", s)); K.append(q); });
+   ["Em jogo", rs(soma(x => x.jogo) * k()), `${ctl.reduce((z, x) => z + x.nj, 0)} apostas pendentes`, "esp"], ["Projetado", rs(((banco || 0) + nasCasas + wR + soma(x => x.jogo)) * k()), "se o que está em jogo voltar", ""]]
+    .forEach(([a, v, s, c]) => { const q = el("div", "card"); q.append(el("div", "rot", a), el("div", "num " + c, v), el("small", "", s)); K.append(q); }); K.style.gridTemplateColumns = "repeat(auto-fit,minmax(min(100%,190px),1fr))";
   /* fluxo do mês (pela data do lançamento / da partida) */
   const mes = dia(Date.now()).slice(0, 7), doMes = q => q && dia(q).startsWith(mes), real = m => m.moeda === "USD" ? m.valor * (m.cot || hoje) : m.valor;
   const fm = MV.filter(m => m.casa !== "Banco" && doMes(m.quando)), ap = AP.filter(b => doMes(b.quando)), FL = el("div", "kpis");
@@ -598,6 +599,14 @@ function bancas() {
   bc.append(bh, el("div", "num", banco == null ? "—" : rs(banco * k())), el("div", "ln", "Dinheiro da banca fora das casas: depósito numa casa sai daqui, saque volta para cá."));
   [["Saldo informado", !BK ? "—" : rs(BK.inicial * k()), ""], ["Aportes", "+" + rs(apo * k()), apo ? "v" : ""], ["Retiradas", "-" + rs(ret * k()), ret ? "r" : ""]].forEach(([a, v, cl]) => { const l = el("div", "ln"); l.append(el("span", "", a), el("b", cl, v)); bc.append(l); });
   const ba = el("div", "ac"); [["+ Aportar", "aporte"], ["− Retirar", "retirada"], [!BK ? "Informar saldo" : "Acertar saldo", "banco"]].forEach(([t, tp]) => { const b = el("button", "btn" + (tp === "aporte" ? " dep" : tp === "retirada" ? " saq" : ""), t); b.onclick = () => movBanca(tp, "Banco"); ba.append(b); }); bc.append(ba); G.append(bc);
+  /* wallet */
+  const wc = el("div", "bc" + (W ? "" : " semi")), wh = el("h3", "", "👛 Wallet"); wc.style.setProperty("--cor", "#f6851b");
+  const wsm = el("small", "", W ? "atualizada " + quando(W.quando) : "sem saldo informado"); wsm.prepend(el("span", "pill", "US$"), " "); wh.append(wsm);
+  wc.append(wh, el("div", "num " + (W && W.saldo > 0 ? "pos" : ""), W ? usd(W.saldo) : "—"), el("div", "ln", W && hoje ? `≈ ${rsR(wR)} (dólar de hoje) · entra na banca total` : "Carteira cripto (MetaMask). Informe o saldo quando quiser; pelo bot: /wallet 334,21."));
+  const hi = (D.wallet_hist || []).map(x => x[1]);
+  if (hi.length > 1) { const pr = hi[hi.length - 2], df = hi[hi.length - 1] - pr; const l = el("div", "ln"); l.append(el("span", "", "Desde a anterior"), el("b", df > .004 ? "v" : df < -.004 ? "r" : "", sU(df))); wc.append(l);
+    const pri = hi[0], tot = hi[hi.length - 1] - pri, l2 = el("div", "ln"); l2.append(el("span", "", `Desde a primeira (${hi.length} registros)`), el("b", tot > .004 ? "v" : tot < -.004 ? "r" : "", sU(tot))); wc.append(l2); }
+  const wa = el("div", "ac"), wb = el("button", "btn dep", W ? "Atualizar saldo" : "Informar saldo"); wb.onclick = () => movBanca("wallet", "Wallet", "USD"); wa.append(wb); wc.append(wa); G.append(wc);
   L.forEach(x => { const dol = x.moeda === "USD", m = v => dol ? usd(v) : rs(v * k()), ms = v => dol ? sU(v) : sn(v * k());
     const c = el("div", "bc" + (x.ini == null ? " semi" : "")), h = el("h3"), nm = el("span"), av = el("span", "av", x.casa.replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "?");
     c.style.setProperty("--cor", corCasa(x.casa)); nm.append(av, el("span", "", x.casa)); h.append(nm);
@@ -625,13 +634,13 @@ const CORES_CASA = {cloudbet:"#2f6fed", copawin:"#16a34a", "99play":"#e11d48", s
 function corCasa(n) { const k = sem(n).replace(/[^a-z0-9]/g, ""); if (CORES_CASA[k]) return CORES_CASA[k]; let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 60% 45%)`; }
 function movBanca(tipo, casa, moeda) {
   const dol = moeda === "USD";
-  const doBanco = ["banco", "aporte", "retirada"].includes(tipo);
-  $("bT").textContent = {deposito:"Depósito", saque:"Saque", saldo:"Saldo real da casa", banco:"Saldo do banco", aporte:"Aporte no banco", retirada:"Retirada do banco"}[tipo]; $("eBan").textContent = "";
-  $("bCasa").value = casa; $("bCasa").readOnly = !!casa && tipo !== "saldo" ? true : !!casa; $("bValor").value = ""; $("bObs").value = ""; $("bObs").parentElement.hidden = tipo === "saldo" || tipo === "banco";
+  const doBanco = ["banco", "aporte", "retirada", "wallet"].includes(tipo);
+  $("bT").textContent = {deposito:"Depósito", saque:"Saque", saldo:"Saldo real da casa", banco:"Saldo do banco", aporte:"Aporte no banco", retirada:"Retirada do banco", wallet:"Saldo da wallet (MetaMask)"}[tipo]; $("eBan").textContent = "";
+  $("bCasa").value = casa; $("bCasa").readOnly = !!casa && tipo !== "saldo" ? true : !!casa; $("bValor").value = ""; $("bObs").value = ""; $("bObs").parentElement.hidden = tipo === "saldo" || tipo === "banco" || tipo === "wallet";
   $("bCasa").parentElement.hidden = doBanco; $("bCasa").required = !doBanco;
   $("bMoeda").parentElement.hidden = tipo !== "saldo"; $("bMoeda").value = dol ? "USD" : "BRL";
   const rot = () => $("bVrot").firstChild.textContent = (tipo === "saldo" ? $("bMoeda").value === "USD" : dol) ? "Valor (US$)" : "Valor (R$)"; $("bMoeda").onchange = rot; rot();
-  $("bDica").textContent = tipo === "banco" ? "Quanto da banca está fora das casas agora (conta, pix...). Daqui em diante: aportes e retiradas mudam o banco; depósito numa casa sai dele e saque volta." : tipo === "saldo" ? "O saldo que a casa mostra agora (o dinheiro das apostas em aberto já saiu dele). A conta dela recomeça daqui. Casa em dólar: tudo dela fica em dólar." : "";
+  $("bDica").textContent = tipo === "wallet" ? "O total da carteira em dólar, como a MetaMask mostra agora. Fica guardado o histórico de cada atualização." : tipo === "banco" ? "Quanto da banca está fora das casas agora (conta, pix...). Daqui em diante: aportes e retiradas mudam o banco; depósito numa casa sai dele e saque volta." : tipo === "saldo" ? "O saldo que a casa mostra agora (o dinheiro das apostas em aberto já saiu dele). A conta dela recomeça daqui. Casa em dólar: tudo dela fica em dólar." : "";
   $("fBan").onsubmit = async e => { e.preventDefault(); try { recebe(await api("banca", {tipo, casa:$("bCasa").value, valor:$("bValor").value, obs:$("bObs").value, moeda:tipo === "saldo" ? $("bMoeda").value : moeda})); $("dBan").close(); avisa("Anotado"); } catch (x) { $("eBan").textContent = x.message; } };
   $("dBan").showModal(); (casa || doBanco ? $("bValor") : $("bCasa")).focus();
 }

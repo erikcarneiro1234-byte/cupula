@@ -245,6 +245,13 @@ def valor_dinheiro(texto):
 def mov_banca(d, u, tipo, casa, valor, obs=None, moeda=None):
     """Depósito / saque / saldo de uma casa (Bancas do painel). saldo = o saldo real de agora: recomeça a conta dali."""
     us = d["usuarios"][u]
+    if tipo == "wallet":  # carteira cripto (MetaMask), em dólar: só o saldo de agora, com o histórico
+        if valor is None or valor < 0 or valor > 1e8:
+            raise ValueError("dados inválidos")
+        us["wallet"] = {"saldo": round(valor, 2), "quando": _agora()}
+        us.setdefault("wallet_hist", []).append([_agora(), round(valor, 2)])
+        us["wallet_hist"] = us["wallet_hist"][-400:]
+        return "Wallet"
     if tipo in ("banco", "aporte", "retirada"):  # o BANCO: dinheiro da banca fora das casas (sempre em reais)
         if valor is None or valor < 0 or valor > 1e8:
             raise ValueError("dados inválidos")
@@ -464,7 +471,8 @@ AJUDA = ("Dê 👍 numa tip da Cúpula e ela entra na sua planilha: só dê 👍
          "/painel – sua planilha completa, no navegador\n/sair – desconecta o painel de todos os aparelhos\n"
          "/recibo – liga/desliga o recibo de cada aposta\n"
          "/deposito stake 300 · /saque stake 200 · /saldo stake 1500 – controle de cada casa (em dólar: /saldo cloudbet US$ 300)\n"
-         "/banco 1000 · /aporte 500 · /retirada 200 – o dinheiro fora das casas")
+         "/banco 1000 · /aporte 500 · /retirada 200 – o dinheiro fora das casas\n"
+         "/wallet 334 – saldo da carteira (MetaMask), em dólar")
 
 
 def _usuario(d, pessoa):
@@ -501,6 +509,14 @@ def _texto_recebido(m):
         elif cmd == "/sair":
             __import__("track_web").sair_de_tudo(d, u)
             _mandar(u, "🔒 Saí de todos os aparelhos. Para entrar de novo: /painel")
+        elif cmd == "/wallet":
+            v = valor_dinheiro(resto) if resto.strip() else None
+            if v is None:
+                w = us.get("wallet")
+                _mandar(u, f"👛 Wallet: US${_rs(w['saldo'])[2:]}" if w else "Use assim: /wallet 334,21")
+            else:
+                mov_banca(d, u, "wallet", "Wallet", v)
+                _mandar(u, f"👛 Wallet: US${_rs(v)[2:]} anotado.")
         elif cmd in ("/banco", "/aporte", "/retirada"):
             v = valor_dinheiro(resto) if resto.strip() else None
             if v is None:
@@ -674,7 +690,7 @@ def vigiar():
     try:
         _api("setMyCommands", commands=[{"command": c, "description": t} for c, t in (
             ("painel", "Sua planilha completa"), ("resumo", "Seu lucro"), ("pendentes", "Apostas em aberto"),
-            ("unidade", "Valor da sua unidade"), ("recibo", "Liga/desliga os recibos"), ("deposito", "Depósito numa casa"), ("saque", "Saque de uma casa"), ("saldo", "Saldo real de uma casa"), ("sair", "Desconectar o painel"))])
+            ("unidade", "Valor da sua unidade"), ("recibo", "Liga/desliga os recibos"), ("deposito", "Depósito numa casa"), ("saque", "Saque de uma casa"), ("saldo", "Saldo real de uma casa"), ("wallet", "Saldo da wallet (US$)"), ("sair", "Desconectar o painel"))])
     except Exception as ex:
         log.error(f"Track: {ex}")
     threading.Thread(target=_laco_tips, daemon=True).start()
