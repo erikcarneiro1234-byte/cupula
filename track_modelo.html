@@ -339,7 +339,7 @@ const fHora = new Intl.DateTimeFormat("pt-BR", {timeZone:"America/Sao_Paulo", da
 const quando = t => fHora.format(new Date(t)).replace(",", "");
 const comHora = s => s && !/(Z|[+-]\d\d:\d\d)$/.test(s) ? s + "-03:00" : s;
 const paraInput = t => { if (!t) return ""; const d = new Date(new Date(comHora(t)).getTime() - 3 * 36e5); return d.toISOString().slice(0, 16); };
-let verSem = false, D = null, AP = [], aba = "atu", per = "criadas", fst = "", por = "tipster", ordem = ["", -1], filtros = {}, sel = new Set(), mostrar = 100, editando = false;
+let verSem = false, D = null, AP = [], aba = "atu", per = "hoje", perB = "tudo", fst = "", por = "tipster", ordem = ["", -1], filtros = {}, sel = new Set(), mostrar = 100, editando = false;
 
 /* a sessão fica no cookie e também guardada aqui: alguns navegadores (o de dentro do Telegram) perdem o cookie */
 const chave = {ler() { try { return localStorage.getItem("track-chave") || ""; } catch (e) { return ""; } },
@@ -379,9 +379,9 @@ async function faz(nome, corpo, ok) {
 }
 /* ---------- filtros ---------- */
 const PER = [["criadas","Últimas criadas"],["ontem","Ontem"],["hoje","Hoje"],["amanha","Amanhã"],["7","7 dias"],["mes","Este mês"],["tudo","Tudo"],["datas","Período"]];
-function naJanela(b) {
+function naJanela(b, p = per) {
   const q = dia(b.quando), h = dia(Date.now()), mais = n => dia(Date.now() + n * 864e5);
-  switch (per) {
+  switch (p) {
     case "hoje": return q === h;
     case "ontem": return q === mais(-1);
     case "amanha": return q === mais(1);
@@ -411,7 +411,7 @@ function ordenar(l) {
   if (!k && fst === "liq") { k = "liquidada"; s = -1; }
   if (!k && F.ordem) { k = F.ordem.slice(0, -1); s = F.ordem.endsWith("+") ? 1 : -1; }
   const nid = b => b.id[0] === "h" ? -1 : +b.id;  /* "h…" = histórico importado */
-  if (!k) return l.sort((a, b) => per === "criadas" ? (new Date(b.criada) - new Date(a.criada)) || nid(b) - nid(a) : new Date(b.quando) - new Date(a.quando));
+  if (!k) return l.sort((a, b) => per === "criadas" || per === "hoje" ? (new Date(b.criada) - new Date(a.criada)) || nid(b) - nid(a) : new Date(b.quando) - new Date(a.quando));
   const v = b => ["quando", "criada", "liquidada"].includes(k) ? (b[k] ? +new Date(b[k]) : null) : b[k];
   return l.sort((a, b) => { const x = v(a), y = v(b); if (x == null || x === "") return 1; if (y == null || y === "") return -1;
     return s * (typeof x === "number" ? x - y : String(x).localeCompare(String(y), "pt")); });
@@ -544,7 +544,7 @@ function pinta() {
   $("aAtu").className = aba === "atu" ? "on" : ""; $("aAna").className = aba === "ana" ? "on" : ""; $("aDash").className = aba === "dash" ? "on" : ""; $("sDash").hidden = aba !== "dash"; $("aBan").className = aba === "ban" ? "on" : ""; $("sBan").hidden = aba !== "ban"; $("aViv").className = aba === "viv" ? "on" : "";
   $("sAtu").hidden = aba !== "atu"; $("sAna").hidden = aba !== "ana"; $("sViv").hidden = aba !== "viv"; $("bUni").textContent = modo === "u" ? "u" : "R$";
   marcaFiltros();
-  if (aba === "ban") { $("cards").hidden = true; $("rapidos").hidden = false; botoes("rapidos", PER, per, k => per = k); $("datas").hidden = per !== "datas"; $("barra").hidden = true; return bancas(); }
+  if (aba === "ban") { $("cards").hidden = true; $("rapidos").hidden = false; botoes("rapidos", PER.filter(x => x[0] !== "criadas"), perB, k => perB = k); $("datas").hidden = perB !== "datas"; $("barra").hidden = true; return bancas(); }
   if (aba === "viv") { $("sTag").replaceChildren(); ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaVivo(); }
   $("cards").hidden = aba === "dash"; $("rapidos").hidden = false;
   botoes("rapidos", PER, per, k => per = k); $("datas").hidden = per !== "datas";
@@ -574,7 +574,7 @@ function bancas() {
     const x = pega(m.casa); if (x.desde && m.quando < x.desde) return; x[m.tipo === "saque" ? "saq" : "dep"] += m.valor; });
   AP.forEach(b => { const x = pega(b.casa), dol = x.moeda === "USD", cot = b.cotacao || hoje, f = dol ? (cot ? 1 / cot : 0) : 1;
     const st = dol && b.usd ? b.usd : (b.valorR || 0) * f, lu = b.lucroR == null ? null : b.lucroR * f, antes = x.desde && b.criada < x.desde, fim = b.liquidada || b.criada;
-    if (lu != null && naJanela(b) && passa(b, F)) { x.res += lu; x.nres++; }  /* Resultado: lucro na casa no período/filtro escolhido (sem filtro = desde sempre) */
+    if (lu != null && naJanela(b, perB) && passa(b, F)) { x.res += lu; x.nres++; }  /* Resultado: lucro na casa no período/filtro escolhido (sem filtro = desde sempre) */
     if (b.status === "pendente") { x.jogo += st; x.nj++; if (!antes) x.mov -= st; return; }
     if (lu == null || (x.desde && fim < x.desde)) return;
     x.lu += lu; x.n++; x.mov += lu + (antes ? st : 0); });
@@ -612,7 +612,7 @@ function bancas() {
   if (hi.length > 1) { const pr = hi[hi.length - 2], df = hi[hi.length - 1] - pr; const l = el("div", "ln"); l.append(el("span", "", "Desde a anterior"), el("b", df > .004 ? "v" : df < -.004 ? "r" : "", sU(df))); wc.append(l);
     const pri = hi[0], tot = hi[hi.length - 1] - pri, l2 = el("div", "ln"); l2.append(el("span", "", `Desde a primeira (${hi.length} registros)`), el("b", tot > .004 ? "v" : tot < -.004 ? "r" : "", sU(tot))); wc.append(l2); }
   const wa = el("div", "ac"); if (!D.wallet_auto) { const wb = el("button", "btn dep", W ? "Atualizar saldo" : "Informar saldo"); wb.onclick = () => movBanca("wallet", "Wallet", "USD"); wa.append(wb); wc.append(wa); } G.append(wc);
-  const perTxt = (per === "criadas" || per === "tudo") && !nFiltros() ? "desde sempre" : "no período";
+  const perTxt = perB === "tudo" && !nFiltros() ? "desde sempre" : "no período";
   const semC = ctl.length ? L.filter(x => x.ini == null && !x.nj && !x.dep && !x.saq) : [];  /* casas antigas sem saldo e sem nada em jogo: escondidas */
   L.filter(x => verSem || !semC.includes(x)).forEach(x => { const dol = x.moeda === "USD", m = v => dol ? usd(v) : rs(v * k()), ms = v => dol ? sU(v) : sn(v * k());
     const c = el("div", "bc" + (x.ini == null ? " semi" : "")), h = el("h3"), nm = el("span"), av = el("span", "av", x.casa.replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "?");
@@ -884,10 +884,10 @@ async function entra(c) {
 async function carrega() { const j = await api("planilha"); $("login").hidden = true; $("app").hidden = false; recebe(j); aoVivo(); }
 $("fl").onsubmit = e => { e.preventDefault(); entra($("codigo").value); };
 $("aAtu").onclick = () => { aba = "atu"; pinta(); }; $("aBan").onclick = () => { aba = "ban"; pinta(); };
-$("aDash").onclick = () => { aba = "dash"; if (per === "criadas") per = "mes"; pinta(); };
+$("aDash").onclick = () => { aba = "dash"; if (per === "criadas" || per === "hoje") per = "mes"; pinta(); };
 $("aViv").onclick = () => { aba = "viv"; pinta(); if (D) api("vivo").then(j => { VIVO = j; if (aba === "viv") pintaVivo(); }).catch(() => {}); };
 $("bUni").onclick = () => { if (modo === "rs" && !D.unidade) return avisa("Defina a sua unidade em Conta."); modo = modo === "u" ? "rs" : "u"; try { localStorage.setItem("track-modo", modo); } catch (e) {} recebe(D); };
-$("aAna").onclick = () => { aba = "ana"; if (per === "criadas") per = "tudo"; pinta(); };
+$("aAna").onclick = () => { aba = "ana"; if (per === "criadas" || per === "hoje") per = "tudo"; pinta(); };
 $("bNova").onclick = () => abrir(null); $("bCsv").onclick = exportar; $("bMais").onclick = () => { mostrar += 200; pinta(); };
 [["", "Todos os status"], ["liq", "⚡ Últimas liquidadas"], ...ST, ["falta", "⚠️ Falta dado"]].forEach(([k, n]) => { const o = el("option", "", n); o.value = k; $("fst").append(o); });
 $("fst").onchange = () => { fst = $("fst").value; pinta(); }; $("busca").oninput = () => { mostrar = 100; pinta(); }; $("d1").onchange = $("d2").onchange = pinta;
