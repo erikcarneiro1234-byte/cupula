@@ -580,8 +580,8 @@ function bancas() {
   const ctl = L.filter(x => x.ini != null), emR = (x, v) => x.moeda === "USD" ? v * hoje : v, soma = f => ctl.reduce((z, x) => z + emR(x, f(x)), 0);
   const dolCasas = ctl.filter(x => x.moeda === "USD"), nasCasas = soma(x => x.saldo), K = el("div", "kpis");
   [["Banca total", banco == null ? rs(nasCasas * k()) : rs((banco + nasCasas) * k()), banco == null ? "informe o saldo do banco para somar" : "banco + casas", ""],
-   ["No banco", banco == null ? "—" : rs(banco * k()), "fora das casas", ""], ["Nas casas", rs(nasCasas * k()), `${ctl.length} casa${ctl.length === 1 ? "" : "s"} com saldo`, ""],
-   ["Em dólar", dolCasas.length ? usd(dolCasas.reduce((z, x) => z + x.saldo, 0)) : "—", dolCasas.length && hoje ? `${dolCasas.length} casa${dolCasas.length > 1 ? "s" : ""} · dólar R$ ${dec(hoje, 4)}` : "nenhuma casa em dólar", ""],
+   ["No banco", banco == null ? "—" : rs(banco * k()), "fora das casas", ""], ["Nas casas", rs(nasCasas * k()), `${ctl.length} casa${ctl.length === 1 ? "" : "s"} com saldo` + (dolCasas.length ? " (dólar convertido)" : ""), ""],
+   ["Em dólar", dolCasas.length ? usd(dolCasas.reduce((z, x) => z + x.saldo, 0)) : "—", dolCasas.length && hoje ? `≈ ${rsR(dolCasas.reduce((z, x) => z + x.saldo, 0) * hoje)}, já somado em “Nas casas” · dólar R$ ${dec(hoje, 4)}` : "nenhuma casa em dólar", ""],
    ["Em jogo", rs(soma(x => x.jogo) * k()), `${ctl.reduce((z, x) => z + x.nj, 0)} apostas pendentes`, "esp"], ["Projetado", rs(((banco || 0) + nasCasas + soma(x => x.jogo)) * k()), "se o que está em jogo voltar", ""]]
     .forEach(([a, v, s, c]) => { const q = el("div", "card"); q.append(el("div", "rot", a), el("div", "num " + c, v), el("small", "", s)); K.append(q); });
   /* fluxo do mês (pela data do lançamento / da partida) */
