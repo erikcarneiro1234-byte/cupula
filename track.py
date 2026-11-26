@@ -248,7 +248,7 @@ def mov_banca(d, u, tipo, casa, valor, obs=None, moeda=None):
     if tipo == "wallet":  # carteira cripto (MetaMask), em dólar: só o saldo de agora, com o histórico
         if valor is None or valor < 0 or valor > 1e8:
             raise ValueError("dados inválidos")
-        us["wallet"] = {"saldo": round(valor, 2), "quando": _agora()}
+        us["wallet"] = dict(us.get("wallet") or {}, saldo=round(valor, 2), quando=_agora())
         us.setdefault("wallet_hist", []).append([_agora(), round(valor, 2)])
         us["wallet_hist"] = us["wallet_hist"][-400:]
         return "Wallet"
@@ -472,7 +472,7 @@ AJUDA = ("Dê 👍 numa tip da Cúpula e ela entra na sua planilha: só dê 👍
          "/recibo – liga/desliga o recibo de cada aposta\n"
          "/deposito stake 300 · /saque stake 200 · /saldo stake 1500 – controle de cada casa (em dólar: /saldo cloudbet US$ 300)\n"
          "/banco 1000 · /aporte 500 · /retirada 200 – o dinheiro fora das casas\n"
-         "/wallet 334 – saldo da carteira (MetaMask), em dólar")
+         "/wallet 334 – saldo da carteira (MetaMask), em dólar · /wallet 0x… – lê sozinho da blockchain")
 
 
 def _usuario(d, pessoa):
@@ -509,6 +509,13 @@ def _texto_recebido(m):
         elif cmd == "/sair":
             __import__("track_web").sair_de_tudo(d, u)
             _mandar(u, "🔒 Saí de todos os aparelhos. Para entrar de novo: /painel")
+        elif cmd == "/wallet" and re.fullmatch(r"0x[0-9a-fA-F]{40}", resto.strip()):
+            us["wallet_end"] = resto.strip()
+            _mandar(u, "👛 Carteira ligada: o saldo passa a vir da blockchain sozinho (a cada 10 min). Só leitura.\nPara desligar: /wallet desligar")
+            threading.Thread(target=_ler_carteiras, daemon=True).start()
+        elif cmd == "/wallet" and resto.strip().lower() in ("desligar", "off"):
+            us.pop("wallet_end", None)
+            _mandar(u, "👛 Leitura automática desligada. Atualize com /wallet 334,21.")
         elif cmd == "/wallet":
             v = valor_dinheiro(resto) if resto.strip() else None
             if v is None:
@@ -674,6 +681,39 @@ def _sincronizar():
             _gravar(d)
 
 
+def _ler_carteiras():
+    """Wallet de quem ligou o endereço: lê o saldo na blockchain (só leitura). Histórico: no máximo 1 registro por hora."""
+    import carteira
+    with _trava:
+        quem = {u: x["wallet_end"] for u, x in _ler()["usuarios"].items() if x.get("wallet_end")}
+    for u, end in quem.items():
+        lido = carteira.ler(end)
+        if not lido:
+            continue
+        with _trava:
+            d = _ler()
+            us = d["usuarios"].get(u)
+            if not us or us.get("wallet_end") != end:
+                continue
+            us["wallet"] = {"saldo": lido["total"], "quando": _agora(), "itens": lido["itens"], "auto": True}
+            h = us.setdefault("wallet_hist", [])
+            if not h or h[-1][0][:13] != _agora()[:13] or abs(h[-1][1] - lido["total"]) >= 0.01:
+                if h and h[-1][0][:13] == _agora()[:13]:
+                    h.pop()
+                h.append([_agora(), lido["total"]])
+            us["wallet_hist"] = h[-400:]
+            _gravar(d)
+
+
+def _laco_carteiras():
+    while True:
+        try:
+            _ler_carteiras()
+        except Exception as ex:
+            log.error(f"Track: wallet ({type(ex).__name__}: {ex})")
+        time.sleep(600)
+
+
 def _laco_tips():
     while True:
         try:
@@ -694,7 +734,8 @@ def vigiar():
     except Exception as ex:
         log.error(f"Track: {ex}")
     threading.Thread(target=_laco_tips, daemon=True).start()
-    threading.Thread(target=dolar, daemon=True).start()  # cotação do dia já guardada (o painel usa nas casas em dólar)
+    threading.Thread(target=dolar, daemon=True).start()
+    threading.Thread(target=_laco_carteiras, daemon=True).start()  # wallets ligadas à blockchain (só leitura)  # cotação do dia já guardada (o painel usa nas casas em dólar)
     __import__("track_print").ligar()  # prints de apostas de fora
     threading.Thread(target=__import__("track_web").ligar, daemon=True).start()  # painel na web
     offset = None
