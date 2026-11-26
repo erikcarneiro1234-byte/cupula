@@ -6544,7 +6544,20 @@ def _texto_resultado(t):
             + f"Resultado: <b>{html.escape(str(t.get('placar', '')))}</b>\n"
             + ((f"📅 Jogo {t['jogo_inicio']}" + (f" · {t['fonte']}" if t.get("fonte") else "") + "\n") if t.get("jogo_inicio") else "")
             + (f"@{t['odd']:g}" if t.get("odd") else "") + (f" · {t['casa']}" if t.get("casa") else "")
-            + (f" · {u:g}u → <b>{pl:+.2f}u</b>" if u is not None and pl is not None else ""))
+            + (f" · {u:g}u → <b>{pl:+.2f}u</b>" if u is not None and pl is not None else "")
+            + _linha_grupo(t))
+
+
+def _linha_grupo(t):
+    """"👥 4 membros planilharam · +R$ 412,30" (Cúpula Track, 25/11): quantos pegaram a tip e quanto o grupo ganhou/perdeu."""
+    try:
+        n, lucro = __import__("track").grupo_na_tip(f"{t['tipster']}:{t['msg_id']}", t["status"])
+    except Exception:
+        return ""
+    if not n:
+        return ""
+    valor = f"{abs(lucro):,.2f}".replace(",", "x").replace(".", ",").replace("x", ".")
+    return f"\n👥 {n} {'membro planilhou' if n == 1 else 'membros planilharam'} · <b>{'+' if lucro > 0 else '-' if lucro < 0 else ''}R$ {valor}</b>"
 
 
 def _status(frac):

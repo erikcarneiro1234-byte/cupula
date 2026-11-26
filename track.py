@@ -9,6 +9,7 @@ import html
 import json
 import logging
 import re
+import secrets
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -200,6 +201,32 @@ def mercado_aposta(desc):
     if d == "Empate":
         return "Resultado final", d
     return "", d
+
+
+def grupo_na_tip(chave, status):
+    """(quantos membros planilharam a tip, lucro somado deles em R$ com esse resultado) — linha do post do resultado."""
+    try:
+        d = _ler()
+    except Exception:
+        return 0, 0.0
+    bs = [b for b in d["apostas"].values() if b.get("tip") == chave and not b.get("excluida") and b.get("valor")]
+    return len(bs), round(sum(_lucro(dict(b, status=status)) or 0 for b in bs), 2)
+
+
+def mov_banca(d, u, tipo, casa, valor, obs=None):
+    """Depósito / saque / saldo de uma casa (Bancas do painel). saldo = o saldo real de agora: recomeça a conta dali."""
+    us = d["usuarios"][u]
+    casa = " ".join(str(casa or "").split())[:40]
+    if not casa or tipo not in ("deposito", "saque", "saldo") or valor is None or valor < 0 or valor > 1e8:
+        raise ValueError("dados inválidos")
+    existentes = {c.lower(): c for c in [*(us.get("bancas") or {}), *(b.get("casa") or "" for b in d["apostas"].values() if b["usuario"] == u)] if c}
+    casa = existentes.get(casa.lower(), casa)
+    if tipo == "saldo":
+        us.setdefault("bancas", {})[casa] = {"inicial": round(valor, 2), "desde": _agora()}
+        return casa
+    us.setdefault("movs", []).append({"id": secrets.token_hex(4), "casa": casa, "tipo": tipo, "valor": round(valor, 2),
+                                      "quando": _agora(), "obs": " ".join(str(obs or "").split())[:80] or None})
+    return casa
 
 
 def link_tip(chave):
@@ -394,7 +421,8 @@ AJUDA = ("Dê 👍 numa tip da Cúpula e ela entra na sua planilha: só dê 👍
          "3ª linha (opcional): valor (R$ ou US$) ou unidades</i>\n\n"
          "/resumo – seu lucro\n/pendentes – apostas em aberto\n/unidade 50 – valor da sua unidade\n"
          "/painel – sua planilha completa, no navegador\n/sair – desconecta o painel de todos os aparelhos\n"
-         "/recibo – liga/desliga o recibo de cada aposta")
+         "/recibo – liga/desliga o recibo de cada aposta\n"
+         "/deposito stake 300 · /saque stake 200 · /saldo stake 1500 – controle de cada casa")
 
 
 def _usuario(d, pessoa):
@@ -431,6 +459,15 @@ def _texto_recebido(m):
         elif cmd == "/sair":
             __import__("track_web").sair_de_tudo(d, u)
             _mandar(u, "🔒 Saí de todos os aparelhos. Para entrar de novo: /painel")
+        elif cmd in ("/deposito", "/depósito", "/saque", "/saldo"):
+            m = re.fullmatch(r"(.+?)\s+((?:r\$\s*)?[\d.,]+)", resto.strip(), re.I)
+            v = _num(m.group(2)) if m else None
+            if not m or v is None:
+                _mandar(u, f"Use assim: {cmd} stake 300")
+            else:
+                casa = mov_banca(d, u, {"/saque": "saque", "/saldo": "saldo"}.get(cmd, "deposito"), m.group(1), v)
+                _mandar(u, {"/saque": "💸 Saque", "/saldo": "🏦 Saldo"}.get(cmd, "💰 Depósito") + f" de {_rs(v)} na {html.escape(casa)} anotado."
+                        + ("\nA conta da casa recomeça deste valor." if cmd == "/saldo" else "") + "\nVeja tudo em Bancas, no /painel.")
         elif cmd == "/recibo":
             us["recibo"] = not us.get("recibo", True)
             _mandar(u, "🔔 Recibos ligados." if us["recibo"] else "🔕 Recibos desligados (só aviso se faltar casa, odd ou valor).")
@@ -585,7 +622,7 @@ def vigiar():
     try:
         _api("setMyCommands", commands=[{"command": c, "description": t} for c, t in (
             ("painel", "Sua planilha completa"), ("resumo", "Seu lucro"), ("pendentes", "Apostas em aberto"),
-            ("unidade", "Valor da sua unidade"), ("recibo", "Liga/desliga os recibos"), ("sair", "Desconectar o painel"))])
+            ("unidade", "Valor da sua unidade"), ("recibo", "Liga/desliga os recibos"), ("deposito", "Depósito numa casa"), ("saque", "Saque de uma casa"), ("saldo", "Saldo real de uma casa"), ("sair", "Desconectar o painel"))])
     except Exception as ex:
         log.error(f"Track: {ex}")
     threading.Thread(target=_laco_tips, daemon=True).start()

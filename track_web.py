@@ -160,7 +160,8 @@ def _planilha(d, u):
     us = d["usuarios"][u]
     minhas = [dict({c: b.get(c) for c in CAMPOS}, id=i, link=T.link_tip(b.get("tip")), origem="cupula" if b.get("tip") else b.get("origem") or "manual", daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"])
               for i, b in d["apostas"].items() if b["usuario"] == u and not b.get("excluida")]
-    j = {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas}
+    j = {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas,
+         "bancas": us.get("bancas") or {}, "movs": us.get("movs") or []}
     j["b"] = _pagina()
     j["v"] = _hash(json.dumps(j, sort_keys=True))[:16]
     return j
@@ -276,6 +277,18 @@ def _acao(u, nome, p):
             _mexer(b, c)
             d["seq"] += 1
             d["apostas"][str(d["seq"])] = b
+        elif nome == "banca":
+            try:
+                T.mov_banca(d, u, p.get("tipo"), p.get("casa"), _numero(p.get("valor"), "Valor", 0, True), p.get("obs"))
+            except ValueError:
+                raise Invalido("Confira a casa e o valor") from None
+        elif nome == "banca_apagar":
+            us = d["usuarios"][u]
+            if p.get("mov"):
+                us["movs"] = [m for m in us.get("movs") or [] if m["id"] != p["mov"]]
+            elif p.get("casa"):
+                (us.get("bancas") or {}).pop(str(p["casa"]), None)
+                us["movs"] = [m for m in us.get("movs") or [] if m["casa"] != p["casa"]]
         elif nome == "unidade":
             d["usuarios"][u]["unidade"] = _numero(p.get("valor"), "Unidade", 0.01, True)
         elif nome == "sair_de_tudo":

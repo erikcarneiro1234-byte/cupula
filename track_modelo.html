@@ -189,6 +189,14 @@
   .resumo .it > div { display:flex; justify-content:space-between; gap:10px; } .resumo .it small { color:var(--suave); }
   @media (max-width:1150px) { .kpis, .dest { grid-template-columns:repeat(3,1fr); } }
   @media (max-width:860px) { .dg { grid-template-columns:minmax(0,1fr); } .kpis, .dest { grid-template-columns:1fr 1fr; } .cal .d { min-height:54px; padding:4px; } .cal .d span em { display:none; } .cal .d strong { font-size:10.5px; letter-spacing:-.03em; } }
+  .bancas { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); gap:12px; }
+  .bc { background:var(--card); border:1px solid var(--borda); border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:8px; min-width:0; }
+  .bc h3 { margin:0; font-size:15px; display:flex; justify-content:space-between; gap:8px; } .bc h3 small { color:var(--suave); font-weight:600; font-size:12px; }
+  .bc .num { font-size:22px; } .bc .ln { display:flex; justify-content:space-between; font-size:12.5px; color:var(--suave); font-variant-numeric:tabular-nums; } .bc .ln b { color:var(--texto); font-weight:600; }
+  .bc .ac { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; } .bc .ac .btn { padding:6px 10px; font-size:12px; }
+  .bc.semi { border-style:dashed; }
+  .movs .it { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-top:1px solid var(--borda); font-size:13px; align-items:center; } .movs .it:first-child { border:0; }
+  .movs .it small { color:var(--suave); display:block; }
   .entrar { max-width:400px; margin:12vh auto 0; text-align:center; }
   .entrar img { width:64px; border-radius:18px; }
   .entrar .campo { width:100%; text-align:center; font-size:20px; letter-spacing:.14em; text-transform:uppercase; padding:12px; margin:10px 0; }
@@ -232,13 +240,14 @@
       <button class="btn prim" id="bNova">+ Nova aposta</button>
     </div>
   </div>
-  <div class="abas"><button id="aDash">Dashboard</button><button id="aAtu" class="on">Atualizar</button><button id="aViv"><span class="ponto"></span>Ao vivo <span id="nViv"></span></button><button id="aAna">Análise</button></div>
+  <div class="abas"><button id="aDash">Dashboard</button><button id="aAtu" class="on">Atualizar</button><button id="aViv"><span class="ponto"></span>Ao vivo <span id="nViv"></span></button><button id="aAna">Análise</button><button id="aBan">Bancas</button></div>
   <div class="cards" id="cards"></div>
   <div class="linha" id="rapidos"></div>
   <div id="sTag"></div>
   <div class="linha" id="datas" hidden><input type="date" class="campo" id="d1" aria-label="De"> até <input type="date" class="campo" id="d2" aria-label="Até"></div>
 
   <section id="sDash" hidden></section>
+  <section id="sBan" hidden></section>
   <section id="sAtu">
     <div class="linha">
       <input class="campo busca" id="busca" type="search" placeholder="Buscar jogo, aposta, casa, tipster…" aria-label="Buscar">
@@ -280,6 +289,12 @@
 <dialog id="dMas"><form id="fMas"><h2 id="mT"></h2><p class="dica" style="margin:0 0 12px">Preencha só o que quer mudar. O que ficar em branco continua como está em cada aposta.</p>
   <div class="grade" id="gMas"></div><div class="erro" id="eMas" role="alert"></div>
   <div class="pe"><button type="button" class="btn" id="mX">Cancelar</button><button class="btn prim" id="mOk">Aplicar</button></div></form></dialog>
+<dialog id="dBan"><form id="fBan"><h2 id="bT"></h2><div class="grade">
+  <label class="cheio">Casa<input class="campo" id="bCasa" list="lCasa" required maxlength="40"></label>
+  <label class="cheio">Valor (R$)<input class="campo" id="bValor" inputmode="decimal" required></label>
+  <label class="cheio">Observação (opcional)<input class="campo" id="bObs" maxlength="80"></label></div>
+  <div class="dica" id="bDica"></div><div class="erro" id="eBan" role="alert"></div>
+  <div class="pe"><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancelar</button><button class="btn prim">Salvar</button></div></form></dialog>
 <dialog id="dSt"><form id="fSt">
   <button type="button" class="xis" id="sX" aria-label="Fechar">✕</button>
   <h2 style="margin:0">Atualizar status</h2><div class="rot" id="sNome" style="margin:2px 0 12px;overflow-wrap:anywhere"></div>
@@ -516,9 +531,10 @@ function analise(l) {
 function pinta() {
   if (!D || editando) return;
   $("sub").textContent = `${D.nome || ""} · 1u = ${D.unidade ? rsR(D.unidade) : "não definida"}`;
-  $("aAtu").className = aba === "atu" ? "on" : ""; $("aAna").className = aba === "ana" ? "on" : ""; $("aDash").className = aba === "dash" ? "on" : ""; $("sDash").hidden = aba !== "dash"; $("aViv").className = aba === "viv" ? "on" : "";
+  $("aAtu").className = aba === "atu" ? "on" : ""; $("aAna").className = aba === "ana" ? "on" : ""; $("aDash").className = aba === "dash" ? "on" : ""; $("sDash").hidden = aba !== "dash"; $("aBan").className = aba === "ban" ? "on" : ""; $("sBan").hidden = aba !== "ban"; $("aViv").className = aba === "viv" ? "on" : "";
   $("sAtu").hidden = aba !== "atu"; $("sAna").hidden = aba !== "ana"; $("sViv").hidden = aba !== "viv"; $("bUni").textContent = modo === "u" ? "u" : "R$";
   marcaFiltros();
+  if (aba === "ban") { ["cards", "rapidos", "datas", "bFil"].forEach(x => $(x).hidden = true); $("sTag").replaceChildren(); $("barra").hidden = true; return bancas(); }
   if (aba === "viv") { $("sTag").replaceChildren(); ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaVivo(); }
   $("cards").hidden = aba === "dash"; $("rapidos").hidden = false;
   botoes("rapidos", PER, per, k => per = k); $("datas").hidden = per !== "datas";
@@ -532,6 +548,47 @@ function pinta() {
   const nada = AP.length ? "Nenhuma aposta com esses filtros." : "Dê 👍 numa tip da Cúpula e ela aparece aqui.";
   $("nada").hidden = l.length > 0; $("nada").textContent = nada; if (!l.length) $("lista").replaceChildren(el("div", "vazio", nada));
   $("bMais").hidden = l.length <= mostrar;
+}
+/* ---------- bancas ---------- */
+function bancas() {
+  const S = $("sBan"), BS = D.bancas || {}, MV = D.movs || [], k = q => modo === "u" ? 1 / (D.unidade || 1) : 1;
+  const casas = new Map(); const pega = c => { const v = c || "(sem casa)", n = sem(v).replace(/[^a-z0-9]/g, ""); /* "stake" = "Stake" = "stake.com" */ if (!casas.has(n)) casas.set(n, {casa:v, ini:null, desde:null, dep:0, saq:0, lu:0, jogo:0, nj:0, n:0, mov:0}); return casas.get(n); };
+  Object.entries(BS).forEach(([c, v]) => Object.assign(pega(c), {ini:v.inicial, desde:v.desde}));
+  MV.forEach(m => { const x = pega(m.casa); if (x.desde && m.quando < x.desde) return; x[m.tipo === "saque" ? "saq" : "dep"] += m.valor; });
+  /* o saldo informado é o de verdade naquele momento (com o dinheiro das apostas em aberto já fora da casa):
+     aposta feita depois: pendente tira a stake, decidida soma o lucro; aposta feita antes e decidida depois: volta stake + lucro */
+  AP.forEach(b => { const x = pega(b.casa), antes = x.desde && b.criada < x.desde, fim = b.liquidada || b.criada;
+    if (b.status === "pendente") { x.jogo += b.valorR || 0; x.nj++; if (!antes) x.mov -= b.valorR || 0; return; }
+    if (b.lucroR == null || (x.desde && fim < x.desde)) return;
+    x.lu += b.lucroR; x.n++; x.mov += b.lucroR + (antes ? b.valorR || 0 : 0); });
+  const L = [...casas.values()].filter(x => x.ini != null || x.dep || x.saq || x.nj || x.n).map(x => Object.assign(x, {saldo:(x.ini || 0) + x.dep - x.saq + x.mov}));
+  L.sort((a, b) => (b.ini != null) - (a.ini != null) || b.saldo - a.saldo);
+  const ctl = L.filter(x => x.ini != null), soma = f => ctl.reduce((z, x) => z + f(x), 0);
+  const K = el("div", "kpis"); [["Saldo nas casas", rs(soma(x => x.saldo) * k()), `${ctl.length} casa${ctl.length === 1 ? "" : "s"} com saldo informado`, ""], ["Em jogo", rs(soma(x => x.jogo) * k()), `${ctl.reduce((z, x) => z + x.nj, 0)} apostas pendentes`, "esp"],
+    ["Lucro desde o saldo", sn(soma(x => x.lu) * k()), "nas casas controladas", cor(soma(x => x.lu))], ["Depósitos − saques", sn((soma(x => x.dep) - soma(x => x.saq)) * k()), "o que entrou de fora", ""]]
+    .forEach(([a, v, s, c]) => { const q = el("div", "card"); q.append(el("div", "rot", a), el("div", "num " + c, v), el("small", "", s)); K.append(q); });
+  const top = el("div", "linha"); const nb = el("button", "btn prim", "+ Casa / saldo"); nb.onclick = () => movBanca("saldo", ""); top.append(nb, el("span", "rot", "Informe o saldo real de cada casa uma vez; daí em diante o painel soma as apostas, depósitos e saques. Também pelo bot: /deposito, /saque, /saldo."));
+  const G = el("div", "bancas");
+  L.forEach(x => { const c = el("div", "bc" + (x.ini == null ? " semi" : "")), h = el("h3", "", x.casa); h.append(el("small", "", x.ini == null ? "sem saldo informado" : "desde " + quando(x.desde).slice(0, 10)));
+    c.append(h, el("div", "num " + (x.ini == null ? "" : cor(x.saldo) === "neg" ? "neg" : ""), x.ini == null ? "—" : rs(x.saldo * k())));
+    [["Saldo inicial", x.ini == null ? "—" : rs(x.ini * k())], ["Depósitos", "+" + rs(x.dep * k())], ["Saques", "-" + rs(x.saq * k())], [`Apostas decididas (${x.n})`, sn(x.lu * k())], [`Em jogo (${x.nj})`, rs(x.jogo * k())]]
+      .forEach(([a, v]) => { const l = el("div", "ln"); l.append(el("span", "", a), el("b", "", v)); c.append(l); });
+    const ac = el("div", "ac"); [["+ Depósito", "deposito"], ["− Saque", "saque"], [x.ini == null ? "Informar saldo" : "Corrigir saldo", "saldo"]].forEach(([t, tp]) => { const b = el("button", "btn", t); b.onclick = () => movBanca(tp, x.casa); ac.append(b); });
+    c.append(ac); G.append(c); });
+  if (!L.length) G.append(el("div", "vazio", "Nenhuma casa ainda. Toque em “+ Casa / saldo”."));
+  const M = bloco("Depósitos e saques", "Os mais recentes primeiro. Toque no ✕ para apagar um lançamento errado."), ML = el("div", "movs");
+  [...MV].sort((a, b) => a.quando < b.quando ? 1 : -1).slice(0, 80).forEach(m => { const i = el("div", "it"), e = el("div"); e.append(el("b", "", `${m.tipo === "saque" ? "💸 Saque" : "💰 Depósito"} · ${m.casa}`), el("small", "", quando(m.quando) + (m.obs ? " · " + m.obs : "")));
+    const d = el("div"), x = el("button", "btn", "✕"); x.setAttribute("aria-label", "Apagar lançamento"); x.style.padding = "3px 9px"; x.onclick = () => { if (confirm("Apagar este lançamento?")) faz("banca_apagar", {mov:m.id}, "Lançamento apagado"); };
+    d.append(el("b", m.tipo === "saque" ? "neg" : "pos", (m.tipo === "saque" ? "-" : "+") + rs(m.valor * k())), " ", x); i.append(e, d); ML.append(i); });
+  if (!MV.length) ML.append(el("div", "vazio", "Nenhum depósito ou saque lançado."));
+  M.append(ML); S.replaceChildren(K, top, G, M); M.style.marginTop = "14px";
+}
+function movBanca(tipo, casa) {
+  $("bT").textContent = {deposito:"Depósito", saque:"Saque", saldo:"Saldo real da casa"}[tipo]; $("eBan").textContent = "";
+  $("bCasa").value = casa; $("bCasa").readOnly = !!casa; $("bValor").value = ""; $("bObs").value = ""; $("bObs").parentElement.hidden = tipo === "saldo";
+  $("bDica").textContent = tipo === "saldo" ? "O saldo que a casa mostra agora (o dinheiro das apostas em aberto já saiu dele). A conta dela recomeça daqui." : "";
+  $("fBan").onsubmit = async e => { e.preventDefault(); try { recebe(await api("banca", {tipo, casa:$("bCasa").value, valor:$("bValor").value, obs:$("bObs").value})); $("dBan").close(); avisa("Anotado"); } catch (x) { $("eBan").textContent = x.message; } };
+  $("dBan").showModal(); (casa ? $("bValor") : $("bCasa")).focus();
 }
 /* ---------- dashboard ---------- */
 const NS = "http://www.w3.org/2000/svg";
@@ -764,7 +821,8 @@ async function entra(c) {
 }
 async function carrega() { const j = await api("planilha"); $("login").hidden = true; $("app").hidden = false; recebe(j); aoVivo(); }
 $("fl").onsubmit = e => { e.preventDefault(); entra($("codigo").value); };
-$("aAtu").onclick = () => { aba = "atu"; pinta(); }; $("aDash").onclick = () => { aba = "dash"; if (per === "criadas") per = "mes"; pinta(); };
+$("aAtu").onclick = () => { aba = "atu"; pinta(); }; $("aBan").onclick = () => { aba = "ban"; pinta(); };
+$("aDash").onclick = () => { aba = "dash"; if (per === "criadas") per = "mes"; pinta(); };
 $("aViv").onclick = () => { aba = "viv"; pinta(); if (D) api("vivo").then(j => { VIVO = j; if (aba === "viv") pintaVivo(); }).catch(() => {}); };
 $("bUni").onclick = () => { if (modo === "rs" && !D.unidade) return avisa("Defina a sua unidade em Conta."); modo = modo === "u" ? "rs" : "u"; try { localStorage.setItem("track-modo", modo); } catch (e) {} recebe(D); };
 $("aAna").onclick = () => { aba = "ana"; if (per === "criadas") per = "tudo"; pinta(); };
