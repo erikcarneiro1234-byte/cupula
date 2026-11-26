@@ -1691,15 +1691,15 @@ def _tripla_copawin(texto, ocr):
     """Tripla do 1º tempo da CopaWin pelo PRINT, quando o link não é de bilhete (25/11 Envios 20185, /match/...): "3 SELEÇÕES
     COMBINADAS 1.56 | Barcelona | Vencedor do 1º Tempo - Sabah FC vs Barcelona - 1.20 | Não | Ambas Marcam (1º Tempo) - ... |
     Barcelona | Primeiro a Marcar - ...". Odd = a do topo. As três seleções inteiras e do mesmo jogo, ou None."""
-    topo = re.search(r"3\s*sele[cç][oõ]es combinadas\s*\|?\s*(\d+[.,]\d{2})(?!\d)", ocr or "", re.I)
+    topo = re.search(r"3\s*sele[cç][oõ]es combinadas\s*\|?\s*(\d+[.,]\d{2})(?!\d)", ocr or "", re.I) or         re.search(r"odd combinada:?\s*(\d+[.,]\d{2})(?!\d)", ocr or "", re.I)
     unid = re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)
     if not topo or len(unid) != 1:
         return None
     ant = r"(?:^|\||\d[.,]\d{2}\s)\W*([A-Za-zÀ-ú0-9][^|]*?)\W*\|(?:\s*[^\w|]{0,4}\s*\|)?\s*[^\w|]{0,3}\s*"
     jogo = r"\s*[-·]\s*([^|]+?)\s+vs\.?\s+([^|]+?)\s*(?:\||-\s*\||[-·]\s*\d)"
-    v = re.search(ant + r"Vencedor do 1\W{0,2}\s*Tempo" + jogo, ocr, re.I)
-    a = re.search(ant + r"Ambas Marcam\s*\(1\W{0,2}\s*Tempo\)" + jogo, ocr, re.I)
-    g = re.search(ant + r"Primeiro a Marcar" + jogo, ocr, re.I)
+    v = re.search(ant + r"(?:Vencedor do|Resultado \(?)\s*1[º°ª\W]{0,2}\s*Tempo\)?" + jogo, ocr, re.I)
+    a = re.search(ant + r"Ambas(?: as Equipes)? Marcam\s*\(1[º°ª\W]{0,2}\s*Tempo\)" + jogo, ocr, re.I)
+    g = re.search(ant + r"(?:Primeiro a Marcar|Qual Time Marca o 1[º°ª\W]{0,2} Gol)" + jogo, ocr, re.I)
     if not (v and a and g) or _norm(a.group(1)).strip() not in ("nao", "sim"):
         return None
     times = [v.group(2).strip(), v.group(3).strip()]
@@ -1912,7 +1912,7 @@ def _entender(texto, ocr=""):
     # (16/11 2%:15736: links da 99play E da Futamina com o print da 99play ("Cotações totais") -> não é bilhete da Futamina)
     if re.search(r"handicap", ocr or "", re.I) and (tip := _handicap_estat_1win(texto, ocr)):
         return tip
-    if re.search(r"primeiro a marcar", ocr or "", re.I) and (tip := _tripla_copawin(texto, ocr)):
+    if re.search(r"primeiro a marcar|marca o 1[º°ª\W]{0,2} gol", ocr or "", re.I) and (tip := _tripla_copawin(texto, ocr)):
         return tip
     if re.search(r"cart[oõ]es", ocr or "", re.I) and re.search(r"hip[oó]tese dupla", ocr or "", re.I) and \
             (tip := _dupla_chance_cartoes(texto, ocr)):
