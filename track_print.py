@@ -24,9 +24,18 @@ import autolidas as A
 import resultados as r
 import track as T
 
-POR_PESSOA, POR_DIA = 40, 300  # prints por dia
-_uso = {"dia": None, "n": 0, "p": {}}
-_fila = queue.Queue(maxsize=60)
+_uso = {"dia": None, "n": 0, "p": {}}  # só contagem (sem limite de prints desde 26/11: pedido do dono)
+_fila = queue.Queue()  # sem tamanho máximo: com muitos prints, eles esperam a vez
+FILA_ARQ = T.PASTA / "track_print_fila.json"  # prints ainda não lidos: voltam para a fila se o bot reiniciar
+_pend = {}  # aviso -> item da fila
+_trava_fila = threading.Lock()
+
+
+def _guardar_fila():
+    with _trava_fila:
+        tmp = FILA_ARQ.with_suffix(".tmp")
+        tmp.write_text(json.dumps(list(_pend.values())), encoding="utf-8")
+        os.replace(tmp, FILA_ARQ)
 _legendas = {}  # álbum -> {"texto", "fotos"} (o Telegram só põe a legenda em uma das fotos)
 _ultima = {}  # pessoa -> (legenda, quando)
 _andando = {}  # pessoa -> prints dela ainda na fila/lendo
@@ -314,19 +323,15 @@ def recebido(m):
     if not arq or (arq.get("file_size") or 0) > 8_000_000:
         T._mandar(u, "Mande o print como foto (até 8 MB).")
         return
-    if _uso["p"].get(u, 0) >= POR_PESSOA or _uso["n"] >= POR_DIA:
-        T._mandar(u, f"Limite de prints de hoje atingido ({POR_PESSOA} por pessoa). Dá para lançar pelo painel: {T.URL}")
-        return
     _uso["n"] += 1
     _uso["p"][u] = _uso["p"].get(u, 0) + 1
-    aviso = T._mandar(u, "🔎 Lendo o print…")["message_id"]
-    try:
-        with T._trava:
-            _andando[u] = _andando.get(u, 0) + 1
-        _fila.put_nowait((u, arq["file_id"], legenda, grupo, n_foto, unidade, aviso))
-    except queue.Full:
-        _terminou(u, False)
-        T._api("editMessageText", chat_id=int(u), message_id=aviso, text="Muitos prints na fila agora. Tente de novo em alguns minutos.")
+    aviso = T._mandar(u, "🔎 Lendo o print…" if _fila.qsize() < 6 else "⏳ Na fila: leio esse print em seguida…")["message_id"]
+    item = (u, arq["file_id"], legenda, grupo, n_foto, unidade, aviso)
+    with T._trava:
+        _andando[u] = _andando.get(u, 0) + 1
+    _pend[aviso] = item
+    _guardar_fila()
+    _fila.put(item)
 
 
 def _baixar(file_id):
@@ -347,8 +352,13 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
         blocos = [x for x in re.split(r"\n\s*\n", legenda or "") if x.strip()]
         if len(blocos) > 1:  # um bloco por foto, na ordem
             legenda = blocos[min(n_foto, len(blocos) - 1)]
-    resp = _claude(_baixar(file_id), f"Hoje é {datetime.now(T.BRT):%d/%m/%Y %H:%M} (Brasília).\n<legenda>\n{(legenda or '')[:300]}\n</legenda>\n"
-                                     "Devolva o JSON.")
+    imagem = _baixar(file_id)
+    for espera in (30, 90, 240, None):  # sobrecarga/erro passageiro: espera e tenta de novo (os outros prints aguardam na fila)
+        resp = _claude(imagem, f"Hoje é {datetime.now(T.BRT):%d/%m/%Y %H:%M} (Brasília).\n<legenda>\n{(legenda or '')[:300]}\n</legenda>\n"
+                               "Devolva o JSON.")
+        if resp or espera is None:
+            break
+        time.sleep(max(espera, min(A._pausa_ate - time.time(), 660)))
     if not resp:
         dizer("Não consegui ler agora. Tente de novo em alguns minutos ou lance pelo painel.")
         return
@@ -505,6 +515,11 @@ def _laco_fila():
             except Exception:
                 pass
         finally:
+            _pend.pop(item[-1], None)
+            try:
+                _guardar_fila()
+            except Exception as ex:
+                T.log.error(f"Track print: guardar fila ({type(ex).__name__})")
             try:
                 _terminou(item[0])
             except Exception as ex:
@@ -512,6 +527,17 @@ def _laco_fila():
 
 
 def ligar():
+    try:  # prints que estavam na fila quando o bot parou
+        for item in json.loads(FILA_ARQ.read_text(encoding="utf-8")) if FILA_ARQ.exists() else []:
+            item = tuple(item)
+            _pend[item[-1]] = item
+            with T._trava:
+                _andando[item[0]] = _andando.get(item[0], 0) + 1
+            _fila.put(item)
+        if _pend:
+            T.log.info(f"Track print: {len(_pend)} print(s) voltaram para a fila")
+    except Exception as ex:
+        T.log.error(f"Track print: ler fila guardada ({type(ex).__name__})")
     for _ in range(6):
         threading.Thread(target=_laco_fila, daemon=True).start()
     threading.Thread(target=_laco_resultados, daemon=True).start()
