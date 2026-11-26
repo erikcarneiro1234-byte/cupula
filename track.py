@@ -328,7 +328,13 @@ def link_tip(chave):
 
 def nome_tipster(us, nome):
     """Nome do tipster no padrão da pessoa (usuarios[u]["nomes"]: {"envios cúpula": "Cupula"})."""
-    return ((us or {}).get("nomes") or {}).get((nome or "").strip().lower(), nome)
+    chave = (nome or "").strip().lower()
+    nome = ((us or {}).get("nomes") or {}).get(chave, nome)
+    # mesma pessoa, mesmo tipster escrito diferente ("peixe"/"Peixe", 26/11 Bika): vale a grafia que ela já usa
+    if us is not None and nome and isinstance(nome, str):
+        g = us.setdefault("grafia", {})
+        nome = g.setdefault(nome.strip().lower(), nome.strip())
+    return nome
 
 
 def inicio_estimado(b):
