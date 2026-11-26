@@ -141,7 +141,7 @@ STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     (r"faltas? cometidas?|fouls? committed", "FC"), (r"faltas? sofridas?|fouls? (drawn|suffered)", "FS"),
     # basquete: faltas do jogador (ESPN "PF"); só vale com esporte basquete (no futebol "faltas" segue sem registrar)
     (r"\bfaltas?\b|\bfouls?\b", "PF"),
-    (r"desarmes?|tackles?", "TKL"), (r"impedimentos?|offsides?", "OFF"),
+    (r"desarmes?|tackles?|placage(?:m|ns)", "TKL"), (r"impedimentos?|offsides?", "OFF"),
     (r"triplo[- ]?duplo|triple[- ]?double", "TD"), (r"duplo[- ]?duplo|double[- ]?double", "DD"),
     # (99play: "Pts-Reb-Ast", "Pts-Reb", "Pts-Ast", "Reb-Ast")
     # em inglês (Cloudbet/Oca, 05/11 8167: "Total Assists + Rebounds" virava só rebotes)
@@ -643,6 +643,14 @@ def entender(texto, ocr=""):
     """Tip -> dict com o que é preciso para conferir. Tira o nome do esporte que grudou no time (26/11 Oca 20852: "Futebol
     americano · MIN Vikings v ATL Falcons" virou o time "Futebol americano  MIN Vikings")."""
     tip = _entender_bruto(texto, ocr)
+    # Stake com jogador de UM nome só ("Marllon 2+ 3,00 | Jogador placagem (incluindo prol...", 26/11 Envios 21005): o leitor
+    # geral exige nome e sobrenome; aqui o formato do bilhete garante que é jogador
+    if not tip.get("tipo") and tip.get("casa") == "Stake" and tip.get("times") and (m := re.search(
+            r"(?:^|\|)\s*([A-ZÀ-Ú][a-zà-ú'’-]{3,20})\s+(\d{1,2})\s*\+\s*(?:\|\s*)?(?:\d+[.,]\d{2}\s*)?\|\s*Jogador\s+([a-zà-ú ]{3,30}?)\s*\(",
+            ocr or "")) and (stat := _stat_de(m.group(3))) and \
+            not any(_parecido(m.group(1), x) >= 0.7 for x in tip["times"]):
+        tip.update(tipo="jogador", jogador=m.group(1), candidatos=[m.group(1)], stat=stat, lado="over",
+                   linha=int(m.group(2)) - 0.5, periodo="ft", esporte=tip.get("esporte") or "soccer")
     for x in [tip, *(tip.get("pernas") or [])]:
         if isinstance(x, dict) and isinstance(x.get("times"), list):
             x["times"] = [_ESPORTE_NO_NOME.sub("", n).strip() if isinstance(n, str) and _ESPORTE_NO_NOME.sub("", n).strip() else n
@@ -996,7 +1004,7 @@ STATS_TIME = [(r"faltas? sofridas?", 37, "Faltas sofridas"), (r"faltas?", 12, "F
               (r"(?:chutes?|finaliza\w*|remates?) (?:no|ao|a) gol|chutes? no alvo", 4, "Chutes no gol"),
               (r"(?:chutes?|finaliza\w*) (?:de )?fora da area", 147, "Chutes de fora da área"),
               (r"(?:chutes?|finaliza\w*) (?:de )?dentro da area", 146, "Chutes de dentro da área"),
-              (r"chutes?|finaliza\w*|remates?", 3, "Chutes"), (r"desarmes?", 51, "Desarmes"),
+              (r"chutes?|finaliza\w*|remates?", 3, "Chutes"), (r"desarmes?|placage(?:m|ns)", 51, "Desarmes"),
               (r"defesas?", 23, "Defesas do goleiro"), (r"tiros? de meta", 14, "Tiros de meta"), (r"laterais", 15, "Laterais")]
 NOME_ESTAT = {i: nome for _, i, nome in STATS_TIME}
 
@@ -2371,7 +2379,7 @@ def _entender(texto, ocr=""):
     # Sem certeza do mercado -> não registra
     # MMA "Nina Milosevic por finalização" (06/11 Oca 8616) não é finalização (chute) de futebol
     sem_metodo = re.sub(r"\b(?:por|by) finaliza\w*", " ", _norm(bruto)) if tip.get("esporte") == "mma" else _norm(bruto)
-    if re.search(r"\bchutes?\b|finaliza|remate|fora da area|dentro da area|desarme|\bfaltas?\b|impedimento|\bpasses?\b|"
+    if re.search(r"\bchutes?\b|finaliza|remate|fora da area|dentro da area|desarme|placage|\bfaltas?\b|impedimento|\bpasses?\b|"
                  r"cruzamento|drible|intercepta|\btoques?\b|tackle|\bfouls?\b|offside", sem_metodo):
         return tip
 
@@ -2598,7 +2606,7 @@ def _entender(texto, ocr=""):
         tip["tipo"], tip["lado"], tip["linha"] = "total", lado, linha
         # "Acima 3.5 Assistências · 76ers x Heat" (25/11 Oca 20131: o nome do jogador só no print) é prop de JOGADOR, não total
         # do jogo (deu green com 6 pontos no começo do jogo): sem o jogador, não registra
-        if re.search(r"assist|rebot|recep|jardas|roubo|toco|bloqueio|cestas? de 3|tr[eê]s convertid|desarme|faltas", n) and                 not re.search(r"total de (pontos|gols)|pontos do jogo", n):
+        if re.search(r"assist|rebot|recep|jardas|roubo|toco|bloqueio|cestas? de 3|tr[eê]s convertid|desarme|placage|faltas", n) and                 not re.search(r"total de (pontos|gols)|pontos do jogo", n):
             tip.pop("tipo"), tip.pop("lado"), tip.pop("linha")
         # total de UM time só quando o nome vem colado no "total" ("Atlético Calatayud total, Abaixo de 0.5");
         # "Auriense x La Coruña | -5.75 Gols" é o total do JOGO
