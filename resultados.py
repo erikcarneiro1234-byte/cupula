@@ -3453,6 +3453,11 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                 if len(certas) == 1:
                     pedaco = re.sub(r"\s·\s", f" {certas[0][0]} {certas[0][1]} · ", pedaco, count=1) \
                         if "·" in pedaco.split("💰")[0] else pedaco.replace("💰", f"{certas[0][0]} {certas[0][1]}\n💰", 1)
+            # "INDIVIDUAIS #1358-1360": cada simples é uma CALL do Oca (25/11 20497: o Claxton da #1360 sumia como cópia da
+            # CALL #1356, mandada antes com outra odd e outra unidade)
+            if (faixa := re.search(r"INDIVIDUAIS\s*#\s*(\d+)\s*-\s*(\d+)", texto or "")) and \
+                    int(faixa.group(2)) - int(faixa.group(1)) + 1 == (len(partes) - 1) // 2:
+                pedaco += f"\nCALL #{int(faixa.group(1)) + (i - 1) // 2}"
             registrar(tipster, f"{msg_id}#{partes[i]}", f"{cabeca}\n{pedaco}", "", recebida)
             p = entender(f"{cabeca}\n{pedaco}", "")
             # (só perna completa: 07/11 Oca 9848#M virou "Total de gols + Total de gols" sem lado/linha)
