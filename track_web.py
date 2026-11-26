@@ -122,7 +122,7 @@ def _validar(campo, v):
     raise Invalido("Campo desconhecido")
 
 
-def _mexer(b, mud):
+def _mexer(b, mud, us=None):
     novo = {c: _validar(c, v) for c, v in mud.items()}
     if novo.get("status") == "cashout" and novo.get("recebido", b.get("recebido")) is None:
         raise Invalido("Falta: valor do cashout")
@@ -133,10 +133,13 @@ def _mexer(b, mud):
             if v is None or not T.por_valor(b, v):
                 b["valor"] = None
                 b.pop("usd", None)
+            b.pop("usd_auto", None)
         else:
             b[c] = v
         if c not in b["mao"]:
             b["mao"].append(c)
+    if {"casa", "valor"} & set(novo):
+        T.moeda_da_casa(b, us)  # casa cadastrada em dólar: a stake vai em dólar
     if {"mercado", "aposta", "jogo"} & set(novo):
         b.pop("leitura", None)  # print corrigido à mão: o resultado automático era do que foi lido
     if "mercado" in novo or "aposta" in novo:
@@ -268,7 +271,7 @@ def _acao(u, nome, p):
                 raise Invalido("Nada para mudar")
             antes = {i: copy.deepcopy(d["apostas"][i]) for i in ids}
             for i in ids:
-                _mexer(d["apostas"][i], p["campos"])
+                _mexer(d["apostas"][i], p["campos"], d["usuarios"][u])
             _desfazer[u] = antes
         elif nome == "desfazer_edicao":  # volta a última edição (em massa ou não) desta pessoa
             ids = []
@@ -305,7 +308,7 @@ def _acao(u, nome, p):
                 raise Invalido("Planilha cheia")
             b = {"usuario": u, "tip": None, "criada": T._agora(), "mao": [], "status": "pendente",
                  "unidade": d["usuarios"][u].get("unidade")}
-            _mexer(b, c)
+            _mexer(b, c, d["usuarios"][u])
             d["seq"] += 1
             d["apostas"][str(d["seq"])] = b
         elif nome == "banca":

@@ -382,6 +382,7 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
             i = str(d["seq"])
             if n == 0:
                 b["msg"] = aviso
+            T.moeda_da_casa(b, d["usuarios"].get(u))  # casa cadastrada em dólar: a stake vai em dólar
             d["apostas"][i] = b
             T._recibo(d, i, None if b.get("casa") else "casa")
             T._gravar(d)

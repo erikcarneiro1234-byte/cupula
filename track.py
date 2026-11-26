@@ -156,6 +156,25 @@ def por_valor(b, texto):
     return True
 
 
+def moeda_da_casa(b, us):
+    """Casa que a pessoa cadastrou em dólar (aba Bancas): a stake vai para a planilha em dólar, pela cotação do dia em que
+    foi planilhada (26/11: pedido do dono). Dólar que a pessoa digitou ("US$ 10") fica como está."""
+    bancas = (us or {}).get("bancas") or {}
+    casa = (b.get("casa") or "").lower()
+    usd = next((v.get("moeda") == "USD" for k, v in bancas.items() if k.lower() == casa), False)
+    if b.get("usd") and not b.get("usd_auto"):
+        return
+    if not usd or not b.get("valor"):
+        if b.pop("usd_auto", None):
+            b.pop("usd", None)
+            b.pop("cotacao", None)
+        return
+    cot = b.get("cotacao") if b.get("usd_auto") else None
+    cot = cot or dolar(datetime.fromisoformat(b["criada"]).astimezone(BRT).date())
+    if cot:
+        b["usd"], b["cotacao"], b["usd_auto"] = round(b["valor"] / cot, 2), cot, True
+
+
 def _cambio(b):
     """" (US$10,00 × R$5,8825)" quando a aposta foi em dólar."""
     if not b.get("usd") or not b.get("cotacao"):
@@ -325,6 +344,8 @@ def _da_tip(b, t, us=None):
             "status": t.get("status") if t.get("status") in FRACAO else "pendente"}
     mudou = [k for k, v in novo.items() if k not in b["mao"] and b.get(k) != v]
     b.update({k: novo[k] for k in mudou})
+    if us is not None:
+        moeda_da_casa(b, us)
     return mudou
 
 
@@ -630,10 +651,13 @@ def _mudar(d, i, campo, v):
     b = d["apostas"][i]
     if campo == "valor" and isinstance(v, str):
         por_valor(b, v)
+        b.pop("usd_auto", None)
     else:
         b[campo] = v
     if campo not in b["mao"]:
         b["mao"].append(campo)
+    if campo in ("casa", "valor"):
+        moeda_da_casa(b, d["usuarios"].get(b["usuario"]))
     _recibo(d, i, None if b.get("casa") else "casa")
 
 
