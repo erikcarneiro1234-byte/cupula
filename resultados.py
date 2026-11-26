@@ -5737,8 +5737,9 @@ def _jogador_365(tip):
         return 0, "jogo cancelado/adiado"
     if g.get("statusGroup") not in (3, 4):
         return None
-    achados = [m for m in g.get("members") or [] if _mesmo_nome(tip["jogador"], m.get("name") or "")
-               or any(_mesmo_nome(c, m.get("name") or "") for c in tip.get("candidatos") or [])]
+    # (também pelo apelido: "Vitão" é "Vitor Fernandes" no 365scores, 25/11)
+    achados = [m for m in g.get("members") or [] if any(_mesmo_nome(c, m.get(campo) or "") for c in [tip["jogador"], *(tip.get("candidatos") or [])]
+                                                         for campo in ("name", "shortName"))]
     if len({m["id"] for m in achados}) != 1:
         return ("conferir", f"jogador {tip['jogador']} não encontrado no 365scores") if g["statusGroup"] == 4 else None
     jid, nome = achados[0]["id"], achados[0]["name"]
@@ -5768,6 +5769,8 @@ def _jogador_365(tip):
                 return "conferir", f"chute de {nome} em cima da linha da área (mapa do 365scores)"
         valor += sum(1 for e in na_linha if dentro(e) == (stat == "SH_DENTRO"))
     else:
+        if STATS_365.get(stat) is not None and st.get(STATS_365[stat]) is None and minutos not in ("", "0"):
+            tip["_valor365"] = 0.0  # em campo e sem a estatística: o 365scores só lista o que já aconteceu (aba ao vivo)
         if STATS_365.get(stat) is None or (v := st.get(STATS_365[stat])) is None:
             return ("conferir", f"estatística {stat} não disponível no 365scores") if g["statusGroup"] == 4 else None
         # "2/5 (40%)" = certos/tentados (24/11 Envios 19443, desarmes): só decide se os dois números dão o mesmo resultado
@@ -5785,6 +5788,7 @@ def _jogador_365(tip):
             if not num:
                 return ("conferir", f"{nome}: número não entendido ({v})") if g["statusGroup"] == 4 else None
             valor = float(num.group(1))
+    tip["_valor365"] = valor
     if g["statusGroup"] == 3:  # ao vivo: Over que já passou da linha está decidido
         d = _cedo(tip["lado"], tip["linha"], valor)
         return (d, f"{valor:g} (ao vivo)") if d is not None else None
@@ -7049,6 +7053,13 @@ def _situacao_ao_vivo(t):
                 elif s and s.get("_saiu"):
                     situacao = f"{v:g} — {s['_saiu']} (final para ele)" if v is not None else s["_saiu"]
                 else:
+                    if v is None and "soccer" in caminho:  # a ESPN não tem desarmes/faltas/chutes no gol do jogador: 365scores
+                        try:
+                            c365 = dict(t)
+                            _jogador_365(c365)
+                            v = c365.get("_valor365")
+                        except Exception:
+                            v = None
                     situacao = f"{v:g} até agora" if v is not None else "sem estatística ainda"
                 # mesmo relógio para todas as tips do mesmo jogo na rodada (04/11: Sennecke 0:34 numa e 0:46 na outra);
                 # vem do summary (cache de 30 s), mais novo que o scoreboard (120 s)
