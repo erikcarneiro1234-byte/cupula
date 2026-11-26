@@ -195,6 +195,13 @@
   .bc .num { font-size:22px; } .bc .ln { display:flex; justify-content:space-between; font-size:12.5px; color:var(--suave); font-variant-numeric:tabular-nums; } .bc .ln b { color:var(--texto); font-weight:600; }
   .bc .ac { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; } .bc .ac .btn { padding:6px 10px; font-size:12px; }
   .bc.semi { border-style:dashed; }
+  .bc { position:relative; overflow:hidden; } .bc::before { content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--cor, var(--forte)); }
+  .bc h3 > span { display:flex; align-items:center; gap:9px; min-width:0; }
+  .av { width:30px; height:30px; border-radius:9px; display:grid; place-items:center; font-size:12px; font-weight:800; flex:none; color:#fff; background:var(--cor); }
+  .pill { font-size:11px; font-weight:700; padding:2px 8px; border-radius:99px; background:var(--fazul); color:var(--azul); white-space:nowrap; }
+  .bc .ln b.v { color:var(--verde); } .bc .ln b.r { color:var(--vermelho); } .bc .ln b.a { color:var(--amarelo); } .bc .ln b.z { color:var(--azul); }
+  .bc .ac .btn.dep { background:var(--fverde); border-color:transparent; color:var(--verde); } .bc .ac .btn.saq { background:var(--fverm); border-color:transparent; color:var(--vermelho); }
+  .bc .ln.proj { border-top:1px dashed var(--borda); padding-top:6px; margin-top:2px; }
   .movs .it { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-top:1px solid var(--borda); font-size:13px; align-items:center; } .movs .it:first-child { border:0; }
   .movs .it small { color:var(--suave); display:block; }
   .entrar { max-width:400px; margin:12vh auto 0; text-align:center; }
@@ -587,17 +594,20 @@ function bancas() {
     .forEach(([a, v, s, c]) => { const q = el("div", "card"); q.append(el("div", "rot", a), el("div", "num " + c, v), el("small", "", s)); FL.append(q); }); FL.style.gridTemplateColumns = "repeat(auto-fit,minmax(170px,1fr))";
   const top = el("div", "linha"); const nb = el("button", "btn prim", "+ Casa / saldo"); nb.onclick = () => movBanca("saldo", ""); top.append(nb, el("span", "rot", "Informe o saldo real de cada casa uma vez (em reais ou dólar); daí em diante o painel soma apostas, depósitos e saques. Pelo bot: /saldo, /deposito, /saque, /banco."));
   const G = el("div", "bancas");
-  const bc = el("div", "bc" + (banco == null ? " semi" : "")), bh = el("h3", "", "🏦 Banco"); bh.append(el("small", "", !BK ? (banco == null ? "sem saldo informado" : "só aportes e retiradas") : "desde " + quando(BK.desde).slice(0, 10)));
+  const bc = el("div", "bc" + (banco == null ? " semi" : "")), bh = el("h3", "", "🏦 Banco"); bc.style.setProperty("--cor", "var(--azul)"); bh.append(el("small", "", !BK ? (banco == null ? "sem saldo informado" : "só aportes e retiradas") : "desde " + quando(BK.desde).slice(0, 10)));
   bc.append(bh, el("div", "num", banco == null ? "—" : rs(banco * k())), el("div", "ln", "Dinheiro da banca fora das casas: depósito numa casa sai daqui, saque volta para cá."));
-  [["Saldo informado", !BK ? "—" : rs(BK.inicial * k())], ["Aportes", "+" + rs(apo * k())], ["Retiradas", "-" + rs(ret * k())]].forEach(([a, v]) => { const l = el("div", "ln"); l.append(el("span", "", a), el("b", "", v)); bc.append(l); });
-  const ba = el("div", "ac"); [["+ Aportar", "aporte"], ["− Retirar", "retirada"], [!BK ? "Informar saldo" : "Acertar saldo", "banco"]].forEach(([t, tp]) => { const b = el("button", "btn", t); b.onclick = () => movBanca(tp, "Banco"); ba.append(b); }); bc.append(ba); G.append(bc);
+  [["Saldo informado", !BK ? "—" : rs(BK.inicial * k()), ""], ["Aportes", "+" + rs(apo * k()), apo ? "v" : ""], ["Retiradas", "-" + rs(ret * k()), ret ? "r" : ""]].forEach(([a, v, cl]) => { const l = el("div", "ln"); l.append(el("span", "", a), el("b", cl, v)); bc.append(l); });
+  const ba = el("div", "ac"); [["+ Aportar", "aporte"], ["− Retirar", "retirada"], [!BK ? "Informar saldo" : "Acertar saldo", "banco"]].forEach(([t, tp]) => { const b = el("button", "btn" + (tp === "aporte" ? " dep" : tp === "retirada" ? " saq" : ""), t); b.onclick = () => movBanca(tp, "Banco"); ba.append(b); }); bc.append(ba); G.append(bc);
   L.forEach(x => { const dol = x.moeda === "USD", m = v => dol ? usd(v) : rs(v * k()), ms = v => dol ? sU(v) : sn(v * k());
-    const c = el("div", "bc" + (x.ini == null ? " semi" : "")), h = el("h3", "", x.casa); h.append(el("small", "", (dol ? "💵 dólar · " : "") + (x.ini == null ? "sem saldo informado" : "desde " + quando(x.desde).slice(0, 10))));
-    c.append(h, el("div", "num " + (x.ini != null && x.saldo < -.004 ? "neg" : ""), x.ini == null ? "—" : m(x.saldo)));
+    const c = el("div", "bc" + (x.ini == null ? " semi" : "")), h = el("h3"), nm = el("span"), av = el("span", "av", x.casa.replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "?");
+    c.style.setProperty("--cor", corCasa(x.casa)); nm.append(av, el("span", "", x.casa)); h.append(nm);
+    const dir = el("small", "", x.ini == null ? "sem saldo informado" : "desde " + quando(x.desde).slice(0, 10)); if (dol) { const pl = el("span", "pill", "US$"); dir.prepend(pl, " "); } h.append(dir);
+    c.append(h, el("div", "num " + (x.ini == null ? "" : x.saldo < -.004 ? "neg" : x.saldo > .004 ? "pos" : ""), x.ini == null ? "—" : m(x.saldo)));
     if (dol && x.ini != null && hoje) c.append(el("div", "ln", `≈ ${rs(x.saldo * hoje)} (dólar de hoje)`));
-    [["Saldo inicial", x.ini == null ? "—" : m(x.ini)], ["Depósitos", "+" + m(x.dep)], ["Saques", "-" + m(x.saq)], [`Apostas decididas (${x.n})`, ms(x.lu)], [`Em jogo (${x.nj})`, m(x.jogo)], ["Saldo projetado", x.ini == null ? "—" : m(x.saldo + x.jogo)]]
-      .forEach(([a, v]) => { const l = el("div", "ln"); l.append(el("span", "", a), el("b", "", v)); c.append(l); });
-    const ac = el("div", "ac"); [["+ Depósito", "deposito"], ["− Saque", "saque"], [x.ini == null ? "Informar saldo" : "Corrigir saldo", "saldo"]].forEach(([t, tp]) => { const b = el("button", "btn", t); b.onclick = () => movBanca(tp, x.casa, x.moeda); ac.append(b); });
+    [["Saldo inicial", x.ini == null ? "—" : m(x.ini), ""], ["Depósitos", "+" + m(x.dep), x.dep ? "v" : ""], ["Saques", "-" + m(x.saq), x.saq ? "r" : ""], [`Apostas decididas (${x.n})`, ms(x.lu), x.lu > .004 ? "v" : x.lu < -.004 ? "r" : ""],
+     [`Em jogo (${x.nj})`, m(x.jogo), x.jogo ? "a" : ""], ["Saldo projetado", x.ini == null ? "—" : m(x.saldo + x.jogo), "z"]]
+      .forEach(([a, v, cl], i) => { const l = el("div", "ln" + (i === 5 ? " proj" : "")); l.append(el("span", "", a), el("b", cl, v)); c.append(l); });
+    const ac = el("div", "ac"); [["+ Depósito", "deposito"], ["− Saque", "saque"], [x.ini == null ? "Informar saldo" : "Corrigir saldo", "saldo"]].forEach(([t, tp]) => { const b = el("button", "btn" + (tp === "deposito" ? " dep" : tp === "saque" ? " saq" : ""), t); b.onclick = () => movBanca(tp, x.casa, x.moeda); ac.append(b); });
     c.append(ac); G.append(c); });
   const M = bloco("Transações", "Depósitos, saques, aportes e retiradas, os mais recentes primeiro. Toque no ✕ para apagar um lançamento errado."), ML = el("div", "movs");
   const NM = {deposito:"💰 Depósito", saque:"💸 Saque", aporte:"➕ Aporte", retirada:"➖ Retirada"};
@@ -609,6 +619,10 @@ function bancas() {
   M.append(ML); const T1 = el("h2", "", "Fluxo de " + new Date().toLocaleDateString("pt-BR", {month:"long"})); T1.style.cssText = "font-size:14px;margin:4px 0 8px";
   S.replaceChildren(K, T1, FL, top, G, M); M.style.marginTop = "14px";
 }
+/* cor fixa de cada casa (a mesma em todo lugar); as conhecidas com a cor da marca */
+const CORES_CASA = {cloudbet:"#2f6fed", copawin:"#16a34a", "99play":"#e11d48", stake:"#1f8f5f", "1win":"#2563eb", kalshi:"#0ea5a3", bingoemcasa:"#d97706", br365:"#7c3aed",
+  futamina:"#db2777", betonline:"#dc2626", legendz:"#9333ea", velvetspin:"#be185d", polymarket:"#3b5bdb", fintabet:"#ea580c", shuffle:"#6d28d9", betazo:"#0891b2", "bcgame":"#15803d", gamdom:"#65a30d"};
+function corCasa(n) { const k = sem(n).replace(/[^a-z0-9]/g, ""); if (CORES_CASA[k]) return CORES_CASA[k]; let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 60% 45%)`; }
 function movBanca(tipo, casa, moeda) {
   const dol = moeda === "USD";
   const doBanco = ["banco", "aporte", "retirada"].includes(tipo);
