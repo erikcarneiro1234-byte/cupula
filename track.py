@@ -224,6 +224,15 @@ def valor_dinheiro(texto):
 def mov_banca(d, u, tipo, casa, valor, obs=None, moeda=None):
     """Depósito / saque / saldo de uma casa (Bancas do painel). saldo = o saldo real de agora: recomeça a conta dali."""
     us = d["usuarios"][u]
+    if tipo in ("banco", "aporte", "retirada"):  # o BANCO: dinheiro da banca fora das casas (sempre em reais)
+        if valor is None or valor < 0 or valor > 1e8:
+            raise ValueError("dados inválidos")
+        if tipo == "banco":
+            us["banco"] = {"inicial": round(valor, 2), "desde": _agora()}
+        else:
+            us.setdefault("movs", []).append({"id": secrets.token_hex(4), "casa": "Banco", "tipo": tipo, "valor": round(valor, 2),
+                                              "moeda": "BRL", "quando": _agora(), "obs": " ".join(str(obs or "").split())[:80] or None})
+        return "Banco"
     casa = " ".join(str(casa or "").split())[:40]
     if not casa or tipo not in ("deposito", "saque", "saldo") or valor is None or valor < 0 or valor > 1e8:
         raise ValueError("dados inválidos")
@@ -235,6 +244,7 @@ def mov_banca(d, u, tipo, casa, valor, obs=None, moeda=None):
         us.setdefault("bancas", {})[casa] = {"inicial": round(valor, 2), "desde": _agora(), "moeda": moeda}
         return casa
     us.setdefault("movs", []).append({"id": secrets.token_hex(4), "casa": casa, "tipo": tipo, "valor": round(valor, 2), "moeda": moeda,
+                                      "cot": dolar() if moeda == "USD" else None,
                                       "quando": _agora(), "obs": " ".join(str(obs or "").split())[:80] or None})
     return casa
 
@@ -432,7 +442,8 @@ AJUDA = ("Dê 👍 numa tip da Cúpula e ela entra na sua planilha: só dê 👍
          "/resumo – seu lucro\n/pendentes – apostas em aberto\n/unidade 50 – valor da sua unidade\n"
          "/painel – sua planilha completa, no navegador\n/sair – desconecta o painel de todos os aparelhos\n"
          "/recibo – liga/desliga o recibo de cada aposta\n"
-         "/deposito stake 300 · /saque stake 200 · /saldo stake 1500 – controle de cada casa (em dólar: /saldo cloudbet US$ 300)")
+         "/deposito stake 300 · /saque stake 200 · /saldo stake 1500 – controle de cada casa (em dólar: /saldo cloudbet US$ 300)\n"
+         "/banco 1000 · /aporte 500 · /retirada 200 – o dinheiro fora das casas")
 
 
 def _usuario(d, pessoa):
@@ -469,6 +480,13 @@ def _texto_recebido(m):
         elif cmd == "/sair":
             __import__("track_web").sair_de_tudo(d, u)
             _mandar(u, "🔒 Saí de todos os aparelhos. Para entrar de novo: /painel")
+        elif cmd in ("/banco", "/aporte", "/retirada"):
+            v = valor_dinheiro(resto) if resto.strip() else None
+            if v is None:
+                _mandar(u, f"Use assim: {cmd} 1000")
+            else:
+                mov_banca(d, u, cmd[1:], "Banco", v)
+                _mandar(u, {"/banco": "🏦 Saldo do banco", "/aporte": "➕ Aporte", "/retirada": "➖ Retirada"}[cmd] + f": {_rs(v)} anotado.")
         elif cmd in ("/deposito", "/depósito", "/saque", "/saldo"):
             m = re.fullmatch(r"(.+?)\s+((?:r\$|us\$|u\$|\$)?\s*[\d.,]+)\s*(usd|usdt|d[oó]lar(?:es)?|reais)?", resto.strip(), re.I)
             v = valor_dinheiro(m.group(2)) if m else None

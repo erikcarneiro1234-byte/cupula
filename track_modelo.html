@@ -552,12 +552,17 @@ function pinta() {
 }
 /* ---------- bancas ---------- */
 function bancas() {
-  /* casa em dólar: tudo dela em US$ (saldo, depósitos, saques e apostas pela cotação de cada uma); o total geral em R$ pelo dólar de hoje */
-  const S = $("sBan"), BS = D.bancas || {}, MV = D.movs || [], hoje = D.dolar || 0, k = () => modo === "u" ? 1 / (D.unidade || 1) : 1;
+  /* casa em dólar: tudo dela em US$ (saldo, depósitos, saques e apostas pela cotação de cada uma); os totais em R$ pelo dólar de hoje.
+     Banco = dinheiro fora das casas: depósito numa casa sai dele, saque volta para ele (ideia do Financeiro do SharkTrack). */
+  const S = $("sBan"), BS = D.bancas || {}, MV = D.movs || [], hoje = D.dolar || 0, k = () => modo === "u" ? 1 / (D.unidade || 1) : 1, BK = D.banco;
   const usd = v => "US$ " + dec(Math.abs(v), 2), sU = v => (v > .004 ? "+" : v < -.004 ? "-" : "") + usd(v);
   const casas = new Map(); const pega = c => { const v = c || "(sem casa)", n = sem(v).replace(/[^a-z0-9]/g, ""); if (!casas.has(n)) casas.set(n, {casa:v, ini:null, desde:null, dep:0, saq:0, lu:0, jogo:0, nj:0, n:0, mov:0, moeda:"BRL"}); return casas.get(n); };
   Object.entries(BS).forEach(([c, v]) => Object.assign(pega(c), {casa:c, ini:v.inicial, desde:v.desde, moeda:v.moeda || "BRL"}));
-  MV.forEach(m => { const x = pega(m.casa); if (x.desde && m.quando < x.desde) return; x[m.tipo === "saque" ? "saq" : "dep"] += m.valor; });
+  let banco = BK ? BK.inicial : null, apo = 0, ret = 0;
+  MV.forEach(m => { const emReal = m.moeda === "USD" ? m.valor * (m.cot || hoje) : m.valor;
+    if (m.casa === "Banco") { if (!BK || m.quando >= BK.desde) { if (m.tipo === "aporte") { apo += m.valor; banco += m.valor; } else { ret += m.valor; banco -= m.valor; } } return; }
+    if (BK && m.quando >= BK.desde) banco += m.tipo === "saque" ? emReal : -emReal;
+    const x = pega(m.casa); if (x.desde && m.quando < x.desde) return; x[m.tipo === "saque" ? "saq" : "dep"] += m.valor; });
   AP.forEach(b => { const x = pega(b.casa), dol = x.moeda === "USD", cot = b.cotacao || hoje, f = dol ? (cot ? 1 / cot : 0) : 1;
     const st = dol && b.usd ? b.usd : (b.valorR || 0) * f, lu = b.lucroR == null ? null : b.lucroR * f, antes = x.desde && b.criada < x.desde, fim = b.liquidada || b.criada;
     if (b.status === "pendente") { x.jogo += st; x.nj++; if (!antes) x.mov -= st; return; }
@@ -566,37 +571,55 @@ function bancas() {
   const L = [...casas.values()].filter(x => x.ini != null || x.dep || x.saq || x.nj || x.n).map(x => Object.assign(x, {saldo:(x.ini || 0) + x.dep - x.saq + x.mov}));
   L.sort((a, b) => (b.ini != null) - (a.ini != null) || b.saldo - a.saldo);
   const ctl = L.filter(x => x.ini != null), emR = (x, v) => x.moeda === "USD" ? v * hoje : v, soma = f => ctl.reduce((z, x) => z + emR(x, f(x)), 0);
-  const nUSD = ctl.filter(x => x.moeda === "USD").length, K = el("div", "kpis");
-  [["Saldo nas casas", rs(soma(x => x.saldo) * k()), `${ctl.length} casa${ctl.length === 1 ? "" : "s"} com saldo` + (nUSD && hoje ? ` · dólar R$ ${dec(hoje, 4)}` : ""), ""], ["Em jogo", rs(soma(x => x.jogo) * k()), `${ctl.reduce((z, x) => z + x.nj, 0)} apostas pendentes`, "esp"],
-   ["Lucro desde o saldo", sn(soma(x => x.lu) * k()), "nas casas controladas", cor(soma(x => x.lu))], ["Depósitos − saques", sn((soma(x => x.dep) - soma(x => x.saq)) * k()), "o que entrou de fora", ""]]
+  const dolCasas = ctl.filter(x => x.moeda === "USD"), nasCasas = soma(x => x.saldo), K = el("div", "kpis");
+  [["Banca total", banco == null ? rs(nasCasas * k()) : rs((banco + nasCasas) * k()), banco == null ? "informe o saldo do banco para somar" : "banco + casas", ""],
+   ["No banco", banco == null ? "—" : rs(banco * k()), "fora das casas", ""], ["Nas casas", rs(nasCasas * k()), `${ctl.length} casa${ctl.length === 1 ? "" : "s"} com saldo`, ""],
+   ["Em dólar", dolCasas.length ? usd(dolCasas.reduce((z, x) => z + x.saldo, 0)) : "—", dolCasas.length && hoje ? `${dolCasas.length} casa${dolCasas.length > 1 ? "s" : ""} · dólar R$ ${dec(hoje, 4)}` : "nenhuma casa em dólar", ""],
+   ["Em jogo", rs(soma(x => x.jogo) * k()), `${ctl.reduce((z, x) => z + x.nj, 0)} apostas pendentes`, "esp"], ["Projetado", rs(((banco || 0) + nasCasas + soma(x => x.jogo)) * k()), "se o que está em jogo voltar", ""]]
     .forEach(([a, v, s, c]) => { const q = el("div", "card"); q.append(el("div", "rot", a), el("div", "num " + c, v), el("small", "", s)); K.append(q); });
-  const top = el("div", "linha"); const nb = el("button", "btn prim", "+ Casa / saldo"); nb.onclick = () => movBanca("saldo", ""); top.append(nb, el("span", "rot", "Informe o saldo real de cada casa uma vez (em reais ou dólar); daí em diante o painel soma apostas, depósitos e saques. Pelo bot: /saldo, /deposito, /saque."));
+  /* fluxo do mês (pela data do lançamento / da partida) */
+  const mes = dia(Date.now()).slice(0, 7), doMes = q => q && dia(q).startsWith(mes), real = m => m.moeda === "USD" ? m.valor * (m.cot || hoje) : m.valor;
+  const fm = MV.filter(m => m.casa !== "Banco" && doMes(m.quando)), ap = AP.filter(b => doMes(b.quando)), FL = el("div", "kpis");
+  [["Depositado no mês", rs(fm.filter(m => m.tipo === "deposito").reduce((z, m) => z + real(m), 0) * k()), `${fm.filter(m => m.tipo === "deposito").length} depósitos`, ""],
+   ["Sacado no mês", rs(fm.filter(m => m.tipo === "saque").reduce((z, m) => z + real(m), 0) * k()), `${fm.filter(m => m.tipo === "saque").length} saques`, ""],
+   ["Resultado no mês", sn(ap.reduce((z, b) => z + (b.lucroR || 0), 0) * k()), `${ap.filter(b => b.lucroR != null).length} apostas decididas`, cor(ap.reduce((z, b) => z + (b.lucroR || 0), 0))],
+   ["Em aberto", rs(AP.filter(b => b.status === "pendente").reduce((z, b) => z + (b.valorR || 0), 0) * k()), `${AP.filter(b => b.status === "pendente").length} pendentes`, "esp"]]
+    .forEach(([a, v, s, c]) => { const q = el("div", "card"); q.append(el("div", "rot", a), el("div", "num " + c, v), el("small", "", s)); FL.append(q); }); FL.style.gridTemplateColumns = "repeat(auto-fit,minmax(170px,1fr))";
+  const top = el("div", "linha"); const nb = el("button", "btn prim", "+ Casa / saldo"); nb.onclick = () => movBanca("saldo", ""); top.append(nb, el("span", "rot", "Informe o saldo real de cada casa uma vez (em reais ou dólar); daí em diante o painel soma apostas, depósitos e saques. Pelo bot: /saldo, /deposito, /saque, /banco."));
   const G = el("div", "bancas");
+  const bc = el("div", "bc" + (banco == null ? " semi" : "")), bh = el("h3", "", "🏦 Banco"); bh.append(el("small", "", banco == null ? "sem saldo informado" : "desde " + quando(BK.desde).slice(0, 10)));
+  bc.append(bh, el("div", "num", banco == null ? "—" : rs(banco * k())), el("div", "ln", "Dinheiro da banca fora das casas: depósito numa casa sai daqui, saque volta para cá."));
+  [["Saldo informado", banco == null ? "—" : rs(BK.inicial * k())], ["Aportes", "+" + rs(apo * k())], ["Retiradas", "-" + rs(ret * k())]].forEach(([a, v]) => { const l = el("div", "ln"); l.append(el("span", "", a), el("b", "", v)); bc.append(l); });
+  const ba = el("div", "ac"); [["+ Aportar", "aporte"], ["− Retirar", "retirada"], [banco == null ? "Informar saldo" : "Acertar saldo", "banco"]].forEach(([t, tp]) => { const b = el("button", "btn", t); b.onclick = () => movBanca(tp, "Banco"); ba.append(b); }); bc.append(ba); G.append(bc);
   L.forEach(x => { const dol = x.moeda === "USD", m = v => dol ? usd(v) : rs(v * k()), ms = v => dol ? sU(v) : sn(v * k());
     const c = el("div", "bc" + (x.ini == null ? " semi" : "")), h = el("h3", "", x.casa); h.append(el("small", "", (dol ? "💵 dólar · " : "") + (x.ini == null ? "sem saldo informado" : "desde " + quando(x.desde).slice(0, 10))));
     c.append(h, el("div", "num " + (x.ini != null && x.saldo < -.004 ? "neg" : ""), x.ini == null ? "—" : m(x.saldo)));
     if (dol && x.ini != null && hoje) c.append(el("div", "ln", `≈ ${rs(x.saldo * hoje)} (dólar de hoje)`));
-    [["Saldo inicial", x.ini == null ? "—" : m(x.ini)], ["Depósitos", "+" + m(x.dep)], ["Saques", "-" + m(x.saq)], [`Apostas decididas (${x.n})`, ms(x.lu)], [`Em jogo (${x.nj})`, m(x.jogo)]]
+    [["Saldo inicial", x.ini == null ? "—" : m(x.ini)], ["Depósitos", "+" + m(x.dep)], ["Saques", "-" + m(x.saq)], [`Apostas decididas (${x.n})`, ms(x.lu)], [`Em jogo (${x.nj})`, m(x.jogo)], ["Saldo projetado", x.ini == null ? "—" : m(x.saldo + x.jogo)]]
       .forEach(([a, v]) => { const l = el("div", "ln"); l.append(el("span", "", a), el("b", "", v)); c.append(l); });
     const ac = el("div", "ac"); [["+ Depósito", "deposito"], ["− Saque", "saque"], [x.ini == null ? "Informar saldo" : "Corrigir saldo", "saldo"]].forEach(([t, tp]) => { const b = el("button", "btn", t); b.onclick = () => movBanca(tp, x.casa, x.moeda); ac.append(b); });
     c.append(ac); G.append(c); });
-  if (!L.length) G.append(el("div", "vazio", "Nenhuma casa ainda. Toque em “+ Casa / saldo”."));
-  const M = bloco("Depósitos e saques", "Os mais recentes primeiro. Toque no ✕ para apagar um lançamento errado."), ML = el("div", "movs");
-  [...MV].sort((a, b) => a.quando < b.quando ? 1 : -1).slice(0, 80).forEach(m => { const i = el("div", "it"), e = el("div"), dol = m.moeda === "USD"; e.append(el("b", "", `${m.tipo === "saque" ? "💸 Saque" : "💰 Depósito"} · ${m.casa}`), el("small", "", quando(m.quando) + (m.obs ? " · " + m.obs : "")));
+  const M = bloco("Transações", "Depósitos, saques, aportes e retiradas, os mais recentes primeiro. Toque no ✕ para apagar um lançamento errado."), ML = el("div", "movs");
+  const NM = {deposito:"💰 Depósito", saque:"💸 Saque", aporte:"➕ Aporte", retirada:"➖ Retirada"};
+  [...MV].sort((a, b) => a.quando < b.quando ? 1 : -1).slice(0, 100).forEach(m => { const i = el("div", "it"), e = el("div"), dol = m.moeda === "USD", sai = m.tipo === "saque" || m.tipo === "retirada";
+    e.append(el("b", "", `${NM[m.tipo] || m.tipo} · ${m.casa}`), el("small", "", quando(m.quando) + (m.obs ? " · " + m.obs : "") + (dol && m.cot ? ` · dólar R$ ${dec(m.cot, 4)}` : "")));
     const d = el("div"), x = el("button", "btn", "✕"); x.setAttribute("aria-label", "Apagar lançamento"); x.style.padding = "3px 9px"; x.onclick = () => { if (confirm("Apagar este lançamento?")) faz("banca_apagar", {mov:m.id}, "Lançamento apagado"); };
-    d.append(el("b", m.tipo === "saque" ? "neg" : "pos", (m.tipo === "saque" ? "-" : "+") + (dol ? usd(m.valor) : rs(m.valor * k()))), " ", x); i.append(e, d); ML.append(i); });
-  if (!MV.length) ML.append(el("div", "vazio", "Nenhum depósito ou saque lançado."));
-  M.append(ML); S.replaceChildren(K, top, G, M); M.style.marginTop = "14px";
+    d.append(el("b", sai ? "neg" : "pos", (sai ? "-" : "+") + (dol ? usd(m.valor) : rs(m.valor * k()))), " ", x); i.append(e, d); ML.append(i); });
+  if (!MV.length) ML.append(el("div", "vazio", "Nenhuma transação lançada."));
+  M.append(ML); const T1 = el("h2", "", "Fluxo de " + new Date().toLocaleDateString("pt-BR", {month:"long"})); T1.style.cssText = "font-size:14px;margin:4px 0 8px";
+  S.replaceChildren(K, T1, FL, top, G, M); M.style.marginTop = "14px";
 }
 function movBanca(tipo, casa, moeda) {
   const dol = moeda === "USD";
-  $("bT").textContent = {deposito:"Depósito", saque:"Saque", saldo:"Saldo real da casa"}[tipo]; $("eBan").textContent = "";
-  $("bCasa").value = casa; $("bCasa").readOnly = !!casa && tipo !== "saldo" ? true : !!casa; $("bValor").value = ""; $("bObs").value = ""; $("bObs").parentElement.hidden = tipo === "saldo";
+  const doBanco = ["banco", "aporte", "retirada"].includes(tipo);
+  $("bT").textContent = {deposito:"Depósito", saque:"Saque", saldo:"Saldo real da casa", banco:"Saldo do banco", aporte:"Aporte no banco", retirada:"Retirada do banco"}[tipo]; $("eBan").textContent = "";
+  $("bCasa").value = casa; $("bCasa").readOnly = !!casa && tipo !== "saldo" ? true : !!casa; $("bValor").value = ""; $("bObs").value = ""; $("bObs").parentElement.hidden = tipo === "saldo" || tipo === "banco";
+  $("bCasa").parentElement.hidden = doBanco; $("bCasa").required = !doBanco;
   $("bMoeda").parentElement.hidden = tipo !== "saldo"; $("bMoeda").value = dol ? "USD" : "BRL";
   const rot = () => $("bVrot").firstChild.textContent = (tipo === "saldo" ? $("bMoeda").value === "USD" : dol) ? "Valor (US$)" : "Valor (R$)"; $("bMoeda").onchange = rot; rot();
-  $("bDica").textContent = tipo === "saldo" ? "O saldo que a casa mostra agora (o dinheiro das apostas em aberto já saiu dele). A conta dela recomeça daqui. Casa em dólar: tudo dela fica em dólar." : "";
+  $("bDica").textContent = tipo === "banco" ? "Quanto da banca está fora das casas agora (conta, pix...). Daqui em diante: aportes e retiradas mudam o banco; depósito numa casa sai dele e saque volta." : tipo === "saldo" ? "O saldo que a casa mostra agora (o dinheiro das apostas em aberto já saiu dele). A conta dela recomeça daqui. Casa em dólar: tudo dela fica em dólar." : "";
   $("fBan").onsubmit = async e => { e.preventDefault(); try { recebe(await api("banca", {tipo, casa:$("bCasa").value, valor:$("bValor").value, obs:$("bObs").value, moeda:tipo === "saldo" ? $("bMoeda").value : moeda})); $("dBan").close(); avisa("Anotado"); } catch (x) { $("eBan").textContent = x.message; } };
-  $("dBan").showModal(); (casa ? $("bValor") : $("bCasa")).focus();
+  $("dBan").showModal(); (casa || doBanco ? $("bValor") : $("bCasa")).focus();
 }
 /* ---------- dashboard ---------- */
 const NS = "http://www.w3.org/2000/svg";
