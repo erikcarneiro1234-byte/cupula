@@ -158,14 +158,32 @@ def _recibos(ids):
         threading.Thread(target=faz, daemon=True).start()
 
 
+def _linha(i, b):
+    return dict({c: b.get(c) for c in CAMPOS}, id=i, link=T.link_tip(b.get("tip")), origem="cupula" if b.get("tip") else b.get("origem") or "manual", daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"])
+
+
+_hlin = {}  # usuário -> (apostas do histórico, linhas prontas, hash): o histórico é grande, monta uma vez por mudança
+
+
+def _historico(u):
+    h = T.historico(u)
+    if not h:
+        return [], ""
+    if u not in _hlin or _hlin[u][0] is not h:
+        lin = [_linha(i, b) for i, b in h.items() if not b.get("excluida")]
+        _hlin[u] = (h, lin, _hash(json.dumps(lin, sort_keys=True)))
+    return _hlin[u][1], _hlin[u][2]
+
+
 def _planilha(d, u):
     us = d["usuarios"][u]
-    minhas = [dict({c: b.get(c) for c in CAMPOS}, id=i, link=T.link_tip(b.get("tip")), origem="cupula" if b.get("tip") else b.get("origem") or "manual", daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"])
-              for i, b in d["apostas"].items() if b["usuario"] == u and not b.get("excluida")]
+    minhas = [_linha(i, b) for i, b in d["apostas"].items() if b["usuario"] == u and not b.get("excluida")]
     j = {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas,
          "bancas": us.get("bancas") or {}, "banco": us.get("banco"), "wallet": us.get("wallet"), "wallet_auto": bool(us.get("wallet_end")), "wallet_hist": (us.get("wallet_hist") or [])[-60:], "movs": us.get("movs") or [], "dolar": T._dolar.get(max(T._dolar)) if T._dolar else None}
     j["b"] = _pagina()
-    j["v"] = _hash(json.dumps(j, sort_keys=True))[:16]
+    hl, hh = _historico(u)
+    j["v"] = _hash(json.dumps(j, sort_keys=True) + hh)[:16]
+    j["apostas"] = hl + minhas
     return j
 
 
@@ -219,8 +237,10 @@ def _esperar(u, v):
     while True:
         with T._mudou:
             j = _planilha(T._ler(), u)
-            if j["v"] != v or time.time() >= fim:
+            if j["v"] != v:
                 return j
+            if time.time() >= fim:
+                return {"v": j["v"], "b": j["b"]}  # nada mudou: não manda a planilha de novo
             T._mudou.wait(min(5, max(0.1, fim - time.time())))
 
 
@@ -230,6 +250,10 @@ def _acao(u, nome, p):
         if nome == "planilha":
             return _planilha(d, u)
         ids = list(dict.fromkeys(str(i) for i in (p.get("ids") or [])))
+        H = None  # histórico importado: entra junto só para a ação e volta para o arquivo dele no fim
+        if any(i.startswith("h") for i in [*ids, *(_desfazer.get(u) or {})]):
+            H = copy.deepcopy(T.historico(u))
+            d["apostas"].update(H)
         if len(ids) > 5000:
             raise Invalido("Muitas apostas de uma vez (máximo 5.000)")
         if any((d["apostas"].get(i) or {}).get("usuario") != u for i in ids):
@@ -298,6 +322,8 @@ def _acao(u, nome, p):
             sair_de_tudo(d, u)
         else:
             raise Invalido("Ação desconhecida")
+        if H is not None:
+            T.gravar_historico(u, {i: d["apostas"].pop(i) for i in list(d["apostas"]) if i.startswith("h")})
         T._gravar(d)
         if nome in ("editar", "desfazer_edicao", "seguir", "excluir", "desfazer"):
             _recibos(ids)

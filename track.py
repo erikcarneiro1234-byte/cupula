@@ -56,6 +56,30 @@ def _ler():
     return json.loads(ARQ.read_text(encoding="utf-8"))
 
 
+HIST = PASTA / "track_historico"  # histórico importado (ex.: SharkTrack inteiro): um arquivo por pessoa, fora do principal
+_hist = {}  # usuário -> (mtime, apostas)
+
+
+def historico(u):
+    """Apostas antigas importadas da pessoa ({id "h…": aposta}); lidas só quando o arquivo muda. Não mexa no que volta."""
+    arq = HIST / f"{u}.json"
+    try:
+        q = arq.stat().st_mtime
+    except OSError:
+        return {}
+    if u not in _hist or _hist[u][0] != q:
+        _hist[u] = (q, json.loads(arq.read_text(encoding="utf-8")))
+    return _hist[u][1]
+
+
+def gravar_historico(u, apostas):
+    HIST.mkdir(exist_ok=True)
+    seguro.gravar_json(HIST / f"{u}.json", apostas, ensure_ascii=False)
+    _hist.pop(u, None)
+    with _mudou:
+        _mudou.notify_all()
+
+
 def _gravar(d):
     for b in d["apostas"].values():  # quando foi liquidada ("Últimas liquidadas" do painel); mudou o resultado = hora nova
         if b["status"] == "pendente":
@@ -451,7 +475,7 @@ def _reacao(x):
 
 # ---------------------------------------------------------------- privado
 def _resumo(d, u):
-    meus = [b for b in d["apostas"].values() if b["usuario"] == u and not b.get("excluida")]
+    meus = [b for b in [*d["apostas"].values(), *historico(u).values()] if b["usuario"] == u and not b.get("excluida")]
     fim = [b for b in meus if _lucro(b) is not None]
     lucro, apostado = sum(_lucro(b) for b in fim), sum(b["valor"] for b in fim)
     pend = [b for b in meus if b["status"] == "pendente"]
