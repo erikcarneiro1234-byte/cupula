@@ -311,7 +311,7 @@ def recebido(m):
         if legenda:  # casa e tipster da última legenda, para os prints seguintes sem legenda (26/11: pedido do dono)
             bloco = [x for x in re.split(r"\n\s*\n", legenda) if x.strip()][-1:] or [""]
             us["legenda"] = "\n".join([x for x in bloco[0].splitlines() if x.strip()][:2]) or us.get("legenda")
-        elif us.get("legenda") and not (grupo and _legendas[grupo]["fotos"] > 1):
+        elif us.get("legenda"):  # vale para todas as fotos do álbum; se outra foto dele tiver legenda, ela ganha (_ler_print)
             legenda = us["legenda"]  # sem o valor: esse vem do print
         T._gravar(d)
         unidade = us.get("unidade")
