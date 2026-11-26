@@ -359,8 +359,11 @@ const rs = v => modo === "u" ? dec(Math.abs(v), 2) + "u" : rsR(v);
 const lerNum = t => { t = String(t).replace(/[R$u\s]/gi, ""); if (t.includes(",")) t = t.replace(/\./g, "").replace(",", "."); return t === "" ? NaN : +t; };
 const sn = v => (v > .004 ? "+" : v < -.004 ? "-" : "") + rs(v);
 /* o mesmo valor na outra medida (R$ <-> unidades), pequeno ao lado do número (26/11) */
-const outra = (v, sinal) => { if (!D || !D.unidade || v == null || !isFinite(v)) return ""; const x = modo === "u" ? v * D.unidade : v / D.unidade;
-  return (sinal ? (x > .004 ? "+" : x < -.004 ? "-" : "") : "") + (modo === "u" ? rsR(x) : dec(Math.abs(x), 2) + "u"); };
+/* soma aposta por aposta com a unidade QUE ELA TINHA (b.unidade): converter o total pela unidade de hoje não batia quando
+   a pessoa mudou a unidade (26/11: R$ 100 -> R$ 50). l = apostas; campo "v" = stake, "l" = lucro */
+const outra = (l, campo, sinal) => { if (!D || !D.unidade || !l) return ""; let x = 0, tem = false;
+  l.forEach(b => { const r = campo === "v" ? b.valorR : b.lucroR; if (r == null) return; tem = true; x += modo === "u" ? r : r / (b.unidade || D.unidade); });
+  if (!tem) return ""; return (sinal ? (x > .004 ? "+" : x < -.004 ? "-" : "") : "") + (modo === "u" ? rsR(x) : dec(Math.abs(x), 2) + "u"); };
 const numero = (cls, v, alt) => { const d = el("div", "num " + cls, v); if (alt) d.append(el("span", "alt", alt)); return d; };
 const cor = v => v > .004 ? "pos" : v < -.004 ? "neg" : "";
 const pct = (a, b) => b ? dec(a / b * 100, 1) + "%" : "—";
@@ -612,7 +615,7 @@ function pinta() {
   if (aba === "dash") { $("barra").hidden = true; return dashboard(l); }
   const so = (x, f) => x.reduce((z, b) => z + (f(b) || 0), 0), lu = so(fim, b => b.lucro), ap = so(fim, b => b.valor);
   const inv = so(l, b => b.valor), pen = so(pe, b => b.valor);
-  $("cards").replaceChildren(...[["Lucro", sn(lu), cor(lu), outra(lu, 1)], ["ROI", pct(lu, ap), cor(lu)], ["Apostas", String(l.length), ""], ["Investido", rs(inv), "", outra(inv)], [`Pendente (${pe.length})`, rs(pen), "esp", outra(pen)]]
+  $("cards").replaceChildren(...[["Lucro", sn(lu), cor(lu), outra(fim, "l", 1)], ["ROI", pct(lu, ap), cor(lu)], ["Apostas", String(l.length), ""], ["Investido", rs(inv), "", outra(l, "v")], [`Pendente (${pe.length})`, rs(pen), "esp", outra(pe, "v")]]
     .map(([a, v, c, x]) => { const k = el("div", "card"); k.append(el("div", "rot", a), numero(c, v, x)); return k; }));
   if (aba === "ana") { $("barra").hidden = true; return analise(l); }
   tabela(l); celular(l); barra();
@@ -771,8 +774,8 @@ function dashboard(l) {
   const fim = l.filter(b => b.lucro != null).sort((a, b) => new Date(a.quando) - new Date(b.quando)), pe = l.filter(b => b.status === "pendente"), so = (x, f) => x.reduce((z, b) => z + (f(b) || 0), 0);
   const lu = so(fim, b => b.lucro), ap = so(fim, b => b.valor), g = fim.filter(b => b.lucro > .004), r = fim.filter(b => b.lucro < -.004), nt = fim.length - g.length - r.length, S = $("sDash"), K = el("div", "kpis");
   const pen = so(pe, b => b.valor);
-  [["Apostas concluídas", String(fim.length), `de ${l.length} no período`, ""], ["Total investido", rs(ap), `stake média ${fim.length ? rs(ap / fim.length) : "—"}`, "", outra(ap)], ["Lucro", sn(lu), `${g.length} greens · ${r.length} reds`, cor(lu), outra(lu, 1)], ["ROI", pct(lu, ap), "lucro ÷ investido", cor(lu)],
-   ["Odd média", fim.length ? dec(so(fim, b => b.odd) / (fim.filter(b => b.odd).length || 1), 2) : "—", "das concluídas", ""], [`Pendente (${pe.length})`, rs(pen), "possível " + sn(so(pe, b => b.valor && b.odd ? b.valor * (b.odd - 1) : 0)), "esp", outra(pen)]]
+  [["Apostas concluídas", String(fim.length), `de ${l.length} no período`, ""], ["Total investido", rs(ap), `stake média ${fim.length ? rs(ap / fim.length) : "—"}`, "", outra(fim, "v")], ["Lucro", sn(lu), `${g.length} greens · ${r.length} reds`, cor(lu), outra(fim, "l", 1)], ["ROI", pct(lu, ap), "lucro ÷ investido", cor(lu)],
+   ["Odd média", fim.length ? dec(so(fim, b => b.odd) / (fim.filter(b => b.odd).length || 1), 2) : "—", "das concluídas", ""], [`Pendente (${pe.length})`, rs(pen), "possível " + sn(so(pe, b => b.valor && b.odd ? b.valor * (b.odd - 1) : 0)), "esp", outra(pe, "v")]]
     .forEach(([a, v, sm, c, x]) => { const k = el("div", "card"); k.append(el("div", "rot", a), numero(c, v, x), el("small", "", sm)); K.append(k); });
   const G = el("div", "dg"); S.replaceChildren(K, G);
   if (!fim.length) { G.append(el("div", "bloco largo vazio", "Nenhuma aposta decidida neste período.")); G.append(calendario(AP.filter(b => passa(b, F)))); return; }
@@ -784,7 +787,7 @@ function dashboard(l) {
   const mel = [...dias].sort((a, b) => b.lu - a.lu), mg = [...fim].sort((a, b) => b.lucro - a.lucro); let sq = 0, tipo = null; for (let i = fim.length - 1; i >= 0; i--) { const t = fim[i].lucro > .004 ? "green" : fim[i].lucro < -.004 ? "red" : null; if (!t) continue; if (!tipo) tipo = t; if (t !== tipo) break; sq++; }
   let mxg = 0, mxr = 0, cg = 0, cr = 0, pico = 0, acu = 0, queda = 0; fim.forEach(b => { if (b.lucro > .004) { cg++; cr = 0; } else if (b.lucro < -.004) { cr++; cg = 0; } mxg = Math.max(mxg, cg); mxr = Math.max(mxr, cr); acu += b.lucro; pico = Math.max(pico, acu); queda = Math.min(queda, acu - pico); });
   const De = el("div", "dest largo"); [["Sequência atual", sq ? `${sq} ${tipo}${sq > 1 ? "s" : ""}` : "—", `maior: ${mxg} greens · ${mxr} reds`, tipo === "green" ? "pos" : "neg"], ["Melhor dia", sn(mel[0].lu), `${brDia(mel[0].k)} · ${mel[0].n} apostas`, cor(mel[0].lu)], ["Pior dia", sn(mel.at(-1).lu), `${brDia(mel.at(-1).k)} · ${mel.at(-1).n} apostas`, cor(mel.at(-1).lu)],
-    ["Maior green", sn(mg[0].lucro), mg[0].aposta, cor(mg[0].lucro), mg[0].lucro], ["Maior red", sn(mg.at(-1).lucro), mg.at(-1).aposta, cor(mg.at(-1).lucro), mg.at(-1).lucro], ["Maior queda", sn(queda), "do pico até o fundo", cor(queda), queda]].forEach(([a, v, s, c, x]) => { const k = el("div", "card"), n = el("b", c, v), o = outra(x, 1); if (o) n.append(el("span", "alt", o)); k.append(el("div", "rot", a), n, el("small", "", String(s).slice(0, 70))); De.append(k); }); G.append(De);
+    ["Maior green", sn(mg[0].lucro), mg[0].aposta, cor(mg[0].lucro), [mg[0]]], ["Maior red", sn(mg.at(-1).lucro), mg.at(-1).aposta, cor(mg.at(-1).lucro), [mg.at(-1)]], ["Maior queda", sn(queda), "do pico até o fundo", cor(queda), null]].forEach(([a, v, s, c, x]) => { const k = el("div", "card"), n = el("b", c, v), o = outra(x, "l", 1); if (o) n.append(el("span", "alt", o)); k.append(el("div", "rot", a), n, el("small", "", String(s).slice(0, 70))); De.append(k); }); G.append(De);
   const fx = ["até 1,50", "1,50 a 2,00", "2,00 a 3,00", "3,00 a 5,00", "5,00 ou mais", "sem odd"], fo = o => !o ? "sem odd" : o < 1.5 ? fx[0] : o < 2 ? fx[1] : o < 3 ? fx[2] : o < 5 ? fx[3] : fx[4], od = bloco("Lucro por faixa de odd"); od.append(barrasLucro(somaPor(fim, b => fo(b.odd)).sort((a, b) => fx.indexOf(a.k) - fx.indexOf(b.k)))); G.append(od);
   const ds = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"], sd = bloco("Lucro por dia da semana"); sd.append(barrasLucro(somaPor(fim, b => ds[new Date(dia(b.quando) + "T12:00:00Z").getUTCDay()]).sort((a, b) => ds.indexOf(a.k) - ds.indexOf(b.k)))); G.append(sd);
   G.append(resumo("Resumo por esporte", somaPor(fim, b => ESP[b.esporte] || "Outro")), resumo("Resumo por casa", somaPor(fim, b => b.casa || "(sem casa)")), resumo("Resumo por mercado", somaPor(fim, b => b.mercado || "(sem mercado)")), resumo("Resumo por tipster", somaPor(fim, b => b.tipster || "(sem tipster)")));
