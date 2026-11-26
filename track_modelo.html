@@ -58,6 +58,8 @@
   .ap th { position:sticky; top:0; z-index:2; background:var(--card2); text-align:left; font-size:12px; color:var(--suave); padding:9px 10px; white-space:nowrap; }
   .ap th button { background:none; border:0; padding:0; font-weight:700; color:inherit; }
   #cab th { padding:0; }
+  #tab th button { background:none; border:0; padding:0; font:inherit; color:inherit; cursor:pointer; width:100%; text-align:inherit; }
+  #tab th button:hover { color:var(--texto); }
   #cab th button { display:block; width:100%; min-height:100%; padding:9px 14px 9px 10px; text-align:inherit; cursor:pointer; font-size:inherit; }
   #cab th button:hover { color:var(--texto); }
   #cab th button::before { content:""; position:absolute; inset:0; }  /* a célula inteira do título é clicável */
@@ -547,6 +549,7 @@ function barra() {
   const tot = AP.filter(q => sel.has(q.id)).reduce((z, q) => z + (q.valor || 0), 0);
   b.replaceChildren(el("b", "", `${ids.length} · ${rs(tot)}`), todas, casa, s, ex, x);
 }
+let ordA = [-1, -1];  /* ordem da tabela da Análise: [coluna, 1 crescente / -1 decrescente]; -1 = a padrão */
 function analise(l) {
   const fim = l.filter(b => b.lucro != null).sort((a, b) => new Date(a.quando) - new Date(b.quando)), g = $("graf"); g.replaceChildren();
   if (!fim.length) g.append(el("div", "vazio", "Nenhuma aposta decidida neste período."));
@@ -561,9 +564,15 @@ function analise(l) {
   const faixa = o => !o ? "—" : o < 1.5 ? "até 1,50" : o < 2 ? "1,50 a 2,00" : o < 3 ? "2,00 a 3,00" : o < 5 ? "3,00 a 5,00" : "5,00 ou mais";
   const k = {tipster:b => b.tipster || "—", casa:b => b.casa || "Sem casa", esporte:b => ESP[b.esporte] || b.esporte || "Outro", mercado:b => b.mercado || "Outro", odd:b => faixa(b.odd), dia:b => dia(b.quando), mes:b => dia(b.quando).slice(0, 7)}[por];
   const m = new Map(); fim.forEach(b => { const x = k(b); if (!m.has(x)) m.set(x, []); m.get(x).push(b); });
-  const c = el("tr"); ["", "Apostas", "Greens", "Apostado", "Lucro", "ROI"].forEach(x => c.append(el("th", "", x)));
+  const nomes = [{tipster:"Tipster", casa:"Casa", esporte:"Esporte", mercado:"Mercado", odd:"Faixa de odd", dia:"Dia", mes:"Mês"}[por] || "", "Apostas", "Greens", "Apostado", "Lucro", "ROI"];
+  const c = el("tr"); nomes.forEach((x, i) => { const th = el("th"), bt = el("button", "", x + (ordA[0] === i ? (ordA[1] > 0 ? " ▲" : " ▼") : ""));
+    bt.title = "Ordenar"; bt.onclick = () => { ordA = ordA[0] !== i ? [i, i === 0 ? 1 : -1] : ordA[1] < 0 ? [i, 1] : [-1, -1]; pinta(); }; th.append(bt); c.append(th); });
   const som = (l, f) => l.reduce((z, b) => z + f(b), 0), br = x => por === "dia" || por === "mes" ? x.split("-").reverse().join("/") : x;
-  const li = [...m].map(([x, l]) => [x, l, som(l, b => b.lucro), som(l, b => b.valor)]).sort((a, b) => por === "dia" || por === "mes" ? (a[0] < b[0] ? 1 : -1) : b[2] - a[2]);
+  const verde = l => l.filter(b => b.lucro > .004).length;
+  const val = [r => r[0], r => r[1].length, r => verde(r[1]) / r[1].length, r => r[3], r => r[2], r => r[3] ? r[2] / r[3] : 0][ordA[0]];
+  const li = [...m].map(([x, l]) => [x, l, som(l, b => b.lucro), som(l, b => b.valor)]).sort((a, b) => ordA[0] >= 0 ?
+    ordA[1] * (typeof val(a) === "string" ? String(val(a)).localeCompare(String(val(b)), "pt") : val(a) - val(b)) :
+    por === "dia" || por === "mes" ? (a[0] < b[0] ? 1 : -1) : b[2] - a[2]);
   $("tab").replaceChildren(c, ...li.map(([x, l, lu, ap]) => { const r = el("tr"); r.append(el("td", "", br(x)), el("td", "", l.length), el("td", "", pct(l.filter(b => b.lucro > .004).length, l.length)), el("td", "", rs(ap)), el("td", cor(lu), sn(lu)), el("td", cor(lu), pct(lu, ap))); return r; }));
 }
 function pinta() {
