@@ -527,10 +527,88 @@ def _resumo(d, u):
     return txt + (f"\n⚠️ {len(falta)} sem odd ou valor (fora da conta)" if falta else "")
 
 
+def _dia_jogo(b):
+    """Dia (Brasília) do jogo da aposta; sem horário, o dia em que foi planilhada."""
+    try:
+        x = datetime.fromisoformat(b.get("inicio") or b["criada"])
+        return (x.astimezone(BRT) if x.tzinfo else x).date()
+    except (ValueError, TypeError):
+        return None
+
+
+def _resumo_dia(d, u, dia, agora=None):
+    """Resumo das apostas com JOGO no dia (26/11, pedido do dono): /resumo = hoje até agora; às 9h do dia seguinte vai
+    sozinho o de ontem (jogo de NBA acaba depois das 2h: à meia-noite ainda faltava resultado). None se não apostou."""
+    us = d["usuarios"].get(u) or {}
+    meus = [b for b in d["apostas"].values() if b["usuario"] == u and not b.get("excluida") and _dia_jogo(b) == dia]
+    if not meus:
+        return None
+    fim = [b for b in meus if _lucro(b) is not None]
+    lucro, apostado = sum(_lucro(b) for b in fim), sum(b["valor"] for b in fim)
+    g, r_ = sum(1 for b in fim if _lucro(b) > .004), sum(1 for b in fim if _lucro(b) < -.004)
+    pend = [b for b in meus if b["status"] == "pendente"]
+    sinal = lambda v: ("+" if v > .004 else "-" if v < -.004 else "") + _rs(abs(v))
+    un = lambda v: f" ({'+' if v > .004 else '-' if v < -.004 else ''}{abs(v) / us['unidade']:.2f}u)".replace(".", ",") if us.get("unidade") else ""
+    titulo = f"📅 <b>Seu dia até agora</b> ({dia:%d/%m}, {agora:%H:%M})" if agora else f"📅 <b>Resumo de {dia:%d/%m}</b>"
+    txt = f"{titulo}\n\n{len(meus)} aposta{'s' if len(meus) > 1 else ''} · ✅ {g} · ❌ {r_}"
+    if len(fim) - g - r_:
+        txt += f" · ↩️ {len(fim) - g - r_}"
+    if fim:
+        txt += f"\nLucro: <b>{sinal(lucro)}</b>{un(lucro)}"
+        if apostado:
+            txt += f" · ROI {lucro / apostado * 100:+.1f}%".replace(".", ",")
+        txt += f"\nApostado: {_rs(apostado)}"
+    if pend:
+        txt += f"\n⏳ {len(pend)} em aberto · {_rs(sum(b.get('valor') or 0 for b in pend))}"
+    nome = lambda b: html.escape(f"Tripla HT · {b.get('jogo') or ''}" if b.get("mercado") == "Tripla HT" else b["descricao"])[:70]
+    if len(fim) >= 2:
+        melhor, pior = max(fim, key=_lucro), min(fim, key=_lucro)
+        if _lucro(melhor) > .004:
+            txt += f"\n\n🏆 {nome(melhor)} · {sinal(_lucro(melhor))}"
+        if _lucro(pior) < -.004:
+            txt += f"\n💀 {nome(pior)} · {sinal(_lucro(pior))}"
+    falta = [b for b in meus if not (b.get("valor") and b.get("odd"))]
+    if falta:
+        txt += f"\n⚠️ {len(falta)} sem odd ou valor (fora da conta)"
+    return txt
+
+
+def _laco_resumo():
+    """Às 9h (Brasília) manda o resumo de ONTEM para quem apostou (e não desligou com /resumodiario)."""
+    while True:
+        try:
+            agora = datetime.now(BRT)
+            if agora.hour >= 9:
+                with _trava:
+                    d = _ler()
+                    hoje = agora.date().isoformat()
+                    if "resumo_enviado" not in d:  # 1ª vez ligado: começa no dia seguinte (não manda o de ontem fora de hora)
+                        d["resumo_enviado"] = hoje
+                        _gravar(d)
+                        envios = []
+                    elif d.get("resumo_enviado") != hoje and agora.hour < 14:  # (bot parado de manhã: até 14h ainda manda)
+                        ontem = agora.date() - timedelta(days=1)
+                        envios = [(u, t) for u, us in d["usuarios"].items() if not us.get("sem_resumo") and liberado(u)
+                                  and (t := _resumo_dia(d, u, ontem))]
+                        d["resumo_enviado"] = hoje
+                        _gravar(d)
+                    else:
+                        envios = []
+                for u, t in envios:
+                    try:
+                        _mandar(u, t + "\n\n<i>Para não receber mais: /resumodiario</i>")
+                    except Exception as ex:
+                        log.error(f"Track: resumo diário {u} ({type(ex).__name__})")
+                    time.sleep(1)
+        except Exception as ex:
+            log.error(f"Track: resumo diário ({type(ex).__name__}: {ex})")
+        time.sleep(60)
+
+
 AJUDA = ("Dê 👍 numa tip da Cúpula e ela entra na sua planilha: só dê 👍 no que apostou. Tirou o 👍, sai.\n\n"
          "📷 Aposta de outro grupo: mande o print aqui com a legenda\n<i>1ª linha: casa\n2ª linha: tipster\n"
          "3ª linha (opcional): valor (R$ ou US$) ou unidades</i>\n\n"
-         "/tutorial – como funciona, em 3 passos\n/resumo – seu lucro\n/pendentes – apostas em aberto\n/unidade 50 – valor da sua unidade\n"
+         "/tutorial – como funciona, em 3 passos\n/resumo – seu dia até agora e o total\n/resumodiario – liga/desliga o resumo das 9h\n/pendentes – apostas em aberto\n/unidade 50 – valor da sua unidade\n"
          "/painel – sua planilha completa, no navegador\n/sair – desconecta o painel de todos os aparelhos\n"
          "/recibo – liga/desliga o recibo de cada aposta\n"
          "/deposito stake 300 · /saque stake 200 · /saldo stake 1500 – controle de cada casa (em dólar: /saldo cloudbet US$ 300)\n"
@@ -576,7 +654,13 @@ def _texto_recebido(m):
         if cmd.startswith("/"):
             _digitando.pop(u, None)
         if cmd == "/resumo":
-            _mandar(u, _resumo(d, u))
+            agora = datetime.now(BRT)
+            dia = _resumo_dia(d, u, agora.date(), agora) or f"📅 <b>Seu dia até agora</b> ({agora:%d/%m, %H:%M})\n\nNenhuma aposta com jogo hoje."
+            _mandar(u, dia + "\n\n" + _resumo(d, u).replace("📊 <b>Sua planilha</b>", "📊 <b>No total</b>"))
+        elif cmd == "/resumodiario":
+            us["sem_resumo"] = not us.get("sem_resumo")
+            _mandar(u, "🔕 Resumo diário desligado. Para ligar de novo: /resumodiario" if us["sem_resumo"] else
+                    "🔔 Resumo diário ligado: todo dia às 9h chega o resumo das apostas do dia anterior.")
         elif cmd == "/pendentes":
             p = [b for b in d["apostas"].values() if b["usuario"] == u and not b.get("excluida") and b["status"] == "pendente"]
             linhas = [f"• {html.escape(b['descricao'][:90])} @{b.get('odd') or '?'} · "
@@ -821,12 +905,13 @@ def vigiar():
         return
     try:
         _api("setMyCommands", commands=[{"command": c, "description": t} for c, t in (
-            ("painel", "Sua planilha completa"), ("tutorial", "Como funciona, em 3 passos"), ("resumo", "Seu lucro"), ("pendentes", "Apostas em aberto"),
+            ("painel", "Sua planilha completa"), ("tutorial", "Como funciona, em 3 passos"), ("resumo", "Seu dia até agora e o total"), ("resumodiario", "Liga/desliga o resumo das 9h"), ("pendentes", "Apostas em aberto"),
             ("unidade", "Valor da sua unidade"), ("recibo", "Liga/desliga os recibos"), ("deposito", "Depósito numa casa"), ("saque", "Saque de uma casa"), ("saldo", "Saldo real de uma casa"), ("wallet", "Saldo da wallet (US$)"), ("sair", "Desconectar o painel"))])
     except Exception as ex:
         log.error(f"Track: {ex}")
     threading.Thread(target=_laco_tips, daemon=True).start()
     threading.Thread(target=dolar, daemon=True).start()
+    threading.Thread(target=_laco_resumo, daemon=True).start()  # resumo do dia anterior, às 9h
     threading.Thread(target=_laco_carteiras, daemon=True).start()  # wallets ligadas à blockchain (só leitura)  # cotação do dia já guardada (o painel usa nas casas em dólar)
     __import__("track_print").ligar()  # prints de apostas de fora
     threading.Thread(target=__import__("track_web").ligar, daemon=True).start()  # painel na web
