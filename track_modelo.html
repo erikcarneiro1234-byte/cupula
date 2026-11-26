@@ -57,6 +57,14 @@
   .ap td.fim { max-width:none; overflow:visible; padding-left:10px; }
   .ap th { position:sticky; top:0; z-index:2; background:var(--card2); text-align:left; font-size:12px; color:var(--suave); padding:9px 10px; white-space:nowrap; }
   .ap th button { background:none; border:0; padding:0; font-weight:700; color:inherit; }
+  #cab th { padding:0; }
+  #cab th button { display:block; width:100%; min-height:100%; padding:9px 14px 9px 10px; text-align:inherit; cursor:pointer; font-size:inherit; }
+  #cab th button:hover { color:var(--texto); }
+  #cab th button::before { content:""; position:absolute; inset:0; }  /* a célula inteira do título é clicável */
+  #cab th:first-child { padding:9px 10px; }
+  .ap th .puxa { position:absolute; top:0; right:-4px; width:9px; height:100%; cursor:col-resize; z-index:4; touch-action:none; }
+  .ap th .puxa::after { content:""; position:absolute; left:4px; top:25%; height:50%; width:1px; background:var(--borda); }
+  .ap th .puxa:hover::after, .ap th .puxa.on::after { background:var(--verde, #00e676); width:2px; }
   .ap th.d, .ap td.d { text-align:right; }
   .ap .filtro th { top:36px; padding:0 6px 8px; }
   .ap .filtro input, .ap .filtro select { width:100%; background:var(--painel); border:1px solid var(--borda); border-radius:7px; padding:4px 7px; font-size:12px; }
@@ -478,12 +486,29 @@ function abrirTip(b) {
   if (!/^https:\/\/t\.me\//.test(b.link || "")) return null;
   const a = el("a", "irtip", "abrir ↗"); a.href = b.link; a.target = "_blank"; a.rel = "noopener"; a.title = "Abrir a mensagem da tip no Telegram"; a.onclick = e => e.stopPropagation(); return a;
 }
+let LARG = {}; try { LARG = JSON.parse(localStorage.getItem("track-larg") || "{}") || {}; } catch (e) {}
+function larguras() {  /* largura que a pessoa escolheu para cada coluna (fica guardada neste aparelho) */
+  let st = document.getElementById("stLarg"); if (!st) { st = el("style"); st.id = "stLarg"; document.head.append(st); }
+  st.textContent = COL.map((c, i) => LARG[c.k] ? `.ap th:nth-child(${i + 2}),.ap td:nth-child(${i + 2}){width:${LARG[c.k]}px;min-width:${LARG[c.k]}px;max-width:${LARG[c.k]}px}` : "").join("");
+}
+function puxador(th, c) {
+  const h = el("span", "puxa"); h.title = "Arraste para mudar a largura (dois cliques: volta ao normal)";
+  h.onclick = e => e.stopPropagation();
+  h.ondblclick = e => { e.stopPropagation(); delete LARG[c.k]; try { localStorage.setItem("track-larg", JSON.stringify(LARG)); } catch (x) {} larguras(); };
+  h.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); h.setPointerCapture(e.pointerId); h.classList.add("on");
+    const x0 = e.clientX, w0 = th.getBoundingClientRect().width;
+    h.onpointermove = m => { LARG[c.k] = Math.max(50, Math.min(900, Math.round(w0 + m.clientX - x0))); larguras(); };
+    h.onpointerup = h.onpointercancel = () => { h.onpointermove = h.onpointerup = h.onpointercancel = null; h.classList.remove("on");
+      try { localStorage.setItem("track-larg", JSON.stringify(LARG)); } catch (x) {} }; };
+  th.style.position = "sticky"; th.append(h);
+}
 function tabela(l) {
   const th0 = el("th"), todos = el("input"); todos.type = "checkbox"; todos.setAttribute("aria-label", "Selecionar todas");
   const vis = l.slice(0, mostrar); todos.checked = vis.length > 0 && vis.every(b => sel.has(b.id));
   todos.onchange = () => { vis.forEach(b => todos.checked ? sel.add(b.id) : sel.delete(b.id)); pinta(); }; th0.append(todos);
   $("cab").replaceChildren(th0, ...COL.map(c => { const th = el("th", c.d ? "d" : ""), bt = el("button", "", c.n + (ordem[0] === c.k ? (ordem[1] > 0 ? " ▲" : " ▼") : ""));
-    bt.onclick = () => { ordem = ordem[0] !== c.k ? [c.k, 1] : ordem[1] > 0 ? [c.k, -1] : ["", -1]; pinta(); }; th.append(bt); return th; }), el("th"));
+    bt.onclick = () => { ordem = ordem[0] !== c.k ? [c.k, 1] : ordem[1] > 0 ? [c.k, -1] : ["", -1]; pinta(); }; th.append(bt); puxador(th, c); return th; }), el("th"));
+  larguras();
   if (!$("cabf").childElementCount) $("cabf").append(el("th"), ...COL.map(c => { const th = el("th"); if (c.f) { const i = el("input"); i.placeholder = "filtrar"; i.setAttribute("aria-label", "Filtrar " + c.n);
     i.oninput = () => { filtros[c.k] = i.value; mostrar = 100; pinta(); }; th.append(i); }
     if (c.k === "status") { const q = el("button", "bliq", "⚡ Últimas liquidadas"); q.id = "bLiq"; q.onclick = () => { fst = fst === "liq" ? "" : "liq"; $("fst").value = fst; ordem = ["", -1]; mostrar = 100; pinta(); }; th.append(q); }
