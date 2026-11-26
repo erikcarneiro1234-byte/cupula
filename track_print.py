@@ -64,7 +64,8 @@ INSTRUCOES = ("Você lê o PRINT de um bilhete de aposta esportiva e devolve JSO
               "contam a partir da data informada). situacao: 'ganha'/'perdida'/'devolvida' só se o print mostrar isso claramente.\n"
               "selecoes: a mesma aposta na forma estruturada; se algum mercado não couber nos tipos, use tipo 'sem_suporte' nele.\n"
               "\"Over/Acima/Mais\" = over; \"Under/Abaixo/Menos\" = under; \"3+\" = over 2.5; \"marca a qualquer momento\" = "
-              "jogador G over 0.5. \"times\" = sempre os 2 times do jogo daquela seleção.\n"
+              "jogador G over 0.5. \"Marcará de fora da área\", \"de cabeça\", \"de pênalti\", \"de falta\" = é GOL de um jeito "
+              "específico, NÃO chute: tipo 'sem_suporte'. \"times\" = sempre os 2 times do jogo daquela seleção.\n"
               + A.INSTRUCOES[A.INSTRUCOES.index("tipo: jogador (jogador"):])
 
 
@@ -258,6 +259,9 @@ def _rascunho(a, legenda, unidade):
     except ValueError:
         pass
     t = _leitura(a, casa, odd) if a["situacao"] == "aberta" else None
+    if t and re.search(r"\bmarca|\bgol", r._norm(f"{a.get('mercado')} {a.get('aposta')}")) and \
+            any(x.get("stat") in ("SH_FORA", "SH_DENTRO", "SH", "SOT", "SOG", "SH_OFF") for x in [t, *(t.get("pernas") or [])]):
+        t = None  # "marcará de fora da área" é gol, não chute (26/11): esse eu não confiro
     if t:
         if inicio:
             t["inicio"] = inicio
