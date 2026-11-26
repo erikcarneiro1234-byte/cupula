@@ -7171,7 +7171,9 @@ def _situacao_ao_vivo(t):
                     pass
                 if v is not None:
                     t["_valor"] = v  # barra do painel
-        else:
+        # prop de jogador de futebol que a ESPN não tem (26/11 Sonko, Gent x Crvena Zvezda, sumia da aba): placar e número
+        # do jogador pelo 365scores
+        if agora is None and (t.get("tipo") != "jogador" or t.get("esporte") in ("soccer", None)):
             g = _achar365(t)
             if g and g.get("statusGroup") == 3:
                 agora = (f"{g['homeCompetitor']['name']} {g['homeCompetitor'].get('score', 0):g} x "
@@ -7184,6 +7186,17 @@ def _situacao_ao_vivo(t):
                                  "relogio": _RELOGIO[("365", g.get("id"))],
                                  "casa": {"nome": g["homeCompetitor"]["name"], "placar": h, "logo": logo(g["homeCompetitor"])},
                                  "fora": {"nome": g["awayCompetitor"]["name"], "placar": a, "logo": logo(g["awayCompetitor"])}}
+                if t.get("tipo") == "jogador":
+                    v = None
+                    try:
+                        c365 = dict(t)
+                        _jogador_365(c365)
+                        v = c365.get("_valor365")
+                    except Exception:
+                        pass
+                    agora = (f"{v:g} até agora · " if v is not None else "sem estatística ainda · ") + agora
+                    if v is not None:
+                        t["_valor"] = v
                 if t.get("periodo") == "5inn":
                     ent = _entradas_365(g)
                     h5, a5 = sum(ent[i][0] for i in ent if i <= 5), sum(ent[i][1] for i in ent if i <= 5)

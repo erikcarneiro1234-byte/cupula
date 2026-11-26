@@ -777,8 +777,8 @@ let VIVO = {vivo:{}, atualizado:null};
 function pintaVivo() {
   const vivas = AP.filter(b => VIVO.vivo[b.id]), jogos = new Map();
   vivas.forEach(b => { const p = VIVO.vivo[b.id].partida, w = [...sem(b.jogo).split(/[^a-z0-9]+/), ...sem(p ? p.casa.nome + " " + p.fora.nome : "").split(/[^a-z0-9]+/)].filter(x => x.length > 3),
-    /* o mesmo jogo vem de fontes diferentes com outro código: mesmo horário e um nome em comum = mesmo jogo */
-    igual = [...jogos].find(([, g]) => (!p || !g.p) && g.l[0].quando && new Date(g.l[0].quando).getTime() === new Date(b.quando).getTime() && w.filter(x => g.w.includes(x)).length >= 2),
+    /* o mesmo jogo vem de fontes diferentes com outro código e outro nome ("Freiburg" no 365, "SC Freiburg" na ESPN): mesmo horário e 2 palavras em comum = mesmo jogo */
+    igual = [...jogos].find(([, g]) => g.l[0].quando && new Date(g.l[0].quando).getTime() === new Date(b.quando).getTime() && w.filter(x => g.w.includes(x)).length >= 2),
     k = igual ? igual[0] : p ? (jogos.has(p.id) ? p.id : [...jogos].find(([, g]) => g.p && g.p.casa.nome === p.casa.nome && g.p.fora.nome === p.fora.nome)?.[0] || p.id) : "j" + (b.jogo || b.id); if (!jogos.has(k)) jogos.set(k, {p, l:[], w:[]}); const g = jogos.get(k); g.w.push(...w); g.p = g.p || p; g.l.push(b); });
   const so = f => vivas.reduce((z, b) => z + (f(b) || 0), 0);
   $("vInfo").textContent = vivas.length ? `${vivas.length} aposta${vivas.length > 1 ? "s" : ""} em jogo · ${rs(so(b => b.valor))} apostados · lucro possível ${rs(so(b => b.valor && b.odd ? b.valor * (b.odd - 1) : 0))}${VIVO.atualizado ? " · " + VIVO.atualizado : ""}` : "";
