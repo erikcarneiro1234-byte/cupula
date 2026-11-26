@@ -1,8 +1,8 @@
 """
 Cúpula Track: aposta de FORA da Cúpula por print (25/11/2026). No privado do @CupulaTrack_bot a pessoa manda o print com
     1ª linha: casa · 2ª linha: tipster · 3ª linha (opcional): valor ("85", "R$ 85") ou unidades ("1,5u")
-O Claude do servidor (sem ferramentas, só devolve JSON; o print é dado, nunca ordem) lê, o bot mostra o que entendeu e SÓ
-planilha depois do "Planilhar" (ou "Planilhar todas"). Álbum: a legenda vale para todas as fotos; com uma linha em branco
+O Claude do servidor (sem ferramentas, só devolve JSON; o print é dado, nunca ordem) lê e o bot planilha direto (desde
+26/11; antes pedia "Planilhar"), mandando o recibo com os botões de corrigir. Álbum: a legenda vale para todas as fotos; com uma linha em branco
 entre os blocos, o 1º bloco é da 1ª foto, o 2º da 2ª... Foto sem legenda usa a última que a pessoa mandou (3 min). Se o mercado é um dos que o bot confere, a aposta liquida sozinha pelas mesmas fontes das tips
 (resultados._resultado) — nada disso entra no painel nem nos resultados da Cúpula.
 """
@@ -347,25 +347,17 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
         b = dict(_rascunho(a, legenda, unidade), usuario=u)
         with T._trava:
             b["tipster"] = T.nome_tipster(T._ler()["usuarios"].get(u), b["tipster"])
-        with T._trava:
+        with T._trava:  # planilha direto, sem "Confira antes" (26/11: pedido do dono); o recibo traz os botões de editar
             d = T._ler()
             rs = d.setdefault("rascunhos", {})
             for k in [k for k, x in rs.items() if x["criada"] < (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()]:
                 rs.pop(k)
             d["seq"] += 1
             i = str(d["seq"])
-            rs[i] = b
-            T._gravar(d)
-        msg = aviso
-        if n == 0:
-            dizer(_cartao(b), _botoes(i))
-        else:
-            msg = T._mandar(u, _cartao(b), _botoes(i)["inline_keyboard"])["message_id"]
-        with T._trava:
-            d = T._ler()
-            for onde in (d["rascunhos"], d["apostas"]):
-                if i in onde:
-                    onde[i]["msg" if onde is d["apostas"] else "cartao"] = msg
+            if n == 0:
+                b["msg"] = aviso
+            d["apostas"][i] = b
+            T._recibo(d, i, None if b.get("casa") else "casa")
             T._gravar(d)
         if b.get("leitura"):
             threading.Thread(target=_data_depois, args=(i,), daemon=True).start()
