@@ -68,6 +68,9 @@ def copawin(codigo):
             # "Primeiro a Marcar" | "Basaksehir" = o time marca o 1º gol (23/11 Envios 18921 virou só "Ambas Não")
             dono = r._time_citado(sel, times)
             p = {"tipo": "primeiro_gol", "time": dono, "periodo": "ft"} if dono else {}
+        elif re.fullmatch(r"\s*(?:vencedor(?: do 1º tempo)?|resultado(?: final)?(?: \(1º tempo\))?|resultado \(90 min\))\s*", mercado, re.I)                 and (dono := r._time_citado(sel, times)) and not re.fullmatch(r"\s*empate\s*", sel, re.I):
+            # "Vencedor do 1º Tempo" | "Ind. del Valle" (25/11 Envios 20493: o time virou "do 1o tempo ind del valle")
+            p = {"tipo": "vencedor", "time": dono, "periodo": "ft"}
         elif re.search(r"vencedor\s*\(?sem empate|empate anula", mercado, re.I):
             dono = r._time_citado(sel, times)
             p = {"tipo": "dnb", "time": dono, "periodo": "ft"} if dono else {}

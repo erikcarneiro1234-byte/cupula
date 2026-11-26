@@ -558,10 +558,10 @@ function bancas() {
   const usd = v => "US$ " + dec(Math.abs(v), 2), sU = v => (v > .004 ? "+" : v < -.004 ? "-" : "") + usd(v);
   const casas = new Map(); const pega = c => { const v = c || "(sem casa)", n = sem(v).replace(/[^a-z0-9]/g, ""); if (!casas.has(n)) casas.set(n, {casa:v, ini:null, desde:null, dep:0, saq:0, lu:0, jogo:0, nj:0, n:0, mov:0, moeda:"BRL"}); return casas.get(n); };
   Object.entries(BS).forEach(([c, v]) => Object.assign(pega(c), {casa:c, ini:v.inicial, desde:v.desde, moeda:v.moeda || "BRL"}));
-  let banco = BK ? BK.inicial : null, apo = 0, ret = 0;
+  let banco = BK ? BK.inicial : MV.some(m => m.casa === "Banco") ? 0 : null, apo = 0, ret = 0;
   MV.forEach(m => { const emReal = m.moeda === "USD" ? m.valor * (m.cot || hoje) : m.valor;
     if (m.casa === "Banco") { if (!BK || m.quando >= BK.desde) { if (m.tipo === "aporte") { apo += m.valor; banco += m.valor; } else { ret += m.valor; banco -= m.valor; } } return; }
-    if (BK && m.quando >= BK.desde) banco += m.tipo === "saque" ? emReal : -emReal;
+    if (banco != null && (!BK || m.quando >= BK.desde)) banco += m.tipo === "saque" ? emReal : -emReal;
     const x = pega(m.casa); if (x.desde && m.quando < x.desde) return; x[m.tipo === "saque" ? "saq" : "dep"] += m.valor; });
   AP.forEach(b => { const x = pega(b.casa), dol = x.moeda === "USD", cot = b.cotacao || hoje, f = dol ? (cot ? 1 / cot : 0) : 1;
     const st = dol && b.usd ? b.usd : (b.valorR || 0) * f, lu = b.lucroR == null ? null : b.lucroR * f, antes = x.desde && b.criada < x.desde, fim = b.liquidada || b.criada;
@@ -587,10 +587,10 @@ function bancas() {
     .forEach(([a, v, s, c]) => { const q = el("div", "card"); q.append(el("div", "rot", a), el("div", "num " + c, v), el("small", "", s)); FL.append(q); }); FL.style.gridTemplateColumns = "repeat(auto-fit,minmax(170px,1fr))";
   const top = el("div", "linha"); const nb = el("button", "btn prim", "+ Casa / saldo"); nb.onclick = () => movBanca("saldo", ""); top.append(nb, el("span", "rot", "Informe o saldo real de cada casa uma vez (em reais ou dólar); daí em diante o painel soma apostas, depósitos e saques. Pelo bot: /saldo, /deposito, /saque, /banco."));
   const G = el("div", "bancas");
-  const bc = el("div", "bc" + (banco == null ? " semi" : "")), bh = el("h3", "", "🏦 Banco"); bh.append(el("small", "", banco == null ? "sem saldo informado" : "desde " + quando(BK.desde).slice(0, 10)));
+  const bc = el("div", "bc" + (banco == null ? " semi" : "")), bh = el("h3", "", "🏦 Banco"); bh.append(el("small", "", !BK ? (banco == null ? "sem saldo informado" : "só aportes e retiradas") : "desde " + quando(BK.desde).slice(0, 10)));
   bc.append(bh, el("div", "num", banco == null ? "—" : rs(banco * k())), el("div", "ln", "Dinheiro da banca fora das casas: depósito numa casa sai daqui, saque volta para cá."));
-  [["Saldo informado", banco == null ? "—" : rs(BK.inicial * k())], ["Aportes", "+" + rs(apo * k())], ["Retiradas", "-" + rs(ret * k())]].forEach(([a, v]) => { const l = el("div", "ln"); l.append(el("span", "", a), el("b", "", v)); bc.append(l); });
-  const ba = el("div", "ac"); [["+ Aportar", "aporte"], ["− Retirar", "retirada"], [banco == null ? "Informar saldo" : "Acertar saldo", "banco"]].forEach(([t, tp]) => { const b = el("button", "btn", t); b.onclick = () => movBanca(tp, "Banco"); ba.append(b); }); bc.append(ba); G.append(bc);
+  [["Saldo informado", !BK ? "—" : rs(BK.inicial * k())], ["Aportes", "+" + rs(apo * k())], ["Retiradas", "-" + rs(ret * k())]].forEach(([a, v]) => { const l = el("div", "ln"); l.append(el("span", "", a), el("b", "", v)); bc.append(l); });
+  const ba = el("div", "ac"); [["+ Aportar", "aporte"], ["− Retirar", "retirada"], [!BK ? "Informar saldo" : "Acertar saldo", "banco"]].forEach(([t, tp]) => { const b = el("button", "btn", t); b.onclick = () => movBanca(tp, "Banco"); ba.append(b); }); bc.append(ba); G.append(bc);
   L.forEach(x => { const dol = x.moeda === "USD", m = v => dol ? usd(v) : rs(v * k()), ms = v => dol ? sU(v) : sn(v * k());
     const c = el("div", "bc" + (x.ini == null ? " semi" : "")), h = el("h3", "", x.casa); h.append(el("small", "", (dol ? "💵 dólar · " : "") + (x.ini == null ? "sem saldo informado" : "desde " + quando(x.desde).slice(0, 10))));
     c.append(h, el("div", "num " + (x.ini != null && x.saldo < -.004 ? "neg" : ""), x.ini == null ? "—" : m(x.saldo)));
@@ -702,8 +702,8 @@ function pintaVivo() {
   const vivas = AP.filter(b => VIVO.vivo[b.id]), jogos = new Map();
   vivas.forEach(b => { const p = VIVO.vivo[b.id].partida, w = [...sem(b.jogo).split(/[^a-z0-9]+/), ...sem(p ? p.casa.nome + " " + p.fora.nome : "").split(/[^a-z0-9]+/)].filter(x => x.length > 3),
     /* o mesmo jogo vem de fontes diferentes com outro código: mesmo horário e um nome em comum = mesmo jogo */
-    igual = [...jogos].find(([, g]) => g.l[0].quando && new Date(g.l[0].quando).getTime() === new Date(b.quando).getTime() && w.some(x => g.w.includes(x))),
-    k = igual ? igual[0] : p ? p.id : "j" + (b.jogo || b.id); if (!jogos.has(k)) jogos.set(k, {p, l:[], w:[]}); const g = jogos.get(k); g.w.push(...w); g.p = g.p || p; g.l.push(b); });
+    igual = [...jogos].find(([, g]) => (!p || !g.p) && g.l[0].quando && new Date(g.l[0].quando).getTime() === new Date(b.quando).getTime() && w.filter(x => g.w.includes(x)).length >= 2),
+    k = igual ? igual[0] : p ? (jogos.has(p.id) ? p.id : [...jogos].find(([, g]) => g.p && g.p.casa.nome === p.casa.nome && g.p.fora.nome === p.fora.nome)?.[0] || p.id) : "j" + (b.jogo || b.id); if (!jogos.has(k)) jogos.set(k, {p, l:[], w:[]}); const g = jogos.get(k); g.w.push(...w); g.p = g.p || p; g.l.push(b); });
   const so = f => vivas.reduce((z, b) => z + (f(b) || 0), 0);
   $("vInfo").textContent = vivas.length ? `${vivas.length} aposta${vivas.length > 1 ? "s" : ""} em jogo · ${rs(so(b => b.valor))} apostados · lucro possível ${rs(so(b => b.valor && b.odd ? b.valor * (b.odd - 1) : 0))}${VIVO.atualizado ? " · " + VIVO.atualizado : ""}` : "";
   $("vLista").replaceChildren(...[...jogos.values()].map(({p, l}) => {
