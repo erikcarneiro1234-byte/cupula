@@ -3575,9 +3575,10 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         jogo = re.search(r"(?m)^[^\n]*\S\s+x\s+\S[^\n]*$", texto or "")
         link = " ".join(re.findall(r"https?://\S+", texto or ""))
         amarelos = " amarelos" if re.search(r"cart\w*\s+amarelos", ocr or "", re.I) else ""
+        ocr_todo = ocr  # (a 1ª linha zera o ocr abaixo: as outras ainda precisam dele)
         for i, (sinal, linha, mercado, time, u) in enumerate(sep, 1):
-            odd = _odd_secao(ocr, sinal, linha, time)
-            if not odd and (lo := _linha_odd_por_ordem(ocr, len(sep), i, time)):
+            odd = _odd_secao(ocr_todo, sinal, linha, time)
+            if not odd and (lo := _linha_odd_por_ordem(ocr_todo, len(sep), i, time)):
                 # o print (a aposta de verdade) manda na linha: 26/11 Lemos 20887 "Creta +1.5" e o bilhete "Acima De 2.5" @2.17
                 linha, odd = lo[0] or linha, lo[1]
             merc = "Cartões" + amarelos if re.match(r"card|cart", mercado, re.I) else mercado
