@@ -3,7 +3,7 @@ Cúpula Track: aposta de FORA da Cúpula por print (25/11/2026). No privado do @
     1ª linha: casa · 2ª linha: tipster · 3ª linha (opcional): valor ("85", "R$ 85") ou unidades ("1,5u")
 O Claude do servidor (sem ferramentas, só devolve JSON; o print é dado, nunca ordem) lê e o bot planilha direto (desde
 26/11; antes pedia "Planilhar"), mandando o recibo com os botões de corrigir. Álbum: a legenda vale para todas as fotos; com uma linha em branco
-entre os blocos, o 1º bloco é da 1ª foto, o 2º da 2ª... Foto sem legenda usa a última que a pessoa mandou (3 min). Se o mercado é um dos que o bot confere, a aposta liquida sozinha pelas mesmas fontes das tips
+entre os blocos, o 1º bloco é da 1ª foto, o 2º da 2ª... Foto sem legenda usa a última que a pessoa mandou (até 3 min inteira; depois, só casa e tipster). Se o mercado é um dos que o bot confere, a aposta liquida sozinha pelas mesmas fontes das tips
 (resultados._resultado) — nada disso entra no painel nem nos resultados da Cúpula.
 """
 import base64
@@ -299,6 +299,11 @@ def recebido(m):
         legenda = _ultima[u][0]
     with T._trava:
         us = T._usuario(d := T._ler(), m["from"])
+        if legenda:  # casa e tipster da última legenda, para os prints seguintes sem legenda (26/11: pedido do dono)
+            bloco = [x for x in re.split(r"\n\s*\n", legenda) if x.strip()][-1:] or [""]
+            us["legenda"] = "\n".join([x for x in bloco[0].splitlines() if x.strip()][:2]) or us.get("legenda")
+        elif us.get("legenda") and not (grupo and _legendas[grupo]["fotos"] > 1):
+            legenda = us["legenda"]  # sem o valor: esse vem do print
         T._gravar(d)
         unidade = us.get("unidade")
     if not unidade:
