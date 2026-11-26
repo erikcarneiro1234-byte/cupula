@@ -41,6 +41,8 @@
   .cards { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin-bottom:12px; }
   .card { background:var(--card); border:1px solid var(--borda); border-radius:14px; padding:12px 14px; min-width:0; }
   .rot { color:var(--suave); font-size:12px; font-weight:600; }
+  .num .alt, .card b .alt { display:inline-block; white-space:nowrap; font-size:12px; font-weight:600; color:var(--suave); margin-left:7px; letter-spacing:0; }
+  .card .num:has(.alt) { white-space:normal; }
   .num { font-size:21px; font-weight:800; letter-spacing:-.02em; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .pos { color:var(--verde); } .neg { color:var(--vermelho); } .esp { color:var(--amarelo); }
   .linha { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
@@ -335,10 +337,14 @@ const $ = i => document.getElementById(i);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 const dec = (v, n) => v.toLocaleString("pt-BR", {minimumFractionDigits:n, maximumFractionDigits:n});
 let modo = "rs"; try { modo = localStorage.getItem("track-modo") === "u" ? "u" : "rs"; } catch (e) {}
-const rsR = v => "R$ " + dec(Math.abs(v), 2);
+const rsR = v => "R$ " + dec(Math.abs(v), 2);
 const rs = v => modo === "u" ? dec(Math.abs(v), 2) + "u" : rsR(v);
 const lerNum = t => { t = String(t).replace(/[R$u\s]/gi, ""); if (t.includes(",")) t = t.replace(/\./g, "").replace(",", "."); return t === "" ? NaN : +t; };
 const sn = v => (v > .004 ? "+" : v < -.004 ? "-" : "") + rs(v);
+/* o mesmo valor na outra medida (R$ <-> unidades), pequeno ao lado do número (26/11) */
+const outra = (v, sinal) => { if (!D || !D.unidade || v == null || !isFinite(v)) return ""; const x = modo === "u" ? v * D.unidade : v / D.unidade;
+  return (sinal ? (x > .004 ? "+" : x < -.004 ? "-" : "") : "") + (modo === "u" ? rsR(x) : dec(Math.abs(x), 2) + "u"); };
+const numero = (cls, v, alt) => { const d = el("div", "num " + cls, v); if (alt) d.append(el("span", "alt", alt)); return d; };
 const cor = v => v > .004 ? "pos" : v < -.004 ? "neg" : "";
 const pct = (a, b) => b ? dec(a / b * 100, 1) + "%" : "—";
 const cambio = b => b.usd ? `US$ ${dec(b.usd, 2)} × dólar R$ ${dec(b.cotacao, 4)}` : "";
@@ -588,8 +594,9 @@ function pinta() {
   const l = ordenar(aba === "atu" ? filtrar() : AP.filter(b => naJanela(b) && passa(b, F))), fim = l.filter(b => b.lucro != null), pe = l.filter(b => b.status === "pendente");
   if (aba === "dash") { $("barra").hidden = true; return dashboard(l); }
   const so = (x, f) => x.reduce((z, b) => z + (f(b) || 0), 0), lu = so(fim, b => b.lucro), ap = so(fim, b => b.valor);
-  $("cards").replaceChildren(...[["Lucro", sn(lu), cor(lu)], ["ROI", pct(lu, ap), cor(lu)], ["Apostas", String(l.length), ""], ["Investido", rs(so(l, b => b.valor)), ""], [`Pendente (${pe.length})`, rs(so(pe, b => b.valor)), "esp"]]
-    .map(([a, v, c]) => { const k = el("div", "card"); k.append(el("div", "rot", a), el("div", "num " + c, v)); return k; }));
+  const inv = so(l, b => b.valor), pen = so(pe, b => b.valor);
+  $("cards").replaceChildren(...[["Lucro", sn(lu), cor(lu), outra(lu, 1)], ["ROI", pct(lu, ap), cor(lu)], ["Apostas", String(l.length), ""], ["Investido", rs(inv), "", outra(inv)], [`Pendente (${pe.length})`, rs(pen), "esp", outra(pen)]]
+    .map(([a, v, c, x]) => { const k = el("div", "card"); k.append(el("div", "rot", a), numero(c, v, x)); return k; }));
   if (aba === "ana") { $("barra").hidden = true; return analise(l); }
   tabela(l); celular(l); barra();
   const nada = AP.length ? "Nenhuma aposta com esses filtros." : "Dê 👍 numa tip da Cúpula e ela aparece aqui.";
@@ -739,16 +746,17 @@ function calendario(todas) {
   const C = el("div", "cal"); ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"].forEach(x => C.append(el("b", "", x)));
   const ini = new Date(Date.UTC(a, m - 1, 1)).getUTCDay(), nd = new Date(Date.UTC(a, m, 0)).getUTCDate(); for (let i = 0; i < ini; i++) C.append(el("div"));
   for (let d = 1; d <= nd; d++) { const k = `${mesCal}-${String(d).padStart(2, "0")}`, x = por.get(k), p = pen[k] || 0, c = el(x || p ? "button" : "div", "d" + (x ? x.lu > .004 ? " g" : x.lu < -.004 ? " r" : "" : "") + (k === hj ? " hj" : "")), s = el("span", "", d); if (x || p) s.append(el("em", "", `${(x ? x.n : 0) + p} ap.`)); c.append(s);
-    if (x) c.append(el("strong", cor(x.lu), innerWidth < 760 ? (x.lu > 0 ? "+" : "") + curto(x.lu) : sn(x.lu).replace("R$ ", ""))); else if (p) c.append(el("strong", "esp", innerWidth < 760 ? "⏳" : "pendente"));
+    if (x) c.append(el("strong", cor(x.lu), innerWidth < 760 ? (x.lu > 0 ? "+" : "") + curto(x.lu) : sn(x.lu).replace(/R\$\s/, ""))); else if (p) c.append(el("strong", "esp", innerWidth < 760 ? "⏳" : "pendente"));
     if (x || p) c.onclick = () => { per = "datas"; $("d1").value = $("d2").value = k; aba = "atu"; pinta(); scrollTo(0, 0); }; C.append(c); }
   b.append(C); return b;
 }
 function dashboard(l) {
   const fim = l.filter(b => b.lucro != null).sort((a, b) => new Date(a.quando) - new Date(b.quando)), pe = l.filter(b => b.status === "pendente"), so = (x, f) => x.reduce((z, b) => z + (f(b) || 0), 0);
   const lu = so(fim, b => b.lucro), ap = so(fim, b => b.valor), g = fim.filter(b => b.lucro > .004), r = fim.filter(b => b.lucro < -.004), nt = fim.length - g.length - r.length, S = $("sDash"), K = el("div", "kpis");
-  [["Apostas concluídas", String(fim.length), `de ${l.length} no período`, ""], ["Total investido", rs(ap), `stake média ${fim.length ? rs(ap / fim.length) : "—"}`, ""], ["Lucro", sn(lu), `${g.length} greens · ${r.length} reds`, cor(lu)], ["ROI", pct(lu, ap), "lucro ÷ investido", cor(lu)],
-   ["Odd média", fim.length ? dec(so(fim, b => b.odd) / (fim.filter(b => b.odd).length || 1), 2) : "—", "das concluídas", ""], [`Pendente (${pe.length})`, rs(so(pe, b => b.valor)), "possível " + sn(so(pe, b => b.valor && b.odd ? b.valor * (b.odd - 1) : 0)), "esp"]]
-    .forEach(([a, v, sm, c]) => { const k = el("div", "card"); k.append(el("div", "rot", a), el("div", "num " + c, v), el("small", "", sm)); K.append(k); });
+  const pen = so(pe, b => b.valor);
+  [["Apostas concluídas", String(fim.length), `de ${l.length} no período`, ""], ["Total investido", rs(ap), `stake média ${fim.length ? rs(ap / fim.length) : "—"}`, "", outra(ap)], ["Lucro", sn(lu), `${g.length} greens · ${r.length} reds`, cor(lu), outra(lu, 1)], ["ROI", pct(lu, ap), "lucro ÷ investido", cor(lu)],
+   ["Odd média", fim.length ? dec(so(fim, b => b.odd) / (fim.filter(b => b.odd).length || 1), 2) : "—", "das concluídas", ""], [`Pendente (${pe.length})`, rs(pen), "possível " + sn(so(pe, b => b.valor && b.odd ? b.valor * (b.odd - 1) : 0)), "esp", outra(pen)]]
+    .forEach(([a, v, sm, c, x]) => { const k = el("div", "card"); k.append(el("div", "rot", a), numero(c, v, x), el("small", "", sm)); K.append(k); });
   const G = el("div", "dg"); S.replaceChildren(K, G);
   if (!fim.length) { G.append(el("div", "bloco largo vazio", "Nenhuma aposta decidida neste período.")); G.append(calendario(AP.filter(b => passa(b, F)))); return; }
   const A = bloco("Taxa de acerto", "", "largo"), ba = el("div", "acerto"), le = el("div", "leg"); [["Greens", g.length, "--verde"], ["Reds", r.length, "--vermelho"], ["Devolvidas", nt, "--suave"]].forEach(([n, q, c]) => { if (q) { const i = el("i"); i.style.cssText = `flex:${q};background:var(${c})`; i.title = `${n}: ${q}`; ba.append(i); } const s = el("span", "", `${n}: ${q} (${pct(q, fim.length)})`); s.style.setProperty("--c", `var(${c})`); le.append(s); });
@@ -759,7 +767,7 @@ function dashboard(l) {
   const mel = [...dias].sort((a, b) => b.lu - a.lu), mg = [...fim].sort((a, b) => b.lucro - a.lucro); let sq = 0, tipo = null; for (let i = fim.length - 1; i >= 0; i--) { const t = fim[i].lucro > .004 ? "green" : fim[i].lucro < -.004 ? "red" : null; if (!t) continue; if (!tipo) tipo = t; if (t !== tipo) break; sq++; }
   let mxg = 0, mxr = 0, cg = 0, cr = 0, pico = 0, acu = 0, queda = 0; fim.forEach(b => { if (b.lucro > .004) { cg++; cr = 0; } else if (b.lucro < -.004) { cr++; cg = 0; } mxg = Math.max(mxg, cg); mxr = Math.max(mxr, cr); acu += b.lucro; pico = Math.max(pico, acu); queda = Math.min(queda, acu - pico); });
   const De = el("div", "dest largo"); [["Sequência atual", sq ? `${sq} ${tipo}${sq > 1 ? "s" : ""}` : "—", `maior: ${mxg} greens · ${mxr} reds`, tipo === "green" ? "pos" : "neg"], ["Melhor dia", sn(mel[0].lu), `${brDia(mel[0].k)} · ${mel[0].n} apostas`, cor(mel[0].lu)], ["Pior dia", sn(mel.at(-1).lu), `${brDia(mel.at(-1).k)} · ${mel.at(-1).n} apostas`, cor(mel.at(-1).lu)],
-    ["Maior green", sn(mg[0].lucro), mg[0].aposta, cor(mg[0].lucro)], ["Maior red", sn(mg.at(-1).lucro), mg.at(-1).aposta, cor(mg.at(-1).lucro)], ["Maior queda", sn(queda), "do pico até o fundo", cor(queda)]].forEach(([a, v, s, c]) => { const k = el("div", "card"); k.append(el("div", "rot", a), el("b", c, v), el("small", "", String(s).slice(0, 70))); De.append(k); }); G.append(De);
+    ["Maior green", sn(mg[0].lucro), mg[0].aposta, cor(mg[0].lucro), mg[0].lucro], ["Maior red", sn(mg.at(-1).lucro), mg.at(-1).aposta, cor(mg.at(-1).lucro), mg.at(-1).lucro], ["Maior queda", sn(queda), "do pico até o fundo", cor(queda), queda]].forEach(([a, v, s, c, x]) => { const k = el("div", "card"), n = el("b", c, v), o = outra(x, 1); if (o) n.append(el("span", "alt", o)); k.append(el("div", "rot", a), n, el("small", "", String(s).slice(0, 70))); De.append(k); }); G.append(De);
   const fx = ["até 1,50", "1,50 a 2,00", "2,00 a 3,00", "3,00 a 5,00", "5,00 ou mais", "sem odd"], fo = o => !o ? "sem odd" : o < 1.5 ? fx[0] : o < 2 ? fx[1] : o < 3 ? fx[2] : o < 5 ? fx[3] : fx[4], od = bloco("Lucro por faixa de odd"); od.append(barrasLucro(somaPor(fim, b => fo(b.odd)).sort((a, b) => fx.indexOf(a.k) - fx.indexOf(b.k)))); G.append(od);
   const ds = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"], sd = bloco("Lucro por dia da semana"); sd.append(barrasLucro(somaPor(fim, b => ds[new Date(dia(b.quando) + "T12:00:00Z").getUTCDay()]).sort((a, b) => ds.indexOf(a.k) - ds.indexOf(b.k)))); G.append(sd);
   G.append(resumo("Resumo por esporte", somaPor(fim, b => ESP[b.esporte] || "Outro")), resumo("Resumo por casa", somaPor(fim, b => b.casa || "(sem casa)")), resumo("Resumo por mercado", somaPor(fim, b => b.mercado || "(sem mercado)")), resumo("Resumo por tipster", somaPor(fim, b => b.tipster || "(sem tipster)")));
