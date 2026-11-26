@@ -634,7 +634,23 @@ def _ler_previsao(ocr, casa):
     return None
 
 
+# (só com a marca da separação que sobrou: "·" ou espaço duplo; "Vôlei Renata"/"Volei Guarulhos" são nomes de time)
+_ESPORTE_NO_NOME = re.compile(r"^\s*(?:Basquete|Futebol americano|Futebol|H[oó]quei(?: no gelo)?|E-sports|MMA|T[eê]nis|V[oô]lei)"
+                              r"(?:\s*[·|:–-]\s*|\s{2,})", re.I)
+
+
 def entender(texto, ocr=""):
+    """Tip -> dict com o que é preciso para conferir. Tira o nome do esporte que grudou no time (26/11 Oca 20852: "Futebol
+    americano · MIN Vikings v ATL Falcons" virou o time "Futebol americano  MIN Vikings")."""
+    tip = _entender_bruto(texto, ocr)
+    for x in [tip, *(tip.get("pernas") or [])]:
+        if isinstance(x, dict) and isinstance(x.get("times"), list):
+            x["times"] = [_ESPORTE_NO_NOME.sub("", n).strip() if isinstance(n, str) and _ESPORTE_NO_NOME.sub("", n).strip() else n
+                          for n in x["times"]]
+    return tip
+
+
+def _entender_bruto(texto, ocr=""):
     """Tip -> dict com o que é preciso para conferir. O botão azul do print (1win) é SEMPRE a odd da aposta."""
     # nomes que a 1win traduz ao pé da letra (07/11 Oca 9875 "Avante, Eagles! total" = Go Ahead Eagles; virou time "Avante")
     for de, para in TRADUCOES_1WIN:
