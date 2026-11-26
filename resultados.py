@@ -1712,6 +1712,9 @@ def _tripla_copawin(texto, ocr):
     # OCR que quebra a linha ("Marseille vs Levski | Sofia", "FC Salzburg vs | Ararat Armenia") e lê "1º" como "T°" (26/11 Envios 20845/20848)
     ocr = re.sub(r"\s+vs\.?\s*\|\s*", " vs ", ocr or "", flags=re.I)
     ocr = re.sub(r"(Marca o )[TlI|](?=[º°ª])", r"\g<1>1", ocr, flags=re.I)
+    # nome do time cortado pela linha: "(1º Tempo) - Union Saint | Gilloise vs ..." e "vs Lech | Poznan - 1.33" (26/11 Envios 20850)
+    ocr = re.sub(r"((?:\)|\bGol)\s*-\s*[^|]+?)\s*\|\s*(?=[^|]+?\s+vs\s)", r"\1 ", ocr, flags=re.I)
+    ocr = re.sub(r"(\s+vs\s+[^|]+?)\s*\|\s*([^|\d\W][^|]*?\s+-\s+\d)", r"\1 \2", ocr, flags=re.I)
     ant = r"(?:^|\||\d[.,]\d{2}\s)\W*([A-Za-zÀ-ú0-9][^|]*?)\W*\|(?:\s*[^\w|]{0,4}\s*\|)?\s*[^\w|]{0,3}\s*"
     jogo = r"\s*[-·]\s*([^|]+?)\s+vs\.?\s+([^|]+?)\s*(?:\||-\s*\||[-·]\s*\d)"
     v = re.search(ant + r"(?:Vencedor do|Resultado \(?)\s*1[º°ª\W]{0,2}\s*Tempo\)?" + jogo, ocr, re.I)
