@@ -6429,6 +6429,16 @@ def _resultado_bruto(tip):
     caminho, e, resumo = _achar_jogo(tip)
     tip["_fonte"] = "ESPN"
     if not e:
+        # prop de jogador de futebol que a ESPN não tem (26/11 Sonko, Gent x Crvena Zvezda: 2 chutes no 1º tempo e não
+        # fechava): o 365scores decide (ao vivo só o que já está decidido, como o Over que passou da linha)
+        if tip.get("tipo") == "jogador" and tip.get("esporte") in ("soccer", None):
+            try:
+                r365 = _jogador_365(tip)
+            except Exception:
+                r365 = None
+            if r365 is not None:
+                tip["_fonte"] = "365scores"
+                return r365
         return None  # ainda não está na ESPN (ou não achou): tenta de novo; em 48 h vai para conferir
     estado = e["status"]["type"]
     if not estado.get("completed"):
