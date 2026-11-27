@@ -213,7 +213,7 @@ def _jogo365(t):
     vid = (t.get("vinculo") or {}).get("365")
     if vid:
         try:
-            return r._get(f"{r.S365}/game/?{r.P365}&gameId={vid}", None, validade=15)["game"]
+            return r._get(f"{r.S365}/game/?{r.P365}&gameId={vid}", None, validade=8)["game"]
         except Exception:
             pass
     return r._achar365(dict(t))

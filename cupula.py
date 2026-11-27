@@ -1634,7 +1634,7 @@ async def _escutar_async():
                 await checar_votos()
             except Exception as ex:
                 log.error(f"Cúpula: votos falharam ({ex})")
-        if volta % 10 == 3:  # ~20 s: time da tripla HT abriu 1 x 0 no 1º tempo -> responde a tip (Over 1.5 HT @2+)
+        if volta % 5 == 3:  # ~10 s: time da tripla HT abriu 1 x 0 no 1º tempo -> responde a tip (Over 1.5 HT @2+)
             try:
                 import ht_relatorio
                 await laco.run_in_executor(None, ht_relatorio.vigiar_gols)
