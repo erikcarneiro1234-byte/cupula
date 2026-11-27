@@ -184,3 +184,104 @@ def verificar(agora=None, enviar=True):
             privado._gravar(e)
         mandados.append(s)
     return mandados
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Vigia de gol (pedido do usuário, 27/11/2026): o time da tripla HT abriu o placar no 1º tempo (1 x 0) -> responde a tip
+# no Envios Cúpula. Com a vantagem eles pegam "Over 1.5 gols no 1º tempo" a @2+ em outra casa (sure bet / duplo green).
+# Só pelo 365scores (rápido, ~20 s). Um aviso por tip ("gol_ht_avisado").
+# ---------------------------------------------------------------------------------------------------------------------
+import html
+import re
+from datetime import timezone
+
+
+def _primeiro_tempo(g):
+    st = g.get("statusText") or ""
+    if re.search(r"interv|2º|segundo|2nd|half.?time|fim|encerr", st, re.I):
+        return False
+    return bool(re.search(r"1º|primeiro|1st", st, re.I)) or (g.get("gameTime") or 0) <= 45
+
+
+def _lado(t, g):
+    time = _time(t)
+    casa, fora = g["homeCompetitor"], g["awayCompetitor"]
+    return ("casa", casa, fora) if r._parecido(time, casa["name"]) >= r._parecido(time, fora["name"]) else ("fora", fora, casa)
+
+
+def _jogo365(t):
+    vid = (t.get("vinculo") or {}).get("365")
+    if vid:
+        try:
+            return r._get(f"{r.S365}/game/?{r.P365}&gameId={vid}", None, validade=15)["game"]
+        except Exception:
+            pass
+    return r._achar365(dict(t))
+
+
+def texto_gol(t, g):
+    _, nos, eles = _lado(t, g)
+    casa, fora = g["homeCompetitor"], g["awayCompetitor"]
+    placar = f"{casa['name']} {casa.get('score', 0):g} x {fora.get('score', 0):g} {fora['name']}"
+    minuto = g.get("gameTimeDisplay") or (f"{g['gameTime']:g}'" if g.get("gameTime") else "")
+    return (f"⚽ <b>GOL DO {html.escape(_time(t).upper(), quote=False)}!</b> Saiu na frente no 1º tempo\n"
+            f"{html.escape(placar, quote=False)}" + (f" · {html.escape(minuto, quote=False)}" if minuto else "") +
+            "\n🎯 Hora de buscar o <b>Over 1.5 gols no 1º tempo</b> a @2.00+")
+
+
+def _responder(t, texto):
+    import cupula as c
+    msg_id = int(str(t["msg_id"]).split("#")[0])
+    topico = next((tid for tid, nome in c.TOPICOS.items() if nome == t.get("tipster")), None)
+    dados = {"chat_id": c.GRUPO, "parse_mode": "HTML", "disable_web_page_preview": True, "text": texto,
+             "reply_parameters": {"message_id": msg_id, "allow_sending_without_reply": True}}
+    if topico:
+        dados["message_thread_id"] = topico
+    enviada = c._api("sendMessage", **dados)
+    if (enviada.get("reply_to_message") or {}).get("message_id") != msg_id:
+        # tip postada por outro bot: o bot não consegue responder -> vai pela conta, como resposta à tip
+        if pela_conta := c.responder_no_grupo(msg_id, texto):
+            try:
+                c._api("deleteMessage", chat_id=c.GRUPO, message_id=enviada["message_id"])
+            except Exception:
+                pass
+            return pela_conta
+    return enviada.get("message_id")
+
+
+def vigiar_gols(agora=None, enviar=True):
+    agora = agora or datetime.now(timezone.utc)
+    avisos = []
+    for k, t, ini in _triplas():
+        if t.get("status") != "aberta" or t.get("gol_ht_avisado") or not t.get("msg_id"):
+            continue
+        if not (ini - timedelta(minutes=10) <= agora <= ini + timedelta(minutes=80)):
+            continue
+        try:
+            g = _jogo365(t)
+        except Exception as ex:
+            r.log.error(f"Vigia HT {k}: {ex}")
+            continue
+        if not g or g.get("statusGroup") != 3 or not _primeiro_tempo(g):
+            continue
+        _, nos, eles = _lado(t, g)
+        if (nos.get("score") or 0) < 1 or (eles.get("score") or 0) != 0:
+            continue
+        texto = texto_gol(t, g)
+        if not enviar:
+            avisos.append((k, texto))
+            continue
+        with cupula._trava:  # marca antes de mandar: nunca 2 avisos
+            d = r._ler()
+            if k not in d["tips"] or d["tips"][k].get("gol_ht_avisado"):
+                continue
+            d["tips"][k]["gol_ht_avisado"] = agora.isoformat()
+            r._gravar(d)
+        if enviar:
+            try:
+                _responder(t, texto)
+                r.log.info(f"Vigia HT: gol do {_time(t)} avisado em {k}")
+            except Exception as ex:
+                r.log.error(f"Vigia HT: aviso de {k} falhou ({ex})")
+        avisos.append((k, texto))
+    return avisos
