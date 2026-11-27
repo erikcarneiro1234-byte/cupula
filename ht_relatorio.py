@@ -226,7 +226,31 @@ def texto_gol(t, g):
     minuto = g.get("gameTimeDisplay") or (f"{g['gameTime']:g}'" if g.get("gameTime") else "")
     return (f"⚽ <b>GOL DO {html.escape(_time(t).upper(), quote=False)}!</b> Saiu na frente no 1º tempo\n"
             f"{html.escape(placar, quote=False)}" + (f" · {html.escape(minuto, quote=False)}" if minuto else "") +
-            "\n🎯 Hora de buscar o <b>Over 1.5 gols no 1º tempo</b> a @2.00+")
+            "\n🎯 Hora de buscar o <b>Over 1.5 gols no 1º tempo</b> a @2.00+" + surebet(t))
+
+
+REAL_POR_U = 100  # padrão do usuário (27/11): tip a 1% = R$100 na tripla
+ODDS_PROTECAO = (2.0, 2.2, 2.5)
+
+
+def _rs(v):
+    return ("−" if v < 0 else "") + f"R$ {abs(v):,.0f}".replace(",", ".")
+
+
+def surebet(t):
+    """Quanto pôr no Over 1.5 HT: P = S x T / O (empata os dois lados: 1 x 0 no intervalo = só a tripla paga; mais um
+    gol do adversário = só a proteção). Lucro garantido = S x T - S - P; 2 x 0 = duplo green. Confere com as apostas do
+    usuário em 27/11 (Rizespor 180 @3,78 -> 324 @2,10; Alanyaspor 180 @5,87 -> 528 @2,00)."""
+    u, odd = t.get("unidades"), t.get("odd")
+    if not u or not odd or odd <= 1:
+        return ""
+    s = u * REAL_POR_U
+    linhas = [f"\n\n💰 <b>Surebet</b> — tripla {u:g}% = {_rs(s)} @{odd:.2f}".replace(".", ",")]
+    for o in ODDS_PROTECAO:
+        p = s * odd / o
+        linhas.append(f"• Over @{o:.2f}: aposte <b>{_rs(p)}</b> → garante {_rs(s * odd - s - p)} "
+                      f"(2x0: {_rs(s * (odd - 1) + p * (o - 1))})".replace("@2.", "@2,"))
+    return "\n".join(linhas)
 
 
 def _responder(t, texto):
