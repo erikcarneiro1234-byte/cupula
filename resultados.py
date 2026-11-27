@@ -651,6 +651,17 @@ def entender(texto, ocr=""):
             not any(_parecido(m.group(1), x) >= 0.7 for x in tip["times"]):
         tip.update(tipo="jogador", jogador=m.group(1), candidatos=[m.group(1)], stat=stat, lado="over",
                    linha=int(m.group(2)) - 0.5, periodo="ft", esporte=tip.get("esporte") or "soccer")
+    # 1win, prop de jogador "Jogador. Total de chutes acima, | ODD_BOTAO 3.75 | Enis Bardhi 3 Ou Mais" (27/11 Envios 21187):
+    # "3 Ou Mais" = Over 2.5; "2 Ou Menos" = Under 2.5
+    if not tip.get("tipo") and tip.get("casa") == "1win" and (m := re.search(
+            r"(?i:Jogador)\.\s*(?:(?i:Total de)\s+)?([a-zà-úA-ZÀ-Ú ]{3,30}?)\s+(?i:(acima|abaixo)),?\s*\|"
+            r"(?:\s*ODD_BOTAO\s*[\d.,]+\s*\|)?\s*([A-ZÀ-Ú][\wÀ-ú'’.-]+(?:\s+[A-ZÀ-Ú][\wÀ-ú'’.-]+){0,3})\s+(\d{1,3})\s+(?i:Ou\s+(Mais|Menos))\b",
+            ocr or "")) and (stat := _stat_de(m.group(1))) and \
+            not any(_parecido(m.group(3), x) >= 0.7 for x in tip.get("times") or []):
+        mais = m.group(5).lower() == "mais"
+        tip.update(tipo="jogador", jogador=m.group(3), candidatos=[m.group(3)], stat=stat, lado="over" if mais else "under",
+                   linha=int(m.group(4)) - 0.5 if mais else int(m.group(4)) + 0.5, periodo="ft",
+                   esporte=tip.get("esporte") or "soccer")
     for x in [tip, *(tip.get("pernas") or [])]:
         if isinstance(x, dict) and isinstance(x.get("times"), list):
             x["times"] = [_ESPORTE_NO_NOME.sub("", n).strip() if isinstance(n, str) and _ESPORTE_NO_NOME.sub("", n).strip() else n
