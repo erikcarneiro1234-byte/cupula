@@ -575,6 +575,27 @@ def _resumo_dia(d, u, dia, agora=None):
     return txt
 
 
+MESES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
+
+
+def _resumo_mes(d, u, hoje):
+    """Bloco "No mês" do /resumo (26/11: no lugar do total da planilha): apostas com jogo no mês corrente."""
+    us = d["usuarios"].get(u) or {}
+    meus = [b for b in [*d["apostas"].values(), *historico(u).values()] if b["usuario"] == u and not b.get("excluida")
+            and (x := _dia_jogo(b)) and (x.year, x.month) == (hoje.year, hoje.month)]
+    fim = [b for b in meus if _lucro(b) is not None]
+    lucro, apostado = sum(_lucro(b) for b in fim), sum(b["valor"] for b in fim)
+    lucro_u = sum(_lucro(b) / (b.get("unidade") or us.get("unidade") or 1) for b in fim)
+    pend = [b for b in meus if b["status"] == "pendente"]
+    txt = (f"📊 <b>No mês ({MESES[hoje.month - 1]})</b>\nDecididas: {len(fim)} · apostado {_rs(apostado)}\n"
+           f"Lucro: <b>{'-' if lucro < -.004 else '+' if lucro > .004 else ''}{_rs(abs(lucro))}</b>")
+    if us.get("unidade"):
+        txt += f" ({'-' if lucro_u < -.004 else '+' if lucro_u > .004 else ''}{abs(lucro_u):.2f}u)".replace(".", ",")
+    if apostado:
+        txt += f" · ROI {lucro / apostado * 100:+.1f}%".replace(".", ",")
+    return txt + f"\nPendentes: {len(pend)} · {_rs(sum(b.get('valor') or 0 for b in pend))}"
+
+
 def _laco_resumo():
     """Às 9h (Brasília) manda o resumo de ONTEM para quem apostou (e não desligou com /resumodiario)."""
     while True:
@@ -610,7 +631,7 @@ def _laco_resumo():
 AJUDA = ("Dê 👍 numa tip da Cúpula e ela entra na sua planilha: só dê 👍 no que apostou. Tirou o 👍, sai.\n\n"
          "📷 Aposta de outro grupo: mande o print aqui com a legenda\n<i>1ª linha: casa\n2ª linha: tipster\n"
          "3ª linha (opcional): valor (R$ ou US$) ou unidades</i>\n\n"
-         "/tutorial – como funciona, em 3 passos\n/resumo – seu dia até agora e o total\n/resumodiario – liga/desliga o resumo das 9h\n/pendentes – apostas em aberto\n/unidade 50 – valor da sua unidade\n"
+         "/tutorial – como funciona, em 3 passos\n/resumo – seu dia até agora e o mês\n/resumodiario – liga/desliga o resumo das 9h\n/pendentes – apostas em aberto\n/unidade 50 – valor da sua unidade\n"
          "/painel – sua planilha completa, no navegador\n/sair – desconecta o painel de todos os aparelhos\n"
          "/recibo – liga/desliga o recibo de cada aposta\n"
          "/deposito stake 300 · /saque stake 200 · /saldo stake 1500 – controle de cada casa (em dólar: /saldo cloudbet US$ 300)\n"
@@ -658,7 +679,7 @@ def _texto_recebido(m):
         if cmd == "/resumo":
             agora = datetime.now(BRT)
             dia = _resumo_dia(d, u, agora.date(), agora) or f"📅 <b>Seu dia até agora</b> ({agora:%d/%m, %H:%M})\n\nNenhuma aposta com jogo hoje."
-            _mandar(u, dia + "\n\n" + _resumo(d, u).replace("📊 <b>Sua planilha</b>", "📊 <b>No total</b>"))
+            _mandar(u, dia + "\n\n" + _resumo_mes(d, u, agora.date()))
         elif cmd == "/resumodiario":
             us["sem_resumo"] = not us.get("sem_resumo")
             _mandar(u, "🔕 Resumo diário desligado. Para ligar de novo: /resumodiario" if us["sem_resumo"] else
@@ -907,7 +928,7 @@ def vigiar():
         return
     try:
         _api("setMyCommands", commands=[{"command": c, "description": t} for c, t in (
-            ("painel", "Sua planilha completa"), ("tutorial", "Como funciona, em 3 passos"), ("resumo", "Seu dia até agora e o total"), ("resumodiario", "Liga/desliga o resumo das 9h"), ("pendentes", "Apostas em aberto"),
+            ("painel", "Sua planilha completa"), ("tutorial", "Como funciona, em 3 passos"), ("resumo", "Seu dia até agora e o mês"), ("resumodiario", "Liga/desliga o resumo das 9h"), ("pendentes", "Apostas em aberto"),
             ("unidade", "Valor da sua unidade"), ("recibo", "Liga/desliga os recibos"), ("deposito", "Depósito numa casa"), ("saque", "Saque de uma casa"), ("saldo", "Saldo real de uma casa"), ("wallet", "Saldo da wallet (US$)"), ("sair", "Desconectar o painel"))])
     except Exception as ex:
         log.error(f"Track: {ex}")
