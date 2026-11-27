@@ -193,7 +193,11 @@ def verificar(agora=None, enviar=True):
 # ---------------------------------------------------------------------------------------------------------------------
 import html
 import re
+import threading
+import time
 from datetime import timezone
+
+_preparando = None
 
 
 def _primeiro_tempo(g):
@@ -229,15 +233,47 @@ def texto_gol(t, g):
             "\n🎯 Hora de buscar o <b>Over 1.5 gols no 1º tempo</b> a @2.00+" + _link_bingo(t, g) + surebet(t))
 
 
-def _link_bingo(t, g):
-    """Link da partida na Bingo em Casa (27/11: clicar e apostar o Over na hora). Tenta com os nomes da tip e do 365."""
+_LINKS = {}  # (tipster, msg_id) -> link da Bingo em Casa, buscado assim que a tripla chega (~20 min antes do jogo)
+_BUSCOU = {}  # (tipster, msg_id) -> última tentativa
+
+
+def _chave_link(t):
+    return (t.get("tipster"), str(t.get("msg_id")))
+
+
+def _buscar_link(t, g=None):
     try:
         import bingo
-        ini = (t.get("vinculo") or {}).get("inicio") or g.get("startTime")
-        url = bingo.link(t.get("times"), ini) or bingo.link([g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]], ini)
+        ini = (t.get("vinculo") or {}).get("inicio") or (g or {}).get("startTime")
+        url = bingo.link(t.get("times"), ini)
+        if not url and g:
+            url = bingo.link([g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]], ini)
     except Exception as ex:
         r.log.error(f"Vigia HT: link da Bingo em Casa ({ex})")
-        url = None
+        return None
+    if url:
+        _LINKS[_chave_link(t)] = url
+    return url
+
+
+def preparar_links(agora=None):
+    """Triplas que vão começar (até 3 h antes) ou em andamento: já deixa o link da Bingo em Casa guardado (pedido do
+    usuário, 27/11) — o aviso de gol sai na hora, sem esperar a busca. Sem achar: tenta de novo a cada 5 min."""
+    agora = agora or datetime.now(timezone.utc)
+    for k, t, ini in _triplas():
+        c = _chave_link(t)
+        if t.get("status") != "aberta" or c in _LINKS or not (ini - timedelta(hours=3) <= agora <= ini + timedelta(minutes=50)):
+            continue
+        if time.time() - _BUSCOU.get(c, 0) < 300:
+            continue
+        _BUSCOU[c] = time.time()
+        if url := _buscar_link(t):
+            r.log.info(f"Vigia HT: link da Bingo em Casa guardado para {k}")
+
+
+def _link_bingo(t, g):
+    """Link da partida na Bingo em Casa (27/11: clicar e apostar o Over na hora). Tenta com os nomes da tip e do 365."""
+    url = _LINKS.get(_chave_link(t)) or _buscar_link(t, g)
     return (f'\n🔗 <a href="{html.escape(url)}"><b>Abrir o jogo na Bingo em Casa</b></a>' if url
             else "\n🔗 (jogo não encontrado na Bingo em Casa)")
 
@@ -289,6 +325,10 @@ def _responder(t, texto):
 def vigiar_gols(agora=None, enviar=True):
     agora = agora or datetime.now(timezone.utc)
     avisos = []
+    global _preparando
+    if enviar and not (_preparando and _preparando.is_alive()):  # busca dos links em paralelo: não atrasa o vigia
+        _preparando = threading.Thread(target=preparar_links, daemon=True)
+        _preparando.start()
     for k, t, ini in _triplas():
         if t.get("status") != "aberta" or t.get("gol_ht_avisado") or not t.get("msg_id"):
             continue
