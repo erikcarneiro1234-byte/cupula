@@ -115,7 +115,9 @@
   .raio { color:var(--verde); font-size:11px; margin-left:4px; }
   .vazio { color:var(--suave); padding:26px 14px; text-align:center; }
   .lista { display:none; }
-  .item { background:var(--card); border:1px solid var(--borda); border-radius:14px; padding:12px; margin-bottom:8px; }
+  .item { background:var(--card); border:1px solid var(--borda); border-radius:14px; padding:12px; margin-bottom:8px; position:relative; }
+  .item .esp-g { position:absolute; top:10px; right:12px; font-size:22px; line-height:1; }
+  .item.com-esp .a > div > b { padding-right:30px; }
   .item.sel { border-color:var(--verde); }
   .item .a { display:flex; gap:10px; align-items:flex-start; }
   .item .a > div { flex:1; min-width:0; }
@@ -349,6 +351,7 @@
 const FR = {green:1, meio_green:.5, devolvida:0, meio_red:-.5, red:-1};
 const ST = [["pendente","Pendente"],["green","Green"],["red","Red"],["meio_green","Meio green"],["meio_red","Meio red"],["devolvida","Devolvida"],["cashout","Cashout"]];
 const NST = Object.fromEntries(ST);
+const EMO = {soccer:"⚽", basketball:"🏀", football:"🏈", hockey:"🏒", tennis:"🎾", volleyball:"🏐", mma:"🥊", handball:"🤾", esports:"🎮", baseball:"⚾"};  /* esporte na lista do celular (26/11) */
 const ESP = {soccer:"Futebol", basketball:"Basquete", football:"Fut. americano", hockey:"Hóquei", tennis:"Tênis", volleyball:"Vôlei", mma:"MMA", handball:"Handebol", esports:"E-sports", baseball:"Beisebol"};
 const $ = i => document.getElementById(i);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
@@ -554,8 +557,9 @@ function tabela(l) {
 }
 function celular(l) {
   $("lista").replaceChildren(...l.slice(0, mostrar).map(b => {
-    const it = el("div", "item" + (sel.has(b.id) ? " sel" : "")), a = el("div", "a"), m = el("div");
-    m.append(el("b", "", b.aposta), el("small", "", [b.mercado, b.jogo].filter(Boolean).join(" · ")), el("small", "", [b.inicio ? quando(b.quando) : "⚠️ sem data", b.casa || "⚠️ sem casa", b.tipster].filter(Boolean).join(" · ")));
+    const e = EMO[b.esporte] || "", it = el("div", "item" + (sel.has(b.id) ? " sel" : "") + (e ? " com-esp" : "")), a = el("div", "a"), m = el("div");
+    m.append(el("b", "", b.aposta), el("small", "", [b.mercado, b.jogo].filter(Boolean).join(" · ")), el("small", "", (e ? e + " " : "") + [b.inicio ? quando(b.quando) : "⚠️ sem data", b.casa || "⚠️ sem casa", b.tipster].filter(Boolean).join(" · ")));
+    if (e) { const g = el("span", "esp-g", e); g.title = ESP[b.esporte] || ""; g.setAttribute("aria-hidden", "true"); it.append(g); }
     a.append(caixa(b), m); const p = el("div", "b"), f = el("div", "fim");
     p.append(seletor(b), el("span", "", (b.valor ? rs(b.valor) : "⚠️ sem stake") + " @ " + (odd(b.odd) || "?")));
     if (b.usd) m.append(el("small", "", "💵 " + cambio(b)));
