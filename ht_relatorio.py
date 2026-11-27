@@ -26,10 +26,17 @@ def _inicio(t):
         return None
 
 
-def _triplas():
+def dupla_ht(t):
+    """Vencedor do 1º tempo + primeiro a marcar, do MESMO jogo (27/11 Envios 21303 Nottingham): mesma proteção da tripla."""
+    ps = t.get("pernas") or []
+    return t.get("tipo") == "combo" and len(ps) == 2 and         sorted((str(p.get("tipo")), p.get("periodo") or "ft") for p in ps) == [("primeiro_gol", "ft"), ("vencedor", "1t")]         and len({tuple(p.get("times") or t.get("times") or ()) for p in ps}) == 1
+
+
+def _triplas(duplas=False):
+    """Triplas do Método HT (relatório). Com duplas=True, também as duplas (vigia de gol / link da Bingo em Casa)."""
     out = []
     for k, t in r._ler()["tips"].items():
-        if t.get("status") == "descartada" or t.get("repetida_de") or not r.tripla_ht(t):
+        if t.get("status") == "descartada" or t.get("repetida_de") or not (r.tripla_ht(t) or (duplas and dupla_ht(t))):
             continue
         ini = _inicio(t)
         if ini:
@@ -260,7 +267,7 @@ def preparar_links(agora=None):
     """Triplas que vão começar (até 3 h antes) ou em andamento: já deixa o link da Bingo em Casa guardado (pedido do
     usuário, 27/11) — o aviso de gol sai na hora, sem esperar a busca. Sem achar: tenta de novo a cada 5 min."""
     agora = agora or datetime.now(timezone.utc)
-    for k, t, ini in _triplas():
+    for k, t, ini in _triplas(duplas=True):
         c = _chave_link(t)
         if t.get("status") != "aberta" or c in _LINKS or not (ini - timedelta(hours=3) <= agora <= ini + timedelta(minutes=50)):
             continue
@@ -294,7 +301,8 @@ def surebet(t):
     if not u or not odd or odd <= 1:
         return ""
     s = u * REAL_POR_U
-    linhas = [f"\n\n💰 <b>Surebet</b> — tripla {u:g}% = {_rs(s)} @{odd:.2f}".replace(".", ",")]
+    nome = "dupla" if dupla_ht(t) else "tripla"
+    linhas = [f"\n\n💰 <b>Surebet</b> — {nome} {u:g}% = {_rs(s)} @{odd:.2f}".replace(".", ",")]
     for o in ODDS_PROTECAO:
         p = s * odd / o
         linhas.append(f"• Over @{o:.2f}: aposte <b>{_rs(p)}</b> → garante {_rs(s * odd - s - p)} "
@@ -329,7 +337,7 @@ def vigiar_gols(agora=None, enviar=True):
     if enviar and not (_preparando and _preparando.is_alive()):  # busca dos links em paralelo: não atrasa o vigia
         _preparando = threading.Thread(target=preparar_links, daemon=True)
         _preparando.start()
-    for k, t, ini in _triplas():
+    for k, t, ini in _triplas(duplas=True):
         if t.get("status") != "aberta" or t.get("gol_ht_avisado") or not t.get("msg_id"):
             continue
         if not (ini - timedelta(minutes=10) <= agora <= ini + timedelta(minutes=80)):
