@@ -29,10 +29,11 @@ _pausa_ate = 0.0
 
 TIPOS = ("jogador", "total", "time_total", "vencedor", "dnb", "chance_dupla", "handicap", "ambas", "empate", "escanteios",
          "handicap_escanteios", "escanteios_1x2", "cartoes", "handicap_cartoes", "cartoes_1x2", "estat_time", "estat_1x2",
-         "estat_handicap", "primeiro_gol", "total_sets", "total_games", "handicap_games")
+         "estat_handicap", "primeiro_gol", "total_sets", "total_games", "handicap_games", "placar_exato")
 STATS = ("REB", "AST", "PTS", "3PM", "RA", "PRA", "PR", "PA", "STL", "BLK", "DD", "TD", "PF", "TOV", "FTA", "FTM",
          "REC", "REC_YDS", "RUSH_YDS", "RUSH_ATT", "PASS_YDS", "PASS_TD", "PASS_ATT", "PASS_CMP", "INT", "FGM", "ANY_TD", "TGT",
-         "SOG", "SH", "SOT", "SH_FORA", "SH_DENTRO", "SH_OFF", "G", "FC", "FS", "TKL", "OFF", "SV")
+         "REC_LONG", "RUSH_LONG",
+         "SOG", "SH", "SOT", "SH_FORA", "SH_DENTRO", "SH_OFF", "G", "G_CAB", "G_FORA", "G_PEN", "FC", "FS", "TKL", "OFF", "SV")
 ESPORTES = ("soccer", "basketball", "football", "hockey", "tennis", "volleyball", "mma", "handball", "esports", "baseball")
 
 
@@ -47,9 +48,11 @@ _SEL = {"type": "object", "additionalProperties": False, "properties": {
     "time": _ou_nulo("string"), "jogador": _ou_nulo("string"), "stat": _ou_nulo("string", enum=list(STATS)),
     "estat": _ou_nulo("integer"), "lado": _ou_nulo("string", enum=["over", "under"]), "linha": _ou_nulo("number"),
     "handicap": _ou_nulo("number"), "sim": _ou_nulo("boolean"), "amarelos": _ou_nulo("boolean"),
-    "com_empate": _ou_nulo("boolean"), "periodo": {"type": "string", "enum": ["ft", "1t"]}},
+    "com_empate": _ou_nulo("boolean"), "periodo": {"type": "string", "enum": ["ft", "1t"]},
+    "quarto": _ou_nulo("integer"), "europeu": _ou_nulo("boolean"),
+    "gols_time": _ou_nulo("integer"), "gols_outro": _ou_nulo("integer")},
     "required": ["tipo", "esporte", "times", "time", "jogador", "stat", "estat", "lado", "linha", "handicap", "sim", "amarelos",
-                 "com_empate", "periodo"]}
+                 "com_empate", "periodo", "quarto", "europeu", "gols_time", "gols_outro"]}
 ESQUEMA = {"type": "object", "additionalProperties": False, "properties": {
     "situacao": {"type": "string", "enum": ["aposta", "nao_e_aposta", "repetida", "duvida"]},
     "motivo": {"type": "string", "description": "uma frase curta"},
@@ -66,10 +69,11 @@ situacao:
 - "repetida": é a mesma aposta de uma das "tips recentes" do mesmo tipster (ou só muda a casa/odd dela).
 - "duvida": parece aposta e não dá para ter certeza, ou algum mercado é "sem_suporte".
 Regras: unidade = R$50. "1,25u" ou "1,25%" = 1.25. "Limite da casa: aposte até R$X": unidades = min(unidade, X/50). Odd: a da legenda com @ ("@1,85") se houver (número solto na legenda junto do link, sem @, é a odd justa: ignore), senão a do print (a do botão / odd total do bilhete; nunca a riscada). Kalshi/Polymarket: odd = payout ÷ custo. "ODD_BOTAO" no OCR = odd da aposta. Uma múltipla = UMA aposta com várias selecoes e a odd do bilhete; apostas separadas na mesma mensagem = vários itens em "apostas" ("só na dupla" = só a múltipla). "Over/Acima/Mais" = over; "Under/Abaixo/Menos" = under; "3+" ou "3 ou mais" = over 2.5; "marca a qualquer momento" = jogador G over 0.5; duplo-duplo DD / triplo-duplo TD over 0.5. Copie os nomes como no print, mas desfaça nome de time traduzido ao pé da letra pela 1win ("Bodo/Brilho" = Bodo/Glimt, "Nápoles" = Napoli, "Cidade de Ipswich" = Ipswich Town) e complete nome cortado só se for óbvio; em múltipla, cada seleção com o SEU jogo; "times" sempre os 2 times do jogo se aparecerem ([] só em aposta de jogador).
-tipo: jogador (jogador, stat, lado, linha) | total (do jogo: gols/pontos) | time_total (time) | vencedor (time) | dnb = empate anula (time) | chance_dupla (time, com_empate=true para "time ou empate") | handicap (time, handicap, asiático ou de pontos) | ambas (sim) | empate | escanteios (total do jogo, ou do time se time) | handicap_escanteios | escanteios_1x2 (time com mais) | cartoes (amarelos=true se o mercado diz "amarelos") | handicap_cartoes | cartoes_1x2 (time com mais cartões) | estat_time (total de uma estatística, do jogo se time=null) | estat_1x2 (time com mais) | estat_handicap (time, handicap da estatística) | primeiro_gol (time) | total_sets | total_games | handicap_games.
+tipo: jogador (jogador, stat, lado, linha) | total (do jogo: gols/pontos) | time_total (time) | vencedor (time) | dnb = empate anula (time) | chance_dupla (time, com_empate=true para "time ou empate") | handicap (time, handicap, asiático ou de pontos) | ambas (sim) | empate | escanteios (total do jogo, ou do time se time) | handicap_escanteios | escanteios_1x2 (time com mais) | cartoes (amarelos=true se o mercado diz "amarelos") | handicap_cartoes | cartoes_1x2 (time com mais cartões) | estat_time (total de uma estatística, do jogo se time=null) | estat_1x2 (time com mais) | estat_handicap (time, handicap da estatística) | primeiro_gol (time) | total_sets | total_games | handicap_games | placar_exato (time = o vencedor ou o 1º time se empate; gols_time e gols_outro = gols/sets dele e do adversário: "Minas 3-0" = time Minas, 3, 0).
+quarto (1-4): mercado de UM quarto no basquete/futebol americano ("Total do 1º quarto" = total com quarto 1; "1º quarto 1x2: Empate" = empate com quarto 1). europeu=true: handicap europeu / 3 vias ("Time (+1)" em "Resultado com handicap (3 vias)").
 estat (só estat_*): 3 chutes/finalizações (todas), 4 chutes no gol, 12 faltas, 9 impedimentos, 147 chutes de fora da área, 146 de dentro, 51 desarmes, 23 defesas do goleiro, 14 tiros de meta, 15 laterais.
-stat de jogador: futebol SH chutes, SOT chutes no gol, FC faltas cometidas, FS sofridas, TKL desarmes, OFF impedimentos, SV defesas, G gols, AST assistências; hóquei SOG; basquete REB AST PTS 3PM RA PRA PR PA STL BLK PF; futebol americano REC recepções, REC_YDS, RUSH_YDS, RUSH_ATT, PASS_*, TGT, ANY_TD.
-"Gols exatos - Time: 0" = time_total under 0.5. Qualquer outro mercado (placar exato, duelo entre jogadores, quarto/mapa/round específico, gols exatos acima de 0, handicap europeu 3 vias, futuros) = "sem_suporte". periodo "1t" só se o mercado é do 1º tempo. Campos que não se aplicam = null."""
+stat de jogador: futebol SH chutes, SOT chutes no gol, FC faltas cometidas, FS sofridas, TKL desarmes, OFF impedimentos, SV defesas, G gols, AST assistências; hóquei SOG; basquete REB AST PTS 3PM RA PRA PR PA STL BLK PF; futebol americano REC recepções, REC_YDS, RUSH_YDS, RUSH_ATT, PASS_*, TGT, ANY_TD, FGM field goals feitos, REC_LONG maior recepção (jardas), RUSH_LONG maior corrida (jardas). Gol de um jeito (futebol): G_CAB marcará de cabeça, G_FORA marcará de fora da área, G_PEN marcará de pênalti (é GOL, não chute; over 0.5).
+"Gols exatos - Time: 0" = time_total under 0.5. Qualquer outro mercado (duelo entre jogadores, mapa/round específico, quarto que não seja total/1x2/handicap, gols exatos acima de 0, maior passe, primeiro chute, futuros) = "sem_suporte". periodo "1t" só se o mercado é do 1º tempo. Campos que não se aplicam = null."""
 
 
 def _env():
@@ -166,6 +170,21 @@ def _valida(s):
         p["com_empate"] = True
     if t.startswith("cartoes") and s.get("amarelos"):
         p["amarelos"] = True
+    # 27/11: quarto do basquete/futebol americano ("Total do 1º quarto", "1º quarto 1x2: Empate"), handicap europeu (3 vias),
+    # resultado exato ("Minas 3-0")
+    if s.get("quarto"):
+        if s["esporte"] not in ("basketball", "football") or t not in ("total", "vencedor", "handicap", "empate") or \
+                not 1 <= s["quarto"] <= 4:
+            return None
+        p["quarto"] = s["quarto"]
+    if s.get("europeu"):
+        if t != "handicap":
+            return None  # europeu de cartões/escanteios: a conferência só sabe o asiático (27/11 Ferencvaros +1 deu errado)
+        p["europeu"] = True
+    if t == "placar_exato":
+        if not time_ or s.get("gols_time") is None or s.get("gols_outro") is None:
+            return None
+        p.update(time=time_, gols_time=s["gols_time"], gols_outro=s["gols_outro"])
     return p
 
 

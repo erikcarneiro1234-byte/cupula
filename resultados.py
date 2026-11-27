@@ -131,10 +131,17 @@ STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     # Stake traduz "rushing" como "invasão" (08/11 Oca 10891 "Jonathan Taylor Abaixo 16.5 Tentativas de Invasão" virou total)
     (r"tentativas? de (?:invas\w*|corridas?)|rushing attempts?|rush(?:ing)? att\w*|\bcarries\b", "RUSH_ATT"),
     (r"jardas (?:de |em |por )?(?:corridas?|invas\w*)|rushing yards|rush(?:ing)? yds", "RUSH_YDS"),
+    # NFL "Maior recepção - Pat Bryant: Menos de 16.5 jardas" / "maior corrida" (27/11): a MAIS LONGA (coluna LONG da ESPN)
+    (r"maior recep\w*|recep\w* mais longa|longest reception", "REC_LONG"),
+    (r"maior corrida|corrida mais longa|longest rush", "RUSH_LONG"),
     (r"jardas (?:de |em )?recep\w*|jardas recebidas|receiving yards|rec(?:eiving)? yds", "REC_YDS"),
     # alvos de passe (08/11 Oca 10870 "CeeDee Lamb DAL Targets" virou total de pontos)
     (r"\btargets?\b|\balvos?\b", "TGT"),
     # futebol (365scores: estatísticas do jogador + mapa de chutes)
+    # gol de um jeito ("marcará de cabeça/de fora da área/de pênalti", 27/11): é GOL, não chute — narração da ESPN
+    (r"marca\w*\W{0,3}(de )?cabe[cç]a|gols? de cabe[cç]a|cabe[cç]ada|\bheader\b", "G_CAB"),
+    (r"marca\w*\W{0,3}(de )?fora da [aá]rea|gols? de fora da [aá]rea", "G_FORA"),
+    (r"marca\w*\W{0,3}(de )?p[eê]nalti|gols? de p[eê]nalti", "G_PEN"),
     (r"(chutes?|finaliza\w*|remates?)\W{0,3}(de )?fora da area", "SH_FORA"),
     (r"(chutes?|finaliza\w*|remates?)\W{0,3}(de )?dentro da area", "SH_DENTRO"),
     (r"(chutes?|finaliza\w*|remates?) para fora", "SH_OFF"),
@@ -4820,6 +4827,9 @@ def _valor_stat(stats, stat):
     if stat in ("PASS_YDS", "RUSH_YDS", "REC_YDS"):  # NFL: a coluna YDS do grupo certo
         x = stats.get({"PASS_YDS": "passing", "RUSH_YDS": "rushing", "REC_YDS": "receiving"}[stat] + ":YDS")
         return float(x) if x not in (None, "", "--") else _zero_se_jogou_nfl(stats)
+    if stat in ("REC_LONG", "RUSH_LONG"):  # NFL: a mais longa (coluna LONG); não teve nenhuma = 0
+        x = stats.get(("receiving" if stat == "REC_LONG" else "rushing") + ":LONG")
+        return float(x) if x not in (None, "", "--") else _zero_se_jogou_nfl(stats)
     if stat == "TGT":  # NFL: coluna TGTS (alvos) do grupo de recepção
         x = stats.get("receiving:TGTS")
         return float(x) if x not in (None, "", "--") else _zero_se_jogou_nfl(stats)
@@ -6308,6 +6318,38 @@ def _resultado(tip):
     return res
 
 
+GOL_JEITO = {"G_CAB": (r"\bheader\b|\bheaded\b", "de cabeça"),
+             "G_FORA": (r"outside the box|from long range|from distance|more than \d+ yards", "de fora da área"),
+             "G_PEN": (r"\bpenalty\b", "de pênalti")}
+
+
+def _gol_jeito(tip):
+    """"Fulano marcará de cabeça / de fora da área / de pênalti" (27/11): gols do jogador pela narração da ESPN ("Goal! ...
+    Jarell Quansah (Bayer 04 Leverkusen) left footed shot from the centre of the box"). Gol contra não conta. Jogador que não
+    entrou em campo = conferir (a casa costuma devolver)."""
+    caminho, e, _ = _achar_jogo(tip)
+    if not e or "soccer" not in (caminho or ""):
+        return None
+    estado = e["status"]["type"].get("state")
+    if estado == "pre":
+        return None
+    s = _get(f"{ESPN}/{caminho}/summary", {"event": e["id"]}, validade=60)
+    padrao, nome_jeito = GOL_JEITO[tip["stat"]]
+    elenco = {p["athlete"].get("displayName", "") for t in s.get("rosters") or [] for p in t.get("roster") or []}
+    nomes = [n for n in elenco if _parecido(tip["jogador"], n) >= 0.85 or _sobrenome_parecido(tip["jogador"], n)]
+    if len(nomes) != 1:
+        return ("conferir", f"{tip['jogador']} não encontrado no jogo (ESPN)") if estado == "post" else None
+    nome = nomes[0]
+    gols = [k for k in s.get("keyEvents") or [] if k.get("scoringPlay") and "own goal" not in (k.get("text") or "").lower()
+            and ((k.get("participants") or [{}])[0].get("athlete") or {}).get("displayName") == nome]
+    n = sum(1 for k in gols if re.search(padrao, k.get("text") or "", re.I))
+    txt = f"{nome}: {n} gol(s) {nome_jeito} ({len(gols)} no total)"
+    cedo = _cedo(tip.get("lado"), tip.get("linha"), n)
+    if estado != "post":
+        return (cedo, txt + " (ao vivo)") if cedo else None
+    return _liquidar(tip.get("lado"), tip.get("linha"), n), txt
+
+
 def _resultado_bruto(tip):
     # duplo/triplo-duplo: o valor conferido é QUANTAS estatísticas chegaram a 10, então "Acima 0.5" (= fazer) é Over 1.5 /
     # Over 2.5 (25/11 Solcia 19947: Jokic 18/11/5 = 2 deu GREEN com a linha 0.5 gravada)
@@ -6318,7 +6360,25 @@ def _resultado_bruto(tip):
     pontos_volei = tip.get("esporte") == "volleyball" and (
         (tip.get("tipo") == "handicap" and abs(tip.get("handicap") or 0) > 2.5) or
         (tip.get("tipo") == "total" and (tip.get("linha") or 0) > 10))
-    quarto = tip.get("quarto") if tip.get("esporte") == "basketball" and tip.get("tipo") in ("handicap", "total", "vencedor") else None
+    if tip.get("tipo") == "jogador" and tip.get("stat") in GOL_JEITO:
+        tip["_fonte"] = "ESPN"
+        return _gol_jeito(tip)
+    # (27/11: quarto também no futebol americano — "Total do 1º quarto", "1º quarto 1x2: Empate")
+    quarto = tip.get("quarto") if tip.get("esporte") in ("basketball", "football") and \
+        tip.get("tipo") in ("handicap", "total", "vencedor", "empate") else None
+    if quarto and tip.get("esporte") == "football":  # NFL: placar de cada quarto pela ESPN (linescores)
+        caminho, e, _ = _achar_jogo(tip)
+        if not e:
+            return None
+        cs = e["competitions"][0]["competitors"]
+        estado = e["status"]["type"].get("state")
+        ls = [[float(x.get("value", 0)) for x in c.get("linescores") or []] for c in cs]
+        if any(len(x) < quarto for x in ls) or (estado != "post" and min(len(x) for x in ls) <= quarto):
+            return ("conferir", "placar do quarto não disponível") if estado == "post" else None
+        nomes = [c["team"].get("displayName") for c in cs]
+        tip["_fonte"] = "ESPN"
+        return _liquidar_placar(tip, {nomes[0]: ls[0][quarto - 1], nomes[1]: ls[1][quarto - 1]},
+                                f"{quarto}º quarto: {nomes[0]} {ls[0][quarto - 1]:g} x {ls[1][quarto - 1]:g} {nomes[1]}")
     if pontos_volei or quarto:
         jogo, _ini = _acharFS(tip)
         if not jogo:
@@ -6588,7 +6648,9 @@ NOME_STAT = {"PF": "Faltas", "PTS": "Pontos", "REB": "Rebotes", "AST": "Assistê
              "SH_FORA": "Chutes de fora da área", "SH_DENTRO": "Chutes de dentro da área", "SH_OFF": "Chutes para fora",
              "FC": "Faltas cometidas", "FS": "Faltas sofridas", "TKL": "Desarmes", "OFF": "Impedimentos", "FTA": "Tentativas de lance livre", "FTM": "Lances livres convertidos",
              "PASS_YDS": "Jardas de passe", "PASS_ATT": "Tentativas de passe", "PASS_CMP": "Passes completos", "PASS_TD": "Passes para touchdown", "ANY_TD": "Touchdowns", "TOV": "Perdas de bola", "INT": "Interceptações lançadas", "FGM": "Field goals",
-             "RUSH_YDS": "Jardas de corrida", "RUSH_ATT": "Tentativas de corrida", "TGT": "Alvos (targets)", "REC_YDS": "Jardas de recepção"}
+             "RUSH_YDS": "Jardas de corrida", "RUSH_ATT": "Tentativas de corrida", "TGT": "Alvos (targets)", "REC_YDS": "Jardas de recepção",
+             "REC_LONG": "Maior recepção (jardas)", "RUSH_LONG": "Maior corrida (jardas)", "G_CAB": "Gols de cabeça",
+             "G_FORA": "Gols de fora da área", "G_PEN": "Gols de pênalti"}
 
 
 def tripla_ht(t):

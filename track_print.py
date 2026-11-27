@@ -64,17 +64,19 @@ INSTRUCOES = ("Você lê o PRINT de um bilhete de aposta esportiva e devolve JSO
               "contam a partir da data informada). situacao: 'ganha'/'perdida'/'devolvida' só se o print mostrar isso claramente.\n"
               "selecoes: a mesma aposta na forma estruturada; se algum mercado não couber nos tipos, use tipo 'sem_suporte' nele.\n"
               "\"Over/Acima/Mais\" = over; \"Under/Abaixo/Menos\" = under; \"3+\" = over 2.5; \"marca a qualquer momento\" = "
-              "jogador G over 0.5. \"Marcará de fora da área\", \"de cabeça\", \"de pênalti\", \"de falta\" = é GOL de um jeito "
-              "específico, NÃO chute: tipo 'sem_suporte'. \"times\" = sempre os 2 times do jogo daquela seleção.\n"
+              "jogador G over 0.5. \"Marcará de fora da área\" = stat G_FORA, \"de cabeça\" = G_CAB, \"de pênalti\" = G_PEN (é GOL "
+              "de um jeito, NÃO chute; over 0.5); \"de falta\" = tipo 'sem_suporte'. \"times\" = sempre os 2 times do jogo daquela seleção.\n"
               + A.INSTRUCOES[A.INSTRUCOES.index("tipo: jogador (jogador"):])
 
 
 def _claude(imagem, texto):
     if time.time() < A._pausa_ate:
         return None
-    tipo = "image/png" if imagem[1:4] == b"PNG" else "image/webp" if imagem[8:12] == b"WEBP" else "image/jpeg"
-    conteudo = [{"type": "image", "source": {"type": "base64", "media_type": tipo, "data": base64.standard_b64encode(imagem).decode()}},
-                {"type": "text", "text": texto}]
+    conteudo = [{"type": "text", "text": texto}]
+    if imagem:  # (sem imagem: releitura pelo texto da aposta já planilhada, 27/11)
+        tipo = "image/png" if imagem[1:4] == b"PNG" else "image/webp" if imagem[8:12] == b"WEBP" else "image/jpeg"
+        conteudo.insert(0, {"type": "image", "source": {"type": "base64", "media_type": tipo,
+                                                        "data": base64.standard_b64encode(imagem).decode()}})
     os.makedirs(A.PASTA_VAZIA, exist_ok=True)
     try:
         p = subprocess.run([A.CLAUDE, "-p", "--model", A.MODELO, "--tools", "", "--strict-mcp-config", "--setting-sources", "",
@@ -252,6 +254,64 @@ def _data_depois(i):
             T._recibo(d, i)
 
 
+MERCADOS_NOVOS = T.PASTA / "cupula_mercados_novos.json"
+
+
+def leitura_pelo_texto(b):
+    """Aposta já planilhada sem conferência automática: pergunta de novo só pelo texto (mercado, aposta, jogo) — para as
+    que chegaram antes de o mercado ser ensinado. Devolve a leitura (formato do resultados) ou None."""
+    jogo = b.get("jogo") or ""
+    texto = (f"Releia esta aposta (não há print; os dados abaixo foram lidos do bilhete). Esporte: {b.get('esporte') or '?'}. "
+             f"Jogo: {jogo}. Mercado: {b.get('mercado')}. Aposta: {b.get('aposta')}. Odd: {b.get('odd')}. "
+             "Responda e_aposta=true com UM item, situacao 'aberta'.")
+    resp = _claude(None, texto)
+    if not resp or not resp.get("apostas"):
+        return None
+    a = resp["apostas"][0]
+    a["situacao"] = "aberta"
+    t = _leitura(a, b.get("casa"), b.get("odd"))
+    if t and re.search(r"\bmarca|\bgol", r._norm(f"{b.get('mercado')} {b.get('aposta')}")) and \
+            any(x.get("stat") in ("SH_FORA", "SH_DENTRO", "SH", "SOT", "SOG", "SH_OFF") for x in [t, *(t.get("pernas") or [])]):
+        return None  # gol de um jeito lido como chute: não confio
+    if t and b.get("inicio"):
+        t["inicio"] = b["inicio"]
+    return t
+
+
+def _mercado_novo(i, b, a):
+    """Aposta de print que o bot ainda não sabe conferir (pedido do usuário, 27/11: "se você NÃO CONHECE aquele mercado,
+    imediatamente já comece a buscar"): anota na lista do Claude (cupula_mercados_novos.json: mercado, exemplos, o que a
+    leitura devolveu) e avisa o dono no privado do AUTOMAÇÃO na 1ª vez de cada mercado. A aposta fica para marcar à mão
+    até o Claude ensinar o mercado; aí o laço de resultados confere sozinho (as que ainda estiverem pendentes)."""
+    try:
+        chave = re.sub(r"\d+(?:[.,]\d+)?", "N", r._norm(b.get("mercado") or "?")).strip()[:60] or "?"
+        with T._trava:
+            try:
+                lista = json.loads(MERCADOS_NOVOS.read_text(encoding="utf-8"))
+            except Exception:
+                lista = {}
+            novo = chave not in lista
+            m = lista.setdefault(chave, {"primeira": T._agora(), "vezes": 0, "exemplos": [], "resolvido": False})
+            m["vezes"] += 1
+            m["ultima"] = T._agora()
+            if len(m["exemplos"]) < 8:
+                m["exemplos"].append({"aposta_id": i, "esporte": b.get("esporte"), "jogo": b.get("jogo"), "mercado": b.get("mercado"),
+                                      "aposta": b.get("aposta"), "inicio": b.get("inicio"),
+                                      "selecoes": [{k: v for k, v in s.items() if v not in (None, [], False)}
+                                                   for s in a.get("selecoes") or []]})
+            tmp = MERCADOS_NOVOS.with_suffix(".tmp")
+            tmp.write_text(json.dumps(lista, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(MERCADOS_NOVOS)
+        if novo or m.get("resolvido"):
+            import privado
+            privado.enviar(f"📚 <b>Mercado que eu ainda não confiro</b> (planilha)\n{html.escape(b.get('mercado') or '?')}: "
+                           f"{html.escape(b.get('aposta') or '')}\n{html.escape(b.get('jogo') or '')}\n"
+                           "Anotei na lista do Claude para ensinar. Até lá, essa fica para marcar à mão.", silencioso=True)
+        T.log.info(f"Track print: mercado sem conferência '{chave}' (aposta {i})")
+    except Exception as ex:
+        T.log.error(f"Track print: mercado novo ({type(ex).__name__}: {ex})")
+
+
 def _curto(x, n=160):
     return " ".join(str(x or "").split())[:n] or None
 
@@ -406,6 +466,8 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
             T._gravar(d)
         if b.get("leitura") or b.get("jogo"):
             threading.Thread(target=_data_depois, args=(i,), daemon=True).start()
+        if b["status"] == "pendente" and not b.get("leitura"):
+            threading.Thread(target=_mercado_novo, args=(i, b, a), daemon=True).start()
 
 
 def _terminou(u, avisar=True):
@@ -541,6 +603,26 @@ def _laco_resultados():
                 if time.time() - _tentado.get("d" + i, 0) >= 1800:
                     _tentado["d" + i] = time.time()
                     _data_depois(i)
+            # e tenta de novo entender o mercado pelo texto (1x por dia por aposta: o mercado pode ter sido ensinado depois;
+            # pedido do usuário 27/11: TODAS as pendentes resolvidas sozinhas). Múltipla de vários jogos fica de fora.
+            releitura = [i for i, b in d["apostas"].items() if not b.get("leitura") and not b.get("tip") and b.get("jogo")
+                         and " / " not in b["jogo"] and b["status"] == "pendente" and not b.get("excluida")
+                         and "status" not in b["mao"]
+                         and datetime.now(timezone.utc) - datetime.fromisoformat(b["criada"]) < timedelta(days=6)]
+            for i in releitura:
+                if time.time() - _tentado.get("t" + i, 0) < 86400:
+                    continue
+                _tentado["t" + i] = time.time()
+                t = leitura_pelo_texto(copy.deepcopy(d["apostas"][i]))
+                if not t:
+                    continue
+                with T._trava:
+                    dd = T._ler()
+                    x = dd["apostas"].get(i)
+                    if x and not x.get("leitura") and x["status"] == "pendente" and not x.get("excluida"):
+                        x["leitura"] = t
+                        T._gravar(dd)
+                        T.log.info(f"Track print: aposta {i} agora com conferência automática ({r.descricao(t)})")
         except Exception as ex:
             T.log.error(f"Track print: datas ({type(ex).__name__}: {ex})")
 
