@@ -226,7 +226,20 @@ def texto_gol(t, g):
     minuto = g.get("gameTimeDisplay") or (f"{g['gameTime']:g}'" if g.get("gameTime") else "")
     return (f"⚽ <b>GOL DO {html.escape(_time(t).upper(), quote=False)}!</b> Saiu na frente no 1º tempo\n"
             f"{html.escape(placar, quote=False)}" + (f" · {html.escape(minuto, quote=False)}" if minuto else "") +
-            "\n🎯 Hora de buscar o <b>Over 1.5 gols no 1º tempo</b> a @2.00+" + surebet(t))
+            "\n🎯 Hora de buscar o <b>Over 1.5 gols no 1º tempo</b> a @2.00+" + _link_bingo(t, g) + surebet(t))
+
+
+def _link_bingo(t, g):
+    """Link da partida na Bingo em Casa (27/11: clicar e apostar o Over na hora). Tenta com os nomes da tip e do 365."""
+    try:
+        import bingo
+        ini = (t.get("vinculo") or {}).get("inicio") or g.get("startTime")
+        url = bingo.link(t.get("times"), ini) or bingo.link([g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]], ini)
+    except Exception as ex:
+        r.log.error(f"Vigia HT: link da Bingo em Casa ({ex})")
+        url = None
+    return (f'\n🔗 <a href="{html.escape(url)}"><b>Abrir o jogo na Bingo em Casa</b></a>' if url
+            else "\n🔗 (jogo não encontrado na Bingo em Casa)")
 
 
 REAL_POR_U = 100  # padrão do usuário (27/11): tip a 1% = R$100 na tripla
