@@ -173,8 +173,8 @@ def _valida(s):
     # 27/11: quarto do basquete/futebol americano ("Total do 1º quarto", "1º quarto 1x2: Empate"), handicap europeu (3 vias),
     # resultado exato ("Minas 3-0")
     if s.get("quarto"):
-        if s["esporte"] not in ("basketball", "football") or t not in ("total", "vencedor", "handicap", "empate") or \
-                not 1 <= s["quarto"] <= 4:
+        if s["esporte"] not in ("basketball", "football") or not 1 <= s["quarto"] <= 4 or \
+                t not in ("total", "vencedor", "handicap", "empate") + (("time_total",) if s["esporte"] == "football" else ()):
             return None
         p["quarto"] = s["quarto"]
     if s.get("europeu"):

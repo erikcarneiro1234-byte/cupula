@@ -6366,19 +6366,29 @@ def _resultado_bruto(tip):
     # (27/11: quarto também no futebol americano — "Total do 1º quarto", "1º quarto 1x2: Empate")
     quarto = tip.get("quarto") if tip.get("esporte") in ("basketball", "football") and \
         tip.get("tipo") in ("handicap", "total", "vencedor", "empate") else None
-    if quarto and tip.get("esporte") == "football":  # NFL: placar de cada quarto pela ESPN (linescores)
+    # futebol americano: quarto (também total do TIME no quarto) e total do time no 1º tempo (1º + 2º quartos), 27/11
+    q_nfl = [tip["quarto"]] if tip.get("esporte") == "football" and tip.get("quarto") and \
+        tip.get("tipo") in ("handicap", "total", "vencedor", "empate", "time_total") else \
+        [1, 2] if tip.get("esporte") == "football" and tip.get("periodo") == "1t" and tip.get("tipo") == "time_total" else None
+    if q_nfl:  # placar de cada quarto pela ESPN (linescores)
         caminho, e, _ = _achar_jogo(tip)
         if not e:
             return None
         cs = e["competitions"][0]["competitors"]
         estado = e["status"]["type"].get("state")
         ls = [[float(x.get("value", 0)) for x in c.get("linescores") or []] for c in cs]
-        if any(len(x) < quarto for x in ls) or (estado != "post" and min(len(x) for x in ls) <= quarto):
+        ult = max(q_nfl)
+        if any(len(x) < ult for x in ls) or (estado != "post" and min(len(x) for x in ls) <= ult):
             return ("conferir", "placar do quarto não disponível") if estado == "post" else None
         nomes = [c["team"].get("displayName") for c in cs]
+        # os DOIS times têm que bater (27/11: "Fresno State x Oregon State" achou "San José State x North Dakota State")
+        tt = tip.get("times") or []
+        if len(tt) != 2 or not any(min(_nota_nome(tt[0], nomes[i]), _nota_nome(tt[1], nomes[1 - i])) >= 0.6 for i in (0, 1)):
+            return None
+        h, a = (sum(ls[i][q - 1] for q in q_nfl) for i in (0, 1))
         tip["_fonte"] = "ESPN"
-        return _liquidar_placar(tip, {nomes[0]: ls[0][quarto - 1], nomes[1]: ls[1][quarto - 1]},
-                                f"{quarto}º quarto: {nomes[0]} {ls[0][quarto - 1]:g} x {ls[1][quarto - 1]:g} {nomes[1]}")
+        quando = f"{q_nfl[0]}º quarto" if len(q_nfl) == 1 else "1º tempo"
+        return _liquidar_placar(tip, {nomes[0]: h, nomes[1]: a}, f"{quando}: {nomes[0]} {h:g} x {a:g} {nomes[1]}")
     if pontos_volei or quarto:
         jogo, _ini = _acharFS(tip)
         if not jogo:
