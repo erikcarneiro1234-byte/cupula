@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Método HT · Cúpula</title>
+<meta name="description" content="Resultados do Método HT da Cúpula, atualizados sozinhos.">
+<style>
+  :root {
+    --fundo: #0d0f13; --card: #161a21; --card2: #1c212a; --linha: #262c37; --texto: #eceef2; --suave: #8c929e;
+    --verde: #34c778; --vermelho: #eb5757; --amarelo: #e6b43c; --azul: #5b9cf5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fundo); color: var(--texto); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 28px; margin: 4px 0 2px; letter-spacing: .5px; }
+  .sub { color: var(--suave); font-size: 13px; margin-bottom: 18px; }
+  .abas { display: flex; gap: 8px; margin: 0 0 16px; flex-wrap: wrap; }
+  .abas button { background: var(--card); color: var(--suave); border: 1px solid var(--linha); border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+  .abas button.on { background: var(--azul); border-color: var(--azul); color: #fff; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+  .kpi { background: var(--card); border: 1px solid var(--linha); border-radius: 14px; padding: 14px; }
+  .kpi .r { color: var(--suave); font-size: 11.5px; text-transform: uppercase; letter-spacing: .6px; }
+  .kpi .v { font-size: 24px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .kpi .s { color: var(--suave); font-size: 12px; }
+  .pos { color: var(--verde); } .neg { color: var(--vermelho); } .abe { color: var(--amarelo); }
+  .bloco { background: var(--card); border: 1px solid var(--linha); border-radius: 14px; padding: 14px; margin-bottom: 16px; }
+  .bloco h2 { font-size: 14px; margin: 0 0 10px; color: var(--suave); text-transform: uppercase; letter-spacing: .6px; font-weight: 600; }
+  svg { display: block; width: 100%; height: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--linha); font-size: 13.5px; white-space: nowrap; }
+  th { color: var(--suave); font-weight: 600; font-size: 12px; }
+  td.n, th.n { text-align: right; }
+  .rolar { overflow-x: auto; }
+  .bola { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: middle; }
+  .jogo { color: var(--suave); font-size: 12px; }
+  .tag { font-size: 10.5px; color: var(--suave); border: 1px solid var(--linha); border-radius: 6px; padding: 0 5px; margin-left: 6px; }
+  .rodape { color: var(--suave); font-size: 12px; text-align: center; margin-top: 24px; }
+  @media (max-width: 640px) {
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+    .kpi .v { font-size: 21px; }
+    .esconde { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>MÉTODO HT</h1>
+  <div class="sub" id="sub">Carregando…</div>
+  <div class="abas" id="abas">
+    <button data-f="tripla" class="on">Triplas</button>
+    <button data-f="dupla">Duplas</button>
+    <button data-f="todas">Todas</button>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div class="bloco"><h2>Lucro acumulado (u)</h2><div id="grafico"></div></div>
+  <div class="bloco"><h2>Por dia</h2><div class="rolar"><table id="dias"></table></div></div>
+  <div class="bloco"><h2>Por horário do jogo</h2><div class="rolar"><table id="horas"></table></div></div>
+  <div class="bloco"><h2>Todas as apostas</h2><div class="rolar"><table id="lista"></table></div></div>
+  <div class="rodape">Atualizado sozinho pelo bot da Cúpula · lucro em unidades (u) e ROI sobre o valor apostado</div>
+</main>
+<script>
+const COR = { green: "var(--verde)", meio_green: "var(--verde)", red: "var(--vermelho)", meio_red: "var(--vermelho)", devolvida: "var(--suave)" };
+const DECIDIDA = s => s in COR;
+const num = (v, c = 2) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(c).replace(".", ",");
+const cls = v => v > 0 ? "pos" : v < 0 ? "neg" : "";
+let DADOS = null, FILTRO = "tripla";
+try { FILTRO = localStorage.getItem("ht-filtro") || "tripla"; } catch (e) {}
+
+function conta(lista) {
+  const d = lista.filter(a => DECIDIDA(a.st));
+  const stake = d.filter(a => a.st !== "devolvida").reduce((s, a) => s + a.u, 0);
+  const pl = d.reduce((s, a) => s + a.pl, 0);
+  const g = d.filter(a => a.st === "green" || a.st === "meio_green").length;
+  return { n: d.length, g, pl, stake, roi: stake ? pl / stake * 100 : 0, abertas: lista.length - d.length };
+}
+
+function grafico(lista) {
+  const d = lista.filter(a => DECIDIDA(a.st));
+  if (d.length < 2) { document.getElementById("grafico").innerHTML = '<div class="sub">Ainda sem dados suficientes.</div>'; return; }
+  let acc = 0; const pts = d.map(a => (acc += a.pl));
+  const W = 900, H = 240, p = 28;
+  const min = Math.min(0, ...pts), max = Math.max(0, ...pts), amp = (max - min) || 1;
+  const x = i => p + i * (W - 2 * p) / (pts.length - 1), y = v => H - p - (v - min) * (H - 2 * p) / amp;
+  const linha = pts.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const area = `${linha} L${x(pts.length - 1).toFixed(1)},${y(0).toFixed(1)} L${x(0).toFixed(1)},${y(0).toFixed(1)} Z`;
+  const fim = pts[pts.length - 1], cor = fim >= 0 ? "var(--verde)" : "var(--vermelho)";
+  document.getElementById("grafico").innerHTML =
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Lucro acumulado">
+      <line x1="${p}" x2="${W - p}" y1="${y(0)}" y2="${y(0)}" stroke="var(--linha)" stroke-dasharray="4 4"/>
+      <path d="${area}" fill="${cor}" opacity=".12"/>
+      <path d="${linha}" fill="none" stroke="${cor}" stroke-width="2.5" stroke-linejoin="round"/>
+      <circle cx="${x(pts.length - 1)}" cy="${y(fim)}" r="4.5" fill="${cor}"/>
+      <text x="${W - p}" y="${Math.max(16, y(fim) - 10)}" text-anchor="end" fill="${cor}" font-size="15" font-weight="700">${num(fim)}u</text>
+      <text x="${p}" y="${H - 6}" fill="var(--suave)" font-size="12">${d[0].dia}</text>
+      <text x="${W - p}" y="${H - 6}" text-anchor="end" fill="var(--suave)" font-size="12">${d[d.length - 1].dia}</text>
+    </svg>`;
+}
+
+function tabelaGrupo(id, titulo, chave, lista, ordem) {
+  const grupos = {};
+  lista.forEach(a => (grupos[chave(a)] ||= []).push(a));
+  const linhas = Object.entries(grupos).sort(ordem).map(([k, v]) => {
+    const c = conta(v);
+    return `<tr><td>${k}</td><td class="n">${c.g}/${c.n}${c.abertas ? ` <span class="abe">+${c.abertas}</span>` : ""}</td>
+      <td class="n esconde">${c.n ? Math.round(c.g / c.n * 100) : 0}%</td><td class="n ${cls(c.pl)}">${num(c.pl)}u</td>
+      <td class="n ${cls(c.roi)}">${num(c.roi, 1)}%</td></tr>`;
+  }).join("");
+  document.getElementById(id).innerHTML = `<tr><th>${titulo}</th><th class="n">Bateram</th><th class="n esconde">Acerto</th>
+    <th class="n">Lucro</th><th class="n">ROI</th></tr>${linhas}`;
+}
+
+function desenhar() {
+  document.querySelectorAll("#abas button").forEach(b => b.classList.toggle("on", b.dataset.f === FILTRO));
+  const lista = DADOS.apostas.filter(a => FILTRO === "todas" || a.tipo === FILTRO);
+  const c = conta(lista);
+  const hoje = DADOS.hoje, deHoje = conta(lista.filter(a => a.data === hoje));
+  document.getElementById("kpis").innerHTML = `
+    <div class="kpi"><div class="r">Lucro</div><div class="v ${cls(c.pl)}">${num(c.pl)}u</div><div class="s">${c.stake.toFixed(1).replace(".", ",")}u apostadas</div></div>
+    <div class="kpi"><div class="r">ROI</div><div class="v ${cls(c.roi)}">${num(c.roi, 1)}%</div><div class="s">sobre o apostado</div></div>
+    <div class="kpi"><div class="r">Bateram</div><div class="v">${c.g}/${c.n}</div><div class="s">${c.n ? Math.round(c.g / c.n * 100) : 0}% de acerto</div></div>
+    <div class="kpi"><div class="r">Hoje</div><div class="v ${cls(deHoje.pl)}">${num(deHoje.pl)}u</div><div class="s">${deHoje.g}/${deHoje.n} bateram${deHoje.abertas ? ` · ${deHoje.abertas} em aberto` : ""}</div></div>`;
+  grafico(lista);
+  tabelaGrupo("dias", "Dia", a => a.dia, lista, (a, b) => DADOS.ordemDia[b[0]] - DADOS.ordemDia[a[0]]);
+  tabelaGrupo("horas", "Horário", a => a.hora, lista, (a, b) => a[0].localeCompare(b[0]));
+  const linhas = lista.slice().reverse().map(a => {
+    const fim = DECIDIDA(a.st) ? `<span class="${cls(a.pl)}">${num(a.pl)}u</span>` : '<span class="abe">em aberto</span>';
+    const bola = `<span class="bola" style="background:${COR[a.st] || "var(--amarelo)"}"></span>`;
+    return `<tr><td>${a.dia} <span class="jogo">${a.hora}</span></td>
+      <td>${bola}<b>${a.time}</b>${FILTRO === "todas" ? `<span class="tag">${a.tipo}</span>` : ""}<div class="jogo">${a.jogo}</div></td>
+      <td class="n">@${a.odd.toFixed(2).replace(".", ",")}</td><td class="n esconde">${String(a.u).replace(".", ",")}u</td><td class="n">${fim}</td></tr>`;
+  }).join("");
+  document.getElementById("lista").innerHTML = `<tr><th>Quando</th><th>Time · jogo</th><th class="n">Odd</th><th class="n esconde">Stake</th><th class="n">Resultado</th></tr>${linhas}`;
+}
+
+async function carregar() {
+  try {
+    const r = await fetch("dados.json?" + Date.now(), { cache: "no-store" });
+    DADOS = await r.json();
+    DADOS.ordemDia = {};
+    DADOS.apostas.forEach(a => { DADOS.ordemDia[a.dia] = a.data; });
+    Object.keys(DADOS.ordemDia).forEach(k => { DADOS.ordemDia[k] = Date.parse(DADOS.ordemDia[k]); });
+    document.getElementById("sub").textContent = `Desde ${DADOS.desde} · atualizado às ${DADOS.atualizado}`;
+    desenhar();
+  } catch (e) {
+    document.getElementById("sub").textContent = "Não consegui carregar os dados agora. Tente de novo em instantes.";
+  }
+}
+document.getElementById("abas").addEventListener("click", e => {
+  const f = e.target.dataset && e.target.dataset.f;
+  if (!f || !DADOS) return;
+  FILTRO = f;
+  try { localStorage.setItem("ht-filtro", f); } catch (er) {}
+  desenhar();
+});
+carregar();
+setInterval(carregar, 60000);
+</script>
+</body>
+</html>

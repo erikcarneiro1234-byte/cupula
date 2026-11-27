@@ -157,9 +157,47 @@ def _mandar(texto, png):
         raise RuntimeError(f"AUTOMAÇÃO texto: {resp.get('description')}")
 
 
+def pagina():
+    """Página pública do método (27/11, para o grupo do WhatsApp): https://150-230-229-46.sslip.io/metodo-ht/ — o modelo
+    (metodo_ht.html) + dados.json com todas as triplas e duplas. Só regrava o que mudou."""
+    import json
+    pasta = cupula.PASTA / "site" / "metodo-ht"
+    pasta.mkdir(parents=True, exist_ok=True)
+    agora = datetime.now(r.BRT)
+    aps = []
+    for k, t, ini in _triplas(duplas=True):
+        dec = t.get("status") in DECIDIDA
+        aps.append({"data": ini.date().isoformat(), "dia": ini.strftime("%d/%m"), "hora": ini.strftime("%H:%M"),
+                    "jogo": _jogo(t), "time": _time(t), "odd": float(t.get("odd") or 0), "u": float(t.get("unidades") or 0),
+                    "st": t.get("status") if dec else "aberta", "pl": round(_pl(t), 4) if dec else None,
+                    "tipo": "tripla" if r.tripla_ht(t) else "dupla"})
+    dados = {"atualizado": agora.strftime("%d/%m %H:%M"), "hoje": agora.date().isoformat(),
+             "desde": aps[0]["dia"] if aps else agora.strftime("%d/%m"), "apostas": aps}
+    for nome, conteudo in (("index.html", (cupula.PASTA / "metodo_ht.html").read_text(encoding="utf-8")),
+                           ("dados.json", json.dumps(dados, ensure_ascii=False))):
+        arq = pasta / nome
+        antigo = arq.read_text(encoding="utf-8") if arq.exists() else None
+        if nome == "dados.json" and antigo:  # só a hora mudou: não regrava
+            try:
+                velho = json.loads(antigo)
+                if velho.get("apostas") == aps and velho.get("hoje") == dados["hoje"]:
+                    continue
+            except ValueError:
+                pass
+        if antigo != conteudo:
+            tmp = arq.with_suffix(".tmp")
+            tmp.write_text(conteudo, encoding="utf-8")
+            tmp.replace(arq)
+
+
 def verificar(agora=None, enviar=True):
     """Chamado a cada ~1 min pelo cupula.py. Cada horário vai 1 vez, quando todas as triplas dele terminarem
     (se entrar tripla nova num horário já mandado, manda de novo). Na 1ª vez só marca o passado (sem mandar)."""
+    if enviar:
+        try:
+            pagina()
+        except Exception as ex:
+            r.log.error(f"Método HT: página ({ex})")
     agora = agora or datetime.now(r.BRT)
     slots = {}
     for k, t, ini in _triplas():
