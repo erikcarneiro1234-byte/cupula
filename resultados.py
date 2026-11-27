@@ -569,7 +569,9 @@ def _cartao_copawin(texto, ocr):
     return tip
 
 
-TRADUCOES_1WIN = [(r"\bAvante,?\s*Eagles!?", "Go Ahead Eagles")]
+TRADUCOES_1WIN = [(r"\bAvante,?\s*Eagles!?", "Go Ahead Eagles"),
+                  # 27/11 Oca 21261: a 1win escreve "Brestois 29"/"Bretois 29" (Stade Brestois 29) e as fontes "Brest"
+                  (r"\b(?:Stade\s+)?Bres?tois\s*29\b", "Brest")]
 
 
 def _stat_de(txt):
