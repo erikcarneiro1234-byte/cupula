@@ -198,13 +198,22 @@ def _data_depois(i):
         d = T._ler()
         b = d.get("rascunhos", {}).get(i) or d["apostas"].get(i)
         t = copy.deepcopy((b or {}).get("leitura"))
-        so_data = not t and b and b.get("jogo") and not b.get("inicio")
+        so_data = not t and b and b.get("jogo") and (not b.get("inicio") or b.get("inicio_estimado"))
+        varios = []
         if so_data:  # mercado que não confiro (ex.: maior recepção): procura só a data, pelos times do jogo
-            times = [x.strip() for x in re.split(r"\s+(?:x|vs\.?|@|-)\s+", b["jogo"], flags=re.I)]
-            t = {"tipo": "jogo", "times": times, "esporte": b.get("esporte"), "recebida": b["criada"]} if len(times) == 2 else None
+            # múltipla "Norde Volei x Goias EC / Sada Cruzeiro x Minas" (27/11 Bika 5176 ficou sem data): o 1º jogo a começar
+            for jg in re.split(r"\s+/\s+", b["jogo"]):
+                times = [x.strip() for x in re.split(r"\s+(?:x|vs\.?|@|-)\s+", jg, flags=re.I)]
+                if len(times) == 2:
+                    varios.append({"tipo": "jogo", "times": times, "esporte": b.get("esporte"), "recebida": b["criada"]})
+            t = varios[0] if len(varios) == 1 else {"tipo": "jogos"} if varios else None
     if not t:
         return
-    ini = _achar_inicio(t)
+    if t.get("tipo") == "jogos":
+        achados = [x for x in (_achar_inicio(v) for v in varios) if x]
+        ini = min(achados) if achados else None
+    else:
+        ini = _achar_inicio(t)
     if not ini and t.pop("inicio", None):  # a hora do print pode ser de outro fuso: procura sem ela
         ini = _achar_inicio(t)
     if not ini:  # não achei o jogo em nenhuma fonte: 1 h depois da aposta, só para não ficar sem horário (26/11)
@@ -520,6 +529,20 @@ def _laco_resultados():
                 _conferir_uma(i, b)
             except Exception as ex:
                 T.log.error(f"Track print: conferir {i} ({type(ex).__name__}: {ex})")
+        # aposta sem leitura (mercado que não confiro / múltipla) sem data ou com a data estimada: procura de novo a cada
+        # 30 min (27/11 Bika: busca que falhou na hora deixava "falta" na data para sempre)
+        try:
+            with T._trava:
+                d = T._ler()
+                sem = [i for i, b in d["apostas"].items() if not b.get("leitura") and b.get("jogo") and b["status"] == "pendente"
+                       and not b.get("excluida") and "inicio" not in b["mao"] and (not b.get("inicio") or b.get("inicio_estimado"))
+                       and datetime.now(timezone.utc) - datetime.fromisoformat(b["criada"]) < timedelta(days=6)]
+            for i in sem:
+                if time.time() - _tentado.get("d" + i, 0) >= 1800:
+                    _tentado["d" + i] = time.time()
+                    _data_depois(i)
+        except Exception as ex:
+            T.log.error(f"Track print: datas ({type(ex).__name__}: {ex})")
 
 
 def _laco_fila():
