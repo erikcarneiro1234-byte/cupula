@@ -1634,6 +1634,12 @@ async def _escutar_async():
                 await checar_votos()
             except Exception as ex:
                 log.error(f"Cúpula: votos falharam ({ex})")
+        if volta % 30 == 25:  # ~1 min: relatório do Método HT quando fecha um horário (privado, para repassar no WhatsApp)
+            try:
+                import ht_relatorio
+                await laco.run_in_executor(None, ht_relatorio.verificar)
+            except Exception as ex:
+                log.error(f"Método HT: relatório falhou ({ex})")
         if volta % 300 == 120:  # ~10 min: pendências (⏳) e o backup diário
             try:
                 await laco.run_in_executor(None, privado.pendencias)
