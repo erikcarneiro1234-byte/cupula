@@ -3481,6 +3481,15 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                         usadas.append(do_print[len(usadas)])
                         sel = f"{sel} {usadas[-1][0]} {usadas[-1][1]}"
                     times = [jogo.group(1).strip(), jogo.group(2).strip()]
+                    # resultado exato ("Minas 0-3": placar casa-fora do jogo, como a Shuffle mostra; 27/11 Oca 21202)
+                    if (ex := re.fullmatch(r"\s*(.+?)\s+(\d{1,2})\s*[-x:]\s*(\d{1,2})\s*", sel)) and \
+                            (quem := _time_citado(ex.group(1), times)):
+                        casa_, fora_ = int(ex.group(2)), int(ex.group(3))
+                        eh_casa = _nota_nome(quem, times[0]) >= _nota_nome(quem, times[1])
+                        pernas.append({"tipo": "placar_exato", "time": quem, "periodo": "ft", "times": times,
+                                       "gols_time": casa_ if eh_casa else fora_, "gols_outro": fora_ if eh_casa else casa_,
+                                       "esporte": _esporte(texto) or "soccer"})
+                        continue
                     p = entender(sel.strip(), "")
                     if p.get("tipo") != "jogador":
                         if not any(_norm(x) in _norm(sel) for x in times) and not re.match(r"\s*total\b", sel, re.I):
@@ -5705,6 +5714,8 @@ def _liquidar_placar(tip, placar, txt):
     outro = next(n for n in nomes if n != alvo)
     if tipo == "vencedor":
         return (1 if placar[alvo] > placar[outro] else -1), txt
+    if tipo == "placar_exato":  # "Minas 3-0" (sets/gols do time da aposta x do adversário), 27/11 Oca 21202
+        return (1 if (placar[alvo], placar[outro]) == (tip.get("gols_time"), tip.get("gols_outro")) else -1), txt
     if tipo == "time_total":
         return _liquidar(tip.get("lado"), tip.get("linha"), placar[alvo]), txt
     if tipo == "handicap":
@@ -6645,6 +6656,7 @@ def descricao(t):
         "total_sets": f"Sets exatos: {t.get('linha')}" if t.get("lado") == "exato" else f"Total de sets{linha}", "total_games": f"Total de games{linha}",
         "handicap_games": f"Handicap de games {t.get('time') or ''} {t.get('handicap', 0):+g}",
         "rounds": f"Total de rounds{linha}",
+        "placar_exato": f"Resultado exato: {t.get('time') or ''} {t.get('gols_time', '?')}-{t.get('gols_outro', '?')}",
         "vence_round": f"{t.get('time') or ''} vence" + (f" por {' / '.join(t['metodo']) if isinstance(t['metodo'], list) else t['metodo']}"
                                                          if t.get("metodo") else "") + f" no round {t.get('round')}",
     }.get(tipo, (t.get("texto") or "")[:80])
