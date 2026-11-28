@@ -178,6 +178,10 @@ def main():
         log.error("Falta o login do Telegram: rode  python cupula_servidor.py --login")
         return
     threading.Thread(target=cupula.escutar, daemon=True).start()
+    try:  # medidor de CPU (só com o arquivo .diag): 28/11, bot lento
+        __import__("diag").ligar()
+    except Exception as e:
+        log.error(f"diag: {e}")
     threading.Thread(target=_rever, daemon=True).start()
     threading.Thread(target=_resultados, daemon=True).start()
     threading.Thread(target=_vigia, daemon=True).start()
