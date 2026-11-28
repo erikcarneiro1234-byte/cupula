@@ -25,5 +25,14 @@ Sempre em **português**. O usuário acompanha pelo celular: respostas curtas, s
 - Não registre o que não tem certeza: deixe na lista de não lidas e pergunte.
 - Unidade = R$50 (u = % = stake; desde 07/11/2026). Odd de múltipla = produto das seleções. "Botão azul = odd da aposta".
 
-A memória detalhada (como cada parte funciona, regras do usuário, histórico de erros) está nos arquivos de memória do
-Claude deste projeto — leia `MEMORY.md` e os arquivos citados antes de mexer.
+A memória detalhada (como cada parte funciona, regras do usuário, histórico de erros) está em **`docs/memoria/`**
+(índice: `docs/memoria/MEMORY.md`) — leia o índice e os arquivos citados antes de mexer. Cópia de 28/11/2026 da memória do
+Claude do dono; ao aprender algo novo que valha guardar, atualize o arquivo certo ali (e mencione no commit).
+
+## Se você é o colaborador (outro PC, outro Claude)
+- O dono do projeto é o Erik; as regras acima valem igual. Na dúvida sobre algo que muda o que os membros veem, pergunte a ele.
+- Servidor: entre com a SUA chave ssh (o Erik pôs a sua chave pública no servidor), ex.:
+  `ssh -n -i ~/.ssh/<sua_chave> ubuntu@163.176.75.30`. Troque `~/.ssh/vps_bot` pela sua chave nos comandos; para o
+  `atualizar_servidor.sh`, rode antes `export CHAVE_SSH=~/.ssh/<sua_chave>`. Nunca peça nem copie o `.env`, tokens ou a chave do Erik.
+- Antes de subir: `git pull`; depois de subir pelo `atualizar_servidor.sh`, `git push` (o script faz o commit). Combine
+  com o Erik para os dois não subirem ao mesmo tempo (os scripts avisam se o servidor mudou por fora).

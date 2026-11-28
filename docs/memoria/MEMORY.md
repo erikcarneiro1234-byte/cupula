@@ -1,0 +1,17 @@
+- [Sistema de apostas](sistema-apostas.md) — planilha, painel, bot do Telegram, casas e caminhos fixos
+- [Reações nas tips](reacoes-nas-tips.md) — 👍 peguei, 👎 odd caiu, outro emoji = não quis
+- [Cruzamento de tipsters](tipsters-cruzamento.md) — como apostas são ligadas às tips e o que já foi corrigido
+- [Taxas e valor exato](taxas-valor-exato.md) — painel tem que bater centavo a centavo; stake com taxa, odd real
+- [Aposta automática](sem-aposta-automatica.md) — desde 30/10 aposta MANUAL (APOSTA_PELO_BOT=False); ofertas só como aviso; não usar 2ª conta Cloudbet
+- [Servidor da Cúpula](servidor-cupula.md) — desde 16/11 Oracle A1 163.176.75.30 (antiga 150.230.229.46 só repassa o painel), systemd cupula, ssh key vps_bot, como atualizar
+- [Resultados da Cúpula](resultados-cupula.md) — tópico 📊 Resultados: confere todas as tips 24h (365scores/Flashscore/ESPN), só green/red
+- [Odd de múltipla](odd-multipla.md) — sempre o produto das odds das seleções (calcular quando faltar, conferir quando vier)
+- [Privado AUTOMAÇÃO](privado-automacao.md) — avisos/pendências/backup pelo bot AUTOMAÇÃO; respostas por texto (g/r/d), ref #
+- [Não pedir para escrever tips](feedback-nao-escrever-tips.md) — não-lidas ficam em lista; Claude corrige o leitor em lote (testes/nao_lidas.py)
+- [Mercado/esporte novo](feedback-mercado-novo.md) — perceber sozinho e já buscar fonte para liquidar; não esperar o usuário
+- [SharkTrack do usuário](sharktrack.md) — planilha pessoal dele; API para listar/liquidar; bater com o painel acha tips não lidas
+- [Vigia do Victor](vigia-victor.md) — avisos de lesão/titulares NBA + odd Polymarket no privado do Victor (vigia_poly.py)
+- [Casa pelo layout do print](feedback-casa-pelo-layout.md) — tip só com print: casa pela frase exclusiva do bilhete (CopaWin, 99play, Cloudbet)
+- [Relatório Método HT](relatorio-metodo-ht.md) — privado AUTOMAÇÃO a cada horário fechado + vigia de gol 1x0 que responde a tip no Envios
+- [Liquidação automática da planilha](liquidacao-automatica-planilha.md) — prints conferidos sozinhos; ler cupula_mercados_novos.json e ensinar os pendentes
+- [Planilha Jogos do Dia](planilha-jogos-do-dia.md) — padrão diário Google Sheets do Win To Nil 1st Half (CopaWin -> CONFERIR.bat -> Sheets)

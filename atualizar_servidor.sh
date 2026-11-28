@@ -17,7 +17,7 @@ set -uo pipefail
 cd "$(dirname "$0")"
 
 SRV=ubuntu@163.176.75.30
-CHAVE=~/.ssh/vps_bot
+CHAVE=${CHAVE_SSH:-~/.ssh/vps_bot}  # colaborador: export CHAVE_SSH=~/.ssh/<sua_chave>
 OPT=/opt/cupula
 NOVO=/tmp/cupula_novo
 REG=.ultima_atualizacao.md5   # md5 de cada arquivo como ficou no servidor na última atualização

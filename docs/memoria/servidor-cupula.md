@@ -1,0 +1,66 @@
+---
+name: servidor-cupula
+description: A Cúpula→Cloudbet roda 24 h num VPS Oracle (São Paulo); como acessar, atualizar e o que fica no PC
+metadata:
+  type: project
+---
+
+Desde 29/10/2026 a parte da Cúpula roda no **VPS Oracle Always Free**:
+- região Brazil East (São Paulo), IP 150.230.229.46, VM.Standard.E2.1.Micro, Ubuntu 24.04, swap de 2 GB;
+- tem que ficar no Brasil por causa das restrições de região da Cloudbet.
+
+**Acesso:** `ssh -i ~/.ssh/vps_bot ubuntu@150.230.229.46`. A chave fica no PC do usuário.
+
+**No servidor:**
+- Pasta `/opt/cupula` (venv), serviço systemd `cupula.service` (Restart=always), log `cupula_servidor.log`.
+- Arquivos: cupula.py, cloudbet.py, seguro.py, apresentar.py, ocr_tesseract.py, cupula_servidor.py.
+- O `.env` do servidor só tem CLOUDBET_API_KEY, CUPULA_BOT_TOKEN, TELEGRAM_CHAT_ID, TG_API_ID e TG_API_HASH.
+
+**Logins:**
+- Telegram: login próprio por QR (`sessao_cupula.session` do servidor). Refazer com `python cupula_servidor.py --login`.
+- Bot das ofertas: @CupulaTips_Bot (CUPULA_BOT_TOKEN).
+- O token do bot foi colado no chat em 29/10. Recomendei /revoke; ainda não sei se o usuário fez.
+
+**OCR do servidor:** Tesseract com 2 leituras (psm 4 + psm 11). Leva ~10 s por imagem na máquina micro.
+
+**No PC:** bot_telegram com `CUPULA_NO_PC=0` (padrão). Ele não lê a Cúpula; a cada minuto puxa `cupula_estado.json` do servidor por scp (`cupula.baixar_do_servidor`) para o painel saber tipster e cotação. Botões antigos do bot pessoal respondem "agora é no @CupulaTips_Bot".
+
+**Atualizar código:**
+1. Editar no PC.
+2. `scp` para `/opt/cupula`.
+3. `sudo systemctl restart cupula`.
+
+Relacionado: [[sem-aposta-automatica]].
+- Painel público da Cúpula (30/10/2026): http://150.230.229.46 — painel_cupula.py gera site/index.html a cada 60 s (chamado no laço _resultados do cupula_servidor.py) a partir de painel_cupula_modelo.html; servido pelo systemd cupula-painel (python http.server porta 80). Porta 80 liberada pelo usuário: Oracle Security List da vcn-20261029-1645 + iptables (regra 5). Tópicos "OCA DO INDIO" e "Oca do indio" = mesmo tipster "Oca do indio" (cupula.MESMO_TIPSTER).
+
+- VM tem CPU muito limitada (steal ~70%, 2 vCPU). Tesseract precisa OMP_THREAD_LIMIT=1 (setado no topo do cupula.py): sem isso um print levava 30-90 s; com, ~4 s por passada. INJURY REPORT já baixado (lesoes/{id}.jpg) não é relido ao reiniciar.
+
+- 03/11/2026: ATUALIZAR O SERVIDOR SÓ COM `./atualizar_servidor.sh` (Git Bash, na pasta do projeto): sintaxe, detecta mudança feita por fora no servidor (md5 em .ultima_atualizacao.md5), regressão com testes/regressao.py (1400 leituras), versões antigas em /opt/cupula/versoes/, volta sozinho se der Traceback, commit no git. `--sim` só mostra. A pasta Bot Nomade é repositório git (branch main; .env, sessões, JSON e prints fora).
+- leitor_visao.py (Claude lendo prints, modelo claude-opus-5-5) instalado mas DESLIGADO até existir ANTHROPIC_API_KEY em /opt/cupula/.env; resultado de cada print em <print>.visao.json.
+
+- **03/11 19:10 PERDA DO cupula_tips.json** (ficou com 8 tips): script meu gravando junto com o serviço (mesmo .tmp + _ler devolvia vazio em erro). Corrigido (tmp único, _ler tenta e dá erro, _gravar recusa encolher >10%). Recuperado do backup 17:28 + Telegram + mensagens do tópico Resultados (recupera.py). REGRA: script que GRAVA tips só com `sudo systemctl stop cupula` antes e `start` depois. Em teste com /tmp/rn, setar r.ARQ (senão lê arquivo errado e parece que tips sumiram).
+
+**Claude Code no servidor (04/11):** instalado em ~/.local/bin/claude (ubuntu). Pasta de trabalho ~/cupula-dev (clone git do PC; agora é a fonte principal), deploy local ./atualizar.sh (mesmos passos do atualizar_servidor.sh). CLAUDE.md no repo. Memória copiada para ~/.claude/projects/-home-ubuntu-cupula-dev/memory. Sessão em tmux "claude" com --remote-control "Cúpula (servidor)" via ~/claude-remoto.sh (+ @reboot no crontab). cupula/cupula-painel com OOMScoreAdjust=-900 (servidor tem 1 GB). Pendentes: botões do AUTOMAÇÃO e rotina 08:00 ainda dependem do PC.
+- 05/11: PC sincronizado com ~/cupula-dev. Antes de editar no PC: `./puxar_do_servidor.sh` (git bundle do servidor + checkout dos arquivos + .ultima_atualizacao.md5). Deploy pode ser feito pelo servidor: `ssh ... "cd ~/cupula-dev && echo n | ./atualizar.sh --sim"` e `echo s | ./atualizar.sh`. Adicionar remote git no PC foi bloqueado pela permissão (usar o bundle).
+- Pendentes de infraestrutura (dependem do usuário): HTTPS (abrir porta 443 na Security List da Oracle; depois Caddy + 150-230-229-46.sslip.io), máquina maior grátis (Ampere A1, criar no console), botões do AUTOMAÇÃO e rotina 08:00 ainda dependem do PC (o bot do PC usa o mesmo token).
+- 05/11: painel com HTTPS em https://150-230-229-46.sslip.io — Caddy (apt, /etc/caddy/Caddyfile, certificado Let's Encrypt automático, OOMScoreAdjust=-900); http://150.230.229.46 redireciona (301). Serviço cupula-painel (python http.server) PARADO e desabilitado (volta: systemctl stop caddy; enable --now cupula-painel). iptables: regra 6 = tcp 443 (salvo com netfilter-persistent). Porta 443 liberada pelo usuário na Security List. Máquina A1 (Ampere): "Out of capacity" em SP — usuário tentando de 5 em 5 min (2 OCPU/12 GB).
+
+**Lentidão (14/11/2026):** a VPS é a micro (1 GB, ~75% de CPU "steal", swap cheio). O aviso da Cloudbet saía 2–4 min
+depois da tip porque `resultados.conferir` regravava o cupula_tips.json (4 MB) a cada 25 s por tip aberta sem resultado,
+segurando `cupula._trava`. Corrigido: a hora da conferência fica só na memória (`_conferida_mem`); tips novas têm
+executor próprio (`cupula._exec_tips`); `_marcar_lida` fora do laço do Telegram; cupula_estado.json sem recuo.
+Medir atraso: oferta `criada` (BRT) vs tip `recebida` (UTC). Diagnóstico de travas: py-spy em /tmp/s/pyspy.
+Parte do atraso NÃO é do bot: o Lucxs encaminha a tip do Chimpa para a Cúpula minutos depois (ex.: 14:37 → 14:44).
+
+**MUDANÇA DE MÁQUINA (16/11/2026):** o bot roda agora na **Oracle A1** (VM.Standard.A1.Flex, 4 OCPU / 24 GB, ARM,
+Always Free; conta virou Pay As You Go com alerta de gasto R$1) — **163.176.75.30**, interno 10.0.0.51, mesma chave
+~/.ssh/vps_bot, /opt/cupula, serviço `cupula`; site servido pelo **caddy na porta 80 só para a rede interna** (iptables
+libera 10.0.0.0/16). A máquina ANTIGA (150.230.229.46, micro) ficou só como porta de entrada: Caddy com https em
+150-230-229-46.sslip.io faz reverse_proxy para 10.0.0.51:80 (link do painel não mudou). O bot da antiga está desligado DE
+VEZ (unit renomeada para cupula.service.MAQUINA-NOVA-163.176.75.30) — nunca religar (dois bots = conflito no Telegram).
+Scripts (atualizar_servidor.sh, puxar_do_servidor.sh, cupula.SERVIDOR) e CLAUDE.md apontam para o IP novo.
+Velocidade: ler tips 0,06 s (antes ~0,2–1 s); print comum 1–3 s de OCR. Claude Code do servidor (controle remoto "Cúpula
+(servidor)") também está na nova (instalado 16/11 com autorização do usuário; tmux "claude", @reboot no crontab). Na
+antiga foi desligado e tirado do crontab (ficou ~/LEIA-MAQUINA-ANTIGA.txt).
+
+**Desempenho (28/11/2026, bot do Track lento):** causas achadas e corrigidas — (1) track_web `_esperar` remontava a planilha de cada página aberta a cada 5 s segurando `T._mudou` (a do Bika: 0,8 s/23 MB) -> agora só remonta quando `T.GRAVACOES` muda e fora da trava; (2) `_parecido` (difflib) recalculado sem parar -> `lru_cache`; (3) "conferir" regravava cupula_tips.json (6,8 MB) a cada rodada -> não grava mais; (4) tip com jogo começado há >4 h conferida a cada 5 min (>12 h ou "conferir": 15 min), antes 25 s; (5) `requests.Session` única em `resultados._get_rede`. Medidor de CPU por linha de execução: `diag.py` (liga criando /opt/cupula/.diag; log "DIAG2"). py-spy foi negado pela permissão.
