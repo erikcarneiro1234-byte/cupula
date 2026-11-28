@@ -555,6 +555,8 @@ def _conferir_uma(i, b):
             x["inicio"] = x.get("inicio") or ini
         _mudar(i, poe)
     inicio = datetime.fromisoformat(t["inicio"])
+    if inicio.tzinfo:  # (28/11: a releitura pelo texto traz "…-03:00" e a conta quebrava a cada minuto)
+        inicio = inicio.astimezone(T.BRT).replace(tzinfo=None)
     if agora < inicio + timedelta(minutes=50) or agora > inicio + timedelta(days=4) or time.time() - _tentado.get("r" + i, 0) < 180:
         return
     _tentado["r" + i] = time.time()

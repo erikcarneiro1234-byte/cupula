@@ -89,7 +89,11 @@ def _gravar(d):
             b["liquidada"], b["liq_status"] = _agora(), b["status"]
     seguro.gravar_json(ARQ, d, ensure_ascii=False)
     with _mudou:  # avisa as páginas abertas na hora (track_web: ação "espera")
+        GRAVACOES[0] += 1
         _mudou.notify_all()
+
+
+GRAVACOES = [0]  # nº de gravações: a página aberta só remonta a planilha quando ele muda (28/11: lentidão)
 
 
 def _rs(v):
