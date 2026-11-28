@@ -146,12 +146,14 @@ def main():
 
     print(f"{len(jogos)} jogos na Pinnacle; conferindo {len(alvo)}...\n")
     linhas = []
+    planilha = []  # linhas da planilha.csv
     curtas = []  # tela (28/11): uma linha por jogo, igual ao jogos.txt — "09:30 ✅ Blackburn x Charlton"
     for n, (m, nome, hora) in enumerate(alvo, 1):
         if n % 50 == 0:
             print(f"  ... {n} de {len(alvo)}", flush=True)
         if m is None:
             linhas.append(((hora or "99:99") + "~", f"❓ {hora + '  ·  ' if hora else ''}{nome}\n   Mercado: jogo NÃO encontrado na Pinnacle"))
+            planilha.append([hora or "", nome, "", "Não está na Pinnacle", ""])
             curtas.append(((hora or "99:99") + "~" + nome, f"{hora or '--:--'} ❓ {nome}  (não tem na Pinnacle)"))
             continue
         ini = datetime.fromisoformat(m["startTime"].replace("Z", "+00:00")).astimezone(BRT)
@@ -174,6 +176,9 @@ def main():
         liga = (m.get("league") or {}).get("name", "")
         linhas.append((ini.strftime("%H:%M"), f"⏰ {ini:%d/%m %H:%M}  ·  {' x '.join(t)}\n"
                        f"   Liga:    {liga}\n   Mercado: {st}\n   Link:    {link(m)}"))
+        planilha.append([hora or ini.strftime("%H:%M"), nome or " x ".join(t), liga,
+                         "Tem" if st.startswith("✅") else "Não tem o mercado Pinna" if st.startswith("❌") else "Só " + st.split("só ", 1)[-1],
+                         link(m)])
         icone = "✅" if st.startswith("✅") else "❌" if st.startswith("❌") else "⚠️ " + st.split("só ", 1)[-1] + " ·"
         curtas.append(((hora or ini.strftime("%H:%M")) + "~" + nome, f"{hora or ini.strftime('%H:%M')} {icone} {nome}"))
 
@@ -192,6 +197,13 @@ def main():
         print(f"\nA Pinnacle não tem {len(fora)} desses jogos (❓).")
     (PASTA / "resultado.txt").write_text(texto + resumo + "\n", encoding="utf-8")
     (PASTA / "lista.txt").write_text(tela + "\n", encoding="utf-8")
+    # planilha (28/11): importar no Google Planilhas (Arquivo > Importar > Fazer upload)
+    import csv
+    with open(PASTA / "planilha.csv", "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["Hora", "Jogo", "Liga", "Win To Nil 1st Half", "Link Pinnacle"])
+        w.writerows(sorted(planilha, key=lambda x: (x[0] or "99:99", x[1])))
+    print(f"(planilha para o Google Planilhas: {PASTA / 'planilha.csv'})")
     print(f"\n(com liga e link de cada jogo: {PASTA / 'resultado.txt'})")
     # Discord: mensagem acima de 2000 caracteres vira arquivo "message.txt" -> partes de até 1900, links sem prévia (<link>)
     blocos = [l.replace("Link:    https", "Link:    <https").replace("/\n", "/>\n") + (">" if l.rstrip().endswith("/") else "")

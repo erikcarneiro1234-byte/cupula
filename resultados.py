@@ -1186,6 +1186,103 @@ def _bilhete_campeonbet(texto, ocr):
     return dict(base, tipo="combo", pernas=pernas)
 
 
+def _golden_boost(texto, ocr=""):
+    """GOLDEN BOOST da Campeonbet nos formatos de 28/11 (Envios 21815-21859: ~20 viravam UMA seleção só):
+    A) "Simples ABERTO | 1x2 333 » 5.20 | Manchester United | Ambas equipes marcam | Sim | GOLDEN BOOST | Manchester United vs.
+       28/11 = 12:00 | Brentford"  (mercado | seleção, a odd nova depois do »)
+    B) "Paderborn x Schalke 04 | Sim - Ambas equipes marcam | Mais de 9.5 - Total de escanteios | 4.00 | GOLDEN BOOST"
+       (seleção - mercado). Combo do mesmo jogo com a odd do bilhete; seleção não entendida -> None."""
+    t = f"{texto or ''} | {ocr or ''}"
+    if not re.search(r"golden\s*boo", t, re.I):
+        return None
+    segs = [s.strip() for s in re.sub(r"https?://\S+", " ", t).split("|")]
+    # a legenda às vezes também diz "GOLDEN BOOST BLACK FRIDAY": tenta cada ocorrência até achar o bilhete antes dela
+    for i in [k for k, s in enumerate(segs) if re.search(r"golden\s*boo", s, re.I)]:
+        if (r := _golden_boost_corpo(texto, t, segs[:i], segs[i:])) is not None:
+            return r
+    # o OCR estragou o "GOLDEN BOOST" do bilhete ("ESDENHOOST", 28/11 Envios 21818): o texto todo
+    return _golden_boost_corpo(texto, t, segs, [])
+
+
+def _golden_boost_corpo(texto, t, corpo, resto):
+    # o 1º jogo "A vs. B 28/11 * 14:30" antes do GOLDEN fecha o bilhete (depois vem a 2ª leitura do OCR)
+    if (k := next((k for k, s in enumerate(corpo) if re.search(r"\svs\.?\s.*\d{2}/\d{2}|\svs\.?\s*$", s)), None)) is not None:
+        corpo, resto = corpo[:k], corpo[k:] + resto
+    # "Ambas equipes 5.20 | marcam | Sim": o OCR quebrou o mercado
+    junta = []
+    for s in corpo:
+        if junta and re.fullmatch(r"\W*marcam\W*", s, re.I):
+            junta[-1] += " marcam"
+        else:
+            junta.append(s)
+    corpo = junta
+    num = re.compile(r"(?<![\w.])\d+[.,]\d{2}(?![\w.])")
+    limpa = lambda s: re.sub(r"^\W*(?:[a-z0-9&@©®]\s+)?\W*", "", re.sub(
+        r"\d[\d.,:+-]*\s*[»›>]+\s*\d+[.,]\d{2}|[»›>]+\s*\d+[.,]\d{2}|\d+-\d+[.,]\d{2}|" + num.pattern, " ", s).strip()).strip(" -—'‘’")
+    pares, odd, times = [], None, None
+    jb = next((re.match(r"\W*([A-ZÀ-Ú][\wÀ-ú.' ]+?)\s+x\s+([A-ZÀ-Ú][\wÀ-ú.' ]+?)\s*$", s) for s in corpo
+               if re.match(r"\W*[A-ZÀ-Ú][\wÀ-ú.' ]+?\s+x\s+[A-ZÀ-Ú]", s)), None)
+    if jb and any(re.search(r"\S\s+-\s+\S", s) for s in corpo):  # formato B
+        times = [jb.group(1).strip(), jb.group(2).strip()]
+        for s in corpo[corpo.index(jb.group(0)) + 1:] if jb.group(0) in corpo else corpo:
+            if (m := re.fullmatch(r"\W*(.+?)\s*-\s*(.+?)\W*", s)) and re.search(MERCADO_99 + r"|1\s*x\s*2", m.group(2), re.I):
+                pares.append((m.group(2).strip(), m.group(1).strip()))
+            elif num.fullmatch(s.strip(" »>")):
+                odd = _num(num.search(s).group(0))
+                break  # a odd fecha o bilhete (depois vem a 2ª leitura do OCR)
+    else:  # formato A
+        # o bilhete começa depois de "Simples"/"ABERTO" (que às vezes vem grudado na legenda: "fair 3.82 0.4u ... Simples")
+        inicio = next((k for k, s in enumerate(corpo) if re.search(r"\b(?:ABERTO|Simples)\b", s, re.I)), -1) + 1
+        partes = []
+        for s in corpo[inicio:]:
+            if (m := num.findall(s)) and re.search(MERCADO_99 + r"|1\s*x\s*2", s, re.I):
+                odd = _num(m[-1])
+            if re.fullmatch(r"\W*(?:simples|aberto)(?:\s+(?:simples|aberto))?\W*", s, re.I):
+                continue
+            if len(re.sub(r"\W", "", limpa(s))) >= 2:
+                partes.append(limpa(s))
+        if len(partes) % 2:
+            return None
+        pares = [(partes[k], partes[k + 1]) for k in range(0, len(partes), 2)]
+        for k, s in enumerate(resto):
+            if m := re.search(r"([A-ZÀ-Ú][\wÀ-ú.' ]*?)\s+vs\.?\s*([A-ZÀ-Ú][\wÀ-ú.' ]*?)?\s*\d{2}/\d{2}", s):
+                prox = resto[k + 1] if k + 1 < len(resto) else ""
+                extra = prox if re.fullmatch(r"[A-ZÀ-Ú][\wÀ-ú.' ]{1,30}", prox or "") and not re.search(r"simples|aberto", prox, re.I) else ""
+                times = [m.group(1).strip(), " ".join(x for x in ((m.group(2) or "").strip(), extra) if x)]
+                break
+    if not times or not all(times) or not pares or not odd or not 1.01 < odd < 100:
+        return None
+    pernas = []
+    for mercado, sel in pares:
+        if re.fullmatch(r"\W*1\s*x\s*2\W*", mercado, re.I):
+            dono = _time_citado(sel, times)
+            if re.fullmatch(r"\s*empate\s*", sel, re.I):
+                pernas.append({"tipo": "empate", "periodo": "ft"})
+            elif dono:
+                pernas.append({"tipo": "vencedor", "time": dono, "periodo": "ft"})
+            else:
+                return None
+            continue
+        p = entender("99play", f"{times[0]} x {times[1]} | {mercado} | {sel}")
+        if p.get("tipo") == "total" and (dono := _time_citado(re.sub(r"total.*", "", mercado, flags=re.I), times)):
+            p.update(tipo="time_total", time=dono)
+        if not p.get("tipo") or p["tipo"] in ("combo", "vencedor", "empate") or not _perna_completa(p):
+            return None
+        pernas.append({c: v for c, v in p.items() if c in ("tipo", "estat", "time", "lado", "linha", "handicap", "periodo",
+                                                           "sim", "amarelos", "com_empate", "empate", "europeu")})
+    for p in pernas:
+        p.setdefault("periodo", "ft")
+        p.update(esporte="soccer", times=times)
+    u = re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|(?=\(vale))", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+    base = {"esporte": "soccer", "casa": "Campeonbet", "texto": " ".join(t.split())[:600], "alternativas": [], "times": times,
+            "odd": odd, "periodo": "ft"}
+    if u:
+        base["unidades"] = _num(u.group(1))
+    if len(pernas) == 1:
+        return dict(pernas[0], **base)
+    return dict(base, tipo="combo", pernas=pernas)
+
+
 def _multipla_99play(texto, ocr):
     """Bilhete da 99play ("Simples"/"Múltipla", com ou sem "CRIAR APOSTA"): cada jogo é
     "Time A x Time B [odd] | mercado | seleção [| mercado | seleção ...] | 03/11 « 14:45"; a odd do bilhete é
@@ -3663,6 +3760,11 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     if tip_pronta is None and "#" not in str(msg_id) and ocr and (cb := _bilhete_campeonbet(texto, ocr)):
         log.info(f"Resultados: {tipster}:{msg_id} bilhete Campeonbet -> {descricao(cb)} @{cb['odd']} {cb['unidades']:g}u")
         tip_pronta = cb
+    # GOLDEN BOOST nos formatos de 28/11 (~20 tips viravam UMA seleção só): "1x2 5.20 | Time | Ambas equipes marcam | Sim" e
+    # "Sim - Ambas equipes marcam | Mais de 9.5 - Total de escanteios | 4.00"
+    if tip_pronta is None and "#" not in str(msg_id) and (gb := _golden_boost(texto, ocr)) and gb.get("unidades"):
+        log.info(f"Resultados: {tipster}:{msg_id} Golden Boost -> {descricao(gb)} @{gb['odd']} {gb['unidades']:g}u")
+        tip_pronta = gb
     # Oca no formato "CALL #" (18/11: Thybulle, Luka, Murray e as "2 INDIVIDUAIS"/"ESCADA" foram para as não lidas): a
     # legenda diz jogador/mercado/odd/unidade e o print a linha
     # (só quando o leitor de sempre não deu conta: aposta de jogador única ele já lê certo — 284 de 302 iguais)
