@@ -7113,7 +7113,8 @@ def _aplicar_conferencia(chave, t, v, recebida, r, agora):
                 return
             frac, info = r
             if frac == "conferir":
-                _gravar(d2)
+                # (28/11: regravar as tips de 6,8 MB a cada rodada só para anotar a hora era o maior gasto de CPU do
+                # servidor; o aviso "conferir" já não se repete sozinho)
                 _mandar_conferir(chave, t2, info)
                 return
             t2.update(status=_status(frac), placar=info, pl_u=_pl(t2, frac), liquidada_em=agora.isoformat(timespec="seconds"),
