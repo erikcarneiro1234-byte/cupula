@@ -4549,13 +4549,20 @@ _SESSOES = __import__("threading").local()
 
 
 def _sessao():
-    """Conexão reaproveitada por linha de execução (28/11: o bot abria uma conexão HTTPS nova a cada busca e o "aperto de
-    mão" da criptografia era o que mais gastava CPU no servidor)."""
-    s = getattr(_SESSOES, "s", None)
-    if s is None:
-        s = _SESSOES.s = requests.Session()
-        s.mount("https://", requests.adapters.HTTPAdapter(pool_connections=20, pool_maxsize=20))
-    return s
+    """Conexão reaproveitada, UMA para o bot inteiro (28/11: o bot abria uma conexão HTTPS nova a cada busca e o "aperto de
+    mão" da criptografia era o que mais gastava CPU no servidor; por linha de execução não bastava, elas duram pouco)."""
+    global _SESSAO_GLOBAL
+    if _SESSAO_GLOBAL is None:
+        with _TRAVA_SESSAO:
+            if _SESSAO_GLOBAL is None:
+                s = requests.Session()
+                s.mount("https://", requests.adapters.HTTPAdapter(pool_connections=30, pool_maxsize=60))
+                _SESSAO_GLOBAL = s
+    return _SESSAO_GLOBAL
+
+
+_SESSAO_GLOBAL = None
+_TRAVA_SESSAO = __import__("threading").Lock()
 
 
 def _get_rede(url, params, chave):
