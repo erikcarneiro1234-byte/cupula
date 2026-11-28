@@ -7055,7 +7055,20 @@ def conferir():
             continue  # jogo ainda não começou
         elif v.get("inicio") and datetime.fromisoformat(v["inicio"]) > agora:
             continue  # jogo (já identificado) ainda não começou
-        if conferida and agora - datetime.fromisoformat(conferida) < timedelta(seconds=25):
+        # (28/11, servidor lento: toda tip com jogo começado era conferida a cada 25 s, até 48 h depois) jogo rolando/recém
+        # acabado: 25 s; mais de 4 h do início (NFL com prorrogação passa de 3 h) sem resultado: a cada 5 min; mais de 12 h ou esperando você ("conferir"): 15 min
+        espera = timedelta(seconds=25)
+        try:
+            ini = datetime.fromisoformat(v["inicio"]) if v.get("inicio") else None
+            if ini and not ini.tzinfo:
+                ini = ini.replace(tzinfo=timezone(timedelta(hours=-3)))
+        except ValueError:
+            ini = None
+        if t.get("pedido_conferir") or (ini and agora - ini > timedelta(hours=12)):
+            espera = timedelta(minutes=15)
+        elif ini and agora - ini > timedelta(hours=4):
+            espera = timedelta(minutes=5)
+        if conferida and agora - datetime.fromisoformat(conferida) < espera:
             continue
         if not t.get("tipo"):
             continue  # (antigo) sem mercado: não é tip
