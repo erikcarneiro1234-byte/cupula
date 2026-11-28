@@ -6,6 +6,7 @@ jogos.txt: um jogo por linha ("Ümraniyespor x Manisa"). Vazio = todos os jogos 
 Resultado na tela e em resultado.txt.
 """
 import json
+import re
 import sys
 import time
 import unicodedata
@@ -86,10 +87,13 @@ def ler_lista():
         linha = linha.split("#")[0].strip()
         if not linha:
             continue
+        hora = ""  # "09:30 Blackburn x Charlton": horário da casa (aparece também no jogo que a Pinnacle não tem)
+        if len(linha) > 6 and linha[2] == ":" and linha[:2].isdigit() and linha[3:5].isdigit() and linha[5] == " ":
+            hora, linha = linha[:5], linha[6:].strip()
         for sep in (" x ", " X ", " vs ", " v ", " - "):
             if sep in linha:
                 a, b = linha.split(sep, 1)
-                jogos.append((linha, a.strip(), b.strip()))
+                jogos.append((linha, a.strip(), b.strip(), hora))
                 break
     return jogos
 
@@ -111,25 +115,44 @@ def main():
     lista = ler_lista()
     alvo = []  # (horário, nome na lista, jogo da Pinnacle ou None)
     if lista:
-        for nome, a, b in lista:
-            achado = None
+        for nome, a, b, hora in lista:
+            achado, melhor = None, None
+            # base/feminino só se a lista pedir (28/11: "Samsunspor x Genclerbirligi" pegava o jogo Sub-19 das 07:00)
+            base_ok = any(x in nome.lower() for x in ("sub", " u1", " u2", " w", "women", "fem", "reserv", " ii", " b "))
             for m in jogos.values():
                 t = times_de(m)
-                if len(t) == 2 and parecido(a, t[0]) and parecido(b, t[1]) or len(t) == 2 and parecido(a, t[1]) and parecido(b, t[0]):
-                    if achado is None or m.get("startTime", "") < achado.get("startTime", ""):
-                        achado = m
-            alvo.append((achado, nome))
+                if not (len(t) == 2 and (parecido(a, t[0]) and parecido(b, t[1]) or parecido(a, t[1]) and parecido(b, t[0]))):
+                    continue
+                if not base_ok and re.search(r"\bu-?\d\d\b|\bwomen\b|\breserves?\b|\(w\)| w$", " ".join(t + [(m.get("league") or {}).get("name", "")]).lower()):
+                    continue
+                ini = datetime.fromisoformat(m["startTime"].replace("Z", "+00:00")).astimezone(BRT)
+                if hora:  # o mais perto do horário da casa (até 3 h de diferença)
+                    h, mi = map(int, hora.split(":"))
+                    dif = abs((ini.hour * 60 + ini.minute) - (h * 60 + mi))
+                    dif = min(dif, 1440 - dif)
+                    if dif > 180:
+                        continue
+                    nota = (dif, m.get("startTime", ""))
+                else:
+                    nota = (0, m.get("startTime", ""))
+                if melhor is None or nota < melhor:
+                    achado, melhor = m, nota
+            alvo.append((achado, nome, hora))
     else:
         for m in jogos.values():
             ini = datetime.fromisoformat(m["startTime"].replace("Z", "+00:00")).astimezone(BRT)
             if ini.date() == hoje and "corners" not in (m.get("league") or {}).get("name", "").lower():
-                alvo.append((m, " x ".join(times_de(m))))
+                alvo.append((m, " x ".join(times_de(m)), ""))
 
     print(f"{len(jogos)} jogos na Pinnacle; conferindo {len(alvo)}...\n")
     linhas = []
-    for m, nome in alvo:
+    curtas = []  # tela (28/11): uma linha por jogo, igual ao jogos.txt — "09:30 ✅ Blackburn x Charlton"
+    for n, (m, nome, hora) in enumerate(alvo, 1):
+        if n % 50 == 0:
+            print(f"  ... {n} de {len(alvo)}", flush=True)
         if m is None:
-            linhas.append(("99:99", f"❓ {nome}\n   Mercado: jogo NÃO encontrado na Pinnacle"))
+            linhas.append(((hora or "99:99") + "~", f"❓ {hora + '  ·  ' if hora else ''}{nome}\n   Mercado: jogo NÃO encontrado na Pinnacle"))
+            curtas.append(((hora or "99:99") + "~" + nome, f"{hora or '--:--'} ❓ {nome}  (não tem na Pinnacle)"))
             continue
         ini = datetime.fromisoformat(m["startTime"].replace("Z", "+00:00")).astimezone(BRT)
         descs = especiais.get(m["id"])
@@ -151,14 +174,25 @@ def main():
         liga = (m.get("league") or {}).get("name", "")
         linhas.append((ini.strftime("%H:%M"), f"⏰ {ini:%d/%m %H:%M}  ·  {' x '.join(t)}\n"
                        f"   Liga:    {liga}\n   Mercado: {st}\n   Link:    {link(m)}"))
+        icone = "✅" if st.startswith("✅") else "❌" if st.startswith("❌") else "⚠️ " + st.split("só ", 1)[-1] + " ·"
+        curtas.append(((hora or ini.strftime("%H:%M")) + "~" + nome, f"{hora or ini.strftime('%H:%M')} {icone} {nome}"))
 
+    curtas.sort()
     linhas.sort()
     texto = "\n\n".join(l for _, l in linhas)
-    falta = [l for _, l in linhas if "❌" in l or "❓" in l]
-    resumo = f"\n\n{'=' * 60}\nSEM O MERCADO ({len(falta)}):\n\n" + ("\n\n".join(falta) if falta else "nenhum — todos têm")
-    print(texto + resumo)
+    falta = [l for _, l in linhas if "❌" in l]  # o jogo existe na Pinnacle e não tem o mercado
+    fora = [l for _, l in linhas if "❓" in l]  # a Pinnacle nem tem o jogo (divisões pequenas)
+    resumo = f"\n\n{'=' * 60}\nSEM O MERCADO ({len(falta)}):\n\n" + ("\n\n".join(falta) if falta else "nenhum — todos têm") + \
+        (f"\n\n{'=' * 60}\nJOGOS QUE A PINNACLE NÃO TEM: {len(fora)} (estão acima, no horário de cada um, com ❓)" if fora else "")
+    tela = "\n".join(l for _, l in curtas)
+    sem_tela = [l for _, l in curtas if "❌" in l]
+    print("\n" + tela)
+    print(f"\n{'=' * 60}\nSEM O MERCADO ({len(sem_tela)}):\n" + ("\n".join(sem_tela) if sem_tela else "nenhum — todos têm"))
+    if fora:
+        print(f"\nA Pinnacle não tem {len(fora)} desses jogos (❓).")
     (PASTA / "resultado.txt").write_text(texto + resumo + "\n", encoding="utf-8")
-    print(f"\n(salvo em {PASTA / 'resultado.txt'})")
+    (PASTA / "lista.txt").write_text(tela + "\n", encoding="utf-8")
+    print(f"\n(com liga e link de cada jogo: {PASTA / 'resultado.txt'})")
     # Discord: mensagem acima de 2000 caracteres vira arquivo "message.txt" -> partes de até 1900, links sem prévia (<link>)
     blocos = [l.replace("Link:    https", "Link:    <https").replace("/\n", "/>\n") + (">" if l.rstrip().endswith("/") else "")
               for _, l in linhas]

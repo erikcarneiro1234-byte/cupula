@@ -320,7 +320,13 @@ def _link_bingo(t, g):
     """Link da partida na Bingo em Casa (27/11: clicar e apostar o Over na hora). Tenta com os nomes da tip e do 365."""
     url = _LINKS.get(_chave_link(t)) or _buscar_link(t, g)
     return (f'\n🔗 <a href="{html.escape(url)}"><b>Abrir o jogo na Bingo em Casa</b></a>' if url
-            else "\n🔗 (jogo não encontrado na Bingo em Casa)")
+            else "\n🔗 (jogo não encontrado na Bingo em Casa)") + \
+        f'\n🔗 <a href="{AO_VIVO_99PLAY}"><b>99play: jogos ao vivo</b></a>'
+
+
+# 99play (28/11): o fornecedor dela (Altenar) bloqueia o servidor (403) -> não dá para achar o nº de cada jogo; vai o link da
+# página "ao vivo" (na hora do gol o jogo está lá). Link de um jogo: https://99play.io/sports#/sport/0/category/0/championship/0/event/<nº>
+AO_VIVO_99PLAY = "https://99play.io/sports/ao-vivo"
 
 
 REAL_POR_U = 100  # padrão do usuário (27/11): tip a 1% = R$100 na tripla

@@ -1,0 +1,680 @@
+00:00 ✅ Real Salt Lake x Vancouver Whitecaps
+01:00 ❌ Preston Lions x Wests APIA
+02:00 ✅ Anyang x Jeju SK
+02:00 ✅ Gimhae x Seongnam
+02:00 ❌ Kochi United x Nara Club
+02:00 ✅ Kyoto x Cerezo Osaka
+02:00 ✅ Omiya Ardija x Imabari
+02:00 ✅ Seoul x Daejeon
+02:00 ✅ Shimizu S-Pulse x Urawa Reds
+02:00 ✅ Yongin x Paju Frontier
+03:00 ✅ Kashima Antlers x Okayama
+03:00 ✅ Vissel Kobe x Chiba
+04:00 ✅ Kashiwa Reysol x Sanfrecce Hiroshima
+04:00 ❌ North District x Southern District
+04:30 ✅ Bucheon FC 1995 x Gimcheon Sangmu
+04:30 ✅ Pohang x Gwangju FC
+05:00 ❌ Maharlika x Kaya
+05:30 ✅ Bali United x FC Bhayangkara
+05:30 ❌ Barito Putera x De Red
+05:30 ❌ Bayswater x Sydney Utd
+05:30 ✅ Isenmulang Kalteng x PSS Sleman
+05:30 ✅ PSIM Yogyakarta x Persijap Jepara
+05:30 ✅ PSM Makassar x Dewa United
+05:30 ❌ Persela Lamongan x RANS Nusantara
+05:30 ❌ Shan Utd x Sagaing Utd
+05:35 ❌ Australia W x Colombia W
+05:40 ✅ Central Coast Mariners x Auckland FC
+05:45 ❌ Negeri Sembilan x Terengganu
+06:00 ❌ Afumati x CSM Resita
+06:00 ❓ CS Din. Bucuresti x CSC Dumbravita  (não tem na Pinnacle)
+06:00 ❌ Concordia x Stefanesti
+06:00 ❌ FC ASA Tg. Mures x CSM Satu Mare
+06:00 ❓ Metallurg Bekabad x FarDU  (não tem na Pinnacle)
+06:00 ❌ Metalul Buzau x FC Bacau
+06:00 ❌ Sabah x Selangor
+06:00 ❌ Selimbar x Steaua Bucuresti
+06:00 ❌ Unirea Slobozia x Popesti Leordeni
+07:00 ❌ Hatayspor x Ankaraspor
+07:00 ❌ Inegolspor x 24 Erzincanspor
+07:00 ❌ Isparta 32 Spor x Inegol Kafkas
+07:00 ❌ Karacabey Bld. x Sakaryaspor
+07:00 ❌ Politehnica Timisoara x FC Bihor
+07:00 ❓ Sanliurfaspor x Soma Spor  (não tem na Pinnacle)
+07:00 ❌ Serik Spor x 52 Orduspor
+07:30 ✅ Bandirmaspor x Batman Petrolspor
+07:30 ❌ FC Tallinn x Tulevik
+07:30 ❌ Kuressaare x Viimsi JK
+07:30 ❓ Prykarpattya x Kulikiv  (não tem na Pinnacle)
+07:30 ✅ Sivasspor x Bodrumspor
+07:45 ✅ Lok. Plovdiv x Spartak Varna
+08:00 ❓ AFS x Leixoes  (não tem na Pinnacle)
+08:00 ❌ Arsimi x Vardar
+08:00 ❌ Bac Ninh x Da Nang
+08:00 ❌ Baltyk Koszalin x Luzino
+08:00 ❌ Basconia x Sestao
+08:00 ❌ Boeung Ket x Tiffy Army
+08:00 ❌ Chainat x Chanthaburi
+08:00 ❌ Czarni Polaniec x Siarka Tarnobrzeg
+08:00 ❌ Dangkor x Moi Kompong Dewa
+08:00 ❓ Davao Aguilas x Manila Digger  (não tem na Pinnacle)
+08:00 ❓ Dyn. Kyiv x Ch. Odesa  (não tem na Pinnacle)
+08:00 ❌ FC Porto Sub-19 x Vitoria Guimaraes Sub-19
+08:00 ❌ Gedania Gdansk x Elana Torun
+08:00 ❌ Ho Chi Minh x Gia Lai
+08:00 ❌ Latvia W x Lithuania W
+08:00 ❌ Leczna x Swit Szczecin
+08:00 ❌ Mazovia Minsk Mazowiecki x Troszyn
+08:00 ❌ Obolon x FK Zorya Luhansk
+08:00 ❌ Pattani x Chiangrai Utd
+08:00 ❌ Quy Nhon United x Khanh Hoa
+08:00 ❌ Sileks x Struga
+08:00 ❌ Thep Can Tho x Ho Chi Minh City
+08:00 ❌ Unia Swarzedz x KKS Kalisz
+08:00 ❌ Wrzesnia x Sroda
+08:15 ❌ Neftchi Fargona x Din. Samarkand
+08:15 ❓ PAE Egaleo x Diagoras  (não tem na Pinnacle)
+08:15 ❌ Qizilqum x Pakhtakor
+08:30 ❌ Balestier Khalsa x Hougang
+08:30 ❓ Doxa Vyronas x Afantou  (não tem na Pinnacle)
+08:30 ❌ Khonkaen Utd. x Kasetsart
+08:30 ❌ Lipno Steszew x Wda Swiecie
+08:30 ❌ Ol. Grudziadz x Avia Swidnik
+08:35 ❌ China W x Thailand W
+08:45 ❌ Segesta x Dubrava
+08:55 ❓ Al Najoom x Al Washm  (não tem na Pinnacle)
+09:00 ❓ Beykoz Anadolu x Galata  (não tem na Pinnacle)
+09:00 ✅ Bjarg x Sogndal
+09:00 ❓ Borac 1926 x Dubocica  (não tem na Pinnacle)
+09:00 ❓ Bulvarspor x Tokat  (não tem na Pinnacle)
+09:00 ❌ CD Coria x Ponferradina
+09:00 ❌ Corluspor x Sebat Spor Kulubu
+09:00 ❓ Fortune Sacco x Nzoia Sugar  (não tem na Pinnacle)
+09:00 ❓ Golcukspor x Karabuk Idmanyurdu  (não tem na Pinnacle)
+09:00 ❓ Graficar Beograd x Proleter 023  (não tem na Pinnacle)
+09:00 ❌ Hertha Berlin x Karlsruher SC
+09:00 ✅ Hillerod x Vendsyssel
+09:00 ❌ Holstein Kiel x Kaiserslautern
+09:00 ❓ Javor x Sp. Subotica  (não tem na Pinnacle)
+09:00 ❌ Kazincbarcika x Tiszakecske
+09:00 ❓ Kiminini Combined x Luanda Villa  (não tem na Pinnacle)
+09:00 ❌ Kozarmisleny SE x BVSC-Zuglo
+09:00 ❌ Madura United x Java United
+09:00 ❌ Mezokovesd-Zsory x Szentlorinc
+09:00 ❌ Moravia Morawica x Lubaczow
+09:00 ✅ Orebro x Enkoping SK
+09:00 ❌ Otrant x Mornar Bar
+09:00 ❌ PSPS Riau x Persikad Depok
+09:00 ❌ Pelikan x Mlawa
+09:00 ✅ Persija Jakarta x Garudayaksa
+09:00 ❌ Persis Solo x Deltras Sidoarjo
+09:00 ❌ Police Tero x Nakhon Pathom
+09:00 ❌ Rasisalai Utd x Buriram
+09:00 ❌ SG Dynamo Dresden x St. Pauli
+09:00 ❌ Sleza Wroclaw x Brzeg
+09:00 ❌ Stilon Gorzow x BKS Sparta Katowice
+09:00 ❌ Sumsel United x Persiraja Aceh
+09:00 ❓ Teleoptik x Smederevo  (não tem na Pinnacle)
+09:00 ❌ Tikves x Shkendija
+09:00 ❓ Unirea Alba-Iulia x Metalurgistul Cugir  (não tem na Pinnacle)
+09:00 ✅ Varberg x Ostersund
+09:00 ❓ Vrsac x Jedinstvo U.  (não tem na Pinnacle)
+09:00 ❌ Weszlo x LKS Lomza
+09:15 ✅ Al Hazem x Al Nassr
+09:15 ❌ Hanoi FC x Hong Linh Ha Tinh
+09:20 ❌ Jubbah x Al Qous
+09:30 ✅ AFC Fylde x Aldershot
+09:30 ❓ ASIL Lysi x Ermis  (não tem na Pinnacle)
+09:30 ❌ Aliaga x Kastamonuspor
+09:30 ❓ Apea Akrotiriou x Chloraka  (não tem na Pinnacle)
+09:30 ❓ Ayia Napa x PAEEK  (não tem na Pinnacle)
+09:30 ❌ Barry x Caernarfon
+09:30 ❓ Beselidhja Lezha x Kukesi  (não tem na Pinnacle)
+09:30 ✅ Blackburn x Charlton
+09:30 ✅ Bristol Rovers x Tranmere
+09:30 ❓ Dugo Selo x Dragovoljac  (não tem na Pinnacle)
+09:30 ❌ Dugopolje x Orijent
+09:30 ❌ Ethio Electric x Hadiya Hossana
+09:30 ✅ Exeter x Crawley
+09:30 ✅ FC Voluntari x CFR Cluj
+09:30 ❓ Halkanoras x Polemidion  (não tem na Pinnacle)
+09:30 ❓ Iraklis Yerolakkou x Achnas  (não tem na Pinnacle)
+09:30 ❌ Jerash x Al Jubail
+09:30 ❌ Kanchanaburi x Chiangmai Utd
+09:30 ✅ Koge x Aarhus Fremad
+09:30 ❌ Lamphun Warrior x Chonburi
+09:30 ✅ Lincoln x Wolves
+09:30 ❓ Lucko x Bjelovar  (não tem na Pinnacle)
+09:30 ✅ MK Dons x Notts County
+09:30 ❌ Montana x Svoge
+09:30 ❌ OCPAM x Reims
+09:30 ❓ Oriku x Korabi Peshkopi  (não tem na Pinnacle)
+09:30 ✅ Peterborough x Cambridge Utd
+09:30 ❌ Pirin Blagoevgrad x Dobrudzha
+09:30 ✅ Preston x Norwich
+09:30 ❓ Radnik Krizevci x Grobnican  (não tem na Pinnacle)
+09:30 ❓ Slavonija Pozega x Varteks Varazdin  (não tem na Pinnacle)
+09:30 ❌ Sloga Meridian x Radnik Bijeljina
+09:30 ❓ Solin x Jarun  (não tem na Pinnacle)
+09:30 ❓ Sopoti Librazhd x Bylis  (não tem na Pinnacle)
+09:30 ❓ Trnje x Uskok Klis  (não tem na Pinnacle)
+09:30 ❌ Turan Tovuz x Kapaz
+09:30 ✅ Vasas x Honved
+09:30 ❓ Vora x Teuta  (não tem na Pinnacle)
+09:30 ✅ Woking x Barrow
+09:30 ❓ Zagora x Zapresic  (não tem na Pinnacle)
+09:40 ❌ Al Jazira Hamra x Emirates Club
+09:40 ❓ Al Thaid x Dibba Al Hisn  (não tem na Pinnacle)
+09:45 ❌ Al Ittifaq x Al Hamriyah
+10:00 ❌ Al Naft x Al Quwa Al Jawiya
+10:00 ✅ Al Wakrah x Al Sadd
+10:00 ❓ Apollon Kalythion x Ethnikos Piraeus  (não tem na Pinnacle)
+10:00 ❓ Aris Filiaton x Lefkimmi  (não tem na Pinnacle)
+10:00 ❓ Asteras Stavrou x Fokikos FC  (não tem na Pinnacle)
+10:00 ✅ Betis x Rayo Vallecano
+10:00 ❓ Bugesera x Gicumbi  (não tem na Pinnacle)
+10:00 ❌ CA Bizertin x Zarzis
+10:00 ❌ Dacia Buiucani x Zimbru Chisinau
+10:00 ❓ E. Asteras x Thyella D.  (não tem na Pinnacle)
+10:00 ❓ Etincelles x Gasogi United  (não tem na Pinnacle)
+10:00 ❌ HFC x RKAV Volendam
+10:00 ❌ Kitara x Ntugasaze
+10:00 ✅ Las Palmas x Andorra
+10:00 ❌ MUZA x NAPSA Stars
+10:00 ❓ Mashujaa x TRA United  (não tem na Pinnacle)
+10:00 ❌ Metlaoui x Ben Guerdane
+10:00 ❓ Musanze x Al Merreikh  (não tem na Pinnacle)
+10:00 ❌ PS Sakiet Eddaier x Stade Tunisien
+10:00 ❌ Panserraikos x Pyrgos
+10:00 ❓ Police x APR  (não tem na Pinnacle)
+10:00 ✅ Preussen Munster x Verl
+10:00 ❓ Proodeftiki x Amfiali  (não tem na Pinnacle)
+10:00 ❌ Prostejov x Zizkov
+10:00 ❌ Radnik x Vojvodina
+10:00 ❓ Red Lions x Karonga United  (não tem na Pinnacle)
+10:00 ❌ Roan United x Nkwazi
+10:00 ✅ Saarbrucken x Alemannia Aachen
+10:00 ✅ Sakhnin x Maccabi Haifa
+10:00 ✅ Samsunspor x Genclerbirligi
+10:00 ❓ Soliman x Sporting Ben Arous  (não tem na Pinnacle)
+10:00 ❌ VV Zwaluwen x Gemert
+10:00 ✅ Vanspor FK x Bursaspor
+10:00 ✅ Wurzburger Kickers x Dusseldorf
+10:00 ❌ Young Africans x MC Alger
+10:00 ❌ Zanaco x Nchanga Rangers
+10:00 ❓ Zebbug x Santa Lucia  (não tem na Pinnacle)
+10:00 ❌ Zemun x Radnicki 1923
+10:15 ✅ Botev Vratsa x Ludogorets
+10:30 ❌ ACV Assen x Harkemase Boys
+10:30 ❌ AmaZulu x Milford FC
+10:30 ❌ Arconatese x Cittadella Vis Modena
+10:30 ❌ Cape Town City x Venda
+10:30 ❌ Carpi x Lecco
+10:30 ❌ Chippa Utd. x Kaizer Chiefs
+10:30 ❌ GVVV x Barendrecht
+10:30 ❌ Giugliano x Altamura
+10:30 ❌ Gubbio x Vado
+10:30 ❌ Guidonia x Campobasso
+10:30 ❌ Hardenberg x Katwijk
+10:30 ❓ Leicesterford City x Hope FC  (não tem na Pinnacle)
+10:30 ❌ Magesi x Lerumo Lions
+10:30 ❌ Novara x Alcione Milano
+10:30 ❌ Pescara x Pianese
+10:30 ❌ Rijnsburgse Boys x Spakenburg
+10:45 ❌ Al Talaba x Al Minaa
+10:45 ✅ Widzew Lodz x Zaglebie
+10:50 ❓ Oman Club x Sur Club  (não tem na Pinnacle)
+11:00 ❌ Al Arabi Irbid x Al Faisaly Amman
+11:00 ✅ Ascoli x Entella
+11:00 ❌ Bravo x Aluminij
+11:00 ❓ Brian Lignano x LME  (não tem na Pinnacle)
+11:00 ✅ Carrarese x Juve Stabia
+11:00 ✅ Chaves x Tondela
+11:00 ✅ Chennaiyin x Mumbai City
+11:00 ❓ Chinese Taipei W x South Africa W  (não tem na Pinnacle)
+11:00 ❌ Cosmos x San Giovanni
+11:00 ✅ Crusaders x Linfield
+11:00 ✅ Empoli x Verona
+11:00 ❌ Epinal x Amiens
+11:00 ❌ Faetano x Pennarossa
+11:00 ❌ Floriana x Hamrun
+11:00 ❌ Folgore x Fiorentino
+11:00 ✅ Frosinone x Parma
+11:00 ❌ IJsselmeervogels x Jong Sparta Rotterdam
+11:00 ❌ Juvenes/Dogana x Murata
+11:00 ❌ Kloetinge x Jong Almere City
+11:00 ❓ Kozakken Boys x AFC  (não tem na Pinnacle)
+11:00 ❌ Liverpool Sub-21 x Birmingham Sub-21
+11:00 ❌ Llantwit Major x Treowen
+11:00 ✅ Lok. Zagreb x Slaven Belupo
+11:00 ✅ Mlada Boleslav x Sigma Olomouc
+11:00 ✅ Norrby x Lunds
+11:00 ❌ Quick Boys x De Treffers
+11:00 ❌ Raalte x Hoek
+11:00 ❌ Szeged x Ajka
+11:00 ❓ TSC x Napredak  (não tem na Pinnacle)
+11:00 ✅ Teplice x Liberec
+11:00 ❌ Urartu x Shirak Gyumri
+11:15 ✅ Al Wasl x Al Dhafra
+11:20 ✅ Al Ettifaq x Al Hilal
+11:30 ✅ ASK Voitsberg x Austria Vienna (Am)
+11:30 ❌ Aberystwyth x Pontypridd
+11:30 ✅ Admira x Liefering
+11:30 ❓ Aigle Moungo x Bamenda  (não tem na Pinnacle)
+11:30 ✅ Amstetten x St. Polten
+11:30 ✅ Banska Bystrica x Ruzomberok
+11:30 ❌ Bregenz x A. Salzburg
+11:30 ✅ FC Koln x Elversberg
+11:30 ✅ Hamburger SV x Bayern Munich
+11:30 ✅ Komarno x Zilina
+11:30 ✅ Mainz x Union Berlin
+11:30 ✅ Odra Opole x Polonia Warszawa
+11:30 ✅ Paderborn x Schalke
+11:30 ❌ Pamplona x Cirbonero
+11:30 ✅ Podbeskidzie x Grodzisk M.
+11:30 ❓ Podbrezova x Dun. Streda  (não tem na Pinnacle)
+11:30 ❓ Termalica B-B. x S. Rzeszow  (não tem na Pinnacle)
+11:30 ❌ Trethomas Bluebirds x Ynyshir Albions
+11:45 ❌ Praviano x Astur
+12:00 ❓ 1 Dezembro x Lagoa  (não tem na Pinnacle)
+12:00 ❌ AFC Telford x South Shields
+12:00 ✅ AFC Wimbledon x Barnsley
+12:00 ❓ Aali Club x Al Riffa  (não tem na Pinnacle)
+12:00 ✅ Aberdeen x Dundee FC
+12:00 ✅ Altrincham x Worthing
+12:00 ❓ Amora x Aljustrelense  (não tem na Pinnacle)
+12:00 ❌ Amorebieta x Llanera
+12:00 ❓ Annan x Morton  (não tem na Pinnacle)
+12:00 ❌ Anstey Nomads x Stratford
+12:00 ❌ Ashton Utd x Stockton
+12:00 ❌ Avro x Bamber Bridge
+12:00 ❌ Banbury x Halesowen
+12:00 ✅ Bangor FC x Carrick Rangers
+12:00 ❌ Basingstoke x Gloucester
+12:00 ❓ Beira Mar x Salgueiros  (não tem na Pinnacle)
+12:00 ❌ Berkhamsted x Evesham
+12:00 ❌ Billericay x Horsham FC
+12:00 ✅ Birmingham x Bolton
+12:00 ❌ Bishop's Stortford x Peterborough Sports
+12:00 ❓ Bo'ness United x Brechin  (não tem na Pinnacle)
+12:00 ❓ Bodo/Glimt x KFUM Oslo  (não tem na Pinnacle)
+12:00 ✅ Boreham Wood x Gateshead
+12:00 ✅ Boston Utd x Kidderminster
+12:00 ❌ Bracknell x Wimborne
+12:00 ❌ Braintree x AFC Totton
+12:00 ❌ Brentwood x Whitehawk
+12:00 ✅ Bromley x Burton
+12:00 ❌ Bromsgrove x Hitchin
+12:00 ❌ Burgess Hill x Eastbourne Boro
+12:00 ❌ Buxton x Spennymoor
+12:00 ❌ Calamocha x Olot
+12:00 ✅ Carlisle x Sutton
+12:00 ❓ Castro Daire x Camacha  (não tem na Pinnacle)
+12:00 ❌ Chatham x Carshalton
+12:00 ❌ Cheshunt x Ramsgate
+12:00 ❌ Chichester x Uxbridge
+12:00 ❌ Chippenham x Bath
+12:00 ❌ Chorley x Harborough
+12:00 ❓ Cinfaes x Sanjoanense  (não tem na Pinnacle)
+12:00 ❌ Cleethorpes x Quorn
+12:00 ❓ Clydebank FC x Livingston  (não tem na Pinnacle)
+12:00 ✅ Colchester x York City
+12:00 ✅ Corvinul x Farul Constanta
+12:00 ✅ Crewe x Grimsby
+12:00 ❌ Cukaricki x Mladost
+12:00 ❓ Cumnock Juniors x Arbroath  (não tem na Pinnacle)
+12:00 ❌ Curzon Ashton x Bury
+12:00 ❌ Darlington x Brackley Town
+12:00 ❌ Dartford x Cray Wanderers
+12:00 ✅ Derby x Watford
+12:00 ✅ Doma United x Rangers Int'l
+12:00 ❌ Dorking x Farnborough
+12:00 ❌ Dulwich Hamlet x Stanway
+12:00 ❓ Dumbarton x Johnstone Burgh  (não tem na Pinnacle)
+12:00 ✅ Dundee Utd x St Johnstone
+12:00 ❓ East Kilbride x Clyde  (não tem na Pinnacle)
+12:00 ✅ Eastleigh x FC Halifax
+12:00 ❓ Eko United x Remo Stars  (não tem na Pinnacle)
+12:00 ❓ Elgin City x Partick Thistle  (não tem na Pinnacle)
+12:00 ❓ Estrela Calheta x FC Alpendorada  (não tem na Pinnacle)
+12:00 ❌ Farnham x Ebbsfleet
+12:00 ❓ Fatima x SB Castelo Branco  (não tem na Pinnacle)
+12:00 ✅ Fleetwood x Accrington
+12:00 ❌ Folkestone x Hampton & Richmond
+12:00 ✅ Forest Green x Tamworth
+12:00 ❓ GD Braganca x Vila Mea  (não tem na Pinnacle)
+12:00 ❌ Gainsborough x Alfreton
+12:00 ❌ Guiseley x Whitby
+12:00 ❌ Hallescher x Greifswald
+12:00 ❓ Hanwell Town x Frome  (não tem na Pinnacle)
+12:00 ✅ Harrogate x Yeovil
+12:00 ❌ Hebburn Town x Bedford
+12:00 ❌ Hemel Hempstead x Walton & Hersham
+12:00 ✅ Hornchurch x Solihull Moors
+12:00 ❌ Hyde x Warrington
+12:00 ❌ Ilkeston x Emley
+12:00 ❓ Inverness x Cove Rangers  (não tem na Pinnacle)
+12:00 ✅ Iraklis 1908 x Panetolikos
+12:00 ❌ Kings Lynn x Macclesfield
+12:00 ❌ Leamington x Alvechurch
+12:00 ❌ Leatherhead x Lewes
+12:00 ✅ Leeds x Coventry
+12:00 ❌ Leek x FC United
+12:00 ✅ Leicester x Mansfield
+12:00 ✅ Limavady x Portadown
+12:00 ❓ Loughgall x Strabane Athletic  (não tem na Pinnacle)
+12:00 ✅ Luton x Oxford Utd
+12:00 ❓ Maia Lidador x AD Limianos  (não tem na Pinnacle)
+12:00 ❌ Maidstone x Chesham
+12:00 ❌ Maldon & Tiptree x St. Albans
+12:00 ❌ Malvern Town x Chertsey
+12:00 ✅ Manchester United x Brentford
+12:00 ❌ Marine x Hednesford
+12:00 ❌ Merthyr Town x Worksop
+12:00 ✅ Millwall x Burnley
+12:00 ❓ Montrose x Hamilton  (não tem na Pinnacle)
+12:00 ❌ Morecambe x Spalding United
+12:00 ❓ Musselburgh x Airdrieonians  (não tem na Pinnacle)
+12:00 ❓ Nazarenos x Uniao Da Serra  (não tem na Pinnacle)
+12:00 ❓ Newington x Glenavon  (não tem na Pinnacle)
+12:00 ❓ O Elvas CAD x Nogueirense  (não tem na Pinnacle)
+12:00 ❓ Oliveira Hospital x Mortagua  (não tem na Pinnacle)
+12:00 ❓ Os Marialvas x Naval 1893  (não tem na Pinnacle)
+12:00 ❓ Ovarense x Guarda FC  (não tem na Pinnacle)
+12:00 ❌ Oxford City x Southport
+12:00 ❓ Peterhead x Edinburgh City  (não tem na Pinnacle)
+12:00 ✅ Plateau United x Ikorodu City
+12:00 ❌ Plymouth Parkway x Sholing
+12:00 ❌ Poole x Havant & W
+12:00 ✅ Port Vale x Newport
+12:00 ❓ QPR x Sheffield United  (não tem na Pinnacle)
+12:00 ❓ Queen of South x Dunfermline  (não tem na Pinnacle)
+12:00 ❓ Queen's Park x Spartans  (não tem na Pinnacle)
+12:00 ❌ Racing Club Warwick x Kettering
+12:00 ❌ Radcliffe x Chester
+12:00 ✅ Rangers x Falkirk
+12:00 ❌ Real Bedford x Needham Market
+12:00 ❓ Real SC x Sintrense  (não tem na Pinnacle)
+12:00 ❌ Redcar Athletic x Workington
+12:00 ❌ Redditch x Bury Town
+12:00 ✅ Rochdale x Barnet
+12:00 ❓ Ross County x Brora Rangers  (não tem na Pinnacle)
+12:00 ✅ Rotherham x Oldham
+12:00 ❌ Sabah FC x Araz
+12:00 ✅ Salford x Gillingham
+12:00 ❓ Salisbury x Dag & Red  (não tem na Pinnacle)
+12:00 ❌ Santa Cruz x CD Algar
+12:00 ❌ Scarborough x Hereford
+12:00 ❓ Serpa x Imortal  (não tem na Pinnacle)
+12:00 ❓ Sertanense x Fazendense  (não tem na Pinnacle)
+12:00 ✅ Sheffield Wed x Reading
+12:00 ✅ Shrewsbury x Cheltenham
+12:00 ❌ Slough x Tonbridge
+12:00 ✅ St. Mirren x Kilmarnock
+12:00 ❌ Stamford x Leighton Town
+12:00 ❓ Stenhousemuir x East Fife  (não tem na Pinnacle)
+12:00 ✅ Stevenage x Blackpool
+12:00 ✅ Stockport County x Leyton Orient
+12:00 ❌ Stourbridge x Rushall
+12:00 ❓ Stranraer x Clachnacuddin  (não tem na Pinnacle)
+12:00 ✅ Swindon x Chesterfield
+12:00 ❓ Taunton x Gosport  (não tem na Pinnacle)
+12:00 ❓ Threave Rovers x Alloa  (não tem na Pinnacle)
+12:00 ❌ Three Bridges x Wingate & Finchley
+12:00 ❌ Torquay x Chelmsford
+12:00 ❓ Troon FC x Raith  (não tem na Pinnacle)
+12:00 ❌ Truro x Dover
+12:00 ❓ Uniao Lamas x Machico  (não tem na Pinnacle)
+12:00 ❌ Varzim x Trofense
+12:00 ❌ Velez Mostar x Zeljeznicar
+12:00 ❓ Vitoria Setubal x GD Alcochetense  (não tem na Pinnacle)
+12:00 ❓ Vllaznia x Laci  (não tem na Pinnacle)
+12:00 ✅ Volos x Asteras Tripolis
+12:00 ✅ Walsall x Northampton
+12:00 ❌ Welling x Enfield Town
+12:00 ✅ West Brom x Bristol City
+12:00 ✅ West Ham x Stoke
+12:00 ✅ Westerlo x RAAL La Louviere
+12:00 ❌ Weston-super-Mare x Maidenhead
+12:00 ❌ Whyteleafe x Aveley
+12:00 ✅ Wigan x Plymouth
+12:00 ❌ Worcester x Leiston
+12:00 ✅ Wrexham x Portsmouth
+12:00 ✅ Wycombe x Bradford City
+12:00 ❓ Wydad Fes x Olympique Khouribga  (não tem na Pinnacle)
+12:00 ❌ Yate Town x Hanworth
+12:15 ✅ Albacete x Tenerife
+12:15 ✅ Eldense x Girona
+12:15 ✅ Malaga x Athletic Bilbao
+12:30 ❓ ASEC Mimosas x Adiake  (não tem na Pinnacle)
+12:30 ❓ ASF Dioulasso x AS Douanes  (não tem na Pinnacle)
+12:30 ❓ ASFA Yennega x Maya  (não tem na Pinnacle)
+12:30 ✅ Al Ahli Doha x Al Duhail
+12:30 ❌ Algeciras x Huesca
+12:30 ✅ Arouca x Rio Ave
+12:30 ❌ Aurrera de Vitoria x Derio
+12:30 ✅ Excelsior x Telstar
+12:30 ❓ Fgura x Tarxien  (não tem na Pinnacle)
+12:30 ✅ Grossaspach x Duisburg
+12:30 ✅ Hap. Ramat Gan x Kiryat Shmona
+12:30 ❓ Majestic x Rahimo  (não tem na Pinnacle)
+12:30 ✅ Moreirense x Santa Clara
+12:30 ✅ SC Farense x Leiria
+12:30 ❌ UD Ibiza x Atl. Madrid B
+12:30 ❌ UD Logrones x Barakaldo
+12:30 ❓ US Comoe x Sporting Cascades  (não tem na Pinnacle)
+12:30 ❌ Unionistas x Dep. Fabril
+12:30 ❓ Zurrieq x Melita  (não tem na Pinnacle)
+12:40 ❓ Al Nasr x Al Msnaa  (não tem na Pinnacle)
+12:45 ✅ Cherno More x Botev Plovdiv
+12:45 ✅ MTK Budapest x Ujpest
+13:00 ❓ APOEL x Krasava  (não tem na Pinnacle)
+13:00 ❌ Anorthosis x Karmiotissa
+13:00 ✅ Arka Gdynia x Ruch Chorzow
+13:00 ❌ Arnedo x Reus FCR
+13:00 ✅ Austria Vienna x Wolfsberger AC
+13:00 ❓ Bougouba x Derby Academie  (não tem na Pinnacle)
+13:00 ❓ CD Zafra x Santa Amalia  (não tem na Pinnacle)
+13:00 ❌ COD Meknes x Renaissance Zemamra
+13:00 ❓ CS Bamako x Stade Malien  (não tem na Pinnacle)
+13:00 ❌ Compostela x Bergantinos
+13:00 ❌ Coruxo FC x Torrelavega
+13:00 ❓ Esperance Tunis x Wiliete  (não tem na Pinnacle)
+13:00 ✅ Gaziantep x Amedspor
+13:00 ❓ Gyirmot x Videoton  (não tem na Pinnacle)
+13:00 ✅ Hapoel Haifa x Ironi Tiberias
+13:00 ❌ Kruger United x Mamelodi Sundowns
+13:00 ❌ Leioa x Santurtzi
+13:00 ❓ Lidzbark Warminski x Olimpia Elblag  (não tem na Pinnacle)
+13:00 ❌ Mexico FC x RC Alcobendas
+13:00 ✅ Muglaspor x Mardin 1969
+13:00 ❌ Noah x BKMA
+13:00 ❌ Ourense CF x Gernika
+13:00 ❌ Platges de Calvia x Alcudia
+13:00 ❌ Puertollano C.F. x Atl. Madrid C
+13:00 ❓ Pyramids x Maghreb Fez  (não tem na Pinnacle)
+13:00 ❌ RSD Alcala x Real Avila
+13:00 ❌ Roda x Acero
+13:00 ❌ San Sebastian Reyes x Navalcarnero
+13:00 ❌ Utiel x Torrellano
+13:00 ❓ Zamalek x Club Africain  (não tem na Pinnacle)
+13:15 ✅ Angers x Lens
+13:15 ❓ Bai Bureh Warriors x Kamboi Eagles  (não tem na Pinnacle)
+13:15 ❓ Bullom Stars x Diamond Stars  (não tem na Pinnacle)
+13:15 ✅ L.R. Vicenza x Cesena
+13:30 ❓ AJEL x Ouakam  (não tem na Pinnacle)
+13:30 ❌ Al Ramtha x Al Hussein
+13:30 ❌ Atletico Albericia x Guarnizo
+13:30 ❌ Barcelona B x Terrassa
+13:30 ❓ Diambars x Jaraaf  (não tem na Pinnacle)
+13:30 ❓ Faroe Islands W x Estonia W  (não tem na Pinnacle)
+13:30 ❌ L'Entregu x Union Club Ceares
+13:30 ❌ Lumezzane x Desenzano
+13:30 ✅ Mura x Maribor
+13:30 ❓ Newroz x Al Kahraba  (não tem na Pinnacle)
+13:30 ❌ Ospitaletto x Brescia
+13:30 ❌ Pergolettese x Giana Erminio
+13:30 ❌ Real Madrid C x Salamanca
+13:30 ❌ Salernitana x Monopoli
+13:30 ✅ Slask Wroclaw x GKS Katowice
+13:30 ❌ Sorrento x Cosenza
+13:30 ✅ U. Catolica x Ind. del Valle
+13:30 ❌ Yeclano x Cieza
+13:30 ❌ Zabbar x Balzan
+13:45 ❌ CF Vilanova x San Cristobal CP
+14:00 ❌ Baleares x Orihuela
+14:00 ❌ Bourg en Bresse x Thionville
+14:00 ❌ Chambly x Avranches
+14:00 ❌ Colonia M. x Trival Valderas
+14:00 ❓ Dakar SC x Casa  (não tem na Pinnacle)
+14:00 ❌ Gimnastica Segoviana x CF Talavera
+14:00 ✅ Grasshoppers x Basel
+14:00 ✅ Hradec Kralove x Bohemians
+14:00 ❌ La Nucia x UCAM Murcia
+14:00 ❌ Langreo x Mosconia
+14:00 ✅ Maccabi Tel Aviv x Hapoel Petah Tikva
+14:00 ❌ Motril x Melilla
+14:00 ❌ Nimes x Grenoble
+14:00 ❓ Nouakchott King's x Chemal  (não tem na Pinnacle)
+14:00 ✅ Osijek x Rijeka
+14:00 ❓ Pikine x Mbour  (não tem na Pinnacle)
+14:00 ❓ Purepechas x Irapuato  (não tem na Pinnacle)
+14:00 ✅ Rosenborg x Molde
+14:00 ❓ Saint-Pryve x Selongey  (não tem na Pinnacle)
+14:00 ✅ Slovan Bratislava x Kosice
+14:00 ❌ Spain W x Chile W
+14:00 ✅ Torino x Lazio
+14:00 ❌ Tropezon x Cayon
+14:00 ❓ US Goree x Teungueth  (não tem na Pinnacle)
+14:00 ❓ Unisport Bafang x Gazelle  (não tem na Pinnacle)
+14:00 ✅ Vaduz x Zurich
+14:00 ✅ Wil x Yverdon
+14:00 ✅ Xamax x Stade Nyonnais
+14:15 ✅ Cercle Brugge KSV x KV Mechelen
+14:15 ❌ Cornella x Montanesa
+14:15 ❌ Holywell x Llandudno
+14:15 ❌ Pacos Ferreira x AD Marco 09
+14:30 ✅ Al Ahli SC x Al Taawon
+14:30 ✅ Charlotte x Chicago Fire
+14:30 ✅ Eibar x Burgos CF
+14:30 ✅ Elche x Atletico Madrid
+14:30 ✅ Hartlepool x Southend
+14:30 ✅ Ipswich x Aston Villa
+14:30 ❌ Partizan x Radnicki Nis
+14:30 ❌ Portugalete x Rayo Cantabria
+14:30 ❌ Siroki Brijeg x Zrinjski
+14:30 ✅ Stuttgart x Eintracht Frankfurt
+14:30 ❌ US Castanet x Pau FC
+14:45 ❌ Alcorcon x Zaragoza
+14:45 ❌ Lugo x UD Ourense
+14:45 ✅ Motherwell x Hibernian
+14:45 ✅ PSV x Go Ahead Eagles
+14:45 ❌ R. Union x Arenas Getxo
+14:45 ❌ San Juan Atletico de Montcada x CF Badalona
+14:45 ❓ Torremolinos x FC Cartagena SAD  (não tem na Pinnacle)
+14:45 ❌ Zamora x Pontevedra
+15:00 ✅ Academico Viseu x Alverca
+15:00 ❌ Ballymena x Cliftonville
+15:00 ❌ CD Badajoz x Mijas Las Lagunas
+15:00 ❓ Canada W x Panama W  (não tem na Pinnacle)
+15:00 ❓ Canoneros x Halcones Negros  (não tem na Pinnacle)
+15:00 ✅ FCSB x Csikszereda M. Ciuc
+15:00 ✅ Kifisia x Kalamata
+15:00 ✅ Lusitania FC x Vizela
+15:00 ❓ Niteroiense x Serrano FC  (não tem na Pinnacle)
+15:00 ❌ Sanluqueno x Antoniano
+15:00 ❌ Sport Recife Sub-20 x Santa Cruz Sub-20
+15:00 ❌ St Etienne x Villefranche
+15:00 ❌ Wiltz x Hostert
+15:15 ✅ Beitar Jerusalem x Hapoel Jerusalem
+15:15 ✅ Kisvarda x Nyiregyhaza
+15:30 ✅ A. Lustenau x SK Rapid
+15:30 ✅ Palermo x Benevento
+15:45 ❓ Maccabi Neve Shaanan Eldad x H. Migdal HaEmek  (não tem na Pinnacle)
+16:00 ❌ Alcoyano x Lorca Deportiva
+16:00 ❓ Berkane x Colombe  (não tem na Pinnacle)
+16:00 ❓ Broki x Notch  (não tem na Pinnacle)
+16:00 ❌ FAR Rabat x Durban City
+16:00 ❌ Flenu x Habay La Neuve
+16:00 ❌ GV San Jose x Real Potosi
+16:00 ❌ Heist x SK Roeselare
+16:00 ❌ Lalin x Boiro
+16:00 ❌ Lyra-Lierse x Tienen
+16:00 ✅ Macara x LDU Quito
+16:00 ❌ Meux x Renaissance Mons
+16:00 ❌ RWDM Brussels x Onhaye
+16:00 ✅ Sporting Lokeren x Beerschot VA
+16:00 ❌ Thes Sport x Merelbeke
+16:15 ✅ Wisla x Motor Lublin
+16:30 ❓ Esperanca x FC Rangers  (não tem na Pinnacle)
+16:30 ✅ Houston Dynamo x San Jose Earthquakes
+16:30 ❌ Servette x Lausanne
+16:30 ❌ VfL Osnabruck x Hannover
+16:45 ✅ Charleroi x Beveren
+16:45 ✅ Inter x Genoa
+16:45 ✅ Le Havre x Strasbourg
+16:45 ✅ Le Mans x Lille
+16:45 ✅ Lommel SK x Waregem
+16:45 ✅ Nice x Troyes
+16:45 ✅ Paris Saint-Germain x Lorient
+17:00 ❌ CD Extremadura x Cacereno
+17:00 ✅ Cambuur x Sparta Rotterdam
+17:00 ✅ Palmeiras x Estudiantes L.P.
+17:00 ✅ Real Madrid x Alaves
+17:30 ✅ Vitoria Guimaraes x Estrela
+18:00 ❌ Aguila x Inter Santa Tecla
+18:00 ❌ Antigua x Deportivo Mixco
+18:00 ❌ Aurora F.C. x Coban Imperial
+18:00 ❌ Comunicaciones x Xelaju
+18:00 ✅ Coquimbo x Limache
+18:00 ❌ Deportivo San Pedro x Guastatoya
+18:00 ❌ Magallanes x San Marcos de Arica
+18:00 ❌ Malacateco x Marquense
+18:00 ❌ Osorno x Colchagua
+18:00 ❓ Suchitepequez x Municipal  (não tem na Pinnacle)
+18:15 ❌ Guabira x Universitario de Vinto
+18:30 ✅ Barcelona SC x Aucas
+18:30 ❓ Cordobes FC x Tritones Vallarta  (não tem na Pinnacle)
+18:30 ❓ Mexico W x Haiti W  (não tem na Pinnacle)
+18:30 ✅ Philadelphia Union x New England Revolution
+18:30 ❌ Quindio x Boca Juniors
+18:30 ❓ Racing de Veracruz x Pioneros  (não tem na Pinnacle)
+18:30 ❓ Zacatepec x Los Cabos  (não tem na Pinnacle)
+19:00 ❓ Acambaro x Real Refineros  (não tem na Pinnacle)
+19:00 ❓ Cibao x Vega Real  (não tem na Pinnacle)
+19:00 ❌ Dep. Linares x Brujas Salamanca
+19:00 ❓ Lara x Barquisimeto  (não tem na Pinnacle)
+20:00 ❓ Brooklyn W x Lexington W  (não tem na Pinnacle)
+20:00 ❓ Carolina Ascent W x Dallas Trinity W  (não tem na Pinnacle)
+20:00 ❓ Deportiva Venados x Chapulineros  (não tem na Pinnacle)
+20:00 ❌ Deportivo Madryn x Gimnasia Jujuy
+20:00 ❓ Fort Lauderdale W x DC Power W  (não tem na Pinnacle)
+20:00 ✅ Fortaleza x Criciuma
+20:00 ❓ PVV x Inter Wanica  (não tem na Pinnacle)
+20:00 ✅ Sportivo Trinidense x Recoleta
+20:00 ❓ Tampa Bay Sun W x Sporting Jax W  (não tem na Pinnacle)
+20:00 ❌ UNAN-Managua x Ferretti
+20:00 ❌ Velez Sarsfield x Independiente
+20:30 ✅ Colo Colo x La Serena
+20:30 ✅ FC Cincinnati x Nashville SC
+20:30 ❌ Nacional Potosi x Oriente Petrolero
+21:00 ✅ Botafogo RJ x Bahia
+21:00 ❓ La Tribu de Cd. Juarez x Mineros de Fresnillo  (não tem na Pinnacle)
+21:30 ❌ Santa Fe x Atl. Nacional
+22:00 ✅ Atlas x Toluca
+22:00 ❓ Atletico Independiente x Platense  (não tem na Pinnacle)
+22:00 ✅ Cartagines x Zeledon
+22:00 ❌ Cashmere Technical x Auckland United
+22:00 ❓ Celaya x Inter Playa Del Carmen  (não tem na Pinnacle)
+22:00 ❌ Esteli x Sport Sebaco
+22:00 ✅ Instituto x River Plate
+22:00 ❓ Marathon x Genesis  (não tem na Pinnacle)
+22:00 ❓ Olancho x Motagua  (não tem na Pinnacle)
+22:00 ❓ Olimpia x Estrella Roja  (não tem na Pinnacle)
+22:00 ✅ San Carlos x Alajuelense
+22:00 ✅ Saprissa x Inter San Carlos
+22:00 ✅ Sporting FC x Puntarenas FC
+22:00 ❓ UPNFM x Juticalpa  (não tem na Pinnacle)
+22:30 ❌ FAS x Platense Municipal
+22:30 ✅ Los Angeles FC x St. Louis City
+22:30 ❌ Plaza Amador x Tauro
