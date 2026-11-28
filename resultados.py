@@ -4545,9 +4545,22 @@ def _get(url, params=None, validade=120):
 _TRAVAS, _TRAVAS_LOCK = {}, __import__("threading").Lock()
 
 
+_SESSOES = __import__("threading").local()
+
+
+def _sessao():
+    """Conexão reaproveitada por linha de execução (28/11: o bot abria uma conexão HTTPS nova a cada busca e o "aperto de
+    mão" da criptografia era o que mais gastava CPU no servidor)."""
+    s = getattr(_SESSOES, "s", None)
+    if s is None:
+        s = _SESSOES.s = requests.Session()
+        s.mount("https://", requests.adapters.HTTPAdapter(pool_connections=20, pool_maxsize=20))
+    return s
+
+
 def _get_rede(url, params, chave):
     agora = datetime.now().timestamp()
-    r = requests.get(url, params=params, timeout=25)
+    r = _sessao().get(url, params=params, timeout=25)
     r.raise_for_status()
     dados = r.json()
     # 365scores às vezes dá "encerrado" (statusGroup 4) com placar -1 x -1 para jogo ATRASADO que nem começou (06/11

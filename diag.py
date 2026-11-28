@@ -31,10 +31,14 @@ def _amostra():
                 if topo.name in ("wait", "select", "sleep", "_wait_for_tstate_lock", "readinto", "recv_into", "accept",
                                  "poll", "get", "run_forever", "_run_once", "read", "recv", "acquire"):
                     continue
-                meus = [f for f in pilha if "/opt/cupula/" in f.filename]
+                meus = [f for f in pilha if "/opt/cupula/" in f.filename and "/venv/" not in f.filename]
                 if meus:
-                    f = meus[-1]
-                    cont[f"{Path(f.filename).name}:{f.name}:{f.lineno} <- {topo.name}"] += 1
+                    f, g = meus[-1], meus[-2] if len(meus) > 1 else meus[-1]
+                    url = ""
+                    if topo.name == "decompress":  # quem está baixando (o endereço, sem a parte depois do ?)
+                        loc = fr.f_back.f_back.f_locals if fr.f_back and fr.f_back.f_back else {}
+                        url = str(getattr(loc.get("self"), "_request_url", "") or "")[:60]
+                    cont[f"{Path(g.filename).name}:{g.name} > {Path(f.filename).name}:{f.name}:{f.lineno} <- {topo.name} {url}"] += 1
             time.sleep(0.25)
         log.info("DIAG " + " | ".join(f"{n}x {k}" for k, n in cont.most_common(8)))
 
