@@ -2862,6 +2862,19 @@ def _pais_en(n):
 
 
 def _parecido(nome, texto):
+    """Quanto 'nome' parece 'texto' (0 a 1). Guarda o resultado (28/11: comparar cada tip aberta com todos os jogos do dia,
+    a cada rodada, era o que mais gastava CPU no servidor e deixava o bot lento)."""
+    if not isinstance(nome, str) or not isinstance(texto, str):
+        return _parecido_calc(nome, texto)
+    return _parecido_memo(nome, texto)
+
+
+@__import__("functools").lru_cache(maxsize=500000)
+def _parecido_memo(nome, texto):
+    return _parecido_calc(nome, texto)
+
+
+def _parecido_calc(nome, texto):
     a, t = _pais_en(_norm(nome)).replace(" ", ""), _pais_en(_norm(texto)).replace(" ", "")
     if not a or not t:
         return 0
