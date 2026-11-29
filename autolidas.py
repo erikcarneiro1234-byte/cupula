@@ -26,6 +26,23 @@ IDADE_MIN, IDADE_MAX = 60, 48 * 3600  # s: espera o print/edição; não mexe em
 TENTATIVAS, LIMITE_DIA = 2, 300  # tentativas por mensagem; chamadas ao Claude por dia
 _chamadas = {"dia": None, "n": 0}
 _pausa_ate = 0.0
+_limite = [0.0, ""]  # (quando, mensagem) do último erro de limite de uso do Claude (29/11)
+
+
+def anotar_limite(msg):
+    """Erro de limite de uso do Claude ("You've hit your weekly limit · resets 7pm ..."): guarda para avisar na hora."""
+    if re.search(r"hit your .{0,20}limit|weekly limit|usage limit", msg or "", re.I):
+        _limite[:] = [time.time(), msg]
+
+
+def em_limite():
+    """"até 19h" se o Claude bateu no limite de uso nos últimos 30 min (o vigia tenta de novo a cada 10); senão None."""
+    if time.time() - _limite[0] > 1800:
+        return None
+    if m := re.search(r"resets\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)", _limite[1], re.I):
+        h = int(m.group(1)) % 12 + (12 if m.group(3).lower() == "pm" else 0)
+        return f"até as {h}h{m.group(2) or ''}"
+    return "por enquanto"
 
 TIPOS = ("jogador", "total", "time_total", "vencedor", "dnb", "chance_dupla", "handicap", "ambas", "empate", "escanteios",
          "handicap_escanteios", "escanteios_1x2", "cartoes", "handicap_cartoes", "cartoes_1x2", "estat_time", "estat_1x2",
@@ -115,6 +132,7 @@ def _perguntar(texto, arquivo=None):
         if x.get("type") == "result":
             if x.get("is_error"):
                 _pausa_ate = time.time() + 600  # limite de uso/erro: tenta de novo em 10 min, sem gastar tentativa
+                anotar_limite(str(x.get("result")))
                 r.log.error(f"Auto: Claude com erro, pausa de 10 min ({str(x.get('result'))[:120]})")
                 return None
             return x.get("structured_output")

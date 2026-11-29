@@ -26,6 +26,9 @@ import requests
 import cupula
 
 ARQ = Path(__file__).with_name("cupula_tips.json")
+# mensagem que é a MESMA tip já registrada (repostada no tópico) -> a tip registrada; o privado não pergunta dela (29/11:
+# 7 triplas da CopaWin repostadas pelo Envios caíram nas não lidas em 7 dias, ex. 22577 = 22511)
+COPIAS = {}
 ESPN = "https://site.api.espn.com/apis/site/v2/sports"
 ESPORTES = {"basketball": ["basketball/nba", "basketball/wnba", "basketball/mens-college-basketball"],
             "hockey": ["hockey/nhl"], "football": ["football/nfl", "football/college-football"], "soccer": ["soccer/all"]}
@@ -453,7 +456,7 @@ def _jogo_do_time(time, tip, cartao=""):
 
 
 MERCADOS_COPAWIN = r"VENCEDOR \(SEM EMPATE\)|CHANCE DUPLA|HANDICAP EUROPEU DE ESCANTEIOS|HANDICAP ASI[AÁ]TICO DE ESCANTEIOS|" \
-                   r"HANDICAP ASI[AÁ]TICO|HANDICAP EUROPEU|RESULTADO FINAL(?: \(90 MIN\))?"
+                   r"HANDICAP ASI[AÁ]TICO|HANDICAP EUROPEU|RESULTADO FINAL(?: \(90 MIN\))?|MAIS/MENOS GOLS"
 
 
 def _perna_copawin(sel, mercado, casa, fora):
@@ -487,7 +490,7 @@ def _perna_copawin(sel, mercado, casa, fora):
         return dict(base, tipo="vencedor", time=_time_citado(nome_sel, times))
     # "Menos 11 | Total de Escanteios - Internacional vs Coritiba" (03/11 Envios 6553); linha ilegível ("Menos Ti") volta
     # sem linha e o cartão usa a outra leitura do OCR
-    if re.search(r"\btotal\b", m) and (lado := re.match(r"(mais|menos)\b", _norm(sel))):
+    if re.search(r"\btotal\b|mais\W{0,2}menos gols", m) and (lado := re.match(r"(mais|menos)\b", _norm(sel))):
         tipo = "escanteios" if "escanteio" in m else "cartoes" if "cart" in m else "total" if re.search(r"\bgols?\b|^total$", m) else None
         if not tipo:
             return None
@@ -544,6 +547,31 @@ def _cartao_copawin(texto, ocr):
         ap = re.search(r"aposta:?\s*R\$\s*([\d.]+,\d{2})", ocr, re.I)
         ret = re.search(r"retorno(?: potencial)?:?\s*R\$\s*([\d.]+,\d{2})", ocr, re.I)
         if ap and ret and din(ap.group(1)):
+            tip["odd"] = round(din(ret.group(1)) / din(ap.group(1)), 2)
+        return tip
+    # props de jogador do cartão (29/11: 6 não lidas em 7 dias): "MARCA A QUALQUER MOMENTO 2.20 | Gabriel Barbosa | & Santos
+    # vs Gremio" = marca gol; "DEFESAS DO GOLEIRO 2.47 | Vanja Milinkovic-Savic 5 ou mais | & Man City vs Napoli" = Over 4.5
+    defesas = re.search(r"defesas do goleiro", ocr, re.I)
+    if defesas or re.search(r"marca a qualquer momento", ocr, re.I):
+        jg = re.search(r"(?:^|\|)\s*[^\w|]{0,3}\s*(?:[A-Za-zÀ-ú]\s+)?([A-Z0-9À-Ú][^|&@®]{1,40}?)\s+vs\.?\s+([^|]{2,40}?)\s*(?:\||$)", ocr)
+        nome_ = r"([A-ZÀ-Ú][\wÀ-ú.'’-]+(?:\s+[A-ZÀ-Ú][\wÀ-ú.'’-]+){0,3})"
+        j = re.search(nome_ + r"\s+(\d{1,2})\s+ou\s+mais", ocr) if defesas else re.search(
+            r"marca a qualquer momento\s*(?:\d+[.,]\d{2})?\s*\|\s*(?:\d+[.,]\d{2}\s*\|\s*)?[^\w|]{0,3}\s*" + nome_ + r"\s*(?:\||$)", ocr, re.I)
+        if not (jg and j):
+            return None
+        nome = j.group(1).strip()
+        times = [_limpa_time(jg.group(1).strip()), _limpa_time(jg.group(2).strip())]
+        if any(max(_parecido(nome, x), _parecido(x, nome)) >= 0.7 for x in times):
+            return None
+        tip.update(tipo="jogador", jogador=nome, candidatos=[nome], times=times, stat="SV" if defesas else "G", lado="over",
+                   linha=int(j.group(2)) - 0.5 if defesas else 0.5)
+        odds = [_num(o) for o in re.findall(r"(?<![\d.,(-])(\d{1,2}[.,]\d{2})(?![\d.,)])", ocr) if 1.01 <= _num(o) <= 50]
+        din = lambda x: _num(x.replace(".", "").replace(",", "."))
+        ap = re.search(r"aposta:?\s*R\$\s*([\d.]+,\d{2})", ocr, re.I)
+        ret = re.search(r"retorno(?: potencial)?:?\s*R\$\s*([\d.]+,\d{2})", ocr, re.I)
+        if odds:
+            tip["odd"] = odds[0]
+        elif ap and ret and din(ap.group(1)):
             tip["odd"] = round(din(ret.group(1)) / din(ap.group(1)), 2)
         return tip
     mercado = re.search(MERCADOS_COPAWIN, ocr, re.I)
@@ -700,6 +728,14 @@ def _entender_bruto(texto, ocr=""):
         ocr = re.sub(r"ganho extra.{0,200}?m[uú]ltipla|adicione mais \d+\s*evento\(?s?\)?[^|]{0,120}", " ", ocr, flags=re.I | re.S)
         # odd turbinada "1,47 » 1,70" (o OCR lê "+47 » 1,70"): fica só a nova (06/11 Oca 8982 "Thunder vence" virou Over 47)
         ocr = re.sub(r"[+]?\d{0,2}[.,]?\d{1,2}\s*[»›→⇒➜]+\s*(\d{1,2}[.,]\d{2})", r"\1", ocr)
+        # Bingo em Casa, odd turbinada em colunas: "Marcador a qualquer momento | 2.25 | 3.58 | R$151.55" = vale a nova
+        # (29/11 Lemos 22534 Haaland e 22560 Doncic: ficava a antiga)
+        if re.search(r"bingo\s*em\s*casa|bingoemcasa", f"{texto or ''} {ocr}", re.I):
+            ocr = re.sub(r"(?<![\d.,])(\d{1,3}[.,]\d{2})\s*\|\s*(\d{1,3}[.,]\d{2})(?=\s*\|\s*R\$)",
+                         lambda m: m.group(2) if _num(m.group(1)) < _num(m.group(2)) < 1.8 * _num(m.group(1)) else m.group(0),
+                         ocr)
+        # nome grudado na linha "N+" ("Luka Doncic35+", 29/11 Lemos 22560): separa; senão vira o jogador "Luka Doncic35"
+        ocr = re.sub(r"(?<=[a-zà-ú]{2})(?=\d{1,3}\s*\+)", " ", ocr)
         # Stake: o "x" de fechar do bilhete solto entre o jogador e a 2ª leitura ("Abaixo 1.5 Roubos 1,82 | Bam Adebayo |
         # x | Miami Heat - Milwaukee Bucks") virava o jogo "Bam Adebayo x Miami Heat" (18/11 SolciaNBA 16563/16606)
         if re.search(r"(?:Abaixo|Acima)\s+\d+[.,]5\b", ocr):
@@ -731,6 +767,9 @@ def _entender_bruto(texto, ocr=""):
             tip["time"] = nome
             if not tip.get("esporte") and any(_parecido(x, t) >= 0.8 for x in tip["times"] for t in NBA_TIMES):
                 tip["esporte"] = "basketball"
+    # cabeçalho "Builder BoosT" da Campeonbet não é jogador (29/11 TP Props 22620)
+    if tip.get("tipo") == "jogador" and re.search(r"boost", tip.get("jogador") or "", re.I):
+        tip.pop("tipo", None)
     # rótulo do bilhete da CopaWin não é jogador (23/11 Envios 18995)
     if tip.get("tipo") == "jogador" and _norm(tip.get("jogador") or "") == "retorno potencial":
         tip.pop("tipo", None)
@@ -816,6 +855,10 @@ def _entender_bruto(texto, ocr=""):
             tip["linha"] = _num(m.group(1))
         else:
             tip["linha"] = None
+    # 99play "Cartões 1x2 | Borussia Dortmund | ... +10 +50 +100": o "+100" dos botões de valor virava a linha e o 1x2
+    # nem era tentado (29/11 Lemos 22555 ficou "Cartões" sem linha); com a linha já descartada acima, tenta de novo
+    if tip.get("times") and tip.get("tipo") in ("cartoes", "escanteios") and tip.get("linha") is None:
+        tip = _um_x_dois(tip, texto, ocr)
     # beisebol (04/11 Envios 6690 KBO "Innings 1 a 5 - total" virou "gols" do jogo inteiro)
     tudo = f"{texto or ''} {ocr or ''}"
     if tip.get("tipo") and re.search(r"/baseball/|beisebol|baseball|\binnings?\b|\bentradas?\b", tudo, re.I) and \
@@ -967,7 +1010,8 @@ def _entender_bruto(texto, ocr=""):
             tip["candidatos"] = [tip["jogador"]] + [c for c in tip.get("candidatos") or [] if c != tip["jogador"]]
     # Golazo (Oca): o print mostra os DOIS botões ("Under 3.5 Over 3.5 | 1.884") e o OCR come o ponto ("Over 15 Under 15"):
     # lado e linha são os da LEGENDA (23/11: 6 tips do Oca viraram "Over"; LaPorta e Kalif Raymond Under deram red errado)
-    if tip.get("tipo") == "jogador" and re.search(r"golazo", texto or "", re.I):
+    if tip.get("tipo") == "jogador" and re.search(r"golazo", texto or "", re.I) and \
+            not tip.get("lido_golazo"):  # (o _golazo_prop já conferiu lado/linha do print com o link, 29/11)
         leg = re.split(r"CALL\s*#", texto or "", flags=re.I)[0]
         lados = re.findall(r"\b(over|under|acima|abaixo|mais|menos)\s*(?:de\s*)?(\d+(?:[.,]\d+)?)", leg, re.I)
         if len(lados) == 1:
@@ -1186,6 +1230,100 @@ def _bilhete_campeonbet(texto, ocr):
     return dict(base, tipo="combo", pernas=pernas)
 
 
+def _super_odds_finta2(texto, ocr):
+    """Finta "SUPER ODDS" nos formatos de 29/11 (Envios 22662 e Lemos 22629 nas não lidas):
+    "SUPER ODDS Odds total 2.00 | Lamine Yamal marca 2.00 | Marcadores - Deportivo La Coruna x Barcelona" = marca gol;
+    "SUPER RELÂMPAGO ODDS | Ambos marcam: sim | 1.52→2.00 | Arsenal FC x Manchester | City · Hoje" = ambas (o jogo da
+    legenda, "Arsenal x City", porque o OCR quebra o do print). Odd = a maior do print (a turbinada)."""
+    o = ocr or ""
+    if not re.search(r"\bsuper\b.{0,40}?\bodds\b", o, re.I | re.S):
+        return None
+    unid = re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+    odds = [_num(x.group(1)) for x in re.finditer(r"(?<![\d.,$])(\d{1,2}[.,]\d{2})(?![\d%,.])", o)
+            if not re.search(r"R\S?\s*$", o[max(0, x.start() - 4):x.start()])]  # "R$40,00" / "RS 40,00" é valor, não odd
+    odds = [x for x in odds if 1.01 <= x <= 50]
+    if len(unid) != 1 or not odds:
+        return None
+    base = {"casa": "Fintabet", "esporte": "soccer", "periodo": "ft", "odd": max(odds), "alternativas": [],
+            "unidades": _limite_unidades(texto, _num(unid[0])), "texto": " ".join(f"{texto or ''} {o}".split())[:600]}
+    nome_ = r"([A-ZÀ-Ú][\wÀ-ú.'’-]+(?:\s+[A-ZÀ-Ú][\wÀ-ú.'’-]+){0,3})"
+    if (j := re.search(nome_ + r"\s+marca\b", o)) and \
+            (jg := re.search(r"Marcadores\s*[-·]\s*([^|]+?)\s+x\s+([^|]+?)\s*(?:\||$)", o)):
+        times = [jg.group(1).strip(), re.sub(r"\s+\w$", "", jg.group(2).strip())]
+        nome = j.group(1).strip()
+        if any(max(_parecido(nome, x), _parecido(x, nome)) >= 0.7 for x in times):
+            return None
+        return dict(base, tipo="jogador", jogador=nome, candidatos=[nome], stat="G", lado="over", linha=0.5, times=times)
+    if (a := re.search(r"ambos marcam\s*:?\s*(sim|n[aã]o)\b", o, re.I)) and (jg := re.search(
+            r"([A-Za-zÀ-ú][\wÀ-ú .'-]{1,30}?)[^\w\n]*\s+x\s+[^\w\n]*([A-Za-zÀ-ú][\wÀ-ú .'-]{1,30}?)\s*(?:\n|$)", texto or "")):
+        return dict(base, tipo="ambas", sim=_norm(a.group(1)) == "sim", times=[jg.group(1).strip(), jg.group(2).strip()])
+    return None
+
+
+def _golazo_prop(texto, ocr):
+    """Golazo, prop de jogador de NBA (29/11 Envios 22635): "JORDAN GOODWIN (REBOUNDS) | U4.5 1.869 | RISCO GANHO" (o link traz
+    side=under&line=4.5). Lado e linha do print têm que bater com os do link, se o link tiver."""
+    o = ocr or ""
+    m = re.search(r"([A-Z][A-Z.'’-]+(?:\s+[A-Z][A-Z.'’-]+){1,3})\s*\(([A-Z ]{3,30})\)[^|]*\|(?:[^|]*\|){0,3}?[^|]{0,4}?\b([OU])\s?(\d{1,3}(?:[.,]\d)?)\s+(\d[.,]\d{2,3})\b", o)
+    unid = re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+    if not m or len(unid) != 1 or not (stat := _stat_de(m.group(2).lower())):
+        return None
+    lado, linha = ("over" if m.group(3) == "O" else "under"), _num(m.group(4))
+    if (sl := re.search(r"side=(over|under)", texto or "", re.I)) and sl.group(1).lower() != lado:
+        return None
+    if (ln := re.search(r"line=(\d+(?:\.\d+)?)", texto or "")) and _num(ln.group(1)) != linha:
+        return None
+    nome = m.group(1).title()
+    return {"casa": "Golazo", "esporte": "basketball", "periodo": "ft", "tipo": "jogador", "jogador": nome, "candidatos": [nome],
+            "stat": stat, "lado": lado, "linha": linha, "odd": _num(m.group(5)), "unidades": _num(unid[0]), "alternativas": [],
+            "lido_golazo": True,
+            "texto": " ".join(f"{texto or ''} {o}".split())[:600]}
+
+
+def _builder_boost(texto, ocr):
+    """Builder Boost da Campeonbet (29/11 TP Props 22620 virou o jogador "Builder BoosT"; 22622 virou só escanteios):
+    "Internacional RS vs. Bragantino 2-66 >> 4.00 | 1x2 | Internacional RS | Total | Mais de 2.5 | 3 Ganha: R$12.00".
+    Combo do mesmo jogo com a odd turbinada. O jogo é o do PRINT (a legenda do TP dizia "inter x mirassol")."""
+    o = ocr or ""
+    if not re.search(r"campeon", texto or "", re.I) and not re.search(r"builder\s*boo", o, re.I):
+        return None
+    m = re.search(r"([A-Za-zÀ-ú][^|]{1,40}?)\s+vs\.?\s+([A-ZÀ-Ú][^|]{1,40}?)\s+\d[\d.,\s-]*?(?:>>?|»|-)\s*(\d+[.,]\d{2})\s*\|"
+                  r"((?:[^|]*\|){2,8}?)\s*\d{0,2}\s*Ganha:", o, re.I)
+    unid = re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+    if not m or len(unid) != 1:
+        return None
+    partes = [re.sub(r"^\W*(?:[a-z0-9@©®]\s+)?\W*", "", s.strip()).strip() for s in m.group(4).split("|")]
+    partes = [p for p in partes if len(re.sub(r"\W", "", p)) >= 2]
+    if len(partes) < 4 or len(partes) % 2:
+        return None
+    pares = [(partes[k], partes[k + 1]) for k in range(0, len(partes), 2)]
+    t1, t2 = m.group(1).strip(), m.group(2).strip()
+    sel_1x2 = next((s for mk, s in pares if re.fullmatch(r"1\s*x\s*2", mk, re.I)), None)
+    if sel_1x2 and max(_parecido(sel_1x2, t2), _parecido(t2, sel_1x2)) < 0.7:
+        t1 = sel_1x2  # "mr mulonal RS" (OCR) = o time escolhido no 1x2
+    times = [t1, t2]
+    pernas = []
+    for mercado, sel in pares:
+        if re.fullmatch(r"1\s*x\s*2", mercado, re.I):
+            dono = _time_citado(sel, times)
+            if not dono:
+                return None
+            pernas.append({"tipo": "vencedor", "time": dono, "periodo": "ft"})
+            continue
+        p = entender("99play", f"{times[0]} x {times[1]} | {mercado} | {sel}")
+        if p.get("tipo") == "total" and (dono := _time_citado(re.sub(r"total.*", "", mercado, flags=re.I), times)):
+            p.update(tipo="time_total", time=dono)
+        if not p.get("tipo") or p["tipo"] in ("combo", "vencedor", "empate") or not _perna_completa(p):
+            return None
+        pernas.append({c: v for c, v in p.items() if c in ("tipo", "estat", "time", "lado", "linha", "handicap", "periodo",
+                                                           "sim", "amarelos", "com_empate", "empate", "europeu")})
+    for p in pernas:
+        p.setdefault("periodo", "ft")
+        p.update(esporte="soccer", times=times)
+    return {"tipo": "combo", "pernas": pernas, "times": times, "odd": _num(m.group(3)), "casa": "Campeonbet", "esporte": "soccer",
+            "periodo": "ft", "unidades": _num(unid[0]), "alternativas": [], "texto": " ".join(f"{texto or ''} {o}".split())[:600]}
+
+
 def _golden_boost(texto, ocr=""):
     """GOLDEN BOOST da Campeonbet nos formatos de 28/11 (Envios 21815-21859: ~20 viravam UMA seleção só):
     A) "Simples ABERTO | 1x2 333 » 5.20 | Manchester United | Ambas equipes marcam | Sim | GOLDEN BOOST | Manchester United vs.
@@ -1247,7 +1385,8 @@ def _golden_boost_corpo(texto, t, corpo, resto):
         for k, s in enumerate(resto):
             if m := re.search(r"([A-ZÀ-Ú][\wÀ-ú.' ]*?)\s+vs\.?\s*([A-ZÀ-Ú][\wÀ-ú.' ]*?)?\s*\d{2}/\d{2}", s):
                 prox = resto[k + 1] if k + 1 < len(resto) else ""
-                extra = prox if re.fullmatch(r"[A-ZÀ-Ú][\wÀ-ú.' ]{1,30}", prox or "") and not re.search(r"simples|aberto", prox, re.I) else ""
+                extra = prox if re.fullmatch(r"[A-ZÀ-Ú][\wÀ-ú.' ]{1,30}", prox or "") and \
+                    not re.search(r"simples|aberto|cota[cç][oõ]es|valor total|ganho|\d", prox, re.I) else ""  # (29/11 TP 22573)
                 times = [m.group(1).strip(), " ".join(x for x in ((m.group(2) or "").strip(), extra) if x)]
                 break
     if not times or not all(times) or not pares or not odd or not 1.01 < odd < 100:
@@ -1273,7 +1412,7 @@ def _golden_boost_corpo(texto, t, corpo, resto):
     for p in pernas:
         p.setdefault("periodo", "ft")
         p.update(esporte="soccer", times=times)
-    u = re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|(?=\(vale))", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+    u = re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%|(?=\(vale))", re.sub(r"https?://\S+", " ", texto or ""), re.I)
     base = {"esporte": "soccer", "casa": "Campeonbet", "texto": " ".join(t.split())[:600], "alternativas": [], "times": times,
             "odd": odd, "periodo": "ft"}
     if u:
@@ -1855,7 +1994,7 @@ def _tripla_copawin(texto, ocr):
     Barcelona | Primeiro a Marcar - ...". Odd = a do topo. As três seleções inteiras e do mesmo jogo, ou None."""
     topo = re.search(r"3\s*sele[cç][oõ]es combinadas\s*\|?\s*(\d+[.,]\d{2})(?!\d)", ocr or "", re.I) or         re.search(r"odd combinada:?\s*(\d+[.,]\d{2})(?!\d)", ocr or "", re.I)
     unid = re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)
-    if not topo or len(unid) != 1:
+    if not (topo or re.search(r"3\s*sele[cç][oõ]es combinadas\W{0,3}\s*\w{2,4}\s+ajustada", ocr or "", re.I)) or len(unid) != 1:
         return None
     # OCR que quebra a linha ("Marseille vs Levski | Sofia", "FC Salzburg vs | Ararat Armenia") e lê "1º" como "T°" (26/11 Envios 20845/20848)
     ocr = re.sub(r"\s+vs\.?\s*\|\s*", " vs ", ocr or "", flags=re.I)
@@ -1871,6 +2010,12 @@ def _tripla_copawin(texto, ocr):
     sn = (_norm(a.group(1)).split() or [""])[-1] if a else ""  # "o Não": o "o" é o ícone lido pelo OCR
     if not (v and a and g) or sn not in ("nao", "sim"):
         return None
+    if not topo:  # "3 SELEÇÕES COMBINADAS Odd ajustada" sem o número (23/11 Envios 18996): 1 + 68% do lucro do produto
+        odds = [re.match(r"(\d+[.,]\d{2})(?!\d)", ocr[m.end() - 1:]) for m in (v, a, g)]
+        if not all(odds):
+            return None
+        produto = _num(odds[0].group(1)) * _num(odds[1].group(1)) * _num(odds[2].group(1))
+        topo = re.match(r"(.*)", f"{1 + 0.68 * (produto - 1):.2f}")
     times = [v.group(2).strip(), v.group(3).strip()]
     mesmo = lambda x, y: _parecido(x, y) >= 0.8 or (len(_norm(x)) >= 4 and _norm(y).startswith(_norm(x)))  # "Levski" | "Sofia"
     if any(not mesmo(m.group(2), times[0]) or not mesmo(m.group(3), times[1]) for m in (a, g)):
@@ -2028,6 +2173,10 @@ def _entender(texto, ocr=""):
         return lista
     if re.search(r"copawn|copawin", bruto, re.I) and ocr and (cartao := _cartao_copawin(texto, ocr)):
         return cartao
+    if re.search(r"wncopa", bruto, re.I) and ocr and \
+            re.search(r"marca a qualquer momento|defesas do goleiro|mais/menos gols", ocr, re.I) and \
+            not re.search(r"sele[cç][oõ]es combinadas|aposta m[uú]ltipla", ocr, re.I) and (cartao := _cartao_copawin(texto, ocr)):
+        return cartao  # domínio novo (wncopa.com): props de jogador e "MAIS/MENOS GOLS" no cartão simples (29/11)
     if re.search(r"copawn|copawin", bruto, re.I) and len(pernas := _pernas_criar_aposta(bruto)) >= 2:
         tip = {"esporte": "soccer", "casa": "CopaWin", "texto": " ".join(bruto.split())[:600], "alternativas": [],
                "tipo": "combo", "pernas": pernas, "periodo": "ft"}
@@ -2090,9 +2239,11 @@ def _entender(texto, ocr=""):
     if re.search(r"ID da aposta", ocr or "", re.I) and re.search(r"marcador a qualquer momento", ocr or "", re.I) and \
             (tip := _bilhete_bcgame_marcador(texto, ocr)):
         return tip
+    if re.search(r"golazo", bruto, re.I) and ocr and (tip := _golazo_prop(texto, ocr)):
+        return tip  # prop de NBA da Golazo no formato "NOME (REBOUNDS) | U4.5 1.869" (29/11)
     if re.search(r"finta\.win|fintabet", bruto, re.I) and ocr:
         # bilhete da Fintabet: só a operação SIMPLES; o resto não registra (vai para as não lidas)
-        return _bilhete_finta(texto, ocr) or _super_odds_finta(texto, ocr) or {"casa": "Fintabet", "texto": " ".join(bruto.split())[:600], "alternativas": []}
+        return _bilhete_finta(texto, ocr) or _super_odds_finta(texto, ocr) or _super_odds_finta2(texto, ocr) or {"casa": "Fintabet", "texto": " ".join(bruto.split())[:600], "alternativas": []}
     if re.search(r"futamina", bruto, re.I) and ocr and not re.search(r"cota[cç][oõ]es totais", ocr, re.I):
         # bilhete que não deu para entender inteiro: não registra (o leitor geral lia "+1.5" como -10)
         return _bilhete_futamina(texto, ocr) or {"casa": "Futamina", "texto": " ".join(bruto.split())[:600], "alternativas": []}
@@ -2518,7 +2669,16 @@ def _entender(texto, ocr=""):
     # 99play "Vitor Roque — Qualq. Altura | Marcador" (05/11 Envios 8474): o jogador marca a qualquer momento = gols Over 0.5
     if re.search(r"qualq\w*\.?\s*altura|a qualquer momento|anytime", t, re.I) and re.search(r"marcador|marca|scorer|gol", t, re.I):
         if m := re.search(r"([A-ZÀ-Ú][\wÀ-ú.'-]+(?: [A-ZÀ-Ú][\wÀ-ú.'-]+){0,3})\s*[—–-]+\s*[Qq]ualq", t) or \
-                re.search(r"([A-ZÀ-Ú][\wÀ-ú.'-]+(?: [A-ZÀ-Ú][\wÀ-ú.'-]+){0,3})\s+(?:marca|para marcar) a qualquer momento", t):
+                re.search(r"([A-ZÀ-Ú][\wÀ-ú.'-]+(?: [A-ZÀ-Ú][\wÀ-ú.'-]+){0,3})\s+(?:marca|para marcar) a qualquer momento", t) or \
+                re.search(r"(?:^|\|)\s*[^\w|]{0,3}\s*([A-ZÀ-Ú][\wÀ-ú.'-]+(?: [A-ZÀ-Ú][\wÀ-ú.'-]+){0,3})\s*\|\s*[^|]{3,80}?\s(?:vs\.?|x)\s"
+                          r"[^|]{3,80}?\|\s*(?:[xX]\s*\|\s*)?Marcador a qualquer momento\s*\|\s*\d{1,3}[.,]\d{2}\s*\|\s*R\$", ocr or "") or \
+                (re.search(r"@\s*\d+[.,]\d{1,2}", texto or "") and (m4 := re.search(
+                    r"(?:^|\|)\s*[^\w|]{0,3}\s*([A-ZÀ-Ú][\wÀ-ú.'-]+(?: [A-ZÀ-Ú][\wÀ-ú.'-]+){0,3})\s*\|\s*[^|]{3,80}?\s(?:vs\.?|x)\s"
+                    r"[^|]{3,80}?\|\s*(?:[xX]\s*\|\s*)?Marcador a qualquer momento\s*\|", ocr or "")) and
+                 _norm(m4.group(1)).split()[-1] in _norm(texto or "").split() and m4):
+            # ^ odd torta no Tesseract ("225 mM 3.98", 29/11 TP 22664): a legenda traz a odd e o jogador
+            # ^ Bingo em Casa "Erling Haaland | Arsenal FC vs Manchester City FC | X | Marcador a qualquer momento | 3.58 |
+            # R$151.55" (29/11 Lemos 22534). Só com a odd limpa: o Tesseract lê a turbinada torta ("+20 21.97" = 1.97)
             nome = m.group(1).strip()
             tip.update(esporte="soccer", periodo="ft", tipo="jogador", jogador=nome, candidatos=[nome], stat="G",
                        lado="over", linha=0.5)
@@ -3468,7 +3628,17 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
             max(len(re.findall(r"(?<![\d.,])\d+(?:[.,]\d+)?\s*" + un, re.sub(r"https?://\S+", " ", texto or ""), re.I))
                 for un in (r"u\b", "%")) <= 1:  # "3u <link> 2.06 - 3,61%" = uma aposta só (23/11 Envios 18995)
         import bilhete
-        if pelo_link := bilhete.tip_do_link(texto):
+        pelo_link = bilhete.tip_do_link(texto)
+        # link de OUTRO bilhete: o print mostra outro jogo (24/11 Envios 19415: link do Johor DT, print do Shanghai Port x
+        # Buriram -> virava cópia da tripla do Johor e a tip do print sumia nas não lidas): vale o print
+        jogos_print = re.findall(r"([A-ZÀ-Ú][^|·]{1,40}?)\s+vs\.?\s+([A-ZÀ-Ú][^|·]{1,40}?)\s*(?:[-·|]|$)", ocr or "")
+        # (só print da própria CopaWin: 25/11 Envios 20251 era print da Gamdom com o link da CopaWin de outra aposta)
+        if pelo_link and pelo_link.get("times") and jogos_print and \
+                re.search(r"sele[cç][oõ]es combinadas|odd combinada|copawin|wncopa|pega esse bilhete", ocr or "", re.I) and not any(
+                max(_parecido(a, b), _parecido(b, a)) >= 0.75 for j in jogos_print for a in j for b in pelo_link["times"]):
+            log.info(f"Bilhete {tipster}:{msg_id}: link de outro jogo ({pelo_link['times']}) x print {jogos_print[0]}: vale o print")
+            pelo_link = None
+        if pelo_link:
             lido = entender(texto, ocr)
             pelo_link["unidades"] = lido.get("unidades")
             pelo_link["texto"] = " ".join(f"{texto or ''} {ocr or ''}".split())[:600]
@@ -3778,6 +3948,10 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     if tip_pronta is None and "#" not in str(msg_id) and (gb := _golden_boost(texto, ocr)) and gb.get("unidades"):
         log.info(f"Resultados: {tipster}:{msg_id} Golden Boost -> {descricao(gb)} @{gb['odd']} {gb['unidades']:g}u")
         tip_pronta = gb
+    # Builder Boost da Campeonbet (29/11 TP Props 22620/22622 viravam uma seleção só / jogador "Builder BoosT")
+    if tip_pronta is None and "#" not in str(msg_id) and ocr and (bb := _builder_boost(texto, ocr)):
+        log.info(f"Resultados: {tipster}:{msg_id} Builder Boost -> {descricao(bb)} @{bb['odd']} {bb['unidades']:g}u")
+        tip_pronta = bb
     # Oca no formato "CALL #" (18/11: Thybulle, Luka, Murray e as "2 INDIVIDUAIS"/"ESCADA" foram para as não lidas): a
     # legenda diz jogador/mercado/odd/unidade e o print a linha
     # (só quando o leitor de sempre não deu conta: aposta de jogador única ele já lê certo — 284 de 302 iguais)
@@ -3826,7 +4000,8 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # ficam de fora (e não vão para o "conferir" no privado)
     # promoção da casa ("Super odd na LuckVolt: Manchester City vence a 10.00! Aposte R$ 1,00 e receba R$ 10,00"): não é tip
     # (CR7 VIP 6792, 04/11)
-    if re.search(r"super\s*odd|promo[cç][aã]o rel[aâ]mpago|aposta m[aá]xima de R\$\s*1[,.]00|mensagem de teste|teste do encaminhador", f"{texto or ''} {ocr or ''}", re.I):
+    if re.search(r"super\s*odd|promo[cç][aã]o rel[aâ]mpago|aposta m[aá]xima de R\$\s*1[,.]00|mensagem de teste|teste do encaminhador", f"{texto or ''} {ocr or ''}", re.I) \
+            and not (tip.get("casa") == "Fintabet" and tip.get("tipo") and tip.get("unidades")):  # Super Odds da Finta (29/11)
         return
     # print de ERRO da casa pedindo ajuda ("A odd da múltipla (1,65) ficou abaixo do mínimo de 1,70... Revise o bilhete",
     # 26/11 Envios 20858 "alguem ajuda?"): não é tip
@@ -3983,6 +4158,8 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                               and _mesmo_nome(outra.get("jogador") or "", tip.get("jogador") or ""))
             if outra["tipster"] == tipster and abs((datetime.fromisoformat(outra["recebida"]) - rec).total_seconds()) < 12 * 3600 \
                     and mesma:
+                COPIAS[f"{tipster}:{str(msg_id).split('#')[0]}"] = f"{outra['tipster']}:{outra['msg_id']}"
+                log.info(f"Resultados: {tipster}:{msg_id} = {outra['tipster']}:{outra['msg_id']} (mesma tip de novo): não duplica")
                 if re.search(r"\balt\b|alternativ", texto or "", re.I):
                     # "CloudBet alt quem quiser @1.72": outra casa para a MESMA tip — entra como alternativa, não muda a principal
                     alt = {"casa": tip.get("casa") or "?", "odd": tip.get("odd"),

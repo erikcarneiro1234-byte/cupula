@@ -190,14 +190,27 @@ def tentar_registrar(tipster, msg_id, texto, ocr, arquivo, recebida=None):
         return False
     apoio = f"{texto or ''} | {ocr or ''}"
     norm = lambda s: " ".join(re.findall(r"[a-z']+", unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()))
-    if norm(nome) not in norm(apoio):
-        return False  # nome lido só pelo 2º leitor (ele gruda palavras): não arrisca
-    for x in (tip.get("linha"), tip.get("odd")):
-        if not _tem_numero(apoio, x):
+    if len(re.findall(r"[A-Za-zÀ-ú]", ocr or "")) < 15:
+        # o Tesseract não leu NADA do print (29/11 Lemos 22534 "" e 22560 "& 2.06"): vale o 2º leitor, desde que a
+        # legenda confirme o jogador (sobrenome) e a linha ("35+" = Over 34.5; "Anytime" = marca o gol)
+        linha, leg = tip["linha"], norm(texto or "")
+        if norm(nome).split()[-1] not in leg.split():
             return False
-    lado_txt = r"\b(?:over|mais|acima|o)\b|\bO\s?\d" if tip["lado"] == "over" else r"\b(?:under|menos|abaixo|u)\b|\bU\s?\d"
-    if not re.search(lado_txt, apoio, re.I):
-        return False
+        mais = tip["lado"] == "over" and linha % 1 == 0.5 and \
+            re.search(rf"(?<![\d.,]){int(linha + 0.5)}\s*\+", texto or "")
+        marca = tip.get("stat") == "G" and tip["lado"] == "over" and linha == 0.5 and \
+            re.search(r"anytime|qualquer momento|\bmarca|para marcar|\bgol\b", texto or "", re.I)
+        if not (_tem_numero(texto, linha) or mais or marca):
+            return False
+    else:
+        if norm(nome) not in norm(apoio):
+            return False  # nome lido só pelo 2º leitor (ele gruda palavras): não arrisca
+        for x in (tip.get("linha"), tip.get("odd")):
+            if not _tem_numero(apoio, x):
+                return False
+        lado_txt = r"\b(?:over|mais|acima|o)\b|\bO\s?\d" if tip["lado"] == "over" else r"\b(?:under|menos|abaixo|u)\b|\bU\s?\d"
+        if not re.search(lado_txt, apoio, re.I):
+            return False
     r.registrar(tipster, msg_id, texto, f"{ocr or ''} | {alt}", recebida)
     base = str(msg_id).split("#")[0]
     feita = any(t.get("tipster") == tipster and str(t.get("msg_id")).split("#")[0] == base for t in r._ler()["tips"].values())

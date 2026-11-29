@@ -95,6 +95,7 @@ def _claude(imagem, texto):
         if x.get("type") == "result":
             if x.get("is_error"):
                 T.log.error(f"Track print: Claude com erro ({str(x.get('result'))[:100]})")
+                A.anotar_limite(str(x.get("result")))
                 return None
             return x.get("structured_output")
     return None
@@ -438,9 +439,13 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
     for espera in (30, 90, 240, None):  # sobrecarga/erro passageiro: espera e tenta de novo (os outros prints aguardam na fila)
         resp = _claude(imagem, f"Hoje é {datetime.now(T.BRT):%d/%m/%Y %H:%M} (Brasília).\n<legenda>\n{(legenda or '')[:300]}\n</legenda>\n"
                                "Devolva o JSON.")
-        if resp or espera is None:
+        if resp or espera is None or A.em_limite():  # limite de uso do Claude: não fica meia hora re-tentando (29/11)
             break
         time.sleep(max(espera, min(A._pausa_ate - time.time(), 660)))
+    if not resp and (quando := A.em_limite()):
+        dizer(f"⏸️ Leitura automática fora do ar {quando} (limite de uso do Claude). "
+              "Lance pelo painel ou mande o print de novo depois.")
+        return
     if not resp:
         dizer("Não consegui ler agora. Tente de novo em alguns minutos ou lance pelo painel.")
         return

@@ -115,12 +115,27 @@ PRINT_NAO_E_APOSTA = re.compile(r"calend[aá]rio de lucros|bankroll|calculadora 
                                 r"\bPEGOU:|\bganhou\b|\bperdeu\b|\bperdida\b", re.I)
 
 
+def _quem_le():
+    """Com o Claude no limite de uso, não promete "em 1–2 minutos" (29/11)."""
+    try:
+        import autolidas
+        quando = autolidas.em_limite()
+    except Exception:
+        quando = None
+    if quando:
+        return f"\nA leitura automática pelo Claude está fora do ar {quando} (limite de uso): ficou na lista de não lidas.\n"
+    return "\nNão precisa fazer nada: em 1–2 minutos o Claude lê e registra sozinho.\n"
+
+
 def checar_nao_entendida(tipster, msg_id, texto, ocr, recebida=None):
     """Depois da última tentativa de registro: mensagem do tipster que parece aposta e não virou tip -> te pergunta."""
     try:
         base = str(msg_id).split("#")[0]
         tips = r._ler()["tips"]
         if f"{tipster}:{base}" in tips or any(k.startswith(f"{tipster}:{base}#") for k in tips):
+            return
+        if copia := getattr(r, "COPIAS", {}).get(f"{tipster}:{base}"):  # a mesma tip repostada (29/11)
+            r.log.info(f"Privado: {tipster}:{base} é a mesma tip de {copia}: não pergunto")
             return
         bruto = f"{texto or ''}\n{ocr or ''}"
         if tipster == "Chimpa Sniper" and not re.match(r"\W*passou o filtro", texto or "", re.I):
@@ -160,7 +175,7 @@ def checar_nao_entendida(tipster, msg_id, texto, ocr, recebida=None):
         enviar(f"❓ <b>Não consegui ler</b> · {_e(tipster)} · <a href=\"{_link(base)}\">abrir mensagem</a>\n"
                + (f"<i>{_e(legenda)}</i>\n" if legenda else "")
                + aviso_rep
-               + "\nNão precisa fazer nada: em 1–2 minutos o Claude lê e registra sozinho.\n"
+               + _quem_le() +
                "Se não for aposta, toque no botão (ou responda <code>ignorar</code>).",
                silencioso=not repetidas, botoes=BOTOES_NAO_LIDA,  # com possível repetida: com som
                item={"tipo": "nao_entendi", "tipster": tipster, "msg_id": base, "texto": texto or "",
