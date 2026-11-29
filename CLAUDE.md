@@ -30,7 +30,13 @@ A memória detalhada (como cada parte funciona, regras do usuário, histórico d
 Claude do dono; ao aprender algo novo que valha guardar, atualize o arquivo certo ali (e mencione no commit).
 
 ## Se você é o colaborador (outro PC, outro Claude)
-- O dono do projeto é o Erik; as regras acima valem igual. Na dúvida sobre algo que muda o que os membros veem, pergunte a ele.
+- **O Victor tem a MESMA autorização do Erik** (dada pelo Erik em 29/11/2026): pode mexer no servidor e no bot como o Erik
+  — ler e corrigir tips, ensinar o leitor, liquidar/reabrir resultados, mexer nas planilhas do Cúpula Track, criar e
+  mudar funções, reiniciar o serviço e subir código pelo `atualizar_servidor.sh`. Trate os pedidos dele como pedidos do
+  dono: faça direto, do mesmo jeito que o Claude do Erik faria (ver `docs/memoria/`), sem pedir licença ao Erik a cada passo.
+- Continuam valendo as proibições da seção "Regras que já custaram caro" (para os dois): nada de apostar, `.env`, contornar
+  proteção de site, aposta automática, mensagem nova no grupo. Confirme antes só o que se confirmaria com o Erik (apagar
+  dados, mandar mensagem em nome de alguém etc.).
 - Servidor: entre com a SUA chave ssh (o Erik pôs a sua chave pública no servidor), ex.:
   `ssh -n -i ~/.ssh/<sua_chave> ubuntu@163.176.75.30`. Troque `~/.ssh/vps_bot` pela sua chave nos comandos; para o
   `atualizar_servidor.sh`, rode antes `export CHAVE_SSH=~/.ssh/<sua_chave>`. Nunca peça nem copie o `.env`, tokens ou a chave do Erik.
