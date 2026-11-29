@@ -93,9 +93,35 @@ stat de jogador: futebol SH chutes, SOT chutes no gol, FC faltas cometidas, FS s
 "Gols exatos - Time: 0" = time_total under 0.5. Qualquer outro mercado (duelo entre jogadores, mapa/round específico, quarto que não seja total/1x2/handicap, gols exatos acima de 0, maior passe, primeiro chute, futuros) = "sem_suporte". periodo "1t" só se o mercado é do 1º tempo. Campos que não se aplicam = null."""
 
 
-def _env():
-    # o Claude usa o login do usuário no servidor; nenhuma chave/segredo do bot vai junto
-    return {"HOME": "/home/ubuntu", "PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
+def _env(com_chave=True):
+    """Ambiente do Claude. Com ANTHROPIC_API_KEY no .env do servidor (pedido do usuário, 29/11: a leitura de prints parou às
+    17h porque o login dele bateu o limite semanal) o Claude roda pela chave de API — cobrança por uso, sem limite semanal e
+    sem dividir com as conversas do dono. Sem chave (ou com_chave=False, quando a chave falha): o login do usuário."""
+    env = {"HOME": "/home/ubuntu", "PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
+    if com_chave and time.time() >= _chave_ruim[0]:
+        try:
+            import cupula
+            if chave := cupula._env("ANTHROPIC_API_KEY"):
+                env["ANTHROPIC_API_KEY"] = chave
+        except Exception:
+            pass
+    return env
+
+
+_chave_ruim = [0.0]  # até quando não usar a chave de API (sem crédito/inválida): cai no login por 30 min
+
+
+def chave_falhou(msg):
+    """Erro de crédito/autenticação da chave de API: usa o login por 30 min e avisa no log."""
+    if re.search(r"credit|balance|invalid.{0,20}(api|key)|authentication|x-api-key|billing", msg or "", re.I):
+        _chave_ruim[0] = time.time() + 1800
+        r.log.error(f"Auto: chave de API do Claude falhou ({(msg or '')[:120]}): uso o login por 30 min")
+        return True
+    return False
+
+
+def usando_chave():
+    return "ANTHROPIC_API_KEY" in _env()
 
 
 def _perguntar(texto, arquivo=None):
@@ -131,6 +157,8 @@ def _perguntar(texto, arquivo=None):
             continue
         if x.get("type") == "result":
             if x.get("is_error"):
+                if chave_falhou(str(x.get("result"))):
+                    return None  # a próxima tentativa já vai pelo login (sem a pausa de 10 min)
                 _pausa_ate = time.time() + 600  # limite de uso/erro: tenta de novo em 10 min, sem gastar tentativa
                 anotar_limite(str(x.get("result")))
                 r.log.error(f"Auto: Claude com erro, pausa de 10 min ({str(x.get('result'))[:120]})")

@@ -95,6 +95,8 @@ def _claude(imagem, texto):
         if x.get("type") == "result":
             if x.get("is_error"):
                 T.log.error(f"Track print: Claude com erro ({str(x.get('result'))[:100]})")
+                if A.chave_falhou(str(x.get("result"))):
+                    return _claude(imagem, texto)  # chave de API sem crédito/inválida: tenta já pelo login
                 A.anotar_limite(str(x.get("result")))
                 return None
             return x.get("structured_output")
