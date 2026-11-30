@@ -159,8 +159,9 @@ def _favorito(m, precos):
     pr = (precos.get(m["id"]) or {}).get(0) or []
     d = {p.get("designation"): decimal(p["price"]) for p in pr if p.get("price") is not None}
     if "home" not in d or "away" not in d:
-        return None
-    return "home" if d["home"] <= d["away"] else "away"
+        return None, None
+    lado = "home" if d["home"] <= d["away"] else "away"
+    return lado, d[lado]
 
 
 # ---- montagem (21h) ----
@@ -210,21 +211,19 @@ def montar(agora, ate=None):
         m, ini, virado = achado
         if m["id"] in vistos:
             continue
-        lado = _favorito(m, precos)
+        lado, ml = _favorito(m, precos)
         if not lado:
             continue
         t = times_de(m)
         fav_pin = t[0] if lado == "home" else t[1]
+        # 30/11 (modelo do usuário): jogo sem o mercado também entra, como "<favorito> (sem WTN na Pinna · ML 1.98)"
         esp = next((x for x in nil.get(m["id"], []) if _par(x["time"], norm(fav_pin))), None)
-        if not esp:
-            continue  # a Pinnacle não tem o mercado para o favorito
-        od = _odd_nil(esp, precos)
-        if not od:
-            continue
+        od = _odd_nil(esp, precos) if esp else None
         vistos.add(m["id"])
-        fav = (a if lado == "home" else b) if not virado else (b if lado == "home" else a)
-        linhas.append({"id": m["id"], "esp": esp, "ini": ini.isoformat(), "jogo": nome, "favorito": fav,
-                       "odd": od[0], "fair": od[1], "fair_em": agora.strftime("%d/%m %H:%M"), "link": link(m)})
+        linhas.append({"id": m["id"], "esp": esp, "ini": ini.isoformat(), "jogo": nome, "favorito": fav_pin, "ml": ml,
+                       "liga": (m.get("league") or {}).get("name", ""), "odd": od[0] if od else None,
+                       "fair": od[1] if od else None, "fair_em": agora.strftime("%d/%m %H:%M") if od else "",
+                       "link": link(m)})
     linhas.sort(key=lambda x: (x["ini"], x["jogo"]))
     return linhas
 
@@ -238,8 +237,10 @@ def atualizar(estado, agora):
     for x in estado["jogos"]:
         n = novos.pop(x["id"], None)
         if n and datetime.fromisoformat(x["ini"]) > agora:
-            x["odd"], x["fair"], x["fair_em"] = n["odd"], n["fair"], n["fair_em"]
-            mudou += 1
+            x["ml"] = n["ml"]
+            if n["fair"] is not None:  # mercado sumiu: fica a última fair
+                x["esp"], x["odd"], x["fair"], x["fair_em"] = n["esp"], n["odd"], n["fair"], n["fair_em"]
+                mudou += 1
     estado["jogos"] = sorted(estado["jogos"] + list(novos.values()), key=lambda x: (x["ini"], x["jogo"]))
     return mudou + len(novos)
 
@@ -260,9 +261,16 @@ def _gravar(arq, dados):
 
 
 def _publicar(estado, agora):
-    jogos = [{"data_hora": datetime.fromisoformat(x["ini"]).strftime("%d/%m %H:%M"), "jogo": x["jogo"],
-              "favorito": x["favorito"], "odd": x["odd"], "fair": x["fair"], "fair_em": x["fair_em"], "link": x["link"]}
-             for x in estado["jogos"]]
+    dia = datetime.fromisoformat(estado["montagem"]).date() + timedelta(days=1)  # o dia da lista; os de hoje levam a data
+
+    def hora(x):
+        ini = datetime.fromisoformat(x["ini"])
+        return ini.strftime("%H:%M") if ini.date() == dia else ini.strftime("%d/%m %H:%M")
+
+    jogos = [{"hora": hora(x), "jogo": x["jogo"], "liga": x.get("liga", ""), "link": x["link"], "odd": x["odd"],
+              "favorito": x["favorito"] if x["fair"] is not None else
+              f"{x['favorito']} (sem WTN na Pinna · ML {x.get('ml') or 0:.2f})",
+              "fair": x["fair"], "fair_em": x["fair_em"]} for x in estado["jogos"]]
     estado["versao"] = agora.strftime("%Y-%m-%d %H:%M:%S")
     _gravar(ESTADO, estado)
     _gravar(SAIDA, {"versao": estado["versao"], "montada": estado["montagem"], "jogos": jogos})

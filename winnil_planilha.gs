@@ -4,8 +4,9 @@
 // Instalar: cole tudo, salve, escolha a função "instalar" e clique em Executar (autorize uma vez). Pronto.
 
 var URL_DADOS = 'https://150-230-229-46.sslip.io/winnil/dados.json';
-var CAB = ['Data/Hora', 'Jogo', 'Favorito', 'Odd Pinnacle', 'Fair', 'Fair atualizada', 'Link', 'Odd Builder', 'Stake (¼ Kelly)'];
-var LARG = [110, 300, 190, 110, 90, 130, 80, 110, 130];
+var CAB = ['Hora', 'Jogo', 'Favorito (WTN 1ºT)', 'Liga', 'Fair', 'Atualizada', 'Odd Builder', '1/4 Kelly', 'Pinnacle'];
+var LARG = [70, 255, 330, 220, 75, 95, 105, 95, 75];
+var OB = 7;  // coluna da Odd Builder
 
 function instalar() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
@@ -28,37 +29,37 @@ function atualizar() {
     var ult = sh.getLastRow();
     var guardadas = {};  // jogo -> Odd Builder digitada
     if (ult > 1) {
-      sh.getRange(2, 1, ult - 1, 8).getValues().forEach(function (l) {
-        if (l[1] && l[7] !== '') guardadas[l[1]] = l[7];
+      sh.getRange(2, 1, ult - 1, OB).getValues().forEach(function (l) {
+        if (l[1] && l[OB - 1] !== '') guardadas[l[1]] = l[OB - 1];
       });
     }
     var jogos = d.jogos || [];
     var n = jogos.length;
-    var vals = jogos.map(function (j) {
-      return [j.data_hora, j.jogo, j.favorito, j.odd, j.fair, j.fair_em,
-              j.link, guardadas[j.jogo] !== undefined ? guardadas[j.jogo] : ''];
-    });
 
     sh.getRange(1, 1, 1, CAB.length).setValues([CAB]);
     if (ult > 1) sh.getRange(2, 1, ult - 1, CAB.length).clearContent();
     if (n) {
-      sh.getRange(2, 1, n, 1).setNumberFormat('@');  // "30/11 15:00" fica texto (senão vira data)
+      sh.getRange(2, 1, n, 1).setNumberFormat('@');  // "15:00" e "29/11 23:00" ficam texto
       sh.getRange(2, 6, n, 1).setNumberFormat('@');
-      sh.getRange(2, 1, n, 6).setValues(vals.map(function (v) { return v.slice(0, 6); }));
-      sh.getRange(2, 7, n, 1).setRichTextValues(vals.map(function (v) {
-        return [SpreadsheetApp.newRichTextValue().setText('Abrir').setLinkUrl(v[6]).build()];
+      sh.getRange(2, 1, n, 6).setValues(jogos.map(function (j) {
+        return [j.hora, j.jogo, j.favorito, j.liga, j.fair === null ? '' : j.fair, j.fair_em || ''];
       }));
-      sh.getRange(2, 8, n, 1).setValues(vals.map(function (v) { return [v[7]]; }));
-      // Stake = 1/4 de Kelly com a fair: (odd/fair - 1)/(odd - 1)/4; 0% sem valor. Planilha em português usa ";".
-      var kelly = sh.getRange(2, 9, n, 1);
+      sh.getRange(2, OB, n, 1).setValues(jogos.map(function (j) {
+        return [guardadas[j.jogo] !== undefined ? guardadas[j.jogo] : ''];
+      }));
+      sh.getRange(2, 9, n, 1).setRichTextValues(jogos.map(function (j) {
+        return [SpreadsheetApp.newRichTextValue().setText('abrir').setLinkUrl(j.link).build()];
+      }));
+      // 1/4 de Kelly com a fair: (odd/fair - 1)/(odd - 1)/4; 0% sem valor. Planilha em português usa ";".
+      var kelly = sh.getRange(2, 8, n, 1);
       var ok = true;
       try {
-        kelly.setFormulaR1C1('=IF(RC[-1]="","",MAX(0,(RC[-1]/RC[-4]-1)/(RC[-1]-1))/4)');
+        kelly.setFormulaR1C1('=IF(OR(RC[-1]="",RC[-3]=""),"",MAX(0,(RC[-1]/RC[-3]-1)/(RC[-1]-1))/4)');
         SpreadsheetApp.flush();
-        ok = String(sh.getRange(2, 9).getDisplayValue()).indexOf('#') !== 0;
+        ok = String(sh.getRange(2, 8).getDisplayValue()).indexOf('#') !== 0;
       } catch (e) { ok = false; }
       if (!ok) {
-        kelly.setFormulaR1C1('=IF(RC[-1]="";"";MAX(0;(RC[-1]/RC[-4]-1)/(RC[-1]-1))/4)');
+        kelly.setFormulaR1C1('=IF(OR(RC[-1]="";RC[-3]="");"";MAX(0;(RC[-1]/RC[-3]-1)/(RC[-1]-1))/4)');
       }
     }
     visual(sh, Math.max(n, 1));
@@ -69,22 +70,31 @@ function atualizar() {
 }
 
 function visual(sh, n) {
-  var tot = Math.max(n + 1, 2);
-  if (sh.getMaxRows() > tot + 50) sh.deleteRows(tot + 51, sh.getMaxRows() - tot - 50);
+  var tot = n + 1;
+  if (sh.getMaxRows() > tot + 30) sh.deleteRows(tot + 31, sh.getMaxRows() - tot - 30);
   if (sh.getMaxColumns() > CAB.length) sh.deleteColumns(CAB.length + 1, sh.getMaxColumns() - CAB.length);
+  var linhas = sh.getMaxRows();
   sh.setFrozenRows(1);
   for (var c = 0; c < LARG.length; c++) sh.setColumnWidth(c + 1, LARG[c]);
+  sh.setRowHeight(1, 32);
+  var tudo = sh.getRange(1, 1, linhas, CAB.length);
+  tudo.setFontFamily('Arial').setFontSize(10).setVerticalAlignment('middle').setFontWeight('normal')
+      .setFontColor('#000000').setBackground(null).setBorder(false, false, false, false, false, false);
   var cab = sh.getRange(1, 1, 1, CAB.length);
-  cab.setFontWeight('bold').setBackground('#f1f3f4').setFontColor('#202124');
-  var tudo = sh.getRange(1, 1, sh.getMaxRows(), CAB.length);
-  tudo.setFontFamily('Arial').setFontSize(10).setVerticalAlignment('middle').setHorizontalAlignment('center');
-  sh.getRange(2, 2, sh.getMaxRows() - 1, 2).setHorizontalAlignment('left');
-  sh.getRange(2, 1, sh.getMaxRows() - 1, 1).setNumberFormat('@');
-  sh.getRange(2, 4, sh.getMaxRows() - 1, 2).setNumberFormat('0.000');
-  sh.getRange(2, 6, sh.getMaxRows() - 1, 1).setNumberFormat('@').setFontColor('#80868b');
-  sh.getRange(2, 8, sh.getMaxRows() - 1, 1).setNumberFormat('0.00');
-  sh.getRange(1, 8, sh.getMaxRows(), 1).setBackground('#fff2cc');
-  sh.getRange(1, 8).setBackground('#ffd966');
-  sh.getRange(2, 9, sh.getMaxRows() - 1, 1).setNumberFormat('0.00%').setFontWeight('bold');
-  sh.getRange(1, 1, tot, CAB.length).setBorder(true, true, true, true, true, true, '#e0e0e0', SpreadsheetApp.BorderStyle.SOLID);
+  cab.setBackground('#a6a6a6').setFontColor('#ffffff').setFontWeight('bold').setHorizontalAlignment('center');
+  sh.getRange(2, 1, linhas - 1, CAB.length).setHorizontalAlignment('left');
+  sh.getRange(2, 1, linhas - 1, 1).setHorizontalAlignment('center').setFontWeight('bold');
+  sh.getRange(2, 3, linhas - 1, 1).setFontWeight('bold');
+  sh.getRange(2, 4, linhas - 1, 1).setFontColor('#808080');
+  sh.getRange(2, 5, linhas - 1, 1).setNumberFormat('0.000').setHorizontalAlignment('right');
+  sh.getRange(2, 6, linhas - 1, 1).setHorizontalAlignment('center').setFontColor('#808080');
+  sh.getRange(2, 7, linhas - 1, 1).setNumberFormat('0.00').setHorizontalAlignment('center');
+  sh.getRange(2, 8, linhas - 1, 1).setNumberFormat('0.00%').setHorizontalAlignment('center').setFontWeight('bold');
+  sh.getRange(2, 9, linhas - 1, 1).setHorizontalAlignment('center');
+  // linhas alternadas (branco / cinza claro) e a coluna da Odd Builder em amarelo
+  sh.getBandings().forEach(function (b) { b.remove(); });
+  sh.getRange(2, 1, tot - 1, CAB.length).applyRowBanding(SpreadsheetApp.BandingTheme.LIGHT_GREY, false, false)
+    .setFirstRowColor('#ffffff').setSecondRowColor('#f3f3f3');
+  sh.getRange(2, OB, linhas - 1, 1).setBackground('#fff9c4');
+  sh.getRange(1, 1, tot, CAB.length).setBorder(true, true, true, true, true, true, '#d9d9d9', SpreadsheetApp.BorderStyle.SOLID);
 }
