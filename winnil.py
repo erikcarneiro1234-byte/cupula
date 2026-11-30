@@ -237,9 +237,14 @@ def atualizar(estado, agora):
     montagem entra também (a planilha guarda a Odd Builder pelo nome do jogo, então inserir linha não bagunça)."""
     ate = datetime.fromisoformat(estado["montagem"]).date() + timedelta(days=1)
     novos = {x["id"]: x for x in montar(agora, ate)}
+    ainda = set(_pinnacle()[0])  # jogos que a Pinnacle ainda tem (o que não entrou na lista por outro motivo não é "saiu")
     mudou = 0
     for x in estado["jogos"]:
         n = novos.pop(x["id"], None)
+        if not n and datetime.fromisoformat(x["ini"]) > agora and x["id"] not in ainda:
+            x["fora"] = agora.strftime("%H:%M")  # 30/11 Septemvri x Levski: o jogo saiu da Pinnacle (adiado/tirado)
+        elif n:
+            x.pop("fora", None)
         if n and datetime.fromisoformat(x["ini"]) > agora:
             x["ml"] = n["ml"]
             if n["fair"] is not None:  # mercado sumiu: fica a última fair
@@ -274,7 +279,7 @@ def _publicar(estado, agora):
     jogos = [{"hora": hora(x), "jogo": x["jogo"], "liga": x.get("liga", ""), "link": x["link"], "odd": x["odd"],
               "favorito": x["favorito"] if x["fair"] is not None else
               f"{x['favorito']} (sem WTN na Pinna · ML {x.get('ml') or 0:.2f})",
-              "fair": x["fair"], "fair_em": x["fair_em"]} for x in estado["jogos"]]
+              "fair": x["fair"], "fair_em": f"saiu da Pinna {x['fora']}" if x.get("fora") else x["fair_em"]} for x in estado["jogos"]]
     estado["versao"] = agora.strftime("%Y-%m-%d %H:%M:%S")
     _gravar(ESTADO, estado)
     _gravar(SAIDA, {"versao": estado["versao"], "montada": estado["montagem"], "jogos": jogos})
