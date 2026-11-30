@@ -1,0 +1,24 @@
+---
+name: planilha-winnil
+description: "Planilha Google \"Win To Nil 1º Tempo\" automática (servidor winnil.py + Apps Script), fair power do Carlin, ¼ Kelly"
+metadata:
+  node_type: memory
+  type: project
+  originSessionId: f8987b76-c628-4521-9cd6-ebc03bd9c009
+  modified: 2026-11-30T01:58:38.174Z
+---
+
+Desde 29/11/2026 o servidor monta sozinho (sem PC nem Claude) a planilha do Win To Nil 1º tempo:
+- `winnil.py` (no loop do cupula.py, ~1 min): às 21h BRT pega os jogos pendentes da CopaWin (https://wncopa.com/api/events,
+  a data dela às vezes vem +1 dia; vale a hora), cruza com a Pinnacle (guest API), mantém só o FAVORITO (menor odd 1X2) que
+  tenha "<time> To Win To Nil 1st Half". Jogos de amanhã + os de hoje que ainda não começaram.
+- 25 min antes de cada jogo: refaz odd/fair de todos os que faltam (e inclui jogo que ganhou o mercado depois).
+- Fair = método power Sim/Não, truncada em 3 casas (igual à extensão "Pinnacle EV Calculator 4.3.4 by Carlin").
+- Sai em site/winnil/dados.json (https://150-230-229-46.sslip.io/winnil/dados.json); estado em /opt/cupula/winnil_estado.json.
+- Planilha: "Win To Nil 1º Tempo", id 1QTwgyi0zyrAKPtSzDodEFSF11v56JrpLAXuqRUIj0bA (qualquer um com o link edita).
+  O Apps Script `winnil_planilha.gs` (colado pelo usuário em Extensões > Apps Script, função instalar) puxa a cada 5 min e
+  guarda a "Odd Builder" (amarela) pelo nome do jogo. Stake = ¼ Kelly com a fair, 0% sem valor.
+- Planilha em pt_BR: fórmulas pela API precisam de ";" (com "," dá #ERROR!).
+- Nomes: "Maccabi"/"Hapoel"/"Real" etc. sozinhos não ligam jogos (GENERICOS, também no conferir_nil.py).
+
+Ver [[planilha-jogos-do-dia]].
