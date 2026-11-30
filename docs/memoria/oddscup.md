@@ -36,3 +36,8 @@ FanDuel/props (precisa de serviço pago de odds); Super Odds.
   por trás; championships + events?championshipId&pageSize<=40, typeId 1). Pendentes: Futamina, 1win (dados por conexão
   em tempo real), ivibet, Gamdom, VelvetSpin (Supabase), Finta (plataforma própria) — precisam de investigação/API.
 - Super odds da CopaWin: api/odds/boosted/, hot-simple, turbocards (vazios em 30/11).
+- 30/11 noite: + ivibet (platform.ivibet4.com/api/event/list, mercados Betradar iguais à Bingo, cache 30 s; boosted-odds
+  em api/v4/boosted-odds) e + Finta (finta.win/rs/finta/public/lobby = mercado principal; /public/match/<id> = todos;
+  /public/props.js = props). Fora: Futamina (esportes atrás do desafio Cloudflare), Gamdom (OneBitTech: a API bloqueia
+  um tipo de cliente = proteção, não contornar), 1win (tempo real interno), VelvetSpin (iframe terceirizado
+  sport-iframe.x7q9f3.click, só carrega dentro do site). Caminho para elas: pedir API à casa.
