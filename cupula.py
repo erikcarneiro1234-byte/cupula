@@ -1638,6 +1638,8 @@ async def _escutar_async():
             try:
                 import ht_relatorio
                 await laco.run_in_executor(None, ht_relatorio.vigiar_gols)
+                # depois do aviso de gol: Over 1.5 HT da Pinnacle chegou a @1.90 -> responde a tip de novo (30/11)
+                await laco.run_in_executor(None, ht_relatorio.vigiar_odd_ht)
             except Exception as ex:
                 log.error(f"Vigia HT: {ex}")
         if volta % 30 == 25:  # ~1 min: relatório do Método HT quando fecha um horário (privado, para repassar no WhatsApp)

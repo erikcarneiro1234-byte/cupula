@@ -420,3 +420,95 @@ def vigiar_gols(agora=None, enviar=True):
                 r.log.error(f"Vigia HT: aviso de {k} falhou ({ex})")
         avisos.append((k, texto))
     return avisos
+
+
+# ---- vigia da odd do Over 1.5 HT na Pinnacle (30/11, pedido do usuário) ----
+# Depois do aviso de gol (1 x 0 no 1º tempo), acompanha o Over 1.5 gols do 1º tempo AO VIVO na Pinnacle (a mesma API
+# pública da planilha Win To Nil) e responde de novo na tip quando a odd chegar a @1.90 ou menos. A odd da Bingo não dá
+# para ler de fora: a da Pinnacle é o alarme para ir conferir lá. A Pinnacle sem login pode ter ATRASO (~30 min, segundo o
+# usuário): cada leitura (minuto do jogo no 365scores x odd da Pinnacle) fica guardada na tip ("pinna_ht") para medir.
+PINNA_AVISO = 1.90
+_PIN = {"quando": 0.0, "jogos": {}, "over": {}}
+
+
+def _pinna_vivo():
+    """({id: [time casa, time fora]}, {id: odd decimal do Over 1.5 do 1º tempo}) dos jogos ao vivo (cache 15 s)."""
+    import time as _t
+    import winnil as w
+    if _t.time() - _PIN["quando"] > 15:
+        tudo = w._get(f"{w.API}/sports/29/matchups?brandId=0")
+        jogos = {m["id"]: w.times_de(m) for m in tudo
+                 if m.get("isLive") and m.get("type") == "matchup" and len(m.get("participants") or []) == 2}
+        over = {}
+        for x in w._get(f"{w.API}/sports/29/markets/live/straight?primaryOnly=false"):
+            if x.get("matchupId") in jogos and x.get("period") == 1 and x.get("type") == "total" and x["matchupId"] not in over:
+                p = next((p for p in x.get("prices") or [] if p.get("designation") == "over" and p.get("points") == 1.5), None)
+                if p and p.get("price") is not None:
+                    over[x["matchupId"]] = w.decimal(p["price"])
+        _PIN.update(quando=_t.time(), jogos=jogos, over=over)
+    return _PIN["jogos"], _PIN["over"]
+
+
+def _pinna_id(t):
+    jogos, _ = _pinna_vivo()
+    times = t.get("times") or []
+    if len(times) != 2:
+        return None
+    melhor, nota = None, 0
+    for mid, (a, b) in jogos.items():
+        for x, y in ((a, b), (b, a)):
+            n1, n2 = r._parecido(times[0], x), r._parecido(times[1], y)
+            if min(n1, n2) >= 0.6 and n1 + n2 > nota:
+                melhor, nota = mid, n1 + n2
+    return melhor
+
+
+def vigiar_odd_ht(agora=None, enviar=True):
+    """Tips com o aviso de gol já dado: avisa (respondendo a tip) quando o Over 1.5 HT da Pinnacle chega a @1.90."""
+    agora = agora or datetime.now(timezone.utc)
+    for k, t, ini in _triplas(duplas=True):
+        if t.get("status") != "aberta" or not t.get("gol_ht_avisado") or t.get("odd_ht_avisado") or not t.get("msg_id"):
+            continue
+        if not (ini <= agora <= ini + timedelta(minutes=60)):
+            continue
+        try:
+            g = _jogo365(t)
+            if not g or g.get("statusGroup") != 3 or not _primeiro_tempo(g):
+                continue
+            _, nos, eles = _lado(t, g)
+            if (nos.get("score") or 0) + (eles.get("score") or 0) != 1:
+                continue  # já saiu o 2º gol (ou o placar mudou): o Over 1.5 HT não interessa mais
+            mid = t.get("pinna_id") or _pinna_id(t)
+            odd = _pinna_vivo()[1].get(mid) if mid else None
+        except Exception as ex:
+            r.log.error(f"Vigia odd HT {k}: {ex}")
+            continue
+        minuto = g.get("gameTime")
+        with cupula._trava:
+            d = r._ler()
+            x = d["tips"].get(k)
+            if not x or x.get("odd_ht_avisado"):
+                continue
+            if mid:
+                x["pinna_id"] = mid
+            serie = x.setdefault("pinna_ht", [])
+            if odd is not None and (not serie or serie[-1][2] != odd):
+                serie.append([agora.isoformat(timespec="seconds"), minuto, odd])
+                del serie[:-80]
+            avisa = odd is not None and odd <= PINNA_AVISO
+            if avisa:
+                x["odd_ht_avisado"] = agora.isoformat(timespec="seconds")
+            r._gravar(d)
+        if not avisa:
+            continue
+        casa, fora = g["homeCompetitor"], g["awayCompetitor"]
+        texto = (f"⏰ <b>Over 1.5 gols no 1º tempo a @{odd:.2f} na Pinnacle</b>\n"
+                 f"{html.escape(casa['name'], quote=False)} {casa.get('score', 0):g} x {fora.get('score', 0):g} "
+                 f"{html.escape(fora['name'], quote=False)}" + (f" · {minuto:g}'" if minuto else "") +
+                 "\n👉 Confere a odd na Bingo agora" + _link_bingo(t, g))
+        r.log.info(f"Vigia odd HT: {k} Over 1.5 HT @{odd} na Pinnacle ({minuto}')")
+        if enviar:
+            try:
+                _responder(t, texto)
+            except Exception as ex:
+                r.log.error(f"Vigia odd HT: aviso de {k} falhou ({ex})")

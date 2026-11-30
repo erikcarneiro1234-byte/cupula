@@ -440,6 +440,26 @@ def _baixar(file_id):
         raise RuntimeError(f"baixar print: {type(ex).__name__}") from None
 
 
+PRINTS = T.PASTA / "track_prints"
+
+
+def _guardar_print(u, aviso, n_foto, imagem):
+    """Guarda a imagem do print (30/11: o print da tripla do Legnica foi lido como Trabzonspor e não dava para rever).
+    track_prints/<usuário>_<mensagem>_<foto>.jpg, 120 dias. Devolve o nome do arquivo (fica na aposta: "print")."""
+    try:
+        PRINTS.mkdir(exist_ok=True)
+        nome = f"{u}_{aviso}_{n_foto}.jpg"
+        (PRINTS / nome).write_bytes(imagem)
+        limite = time.time() - 120 * 86400
+        for velho in PRINTS.glob("*.jpg"):
+            if velho.stat().st_mtime < limite:
+                velho.unlink()
+        return nome
+    except Exception as ex:
+        T.log.error(f"Track print: não guardei a imagem ({type(ex).__name__}: {ex})")
+        return None
+
+
 def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
     def dizer(txt, botoes=None):
         k = {"reply_markup": botoes} if botoes else {}
@@ -451,6 +471,7 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
         if len(blocos) > 1:  # um bloco por foto, na ordem
             legenda = blocos[min(n_foto, len(blocos) - 1)]
     imagem = _baixar(file_id)
+    arq_print = _guardar_print(u, aviso, n_foto, imagem)
     for espera in (30, 90, 240, None):  # sobrecarga/erro passageiro: espera e tenta de novo (os outros prints aguardam na fila)
         resp = _claude(imagem, f"Hoje é {datetime.now(T.BRT):%d/%m/%Y %H:%M} (Brasília).\n<legenda>\n{(legenda or '')[:300]}\n</legenda>\n"
                                "Devolva o JSON.")
@@ -469,6 +490,8 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
         return
     for n, a in enumerate(resp["apostas"][:10]):
         b = dict(_rascunho(a, legenda, unidade), usuario=u)
+        if arq_print:
+            b["print"] = arq_print
         with T._trava:
             b["tipster"] = T.nome_tipster(T._ler()["usuarios"].get(u), b["tipster"])
         with T._trava:  # planilha direto, sem "Confira antes" (26/11: pedido do dono); o recibo traz os botões de editar

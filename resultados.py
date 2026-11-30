@@ -16,6 +16,7 @@ import logging
 import math
 import pickle
 import re
+import time
 import unicodedata
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -6744,6 +6745,10 @@ def _gol_jeito(tip):
     return _liquidar(tip.get("lado"), tip.get("linha"), n), txt
 
 
+_SO_UMA = {}  # resultado decidido por uma fonte só -> quando (espera a 2ª confirmar)
+SO_UMA_ESPERA = 1200
+
+
 def _resultado_bruto(tip):
     if tip.get("tipo") == "rebaixamento":
         return _res_rebaixamento(tip)
@@ -6940,6 +6945,15 @@ def _resultado_bruto(tip):
                 log.error(f"Goal.com: {ex}")
                 r = None
             tip["_fonte"] = "Goal.com" if r is not None else None
+        elif decidido(r) and not decidido(r2) and r2 != ("aguardar",):
+            # (30/11, pedido do usuário: "conferência com 2 fontes") só o 365scores decidiu: espera até 20 min o Flashscore
+            # confirmar antes de postar; se ele não tiver o jogo mesmo, vale o 365scores
+            k = json.dumps([tip.get("tipster"), tip.get("msg_id"), tip.get("tipo"), tip.get("time"), tip.get("linha"),
+                            tip.get("times"), tip.get("inicio")], default=str)
+            primeira = _SO_UMA.setdefault(k, time.time())
+            if time.time() - primeira < SO_UMA_ESPERA:
+                return None
+            log.info(f"Resultados: só o 365scores tem {tip.get('times')} ({r[1]}): vale ele depois de {SO_UMA_ESPERA // 60} min")
         elif decidido(r) and decidido(r2):
             if r[0] != r2[0]:
                 log.error(f"Resultados: fontes divergem {tip.get('times')}: 365 {r[1]} / Flashscore {r2[1]}")
