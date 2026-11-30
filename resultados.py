@@ -7948,7 +7948,7 @@ def vincular(chave):
             if chave in d2["tips"]:
                 ini = tip.get("inicio") or datetime.now().isoformat(timespec="seconds")
                 d2["tips"][chave]["vinculo"] = {"inicio": datetime.fromisoformat(ini).replace(
-                    tzinfo=timezone(timedelta(hours=-3))).isoformat(), "espn": tip.get("liga")}
+                    tzinfo=timezone(timedelta(hours=-3))).isoformat(), "liga": tip.get("liga")}
                 _gravar(d2)
         return
     if tip.get("tipo") == "jogador" and not tip.get("times"):

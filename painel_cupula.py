@@ -106,7 +106,7 @@ def _link_jogo(t):
         return t["link_jogo"]
     v = t.get("vinculo") or {}
     links = {}
-    if v.get("espn"):
+    if isinstance(v.get("espn"), (list, tuple)) and len(v["espn"]) == 2:  # (30/11: vínculo sem jogo ESPN derrubava o painel)
         caminho, eid = v["espn"]
         liga = caminho.split("/")[-1]
         links["espn"] = (f"https://www.espn.com/soccer/match/_/gameId/{eid}" if caminho.startswith("soccer")
@@ -139,7 +139,7 @@ def _linha(chave, t, por_msg=None):
     if not jogo and (m := __import__("re").match(r"(\d{2})/(\d{2}) (\d{2}):(\d{2})", t.get("jogo_inicio") or "")):
         jogo = datetime(rec.year, int(m.group(2)), int(m.group(1)), int(m.group(3)), int(m.group(4)), tzinfo=BRT)  # do post
     # a mesma partida, mesmo escrita diferente por cada tipster: o jogo identificado nas fontes (senão, os times em ordem)
-    pid = (f"365:{v['365']}" if v.get("365") else f"espn:{v['espn'][1]}" if v.get("espn") else f"fs:{v['fs']}" if v.get("fs")
+    pid = (f"365:{v['365']}" if v.get("365") else f"espn:{v['espn'][1]}" if isinstance(v.get("espn"), (list, tuple)) else f"fs:{v['fs']}" if v.get("fs")
            else "times:" + " x ".join(sorted(resultados._norm(x) for x in t.get("times") or [])))
     return {
         "pid": pid,
