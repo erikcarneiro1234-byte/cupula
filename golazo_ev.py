@@ -313,6 +313,19 @@ def _varrer(enviar):
                                 "inicio": g["start"], "mercado": mercado, "selecao": sel, "odd": round(odd, 3), "am": am,
                                 "disp": round(disp, 2), "fair": fair, "ev": round(ev, 4), "id": g["id"],
                                 "kelly": round(max(0, (odd / fair - 1) / (odd - 1)) / 4, 4)})
+    # (30/11) mesma trava do OddsCup: preço velho ou justa que as referências não confirmam = não avisa
+    try:
+        import oddscup
+        oc = oddscup.dados()
+        fresco = oc.get("atualizado") and (agora - datetime.fromisoformat(oc["atualizado"])).total_seconds() < 180
+        nome_oc = {"Vencedor": "Vencedor", "1x2": "Resultado final (1X2)", "Handicap": "Handicap", "Total": "Total"}
+        suspeitas = {(l["link"], l["mercado"]) for l in oc.get("linhas") or [] if l.get("casa") == "Golazo" and l.get("suspeita")}
+    except Exception:
+        fresco, suspeitas, nome_oc = False, set(), {}
+    if not fresco:
+        log.warning("Golazo EV: OddsCup sem leitura recente — não aviso (sem a votação de justas)")
+        achados = []
+    achados = [a for a in achados if (SITE + a["id"], nome_oc.get(a["mercado"], a["mercado"])) not in suspeitas]
     e = _ler()
     novos = []
     for a in achados:
