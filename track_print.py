@@ -478,6 +478,10 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
         if resp or espera is None or A.em_limite():  # limite de uso do Claude: não fica meia hora re-tentando (29/11)
             break
         time.sleep(max(espera, min(A._pausa_ate - time.time(), 660)))
+    sem_claude = False
+    if not resp and A.em_limite():  # (30/11) Claude no limite: lê com o leitor próprio do bot (OCR + regras das tips)
+        resp = _sem_claude(imagem, legenda)
+        sem_claude = bool(resp)
     if not resp and (quando := A.em_limite()):
         dizer(f"⏸️ Leitura automática fora do ar {quando} (limite de uso do Claude). "
               "Lance pelo painel ou mande o print de novo depois.")
@@ -490,6 +494,9 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
         return
     for n, a in enumerate(resp["apostas"][:10]):
         b = dict(_rascunho(a, legenda, unidade), usuario=u)
+        if a.get("_tip"):  # lido sem o Claude: a leitura vem pronta do leitor das tips
+            b["leitura"] = a["_tip"]
+            b["obs"] = "Lido sem o Claude (limite de uso): confira"
         if arq_print:
             b["print"] = arq_print
         with T._trava:
@@ -511,6 +518,41 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
             threading.Thread(target=_data_depois, args=(i,), daemon=True).start()
         if b["status"] == "pendente" and not b.get("leitura"):
             threading.Thread(target=_mercado_novo, args=(i, b, a), daemon=True).start()
+
+
+def _sem_claude(imagem, legenda):
+    """Leitura reserva quando o Claude bate no limite (30/11, "para com isso!"): o mesmo OCR + regras que leem as tips do grupo.
+    Só aceita aposta completa (mercado entendido, jogo e odd); senão devolve None e o usuário recebe o aviso de sempre."""
+    import tempfile
+    import uuid
+    import cupula
+    from pathlib import Path
+    tmp = Path(tempfile.gettempdir()) / f"track_ocr_{uuid.uuid4().hex[:8]}.jpg"
+    try:
+        tmp.write_bytes(imagem)
+        ocr = cupula._ler_print(tmp)
+    except Exception as ex:
+        T.log.error(f"Track print: OCR reserva falhou ({type(ex).__name__}: {ex})")
+        return None
+    finally:
+        tmp.unlink(missing_ok=True)
+    tip = r.entender(legenda or "", ocr)
+    if not tip.get("tipo") or not tip.get("odd") or not (tip.get("times") or tip.get("tipo") == "combo"):
+        T.log.info(f"Track print: leitura reserva não entendeu ({ocr[:120]})")
+        return None
+    if tip.get("tipo") == "combo" and not all(p.get("tipo") for p in tip.get("pernas") or []):
+        return None
+    valor = None
+    if m := re.search(r"(?:aposta total|valor(?: total)?(?: d[ae] aposta)?)\s*:?\s*\|?\s*R?\$?\s*(\d{1,6}(?:[.,]\d{2}))", ocr, re.I):
+        valor = float(m.group(1).replace(",", "."))
+    casa = tip.get("casa") or r._casa_da_tip(f"{legenda or ''} {ocr}")
+    leitura = dict(tip, unidades=1, casa=casa, alternativas=[], status="aberta", recebida=T._agora(), texto="", tipster="print",
+                   msg_id=0, repetida_de=None)
+    a = {"situacao": "aberta", "odd": tip["odd"], "valor": valor, "moeda": "BRL", "casa": casa or "",
+         "jogo": " x ".join(tip.get("times") or []), "mercado": "", "aposta": r.descricao(tip),
+         "esporte": tip.get("esporte") or "soccer", "inicio": tip.get("inicio"), "selecoes": [], "_tip": leitura}
+    T.log.info(f"Track print: lido SEM o Claude -> {r.descricao(tip)} @{tip['odd']}")
+    return {"e_aposta": True, "apostas": [a]}
 
 
 def _terminou(u, avisar=True):
