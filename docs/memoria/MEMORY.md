@@ -16,3 +16,4 @@
 - [Liquidação automática da planilha](liquidacao-automatica-planilha.md) — prints conferidos sozinhos; ler cupula_mercados_novos.json e ensinar os pendentes
 - [Planilha Jogos do Dia](planilha-jogos-do-dia.md) — padrão diário Google Sheets do Win To Nil 1st Half (CopaWin -> CONFERIR.bat -> Sheets)
 - [Planilha Win To Nil automática](planilha-winnil.md) — servidor monta 21h, fair 25 min antes, Apps Script puxa; planilha 1QTwgyi0…
+- [Scanner EV+ Golazo](golazo-ev.md) — Golazo/4casters x fair Pinnacle, EV≥2,5%, ≥US$30, avisos no privado, CLV
