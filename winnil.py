@@ -55,12 +55,17 @@ def norm(s):
     return " ".join(s.split())
 
 
+GENERICOS = {"maccabi", "hapoel", "ironi", "bnei", "beitar", "real", "club", "clube", "united", "utd", "city", "sporting",
+             "athletic", "atletico", "deportivo", "union", "dinamo", "dynamo", "racing", "olympique", "inter", "town",
+             "county", "rovers", "wanderers", "sport", "esporte", "nacional", "academy", "youth", "stade", "royal"}
+
+
 def _par(a, b):  # a e b já normalizados
     if not a or not b:
         return False
     if a == b or a in b or b in a:
         return True
-    pa, pb = set(a.split()), set(b.split())
+    pa, pb = set(a.split()) - GENERICOS, set(b.split()) - GENERICOS  # 29/11: "Maccabi"/"Hapoel" sozinhos não bastam
     if pa & pb and any(len(p) >= 4 for p in pa & pb):
         return True
     return any(x[:5] == y[:5] and len(x) >= 5 for x in pa for y in pb)
