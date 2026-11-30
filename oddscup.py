@@ -466,8 +466,56 @@ def _br365():
                             continue
                         out.append(_of("br365", esp, comp[0], comp[1], ini, mercado, sel, float(o["price"]), None, None,
                                        "https://www.br365.io/sports", c.get("name", "")))
+                        _br365_det["lista"][e["id"]] = (esp, comp[0], comp[1], ini, c.get("name", ""))
     _cache_fonte["br365"] = (time.time(), out)
-    return out
+    _br365_detalhes_fundo()
+    return out + list(_br365_det["ofertas"])
+
+
+# detalhes (total/handicap) da br365: em SEGUNDO PLANO e devagar (1 jogo a cada 2 s, próximas 24 h, renova a cada 10 min)
+_br365_det = {"lista": {}, "ofertas": [], "quando": 0.0, "rodando": False}
+
+
+def _br365_detalhes_fundo():
+    if _br365_det["rodando"] or time.time() - _br365_det["quando"] < 600:
+        return
+    _br365_det["rodando"] = True
+
+    def faz():
+        try:
+            base = "https://www.br365.io/sports-native-api/api/v2"
+            agora = datetime.now(timezone.utc)
+            out = []
+            for eid, (esp, a, b, ini, liga) in list(_br365_det["lista"].items()):
+                if not agora < ini < agora + timedelta(hours=24) or esp != "soccer":
+                    continue
+                try:
+                    d = _get(f"{base}/events/{eid}", integration="24games2").get("data") or {}
+                except requests.HTTPError as ex:
+                    if ex.response is not None and ex.response.status_code in (403, 429):
+                        log.warning("OddsCup: br365 recusou os detalhes — paro por agora")
+                        break
+                    continue
+                except Exception:
+                    continue
+                ev = d.get("event", d)
+                for m in ev.get("markets") or []:
+                    if m.get("typeId") not in (16, 18):
+                        continue
+                    for o in m.get("odds") or []:
+                        mm = re.search(r"\(?([+-]?\d+(?:,\d+)?)\)?\s*$", o.get("label") or "")
+                        sel = {12: "over", 13: "under", 1714: "home", 1715: "away"}.get(o.get("typeId"))
+                        if o.get("status") != 0 or not o.get("price") or not sel or not mm:
+                            continue
+                        linha = float(mm.group(1).replace(",", "."))
+                        out.append(_of("br365", esp, a, b, ini, "Total" if m["typeId"] == 18 else "Handicap", sel, float(o["price"]),
+                                       linha, None, "https://www.br365.io/sports", liga))
+                time.sleep(2)
+            _br365_det["ofertas"] = out
+            _br365_det["quando"] = time.time()
+        finally:
+            _br365_det["rodando"] = False
+    threading.Thread(target=faz, daemon=True, name="br365-detalhes").start()
 
 
 IVI_ESPORTE = {1: "soccer", 2: "basketball", 17: "football"}
