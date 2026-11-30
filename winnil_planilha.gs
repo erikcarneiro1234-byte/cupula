@@ -1,5 +1,5 @@
 // Planilha Win To Nil 1º tempo (29/11/2026). Fica no Apps Script da própria planilha (Extensões > Apps Script).
-// Puxa a cada 5 min o arquivo que o servidor da Cúpula monta (21h e 25 min antes de cada jogo) e reescreve a aba.
+// Puxa a cada 5 min o arquivo que o servidor da Cúpula monta (21h e 15 min antes de cada jogo) e reescreve a aba.
 // A "Odd Builder" digitada é guardada pelo nome do jogo, então nada se perde quando a lista muda.
 // Instalar: cole tudo, salve, escolha a função "instalar" e clique em Executar (autorize uma vez). Pronto.
 
