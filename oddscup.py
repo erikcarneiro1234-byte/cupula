@@ -447,8 +447,71 @@ def _br365():
     return out
 
 
+IVI_ESPORTE = {1: "soccer", 2: "basketball", 17: "football"}
+IVI_ESPORTE_BINGO = {"soccer": "soccer", "basketball": "basketball", "football": "football"}
+_cache_fonte = {}  # fonte -> (quando, ofertas): casa pesada é lida a cada 30 s, não a cada volta
+
+
+def _ivibet():
+    """ivibet (API do próprio site, platform.ivibet4.com/api/event/list): mesmos códigos de mercado da Bingo (Betradar:
+    1 = 1x2, 18 = total, 16 = handicap no futebol; 219/225/223 no basquete e futebol americano, com prorrogação)."""
+    if time.time() - _cache_fonte.get("ivibet", (0, None))[0] < 30:
+        return _cache_fonte["ivibet"][1]
+    url = "https://platform.ivibet4.com/api/event/list"
+
+    def pagina(args):
+        sid, pg = args
+        q = [("lang", "pt"), ("relations", "odds"), ("relations", "competitors"), ("relations", "league"), ("oddsExists_eq", "1"),
+             ("main", "1"), ("period", "0"), ("sportId_eq", str(sid)), ("limit", "50"), ("page", str(pg)), ("status_in", "0"),
+             ("isLive", "false")]
+        r = _sessao.get(url, params=q, headers={"Referer": "https://ivibet4.com/"}, timeout=30)
+        r.raise_for_status()
+        return sid, r.json().get("data") or {}
+    primeiras = {}
+    with ThreadPoolExecutor(3) as ex:
+        for sid, d in ex.map(pagina, [(s_, 1) for s_ in IVI_ESPORTE]):
+            primeiras[sid] = d
+    resto = [(sid, pg) for sid, d in primeiras.items() for pg in range(2, min(int(d.get("lastPage") or 1), 40) + 1)]
+    with ThreadPoolExecutor(8) as ex:
+        paginas = list(primeiras.items()) + list(ex.map(pagina, resto))
+    out = []
+    for sid, d in paginas:
+        esp = IVI_ESPORTE[sid]
+        rel = d.get("relations") or {}
+        comps = {c["id"]: c.get("name", "") for c in rel.get("competitors") or []}
+        ligas = {l["id"]: l.get("name", "") for l in rel.get("league") or []}
+        odds = rel.get("odds") or {}
+        for ev in d.get("items") or []:
+            a, b = comps.get(ev.get("competitor1Id")), comps.get(ev.get("competitor2Id"))
+            if not a or not b or not ev.get("time"):
+                continue
+            ini = _ts(ev["time"].replace(" ", "T") + "+00:00")
+            lk = f"https://ivibet4.com/br/prematch/event/{ev.get('defaultSlug') or ''}-{ev['id']}"
+            mapa_esp = BINGO_MERCADOS[IVI_ESPORTE_BINGO[esp]]
+            for m in odds.get(str(ev["id"])) or []:
+                info = mapa_esp.get(str(m.get("vendorMarketId")))
+                if not info or m.get("status") != 1:
+                    continue
+                mercado, mapa = info
+                spec, linha = m.get("specifiers") or "", None
+                if spec:
+                    mm = re.fullmatch(r"(?:total|hcp)=(-?[\d.]+)", spec)
+                    if not mm:
+                        continue
+                    linha = float(mm.group(1))
+                for oc in m.get("outcomes") or []:
+                    sel = mapa.get(str(oc.get("vendorOutcomeId")))
+                    if not sel or not oc.get("active") or not oc.get("odds"):
+                        continue
+                    l = linha if mercado != "Handicap" or sel == "home" else (-linha if linha is not None else None)
+                    out.append(_of("ivibet", esp, a, b, ini, mercado, sel, float(oc["odds"]), l, None, lk,
+                                   ligas.get(ev.get("leagueId"), "")))
+    _cache_fonte["ivibet"] = (time.time(), out)
+    return out
+
+
 FONTES = {"Golazo": _golazo, "Bingo em Casa": _bingo, "Polymarket": _polymarket, "Kalshi": _kalshi,
-          "CopaWin": _copawin, "br365": _br365}
+          "CopaWin": _copawin, "br365": _br365, "ivibet": _ivibet}
 
 
 # ================================================================ livro de ofertas (na hora)
@@ -609,6 +672,13 @@ def _varrer():
         l.pop("_extra", None)
         l["votos"] = sum(1 for j in l["justas"] if l["odd"] > j["justa"])
     linhas.sort(key=lambda x: -x["ev"])
+    vistas, unicas = set(), []  # a mesma aposta da mesma casa uma vez só (a de maior odd)
+    for l in linhas:
+        k = (l["jogo"], l["mercado"], l["aposta"], l["casa"])
+        if k not in vistas:
+            vistas.add(k)
+            unicas.append(l)
+    linhas = unicas
     dados = {"atualizado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "lido": lido.isoformat(timespec="seconds"),
              "segundos": round(time.time() - t0, 1), "casas": {k: {"ofertas": v[0], "ligadas": v[1]} for k, v in contagem.items()},
              "erros": erros, "linhas": linhas[:3000]}
