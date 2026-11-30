@@ -44,6 +44,7 @@ _trava = threading.Lock()
 _loop = {"thread": None}
 _sessao = requests.Session()
 _sessao.headers.update(UA)
+_sessao.mount("https://", requests.adapters.HTTPAdapter(pool_connections=20, pool_maxsize=40))
 
 
 def _get(url, **params):
