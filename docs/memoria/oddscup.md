@@ -50,3 +50,4 @@ FanDuel/props (precisa de serviço pago de odds); Super Odds.
   basquete só "Extra: Total {Full time with overtimes}".
 - Extensão do Carlin erra em grade de linhas asiáticas (mostrou ~2,000 nos dois lados de 2.25/2.5/2.75 no San Jose x
   Houston); o OddsCup pega os pares direto da API (Menos 2.5: 1,757/2,090 -> justa 2,203, conferido).
+- 30/11 noite: ivibet turbinadas = odd normal x 1,04 arredondada p/ cima (conferido na tela) -> aba Super Odds. br365 detalhes (/events/<id>?integration=24games2: typeId 16 handicap, 18 total; linha no rótulo) em thread de fundo, 1 jogo/2 s, próximas 24 h, a cada 10 min. Pausas em oddscup_pausas.json. 4C Odds (4codds.com, da Golazo): odds screen com props e FanDuel, exige login + Cloudflare -> pedir API à Golazo (chave FOURC_API_KEY via ~/poe_chave.sh). A justa "verde" na Pinnacle é da extensão do Carlin e repete a justa da linha principal nas linhas alternativas (erro dela).

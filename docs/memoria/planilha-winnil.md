@@ -26,3 +26,4 @@ Desde 29/11/2026 o servidor monta sozinho (sem PC nem Claude) a planilha do Win 
 - Nomes: "Maccabi"/"Hapoel"/"Real" etc. sozinhos não ligam jogos (GENERICOS, também no conferir_nil.py).
 
 Ver [[planilha-jogos-do-dia]].
+- 30/11: CopaWin bloqueou o IP do servidor (consultas do OddsCup). winnil guarda a última lista boa em copawin_eventos.json (também gravada pelo OddsCup) e usa ela por até 36 h se a CopaWin recusar. Não buscar por outro IP/caminho (seria contornar bloqueio).
