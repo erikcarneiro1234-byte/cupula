@@ -3,7 +3,7 @@
 - 21h (Brasília): monta a lista com os jogos de amanhã da CopaWin (wncopa.com) + os de hoje que ainda não começaram.
   Só entra jogo que a Pinnacle tem com o mercado "<favorito> To Win To Nil 1st Half", e só o time favorito
   (menor odd no 1X2 da Pinnacle).
-- 15 min antes de cada jogo: pega a odd ATUAL na Pinnacle e refaz a fair de todos os jogos que ainda faltam.
+- 25 min antes de cada jogo: pega a odd ATUAL na Pinnacle e refaz a fair de todos os jogos que ainda faltam.
 - Fair igual à extensão "Pinnacle EV Calculator 4.3.4 by Carlin": método power (Sim/Não), truncada em 3 casas.
 - Saída: site/winnil/dados.json (https://150-230-229-46.sslip.io/winnil/dados.json). A planilha Google puxa esse
   arquivo sozinha a cada 5 min (Apps Script em winnil_planilha.gs) e guarda a "Odd Builder" que a pessoa digitou.
@@ -27,7 +27,7 @@ CHAVE = "CmX2KcMrXuFmNg6YFbmTxE0y9CIrOi0R"  # chave pública que o próprio site
 COPAWIN = "https://wncopa.com/api/events"
 MERCADO = "to win to nil 1st half"
 HORA_MONTAGEM = 21
-ANTES = timedelta(minutes=15)  # 30/11: o usuário quer 15 min antes (era 25)
+ANTES = timedelta(minutes=25)  # 30/11: o usuário confirmou 25 min
 ML_SEM_MERCADO = 2.0  # jogo sem o mercado WTN só entra se o favorito pagar até isso no ML
 ESTADO = cupula.PASTA / "winnil_estado.json"
 SAIDA = cupula.PASTA / "site" / "winnil" / "dados.json"
