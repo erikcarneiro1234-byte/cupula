@@ -61,7 +61,8 @@ INSTRUCOES = ("Você lê o PRINT de um bilhete de aposta esportiva e devolve JSO
               "gols', aposta 'Mais de 2.5'; jogador: aposta 'Fulano - Mais de 1.5'). odd: a da aposta (nunca a riscada; turbinada = "
               "a nova); se só houver valor e retorno, odd = retorno ÷ valor. valor: quanto foi apostado; moeda: 'BRL', 'USD', 'USDT'... "
               "inicio: início do jogo em AAAA-MM-DDTHH:MM no horário do print, só se a data E a hora aparecerem ('Hoje'/'Amanhã' "
-              "contam a partir da data informada). situacao: 'ganha'/'perdida'/'devolvida' só se o print mostrar isso claramente.\n"
+              "contam a partir da data informada). situacao: 'ganha'/'perdida'/'devolvida' só se o print mostrar isso claramente (escrito Ganhou/Perdeu/Won/Lost/Green/Red, "
+              "valor pago); o ✓/check ao lado da seleção é só a marca da escolha, NÃO é ganha.\n"
               "selecoes: a mesma aposta na forma estruturada; se algum mercado não couber nos tipos, use tipo 'sem_suporte' nele.\n"
               "\"Over/Acima/Mais\" = over; \"Under/Abaixo/Menos\" = under; \"3+\" = over 2.5; \"marca a qualquer momento\" = "
               "jogador G over 0.5. \"Marcará de fora da área\" = stat G_FORA, \"de cabeça\" = G_CAB, \"de pênalti\" = G_PEN (é GOL "
@@ -346,6 +347,11 @@ def _rascunho(a, legenda, unidade):
             inicio = datetime.strptime(a["inicio"][:16], "%Y-%m-%dT%H:%M").isoformat()
     except ValueError:
         pass
+    # (30/11 Peixe 6226: o ✓ ao lado da seleção no print da Stake virou "ganha" num jogo de 02/12) jogo que ainda não
+    # começou nunca tem resultado
+    if a["situacao"] != "aberta" and inicio and datetime.fromisoformat(inicio) > datetime.now(T.BRT).replace(tzinfo=None):
+        T.log.info(f"Track print: '{a['situacao']}' num jogo que ainda não começou ({inicio}): fica pendente")
+        a["situacao"] = "aberta"
     t = _leitura(a, casa, odd) if a["situacao"] == "aberta" else None
     if t and _gol_marcado(f"{a.get('mercado')} {a.get('aposta')}") and \
             any(x.get("stat") in ("SH_FORA", "SH_DENTRO", "SH", "SOT", "SOG", "SH_OFF") for x in [t, *(t.get("pernas") or [])]):

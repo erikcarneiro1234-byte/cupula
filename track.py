@@ -266,6 +266,13 @@ APELIDOS_CASA = {"finta": "Fintabet", "fintawin": "Fintabet", "bingoemcasa": "Bi
 
 
 def casa_padrao(nome):
+    """Sempre com a 1ª letra maiúscula (30/11, pedido do usuário: "lowvig" -> "Lowvig").
+    """
+    c = _casa_padrao(nome)
+    return c[:1].upper() + c[1:] if c else c
+
+
+def _casa_padrao(nome):
     """Um nome só para cada casa ("finta" = "Fintabet", "polymarket" = "Polymarket", "bet online ag" = "Betonline"), para a
     mesma casa nunca aparecer duas vezes nas Bancas e nos filtros (25/11). Casa desconhecida fica como foi escrita."""
     n = " ".join(str(nome or "").split())
@@ -386,6 +393,8 @@ def _texto(b):
     linhas.append(f"🏠 {e(b['casa'])}" if b.get("casa") else "🏠 ⚠️ falta a casa")
     linhas.append(f"🏷 Odd {b['odd']:g}" if b.get("odd") else "🏷 ⚠️ falta a odd")
     linhas.append(f"💵 {_rs(b['valor'])}{_cambio(b)}" if b.get("valor") else "💵 ⚠️ falta o valor")
+    if b.get("valor") and b.get("odd"):  # 30/11 (pedido do usuário): quanto volta se der green
+        linhas.append(f"💰 Retorno potencial: {_rs(b['valor'] * b['odd'])}")
     if b.get("tipster"):
         linhas.append(f"🗣 {e(b['tipster'])}")
     lucro = _lucro(b)
