@@ -432,19 +432,19 @@ _PIN = {"quando": 0.0, "jogos": {}, "over": {}}
 
 
 def _pinna_vivo():
-    """({id: [time casa, time fora]}, {id: odd decimal do Over 1.5 do 1º tempo}) dos jogos ao vivo (cache 15 s)."""
+    """({id: [time casa, time fora]}, {id: {linha: odd do Over do 1º tempo}}) dos jogos ao vivo (cache 15 s)."""
     import time as _t
     import winnil as w
     if _t.time() - _PIN["quando"] > 15:
         tudo = w._get(f"{w.API}/sports/29/matchups?brandId=0")
         jogos = {m["id"]: w.times_de(m) for m in tudo
                  if m.get("isLive") and m.get("type") == "matchup" and len(m.get("participants") or []) == 2}
-        over = {}
+        over = {}  # {jogo: {linha: odd do Over no 1º tempo}} (a 1ª vez que cada linha aparece)
         for x in w._get(f"{w.API}/sports/29/markets/live/straight?primaryOnly=false"):
-            if x.get("matchupId") in jogos and x.get("period") == 1 and x.get("type") == "total" and x["matchupId"] not in over:
-                p = next((p for p in x.get("prices") or [] if p.get("designation") == "over" and p.get("points") == 1.5), None)
-                if p and p.get("price") is not None:
-                    over[x["matchupId"]] = w.decimal(p["price"])
+            if x.get("matchupId") in jogos and x.get("period") == 1 and x.get("type") == "total":
+                for p in x.get("prices") or []:
+                    if p.get("designation") == "over" and p.get("points") is not None and p.get("price") is not None:
+                        over.setdefault(x["matchupId"], {}).setdefault(p["points"], w.decimal(p["price"]))
         _PIN.update(quando=_t.time(), jogos=jogos, over=over)
     return _PIN["jogos"], _PIN["over"]
 
@@ -467,7 +467,7 @@ def vigiar_odd_ht(agora=None, enviar=True):
     """Tips com o aviso de gol já dado: avisa (respondendo a tip) quando o Over 1.5 HT da Pinnacle chega a @1.85 ou mais."""
     agora = agora or datetime.now(timezone.utc)
     for k, t, ini in _triplas(duplas=True):
-        if t.get("status") != "aberta" or not t.get("gol_ht_avisado") or t.get("odd_ht_avisado") or not t.get("msg_id"):
+        if t.get("status") != "aberta" or not t.get("gol_ht_avisado") or not t.get("msg_id"):
             continue
         if not (ini <= agora <= ini + timedelta(minutes=60)):
             continue
@@ -476,10 +476,15 @@ def vigiar_odd_ht(agora=None, enviar=True):
             if not g or g.get("statusGroup") != 3 or not _primeiro_tempo(g):
                 continue
             _, nos, eles = _lado(t, g)
-            if (nos.get("score") or 0) + (eles.get("score") or 0) != 1:
-                continue  # já saiu o 2º gol (ou o placar mudou): o Over 1.5 HT não interessa mais
+            # (30/11) só enquanto o outro time não marcou; gol NOSSO antes do aviso: passa para a próxima linha
+            # (2 x 0 -> Over 2.5 HT, 3 x 0 -> Over 3.5 HT...)
+            if (eles.get("score") or 0) != 0 or (nos.get("score") or 0) < 1:
+                continue
+            linha = (nos.get("score") or 0) + 0.5
+            if linha in (t.get("odd_ht_linhas") or []):
+                continue  # essa linha já foi avisada
             mid = t.get("pinna_id") or _pinna_id(t)
-            odd = _pinna_vivo()[1].get(mid) if mid else None
+            odd = (_pinna_vivo()[1].get(mid) or {}).get(linha) if mid else None
         except Exception as ex:
             r.log.error(f"Vigia odd HT {k}: {ex}")
             continue
@@ -487,26 +492,27 @@ def vigiar_odd_ht(agora=None, enviar=True):
         with cupula._trava:
             d = r._ler()
             x = d["tips"].get(k)
-            if not x or x.get("odd_ht_avisado"):
+            if not x or linha in (x.get("odd_ht_linhas") or []):
                 continue
             if mid:
                 x["pinna_id"] = mid
             serie = x.setdefault("pinna_ht", [])
-            if odd is not None and (not serie or serie[-1][2] != odd):
-                serie.append([agora.isoformat(timespec="seconds"), minuto, odd])
+            if odd is not None and (not serie or serie[-1][2:] != [odd, linha]):
+                serie.append([agora.isoformat(timespec="seconds"), minuto, odd, linha])
                 del serie[:-80]
             avisa = odd is not None and odd >= PINNA_AVISO
             if avisa:
                 x["odd_ht_avisado"] = agora.isoformat(timespec="seconds")
+                x["odd_ht_linhas"] = (x.get("odd_ht_linhas") or []) + [linha]
             r._gravar(d)
         if not avisa:
             continue
         casa, fora = g["homeCompetitor"], g["awayCompetitor"]
-        texto = (f"⏰ <b>Over 1.5 gols no 1º tempo a @{odd:.2f} na Pinnacle</b>\n"
+        texto = (f"⏰ <b>Over {linha:g} gols no 1º tempo a @{odd:.2f} na Pinnacle</b>\n"
                  f"{html.escape(casa['name'], quote=False)} {casa.get('score', 0):g} x {fora.get('score', 0):g} "
                  f"{html.escape(fora['name'], quote=False)}" + (f" · {minuto:g}'" if minuto else "") +
                  "\n👉 Confere a odd na Bingo agora" + _link_bingo(t, g))
-        r.log.info(f"Vigia odd HT: {k} Over 1.5 HT @{odd} na Pinnacle ({minuto}')")
+        r.log.info(f"Vigia odd HT: {k} Over {linha:g} HT @{odd} na Pinnacle ({minuto}')")
         if enviar:
             try:
                 _responder(t, texto)
