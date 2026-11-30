@@ -1,18 +1,29 @@
 """
 OddsCup (30/11/2026, pedido do usuário: "todo nosso foco será no OddsCup"): painel EV+ de várias casas, no estilo do OddsRadar.
-A cada ~1 min (thread do cupula.py) lê as odds das casas com API/fornecedor ABERTO, liga cada jogo à Pinnacle (fair pelo
-método power da extensão do Carlin) e guarda as apostas com EV >= 0 em oddscup_dados.json. O painel
-(https://150-230-229-46.sslip.io/track/oddscup/, mesmo login do Cúpula Track) lê pela API do track_web ("oddscup").
+Roda sem parar numa thread própria (iniciar()): lê ao mesmo tempo a Pinnacle e as casas com API/fornecedor ABERTO, liga
+cada jogo à Pinnacle (justa pelo método power da extensão do Carlin) e grava oddscup_dados.json. Painel:
+https://150-230-229-46.sslip.io/track/oddscup/ (mesmo login do Cúpula Track; API POST /track/api/oddscup).
 
-Casas (fase 1): Golazo (4casters, chave GOLAZO_API_KEY), Bingo em Casa (Betby, autorizado em 27/11), Polymarket (Gamma),
-Kalshi (API pública). Mercados: vencedor/1x2, handicap e total, só ANTES do jogo. Props de jogador: fora até ter a FanDuel.
+Contra EV FALSO ("o atraso precisa ser zero, não podemos ter chance de captar EV falso", 30/11):
+  - só antes do jogo (a Pinnacle sem login atrasa ao vivo; antes do jogo ela bate 100% com a Pinnacle que a Golazo usa —
+    conferido em 30/11, 16 de 16 odds iguais);
+  - VOTAÇÃO DE JUSTAS: além da Pinnacle, cada referência independente que tiver os dois lados do mesmo mercado (Golazo/
+    4casters, Polymarket, Kalshi — cada uma sem a margem) dá a sua justa. Se a mediana delas se afasta da Pinnacle
+    (> 2 pontos de probabilidade ou > 10%), a linha é marcada "suspeita" (ex.: 30/11 Bucks x Spurs, a Pinnacle tirou o
+    jogo do ar por notícia e o EV ficou falso). "N de M justas" = quantas referências também dão EV+;
+  - EV acima de 15% em mercado de jogo = suspeita; mercado que não compara igual não entra (total de hóquei da Bingo é só
+    tempo normal, o da Pinnacle tem prorrogação);
+  - liquidez e preço de Polymarket/Kalshi conferidos no livro de ofertas na hora (EV >= 0,5%);
+  - o painel esconde tudo se a última volta tiver mais de 2 min.
 Casas que bloqueiam robô (Stake, 99play, ...) ficam fora: nada de contornar proteção. SÓ MOSTRA, nunca aposta.
 """
 import json
 import logging
 import re
+import statistics
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -23,15 +34,20 @@ import winnil as w
 log = logging.getLogger("cupula")
 ARQ = cupula.PASTA / "oddscup_dados.json"
 EV_GUARDA = 0.0  # guarda tudo com EV >= 0 (o painel filtra)
+EV_SUSPEITO = 0.15
+TOL_ABS, TOL_REL = 0.02, 0.10  # justa das referências x Pinnacle (probabilidade)
+PAUSA = 5  # segundos entre uma volta e outra
 PINNA = {"basketball": 4, "hockey": 19, "football": 15, "soccer": 29, "mma": 22}
 NOME_ESPORTE = {"basketball": "Basquete", "hockey": "Hóquei", "football": "Futebol americano", "soccer": "Futebol", "mma": "MMA"}
 UA = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 _trava = threading.Lock()
-_ultimo = {"rodou": None, "erros": {}}
+_loop = {"thread": None}
+_sessao = requests.Session()
+_sessao.headers.update(UA)
 
 
 def _get(url, **params):
-    r = requests.get(url, params=params, headers=UA, timeout=40)
+    r = _sessao.get(url, params=params, timeout=30)
     r.raise_for_status()
     return r.json()
 
@@ -46,38 +62,34 @@ def _ts(s):
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
-# ================================================================ Pinnacle (a referência)
-def _pinnacle():
-    """{esporte: [evento]}; evento = {id, inicio, casa, fora, liga, ml: {home, away[, draw]}, spread: {pts_casa: (casa, fora)},
-    total: {pts: (over, under)}} com odds decimais."""
-    out = {}
-    for esp, sid in PINNA.items():
-        try:
-            tudo = w._get(f"{w.API}/sports/{sid}/matchups?brandId=0")
-            mk = w._get(f"{w.API}/sports/{sid}/markets/straight?primaryOnly=false")
-        except Exception as ex:
-            _ultimo["erros"]["Pinnacle"] = str(ex)[:120]
+# ================================================================ Pinnacle (a referência principal)
+def _pinnacle_esporte(esp):
+    sid = PINNA[esp]
+    tudo = w._get(f"{w.API}/sports/{sid}/matchups?brandId=0")
+    mk = w._get(f"{w.API}/sports/{sid}/markets/straight?primaryOnly=false")
+    evs = {}
+    for m in tudo:
+        if m.get("type") == "matchup" and not m.get("parentId") and not m.get("isLive") and len(m.get("participants") or []) == 2:
+            ps = {p.get("alignment"): p.get("name", "") for p in m["participants"]}
+            if "home" in ps and "away" in ps:
+                evs[m["id"]] = {"id": m["id"], "inicio": _ts(m["startTime"]), "casa": ps["home"], "fora": ps["away"],
+                                "liga": (m.get("league") or {}).get("name", ""), "ml": {}, "spread": {}, "total": {}, "limite": {}}
+    for x in mk:
+        e = evs.get(x.get("matchupId"))
+        if not e or x.get("period") != 0:
             continue
-        evs = {}
-        for m in tudo:
-            if m.get("type") == "matchup" and not m.get("parentId") and not m.get("isLive") and len(m.get("participants") or []) == 2:
-                ps = {p.get("alignment"): p.get("name", "") for p in m["participants"]}
-                if "home" in ps and "away" in ps:
-                    evs[m["id"]] = {"id": m["id"], "inicio": _ts(m["startTime"]), "casa": ps["home"], "fora": ps["away"],
-                                    "liga": (m.get("league") or {}).get("name", ""), "ml": {}, "spread": {}, "total": {}}
-        for x in mk:
-            e = evs.get(x.get("matchupId"))
-            if not e or x.get("period") != 0:
-                continue
-            ps = {q.get("designation"): q for q in x.get("prices") or [] if q.get("price") is not None}
-            if x.get("type") == "moneyline" and "home" in ps and "away" in ps:
-                e["ml"] = {k: w.decimal(v["price"]) for k, v in ps.items()}
-            elif x.get("type") == "spread" and "home" in ps and "away" in ps and ps["home"].get("points") is not None:
-                e["spread"].setdefault(ps["home"]["points"], (w.decimal(ps["home"]["price"]), w.decimal(ps["away"]["price"])))
-            elif x.get("type") == "total" and "over" in ps and "under" in ps and ps["over"].get("points") is not None:
-                e["total"].setdefault(ps["over"]["points"], (w.decimal(ps["over"]["price"]), w.decimal(ps["under"]["price"])))
-        out[esp] = [e for e in evs.values() if e["ml"] or e["spread"] or e["total"]]
-    return out
+        ps = {q.get("designation"): q for q in x.get("prices") or [] if q.get("price") is not None}
+        lim = max([l.get("amount") or 0 for l in x.get("limits") or []] or [0])
+        if x.get("type") == "moneyline" and "home" in ps and "away" in ps:
+            e["ml"] = {k: w.decimal(v["price"]) for k, v in ps.items()}
+            e["limite"]["ml"] = lim
+        elif x.get("type") == "spread" and "home" in ps and "away" in ps and ps["home"].get("points") is not None:
+            e["spread"].setdefault(ps["home"]["points"], (w.decimal(ps["home"]["price"]), w.decimal(ps["away"]["price"])))
+            e["limite"].setdefault(f"s{ps['home']['points']}", lim)
+        elif x.get("type") == "total" and "over" in ps and "under" in ps and ps["over"].get("points") is not None:
+            e["total"].setdefault(ps["over"]["points"], (w.decimal(ps["over"]["price"]), w.decimal(ps["under"]["price"])))
+            e["limite"].setdefault(f"t{ps['over']['points']}", lim)
+    return [e for e in evs.values() if e["ml"] or e["spread"] or e["total"]]
 
 
 def _par_evento(idx, esporte, a, b, inicio, janela=3 * 3600):
@@ -101,7 +113,7 @@ def _par_evento(idx, esporte, a, b, inicio, janela=3 * 3600):
 
 
 def _fair(e, mercado, sel, linha=None):
-    """Fair (power) da seleção: sel = home/away/draw/over/under; handicap: linha do lado escolhido."""
+    """Justa Pinnacle (power): sel = home/away/draw/over/under; handicap: linha do lado escolhido."""
     if mercado in ("ML", "1x2"):
         ml = e["ml"]
         if "home" not in ml or "away" not in ml:
@@ -109,11 +121,9 @@ def _fair(e, mercado, sel, linha=None):
         if mercado == "1x2" and "draw" not in ml or mercado == "ML" and "draw" in ml:
             return None
         lados = ["home", "away"] + (["draw"] if "draw" in ml else [])
-        fs = dict(zip(lados, w.fair_power([ml[k] for k in lados])))
-        return fs.get(sel)
+        return dict(zip(lados, w.fair_power([ml[k] for k in lados]))).get(sel)
     if mercado == "Handicap":
-        pts_casa = linha if sel == "home" else -linha
-        par = e["spread"].get(pts_casa)
+        par = e["spread"].get(linha if sel == "home" else -linha)
         if not par:
             return None
         fc, ff = w.fair_power(list(par))
@@ -127,10 +137,17 @@ def _fair(e, mercado, sel, linha=None):
     return None
 
 
+def _chave_mercado(mercado, lado, linha):
+    """Mesmo mercado/linha/lado em qualquer casa (handicap do ponto de vista do lado escolhido)."""
+    return (mercado, lado, None if linha is None else round(float(linha), 2))
+
+
 # ================================================================ fontes
-def _of(casa, esporte, a, b, inicio, mercado, sel, odd, linha=None, disp=None, link=None, liga=""):
+def _of(casa, esporte, a, b, inicio, mercado, sel, odd, linha=None, disp=None, link=None, liga="", pj=None, extra=None):
+    """Oferta de uma casa. pj = a justa da PRÓPRIA casa para essa seleção (probabilidade sem margem), se ela for
+    referência (bolsa/mercado de previsão com os dois lados)."""
     return {"casa_ap": casa, "esporte": esporte, "a": a, "b": b, "inicio": inicio, "mercado": mercado, "sel": sel,
-            "linha": linha, "odd": odd, "disp": disp, "link": link, "liga_fonte": liga}
+            "linha": linha, "odd": odd, "disp": disp, "link": link, "liga_fonte": liga, "pj": pj, "extra": extra or {}}
 
 
 def _golazo():
@@ -143,35 +160,54 @@ def _golazo():
         casa = next((p for p in g.get("participants") or [] if p.get("homeAway") == "home"), {})
         fora = next((p for p in g.get("participants") or [] if p.get("homeAway") == "away"), {})
         a, b, esp, lk = casa.get("longName", ""), fora.get("longName", ""), g["sport"], G.SITE + g["id"]
-
-        def add(mercado, sel, ofs, linha=None):
-            if (m := G._melhor_qualquer(ofs)):
-                out.append(_of("Golazo", esp, a, b, ini, mercado, sel, m[0], linha, m[2], lk, g.get("league")))
+        melhor = {}  # (mercado, sel, linha) -> (odd, disponível)
         if g.get("homeMoneylines1x2"):
-            add("1x2", "home", (g.get("homeMoneylines1x2") or {}).get("homeYes"))
-            add("1x2", "away", (g.get("awayMoneylines1x2") or {}).get("awayYes"))
-            add("1x2", "draw", (g.get("draw1x2") or {}).get("drawYes"))
+            for sel, ofs in (("home", (g.get("homeMoneylines1x2") or {}).get("homeYes")),
+                             ("away", (g.get("awayMoneylines1x2") or {}).get("awayYes")),
+                             ("draw", (g.get("draw1x2") or {}).get("drawYes"))):
+                if (m := G._melhor_qualquer(ofs)):
+                    melhor[("1x2", sel, None)] = (m[0], m[2])
         else:
-            add("ML", "home", g.get("homeMoneylines"))
-            add("ML", "away", g.get("awayMoneylines"))
+            for sel, ofs in (("home", g.get("homeMoneylines")), ("away", g.get("awayMoneylines"))):
+                if (m := G._melhor_qualquer(ofs)):
+                    melhor[("ML", sel, None)] = (m[0], m[2])
         for sel, chave in (("home", "homeSpreads"), ("away", "awaySpreads")):
             for linha, ofs in (g.get(chave) or {}).items():
-                add("Handicap", sel, ofs, float(linha))
+                if (m := G._melhor_qualquer(ofs)):
+                    melhor[("Handicap", sel, float(linha))] = (m[0], m[2])
         for sel in ("over", "under"):
             for linha, ofs in (g.get(sel) or {}).items():
-                add("Total", sel, ofs, float(linha))
+                if (m := G._melhor_qualquer(ofs)):
+                    melhor[("Total", sel, float(linha))] = (m[0], m[2])
+        # justa da própria bolsa: os dois lados com pelo menos US$ 100 (power)
+        for (mercado, sel, linha), (odd, disp) in melhor.items():
+            if mercado == "1x2":
+                lados = [melhor.get(("1x2", s, None)) for s in ("home", "away", "draw")]
+            elif mercado == "ML":
+                lados = [melhor.get(("ML", s, None)) for s in ("home", "away")]
+            elif mercado == "Handicap":
+                outro = ("Handicap", "away" if sel == "home" else "home", -linha)
+                lados = [melhor.get(("Handicap", sel, linha)), melhor.get(outro)]
+            else:
+                lados = [melhor.get(("Total", sel, linha)), melhor.get(("Total", "under" if sel == "over" else "over", linha))]
+            pj = None
+            if all(x and x[1] >= 100 for x in lados) and sum(1 / x[0] for x in lados) > 1:
+                fs = w.fair_power([x[0] for x in lados])
+                idx = (["home", "away", "draw"].index(sel) if mercado in ("1x2", "ML") else 0)
+                pj = 1 / fs[idx]
+            out.append(_of("Golazo", esp, a, b, ini, mercado, sel, odd, linha, disp, lk, g.get("league"), pj))
     return out
 
 
-BINGO_ESPORTE = {"soccer": "soccer", "basketball": "basketball", "ice-hockey": "hockey", "american-football": "football"}
-# mercado da Betby -> (nosso mercado, {resultado: seleção}); "incl. overtime" no basquete/futebol americano
+BINGO_ESPORTE = {"soccer": "soccer", "basketball": "basketball", "american-football": "football"}
+# mercado da Betby -> (nosso mercado, {resultado: seleção}); basquete/futebol americano: "incl. overtime" (igual à Pinnacle).
+# (hóquei fora: o total da Bingo é só tempo normal e o da Pinnacle tem prorrogação — dava EV falso, 30/11)
 BINGO_MERCADOS = {"soccer": {"1": ("1x2", {"1": "home", "2": "draw", "3": "away"}), "18": ("Total", {"12": "over", "13": "under"}),
                              "16": ("Handicap", {"1714": "home", "1715": "away"})},
                   "basketball": {"219": ("ML", {"4": "home", "5": "away"}), "225": ("Total", {"12": "over", "13": "under"}),
                                  "223": ("Handicap", {"1714": "home", "1715": "away"})},
                   "football": {"219": ("ML", {"4": "home", "5": "away"}), "225": ("Total", {"12": "over", "13": "under"}),
-                               "223": ("Handicap", {"1714": "home", "1715": "away"})},
-                  "hockey": {"18": ("Total", {"12": "over", "13": "under"})}}
+                               "223": ("Handicap", {"1714": "home", "1715": "away"})}}
 
 
 def _bingo():
@@ -179,8 +215,10 @@ def _bingo():
     out = []
     sports, cats, tors, eventos = {}, {}, {}, {}
     meta = B._get(B.API.format(tipo="prematch", v=0))
-    for d in [meta] + [x for x in (B._tenta("prematch", v) for v in (meta.get("top_events_versions") or []) +
-                                   (meta.get("rest_events_versions") or [])) if x]:
+    vs = (meta.get("top_events_versions") or []) + (meta.get("rest_events_versions") or [])
+    with ThreadPoolExecutor(8) as ex:
+        pedacos = [x for x in ex.map(lambda v: B._tenta("prematch", v), vs) if x]
+    for d in [meta] + pedacos:
         sports.update(d.get("sports") or {})
         cats.update(d.get("categories") or {})
         tors.update(d.get("tournaments") or {})
@@ -198,7 +236,7 @@ def _bingo():
             for spec, res in ((e.get("markets") or {}).get(mid) or {}).items():
                 linha = None
                 if spec:
-                    mm = re.search(r"(?:total|hcp)=(-?[\d.]+)", spec)
+                    mm = re.fullmatch(r"(?:total|hcp)=(-?[\d.]+)", spec)
                     if not mm:
                         continue
                     linha = float(mm.group(1))
@@ -221,16 +259,17 @@ def _polymarket():
     out = []
     series = {x["sport"]: x for x in _get("https://gamma-api.polymarket.com/sports")}
     agora = datetime.now(timezone.utc)
-    for chave, esp in POLY_ESPORTE.items():
+
+    def busca(chave):
         s = series.get(chave)
         if not s or not s.get("series"):
-            continue
-        try:
-            evs = _get("https://gamma-api.polymarket.com/events", series_id=s["series"], closed="false", limit=200,
-                       end_date_min=agora.strftime("%Y-%m-%dT%H:%M:%SZ"))
-        except Exception as ex:
-            _ultimo["erros"]["Polymarket"] = str(ex)[:120]
-            continue
+            return chave, []
+        return chave, _get("https://gamma-api.polymarket.com/events", series_id=s["series"], closed="false", limit=200,
+                           end_date_min=agora.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    with ThreadPoolExecutor(6) as ex:
+        res = list(ex.map(busca, POLY_ESPORTE))
+    for chave, evs in res:
+        esp = POLY_ESPORTE[chave]
         for ev in evs:
             mm = re.match(r"\s*(.+?)\s+vs\.?\s+(.+?)\s*$", ev.get("title") or "")
             if not mm:
@@ -239,67 +278,112 @@ def _polymarket():
             lk = f"https://polymarket.com/event/{ev.get('slug')}"
             for m in ev.get("markets") or []:
                 tipo, ask, bid = m.get("sportsMarketType"), m.get("bestAsk"), m.get("bestBid")
-                if not m.get("gameStartTime") or m.get("closed"):
+                if not m.get("gameStartTime") or m.get("closed") or tipo not in ("moneyline", "totals", "spreads"):
                     continue
+                if tipo == "moneyline" and esp == "soccer":
+                    continue  # no futebol o "moneyline" da Polymarket é Sim/Não de cada time (3 vias): não compara com 1x2
                 ini = _ts(m["gameStartTime"])
                 if ini <= agora:
                     continue
                 try:
                     outs = json.loads(m.get("outcomes") or "[]")
+                    tokens = json.loads(m.get("clobTokenIds") or "[]")
                 except ValueError:
                     continue
-                if len(outs) != 2:
+                if len(outs) != 2 or len(tokens) != 2:
                     continue
-                precos = []  # (nome do resultado, preço de compra)
-                if ask and 0.01 < float(ask) < 0.99:
-                    precos.append((outs[0], float(ask)))
-                if bid and 0.01 < float(bid) < 0.99:
-                    precos.append((outs[1], 1 - float(bid)))
-                for nome, p in precos:
-                    odd = round(1 / p, 3)
+                ask, bid = float(ask or 0), float(bid or 0)
+                mid = (ask + bid) / 2 if 0 < bid < ask < 1 and ask - bid <= 0.04 else None  # justa da própria Polymarket
+                for i, (nome, p) in enumerate(((outs[0], ask), (outs[1], 1 - bid if bid else 0))):
+                    if not 0.01 < p < 0.99:
+                        continue
+                    pj = None if mid is None else (mid if i == 0 else 1 - mid)
+                    extra = {"token": tokens[i]}
                     if tipo == "moneyline":
-                        out.append(_of("Polymarket", esp, a, b, ini, "ML" if esp != "soccer" else "?", nome, odd, None, None, lk, chave.upper()))
+                        out.append(_of("Polymarket", esp, a, b, ini, "ML", nome, round(1 / p, 4), None, None, lk, chave.upper(), pj, extra))
                     elif tipo == "totals" and m.get("line") is not None:
-                        out.append(_of("Polymarket", esp, a, b, ini, "Total", nome.lower(), odd, float(m["line"]), None, lk, chave.upper()))
+                        out.append(_of("Polymarket", esp, a, b, ini, "Total", nome.lower(), round(1 / p, 4), float(m["line"]), None, lk,
+                                       chave.upper(), pj, extra))
                     elif tipo == "spreads" and m.get("line") is not None:
-                        linha = float(m["line"]) if nome == outs[0] else -float(m["line"])
-                        out.append(_of("Polymarket", esp, a, b, ini, "Handicap", nome, odd, linha, None, lk, chave.upper()))
-    return [o for o in out if o["mercado"] != "?"]
+                        linha = float(m["line"]) if i == 0 else -float(m["line"])
+                        out.append(_of("Polymarket", esp, a, b, ini, "Handicap", nome, round(1 / p, 4), linha, None, lk,
+                                       chave.upper(), pj, extra))
+    return out
 
 
 KALSHI = {"KXNBAGAME": "basketball", "KXNHLGAME": "hockey", "KXNFLGAME": "football", "KXNCAAFGAME": "football",
           "KXNCAAMBGAME": "basketball", "KXUFCFIGHT": "mma"}
 
 
+def _taxa_kalshi(p):
+    return 0.07 * p * (1 - p)  # taxa de quem pega a oferta (taker), por contrato de US$ 1
+
+
 def _kalshi():
     out = []
-    for serie, esp in KALSHI.items():
-        try:
-            evs = _get("https://api.elections.kalshi.com/trade-api/v2/events", status="open", limit=200,
-                       with_nested_markets="true", series_ticker=serie).get("events") or []
-        except Exception as ex:
-            _ultimo["erros"]["Kalshi"] = str(ex)[:120]
-            continue
+
+    def busca(serie):
+        return serie, _get("https://api.elections.kalshi.com/trade-api/v2/events", status="open", limit=200,
+                           with_nested_markets="true", series_ticker=serie).get("events") or []
+    with ThreadPoolExecutor(6) as ex:
+        res = list(ex.map(busca, KALSHI))
+    for serie, evs in res:
+        esp = KALSHI[serie]
         for ev in evs:
             mm = re.match(r"\s*(.+?)\s+(?:vs\.?|at|@)\s+(.+?)\s*$", ev.get("title") or "")
             if not mm:
                 continue
             a, b = mm.group(1), mm.group(2)
+            ms = []
             for m in ev.get("markets") or []:
-                ask = m.get("yes_ask_dollars") or (m.get("yes_ask") / 100 if m.get("yes_ask") else None)
+                ask = float(m.get("yes_ask_dollars") or 0) or ((m.get("yes_ask") or 0) / 100)
+                bid = float(m.get("yes_bid_dollars") or 0) or ((m.get("yes_bid") or 0) / 100)
                 quando = m.get("expected_expiration_time") or m.get("close_time")
-                if not ask or not quando or not 0.01 < float(ask) < 0.99:
-                    continue
-                p = float(ask)
-                p_eff = p + 0.07 * p * (1 - p)  # taxa da Kalshi (taker) entra no preço
-                # o jogo começa ~3 h antes do "expected_expiration" (Kalshi não dá a hora do início)
-                ini = _ts(quando) - timedelta(hours=3)
-                out.append(_of("Kalshi", esp, a, b, ini, "ML", m.get("yes_sub_title") or "", round(1 / p_eff, 3), None, None,
-                               f"https://kalshi.com/markets/{serie.lower()}", serie))
+                if quando and 0.01 < ask < 0.99:
+                    ms.append((m, ask, bid, quando))
+            mids = [(a_ + b_) / 2 for _, a_, b_, _ in ms if 0 < b_ < a_ and a_ - b_ <= 0.04]
+            soma = sum(mids) if len(mids) == len(ms) == 2 else None
+            for m, ask, bid, quando in ms:
+                pj = ((ask + bid) / 2) / soma if soma else None
+                ini = _ts(quando) - timedelta(hours=3)  # a Kalshi não dá o início: ~3 h antes do "expected_expiration"
+                out.append(_of("Kalshi", esp, a, b, ini, "ML", m.get("yes_sub_title") or "",
+                               round(1 / (ask + _taxa_kalshi(ask)), 4), None, None, f"https://kalshi.com/markets/{serie.lower()}",
+                               serie, pj, {"ticker": m.get("ticker")}))
     return out
 
 
 FONTES = {"Golazo": _golazo, "Bingo em Casa": _bingo, "Polymarket": _polymarket, "Kalshi": _kalshi}
+
+
+# ================================================================ livro de ofertas (na hora)
+def _livro(linha):
+    """Preço e liquidez reais no livro de ofertas (Polymarket/Kalshi): atualiza odd/disp da linha; None se sumiu."""
+    ex = linha.pop("_extra", {})
+    try:
+        if linha["casa"] == "Polymarket" and ex.get("token"):
+            b = _get("https://clob.polymarket.com/book", token_id=ex["token"])
+            asks = sorted(((float(a["price"]), float(a["size"])) for a in b.get("asks") or []), key=lambda x: x[0])
+            if not asks:
+                return None
+            p, tam = asks[0]
+            linha["odd"], linha["disp"] = round(1 / p, 4), round(p * tam, 2)
+        elif linha["casa"] == "Kalshi" and ex.get("ticker"):
+            b = _get(f"https://api.elections.kalshi.com/trade-api/v2/markets/{ex['ticker']}/orderbook").get("orderbook") or {}
+            nos = b.get("no_dollars") or [[x[0] / 100, x[1]] for x in b.get("no") or []]
+            if not nos:
+                return None
+            preco_no, qtd = max(((float(x[0]), float(x[1])) for x in nos), key=lambda x: x[0])
+            p = round(1 - preco_no, 4)  # comprar "Sim" = pegar a melhor oferta de "Não"
+            if not 0.01 < p < 0.99:
+                return None
+            linha["odd"], linha["disp"] = round(1 / (p + _taxa_kalshi(p)), 4), round(p * qtd, 2)
+        else:
+            return linha
+    except Exception:
+        return linha  # livro fora do ar: fica o preço da lista (sem liquidez)
+    linha["ev"] = round(linha["odd"] / linha["justa"] - 1, 4)
+    linha["kelly"] = round(max(0, linha["ev"] / (linha["odd"] - 1)) / 4, 4)
+    return linha
 
 
 # ================================================================ junta tudo
@@ -310,13 +394,14 @@ def _sel_lado(o, e, inv):
         return s
     if s in ("home", "away"):
         return s if not inv else ("away" if s == "home" else "home")
-    ns = w.norm(s)
-    if w._par(ns, w.norm(e["casa"])) and not w._par(ns, w.norm(e["fora"])):
-        return "home"
-    if w._par(ns, w.norm(e["fora"])) and not w._par(ns, w.norm(e["casa"])):
-        return "away"
     if s.lower() in ("over", "under"):
         return s.lower()
+    ns = w.norm(s)
+    em_casa, em_fora = w._par(ns, w.norm(e["casa"])), w._par(ns, w.norm(e["fora"]))
+    if em_casa and not em_fora:
+        return "home"
+    if em_fora and not em_casa:
+        return "away"
     return None
 
 
@@ -340,17 +425,27 @@ def varrer():
 
 def _varrer():
     t0 = time.time()
-    _ultimo["erros"] = {}
-    idx = _pinnacle()
-    agora = datetime.now(timezone.utc)
-    linhas, contagem = [], {}
-    for nome, f in FONTES.items():
-        try:
-            ofs = f()
-        except Exception as ex:
-            _ultimo["erros"][nome] = f"{type(ex).__name__}: {str(ex)[:100]}"
-            log.error(f"OddsCup: {nome} ({type(ex).__name__}: {ex})")
-            continue
+    erros = {}
+    with ThreadPoolExecutor(10) as ex:  # tudo ao mesmo tempo: a Pinnacle e as casas no mesmo instante
+        fp = {esp: ex.submit(_pinnacle_esporte, esp) for esp in PINNA}
+        ff = {nome: ex.submit(f) for nome, f in FONTES.items()}
+        idx = {}
+        for esp, f in fp.items():
+            try:
+                idx[esp] = f.result()
+            except Exception as e:
+                erros["Pinnacle"] = f"{esp}: {type(e).__name__}"
+        fontes = {}
+        for nome, f in ff.items():
+            try:
+                fontes[nome] = f.result()
+            except Exception as e:
+                erros[nome] = f"{type(e).__name__}: {str(e)[:100]}"
+                log.error(f"OddsCup: {nome} ({type(e).__name__}: {e})")
+    lido = datetime.now(timezone.utc)
+    agora = lido
+    contagem, ligadas, refs = {}, [], {}
+    for nome, ofs in fontes.items():
         contagem[nome] = [len(ofs), 0]
         for o in ofs:
             if o["inicio"] <= agora + timedelta(minutes=1):
@@ -359,35 +454,80 @@ def _varrer():
                                  janela=6 * 3600 if o["casa_ap"] == "Kalshi" else 3 * 3600)
             if not e:
                 continue
-            contagem[nome][1] += 1
             lado = _sel_lado(o, e, inv)
             if not lado:
                 continue
-            linha = o["linha"]
-            if o["mercado"] == "Handicap" and linha is not None and inv and o["sel"] in ("home", "away"):
-                pass  # a linha já é do lado escolhido
-            fair = _fair(e, o["mercado"], lado, linha)
-            if not fair or fair <= 1:
-                continue
-            ev = o["odd"] / fair - 1
-            if ev < EV_GUARDA:
-                continue
-            aposta, mercado = _texto_aposta(o, e, lado)
-            linhas.append({"ev": round(ev, 4), "jogo": f"{e['casa']} x {e['fora']}", "liga": e["liga"],
-                           "esporte": NOME_ESPORTE.get(o["esporte"], o["esporte"]), "inicio": e["inicio"].isoformat(),
-                           "aposta": aposta, "mercado": mercado, "casa": o["casa_ap"], "odd": round(o["odd"], 3),
-                           "justa": fair, "disp": round(o["disp"], 2) if o["disp"] is not None else None,
-                           "link": o["link"], "kelly": round(max(0, (o["odd"] / fair - 1) / (o["odd"] - 1)) / 4, 4),
-                           "visto": agora.isoformat(timespec="seconds")})
+            contagem[nome][1] += 1
+            k = (e["id"],) + _chave_mercado(o["mercado"], lado, o["linha"])
+            if o["pj"]:
+                refs.setdefault(k, []).append((o["casa_ap"], o["pj"]))
+            ligadas.append((o, e, lado, k))
+    linhas = []
+    for o, e, lado, k in ligadas:
+        fair = _fair(e, o["mercado"], lado, o["linha"])
+        if not fair or fair <= 1:
+            continue
+        ev = o["odd"] / fair - 1
+        if ev < EV_GUARDA:
+            continue
+        aposta, mercado = _texto_aposta(o, e, lado)
+        outras = [(c, p) for c, p in refs.get(k, []) if c != o["casa_ap"]]
+        p_pin = 1 / fair
+        justas = [{"casa": "Pinnacle", "justa": fair}] + [{"casa": c, "justa": round(1 / p, 3)} for c, p in outras]
+        votos = sum(1 for j in justas if o["odd"] > j["justa"])
+        suspeita = None
+        if outras:
+            med = statistics.median(p for _, p in outras)
+            if abs(med - p_pin) > max(TOL_ABS, TOL_REL * p_pin):
+                suspeita = f"referências não batem com a Pinnacle (justa {1 / med:.2f} x {fair:.2f})"
+        if ev > EV_SUSPEITO and not suspeita:
+            suspeita = f"EV acima de {EV_SUSPEITO * 100:.0f}%"
+        lim = e["limite"].get("ml" if o["mercado"] in ("ML", "1x2") else
+                              f"s{o['linha'] if lado == 'home' else -o['linha']}" if o["mercado"] == "Handicap" else f"t{o['linha']}")
+        linhas.append({"ev": round(ev, 4), "jogo": f"{e['casa']} x {e['fora']}", "liga": e["liga"],
+                       "esporte": NOME_ESPORTE.get(o["esporte"], o["esporte"]), "inicio": e["inicio"].isoformat(),
+                       "aposta": aposta, "mercado": mercado, "casa": o["casa_ap"], "odd": round(o["odd"], 3), "justa": fair,
+                       "disp": round(o["disp"], 2) if o["disp"] is not None else None, "link": o["link"],
+                       "kelly": round(max(0, ev / (o["odd"] - 1)) / 4, 4), "justas": justas, "votos": votos,
+                       "suspeita": suspeita, "limite_pinna": lim, "visto": lido.isoformat(timespec="seconds"),
+                       "_extra": o["extra"]})
+    # Polymarket/Kalshi com EV: preço e liquidez reais no livro de ofertas agora
+    conferir = [l for l in linhas if l["casa"] in ("Polymarket", "Kalshi") and l["ev"] >= 0.005]
+    with ThreadPoolExecutor(12) as ex:
+        conferidas = list(ex.map(_livro, conferir[:200]))
+    tirar = {id(a) for a, b in zip(conferir[:200], conferidas) if b is None}
+    linhas = [l for l in linhas if id(l) not in tirar and l["ev"] >= EV_GUARDA]
+    for l in linhas:
+        l.pop("_extra", None)
+        l["votos"] = sum(1 for j in l["justas"] if l["odd"] > j["justa"])
     linhas.sort(key=lambda x: -x["ev"])
-    dados = {"atualizado": agora.isoformat(timespec="seconds"), "segundos": round(time.time() - t0, 1),
-             "casas": {k: {"ofertas": v[0], "ligadas": v[1]} for k, v in contagem.items()},
-             "erros": _ultimo["erros"], "linhas": linhas[:3000]}
+    dados = {"atualizado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "lido": lido.isoformat(timespec="seconds"),
+             "segundos": round(time.time() - t0, 1), "casas": {k: {"ofertas": v[0], "ligadas": v[1]} for k, v in contagem.items()},
+             "erros": erros, "linhas": linhas[:3000]}
     tmp = ARQ.with_suffix(".tmp")
     tmp.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
     tmp.replace(ARQ)
-    log.info(f"OddsCup: {len(linhas)} apostas EV>=0 em {dados['segundos']} s ({contagem})")
     return dados
+
+
+def _laco():
+    while True:
+        t = time.time()
+        try:
+            d = varrer()
+            if d and int(t) % 600 < 40:
+                log.info(f"OddsCup: {len(d['linhas'])} apostas EV>=0, volta de {d['segundos']} s")
+        except Exception as ex:
+            log.error(f"OddsCup: volta falhou ({type(ex).__name__}: {ex})")
+        time.sleep(max(PAUSA, 20 - (time.time() - t)))
+
+
+def iniciar():
+    """Liga o laço do OddsCup (uma vez só)."""
+    if _loop["thread"] and _loop["thread"].is_alive():
+        return
+    _loop["thread"] = threading.Thread(target=_laco, daemon=True, name="oddscup")
+    _loop["thread"].start()
 
 
 def dados():

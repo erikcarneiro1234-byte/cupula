@@ -102,9 +102,12 @@
     <label>EV % de <input id="fEvMin" type="number" step="0.5" value="1"> até <input id="fEvMax" type="number" step="1" placeholder="sem teto"></label>
     <label>Odd de <input id="fOddMin" type="number" step="0.05" value="1.3"> até <input id="fOddMax" type="number" step="0.5" value="10"></label>
     <label>Começa em até <select id="fHoras"><option>6</option><option>12</option><option>24</option><option>48</option><option selected>72</option><option value="999">tudo</option></select> h</label>
-    <label>Liquidez mín. US$ <input id="fLiq" type="number" step="10" placeholder="—"></label>
+    <label>Liquidez mín. US$ <input id="fLiq" type="number" step="10" value="30"></label>
+    <label title="Linha da Pinnacle com limite baixo é menos confiável (a justa pode estar errada)">Limite Pinnacle mín. US$ <input id="fLim" type="number" step="100" value="500"></label>
     <label>Odd <select id="fFmt"><option value="d">Decimal</option><option value="a">Americana</option><option value="p">Probabilidade</option></select></label>
     <input class="busca" id="fBusca" placeholder="Buscar jogo, liga, aposta, casa…">
+    <label><input id="fSusp" type="checkbox" style="width:auto"> mostrar suspeitas</label>
+    <label>Justas mín. <select id="fVotos"><option value="0">qualquer</option><option value="2">2+</option><option value="3">3+</option></select></label>
     <button class="btn" id="bCasas">Casas ▾</button>
   </div>
   <div class="casas" id="casas">
@@ -151,8 +154,10 @@ $("fl").onsubmit = async e => {
 
 let D = {linhas: []}, ordem = guarda.ler("ordem", {k:"ev", d:-1}), aba = "jogo";
 let casasOff = new Set(guarda.ler("casasOff", []));
-const filtros = ["fEvMin","fEvMax","fOddMin","fOddMax","fHoras","fLiq","fFmt","fBusca"];
+const filtros = ["fEvMin","fEvMax","fOddMin","fOddMax","fHoras","fLiq","fLim","fFmt","fBusca","fVotos"];
 filtros.forEach(id => { const v = guarda.ler(id, null); if (v !== null) $(id).value = v; $(id).oninput = () => { guarda.por(id, $(id).value); mostra(); }; });
+$("fSusp").checked = !!guarda.ler("fSusp", false);
+$("fSusp").onchange = () => { guarda.por("fSusp", $("fSusp").checked); mostra(); };
 
 const num = v => v === "" || v === null || v === undefined ? null : Number(v);
 function fmtOdd(o) {
@@ -187,14 +192,17 @@ $("cNenhuma").onclick = e => { e.preventDefault(); casasOff = new Set(Object.key
 
 function filtra() {
   const evMin = num($("fEvMin").value), evMax = num($("fEvMax").value), oMin = num($("fOddMin").value), oMax = num($("fOddMax").value);
-  const horas = num($("fHoras").value), liq = num($("fLiq").value), q = $("fBusca").value.trim().toLowerCase();
-  const lim = Date.now() + horas * 3.6e6;
-  return (D.linhas || []).filter(l =>
+  const horas = num($("fHoras").value), liq = num($("fLiq").value), limP = num($("fLim").value), q = $("fBusca").value.trim().toLowerCase();
+  const lim = Date.now() + horas * 3.6e6, susp = $("fSusp").checked, votos = Number($("fVotos").value || 0);
+  if (velho()) return [];
+  return (D.linhas || []).filter(l => (susp || !l.suspeita) && (l.votos || 1) >= votos &&
     (evMin === null || l.ev * 100 >= evMin) && (evMax === null || l.ev * 100 <= evMax) &&
     (oMin === null || l.odd >= oMin) && (oMax === null || l.odd <= oMax) && new Date(l.inicio) <= lim &&
-    (liq === null || (l.disp !== null && l.disp >= liq)) && !casasOff.has(l.casa) &&
+    (liq === null || l.disp === null || l.disp >= liq) && (limP === null || (l.limite_pinna || 0) >= limP) && !casasOff.has(l.casa) &&
     (!q || `${l.jogo} ${l.liga} ${l.aposta} ${l.mercado} ${l.casa} ${l.esporte}`.toLowerCase().includes(q)));
 }
+// preço velho = perigo de EV falso: com a última volta de mais de 2 min, a lista some
+const velho = () => !D.atualizado || (Date.now() - new Date(D.atualizado)) > 120000;
 function mostra() {
   $("tab").hidden = aba !== "jogo"; $("props").hidden = aba !== "props"; $("super").hidden = aba !== "super";
   const ls = filtra().sort((a, b) => {
@@ -202,16 +210,17 @@ function mostra() {
     return (va > vb ? 1 : va < vb ? -1 : 0) * ordem.d; });
   $("nJogo").textContent = (D.linhas || []).length;
   const casas = Object.entries(D.casas || {}).map(([n, c]) => `${n} ${c.ofertas}`).join(" · ");
-  $("info").textContent = `${ls.length} aposta(s) com os filtros · ${(D.linhas || []).length} com EV ≥ 0 · atualizado ${D.atualizado ? idade(D.atualizado) + " atrás" : "—"} · ofertas lidas: ${casas}. Justa = Pinnacle sem a margem (método power).`;
+  $("info").textContent = `${ls.length} aposta(s) com os filtros · ${(D.linhas || []).length} com EV ≥ 0 · atualizado ${D.atualizado ? idade(D.atualizado) + " atrás" : "—"} · ofertas lidas: ${casas}. Justa = Pinnacle sem a margem (método power); "N de M justas" = quantas referências (Pinnacle, Golazo, Polymarket, Kalshi, cada uma sem margem) também dão EV+. Leitura de ${D.segundos ?? "—"} s.`;
   const erros = Object.entries(D.erros || {});
-  $("alertas").innerHTML = erros.length ? `<div class="aviso">⚠ Fonte com problema agora: ${erros.map(([n, e]) => esc(n) + " (" + esc(e) + ")").join(" · ")}</div>` : "";
+  $("alertas").innerHTML = (velho() ? `<div class="aviso">⏸ Os preços estão velhos (última leitura ${D.atualizado ? idade(D.atualizado) : "—"} atrás). A lista fica escondida até chegar leitura nova, para não mostrar EV falso.</div>` : "") +
+    (erros.length ? `<div class="aviso">⚠ Fonte com problema agora: ${erros.map(([n, e]) => esc(n) + " (" + esc(e) + ")").join(" · ")}</div>` : "");
   $("corpo").innerHTML = ls.length ? ls.slice(0, 600).map(l => `<tr>
     <td data-r="EV"><span class="ev ${l.ev >= 0.1 ? "alto" : ""}">+${(l.ev * 100).toFixed(1)}%</span></td>
     <td class="jogo" data-r="Jogo"><b>${esc(l.jogo)}</b><span class="s">${esc(l.esporte)} · ${esc(l.liga)}</span><br><span class="s">${quando(l.inicio)}</span></td>
     <td data-r="Aposta">${esc(l.aposta)}<br><span class="s">${esc(l.mercado)}</span></td>
     <td data-r="Casa">${l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${esc(l.casa)} ↗</a>` : esc(l.casa)}</td>
-    <td class="num" data-r="Odd"><b>${fmtOdd(l.odd)}</b>${l.disp !== null ? `<br><span class="s">até US$ ${Math.round(l.disp).toLocaleString("pt-BR")}</span>` : ""}</td>
-    <td class="num" data-r="Justa">${fmtOdd(l.justa)}<br><span class="s">Pinnacle</span></td>
+    <td class="num" data-r="Odd"><b>${fmtOdd(l.odd)}</b>${l.disp !== null ? `<br><span class="s">até US$ ${Math.round(l.disp).toLocaleString("pt-BR")}</span>` : ""}${l.limite_pinna ? `<br><span class="s">limite Pinna US$ ${Math.round(l.limite_pinna).toLocaleString("pt-BR")}</span>` : ""}</td>
+    <td class="num" data-r="Justa" title="${esc((l.justas || []).map(j => j.casa + " " + fmtOdd(j.justa)).join(" · "))}">${fmtOdd(l.justa)}<br><span class="s">${(l.justas || []).length > 1 ? `${l.votos} de ${l.justas.length} justas` : "só Pinnacle"}</span>${l.suspeita ? `<br><span class="s" style="color:var(--amarelo)">⚠ ${esc(l.suspeita)}</span>` : ""}</td>
     <td class="num s" data-r="Preço">${idade(l.visto)}</td>
     <td class="num" data-r="¼ Kelly"><b>${(l.kelly * 100).toFixed(2)}%</b></td></tr>`).join("")
     : `<tr><td colspan="8" class="vazio">Nada com esses filtros agora.</td></tr>`;
