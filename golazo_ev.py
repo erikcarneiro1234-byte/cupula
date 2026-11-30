@@ -69,17 +69,18 @@ def _jogos_golazo():
                 _ligas.setdefault(g["league"], g["sport"])
     except Exception as ex:
         log.error(f"Golazo EV: melhores ofertas ({ex})")
-    jogos = []
-    for liga, esporte in list(_ligas.items()):
+    def liga_(item):  # (30/11) todas as ligas ao mesmo tempo: uma por vez levava ~8 s
+        liga, esporte = item
         try:
             d = _gz("/exchange/getOrderbookPaginated", leagueRequested=liga, sportRequested=esporte, limit=500,
                     timeZone="America/Sao_Paulo")
         except Exception as ex:
             log.error(f"Golazo EV: {liga} ({ex})")
-            continue
-        jogos += [g for g in d.get("games") or [] if not g.get("live") and not g.get("ended")]
-        time.sleep(0.3)
-    return jogos
+            return []
+        return [g for g in d.get("games") or [] if not g.get("live") and not g.get("ended")]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(6) as ex:
+        return [g for lista in ex.map(liga_, list(_ligas.items())) for g in lista]
 
 
 # ---------------------------------------------------------------- Pinnacle

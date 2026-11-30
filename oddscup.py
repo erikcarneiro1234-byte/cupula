@@ -36,8 +36,10 @@ ARQ = cupula.PASTA / "oddscup_dados.json"
 EV_GUARDA = 0.0  # guarda tudo com EV >= 0 (o painel filtra)
 EV_SUSPEITO = 0.15
 TOL_ABS, TOL_REL = 0.02, 0.10  # justa das referências x Pinnacle (probabilidade)
-PAUSA = 5  # segundos entre uma volta e outra
+PAUSA = 3  # segundos de folga entre uma volta e outra (volta a cada ~10 s)
 PINNA = {"basketball": 4, "hockey": 19, "football": 15, "soccer": 29, "mma": 22}
+SLUG_PINNA = {"basketball": "basketball", "hockey": "hockey", "football": "football", "soccer": "soccer", "mma": "mixed-martial-arts"}
+ANTES_MIN = 5  # jogo a menos de 5 min do início some (a casa já está fechando o mercado; 30/11 Crusaders)
 NOME_ESPORTE = {"basketball": "Basquete", "hockey": "Hóquei", "football": "Futebol americano", "soccer": "Futebol", "mma": "MMA"}
 UA = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 _trava = threading.Lock()
@@ -73,8 +75,13 @@ def _pinnacle_esporte(esp):
         if m.get("type") == "matchup" and not m.get("parentId") and not m.get("isLive") and len(m.get("participants") or []) == 2:
             ps = {p.get("alignment"): p.get("name", "") for p in m["participants"]}
             if "home" in ps and "away" in ps:
+                liga = (m.get("league") or {}).get("name", "")
                 evs[m["id"]] = {"id": m["id"], "inicio": _ts(m["startTime"]), "casa": ps["home"], "fora": ps["away"],
-                                "liga": (m.get("league") or {}).get("name", ""), "ml": {}, "spread": {}, "total": {}, "limite": {}}
+                                "liga": liga, "ml": {}, "spread": {}, "total": {}, "limite": {},
+                                "base": bool(w._BASE.search(f"{ps['home']} {ps['away']} {liga}".lower())),
+                                "nc": w.norm(ps["home"]), "nf": w.norm(ps["away"]),
+                                "link": f"https://www.pinnacle.com/en/{SLUG_PINNA[esp]}/{w.slug(liga)}/"
+                                        f"{w.slug(ps['home'])}-vs-{w.slug(ps['away'])}/{m['id']}/"}
     for x in mk:
         e = evs.get(x.get("matchupId"))
         if not e or x.get("period") != 0:
@@ -93,15 +100,17 @@ def _pinnacle_esporte(esp):
     return [e for e in evs.values() if e["ml"] or e["spread"] or e["total"]]
 
 
-def _par_evento(idx, esporte, a, b, inicio, janela=3 * 3600):
-    """(evento, invertido) da Pinnacle para o jogo "a x b" (a = casa na fonte, se ela souber)."""
+def _par_evento(idx, esporte, a, b, inicio, janela=3 * 3600, liga=""):
+    """(evento, invertido) da Pinnacle para o jogo "a x b" (a = casa na fonte, se ela souber). Time principal nunca liga com
+    reserva/sub-21/feminino (30/11: Crusaders x Carrick da Bingo ligou com o da Reserve League e deu EV falso de 18%)."""
     na, nb = w.norm(a), w.norm(b)
+    base_fonte = bool(w._BASE.search(f"{a} {b} {liga}".lower())) or any(x in f" {a} {b} {liga} ".lower() for x in w._BASE_OK)
     melhor = None
     for e in idx.get(esporte) or []:
         dif = abs((e["inicio"] - inicio).total_seconds())
-        if dif > janela:
+        if dif > janela or e["base"] != base_fonte:
             continue
-        nc, nf = w.norm(e["casa"]), w.norm(e["fora"])
+        nc, nf = e["nc"], e["nf"]
         if w._par(na, nc) and w._par(nb, nf):
             inv = False
         elif w._par(na, nf) and w._par(nb, nc):
@@ -467,14 +476,19 @@ def _varrer():
                 log.error(f"OddsCup: {nome} ({type(e).__name__}: {e})")
     lido = datetime.now(timezone.utc)
     agora = lido
-    contagem, ligadas, refs = {}, [], {}
+    contagem, ligadas, refs, cache = {}, [], {}, {}
     for nome, ofs in fontes.items():
         contagem[nome] = [len(ofs), 0]
         for o in ofs:
-            if o["inicio"] <= agora + timedelta(minutes=1):
+            if o["inicio"] <= agora + timedelta(minutes=ANTES_MIN):
                 continue
-            e, inv = _par_evento(idx, o["esporte"], o["a"], o["b"], o["inicio"],
-                                 janela=6 * 3600 if o["casa_ap"] == "Kalshi" else 3 * 3600)
+            ck = (o["esporte"], o["a"], o["b"], o["inicio"], o["liga_fonte"])  # cada jogo é cruzado UMA vez
+            if ck not in cache:
+                cache[ck] = _par_evento(idx, o["esporte"], o["a"], o["b"], o["inicio"],
+                                        janela=6 * 3600 if o["casa_ap"] == "Kalshi" else 3 * 3600, liga=o["liga_fonte"] or "")
+            e, inv = cache[ck]
+            if e and e["inicio"] <= agora + timedelta(minutes=ANTES_MIN):
+                continue
             if not e:
                 continue
             lado = _sel_lado(o, e, inv)
@@ -513,7 +527,7 @@ def _varrer():
                        "disp": round(o["disp"], 2) if o["disp"] is not None else None, "link": o["link"],
                        "kelly": round(max(0, ev / (o["odd"] - 1)) / 4, 4), "justas": justas, "votos": votos,
                        "suspeita": suspeita, "limite_pinna": lim, "visto": lido.isoformat(timespec="seconds"),
-                       "livro": (o["extra"] or {}).get("livro"), "_extra": o["extra"]})
+                       "livro": (o["extra"] or {}).get("livro"), "link_pinna": e["link"], "_extra": o["extra"]})
     # Polymarket/Kalshi com EV: preço e liquidez reais no livro de ofertas agora
     conferir = [l for l in linhas if l["casa"] in ("Polymarket", "Kalshi") and l["ev"] >= 0.005]
     with ThreadPoolExecutor(12) as ex:
@@ -542,7 +556,7 @@ def _laco():
                 log.info(f"OddsCup: {len(d['linhas'])} apostas EV>=0, volta de {d['segundos']} s")
         except Exception as ex:
             log.error(f"OddsCup: volta falhou ({type(ex).__name__}: {ex})")
-        time.sleep(max(PAUSA, 20 - (time.time() - t)))
+        time.sleep(max(PAUSA, 10 - (time.time() - t)))
 
 
 def iniciar():

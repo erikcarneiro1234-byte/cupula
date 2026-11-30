@@ -242,7 +242,7 @@ function mostra() {
     <td data-r="Aposta">${esc(l.aposta)}<br><span class="s">${esc(l.mercado)}</span></td>
     <td data-r="Casa">${l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${esc(l.casa)} ↗</a>` : esc(l.casa)}</td>
     <td class="num" data-r="Odd"><b>${fmtOdd(l.odd)}</b><br><span class="s">vale até ${fmtOdd(l.justa)}</span>${l.disp !== null ? `<br><span class="s">até US$ ${Math.round(l.disp).toLocaleString("pt-BR")}</span>` : ""}${l.limite_pinna ? `<br><span class="s">limite Pinna US$ ${Math.round(l.limite_pinna).toLocaleString("pt-BR")}</span>` : ""}</td>
-    <td class="num" data-r="Justa" title="${esc((l.justas || []).map(j => j.casa + " " + fmtOdd(j.justa)).join(" · "))}">${fmtOdd(l.justa)}<br><span class="s">${(l.justas || []).length > 1 ? `${l.votos} de ${l.justas.length} justas` : "só Pinnacle"}</span>${l.suspeita ? `<br><span class="s" style="color:var(--amarelo)">⚠ ${esc(l.suspeita)}</span>` : ""}</td>
+    <td class="num" data-r="Justa" title="${esc((l.justas || []).map(j => j.casa + " " + fmtOdd(j.justa)).join(" · "))}">${fmtOdd(l.justa)}<br><span class="s">${l.link_pinna ? `<a href="${esc(l.link_pinna)}" target="_blank" rel="noopener">Pinnacle ↗</a>` : "Pinnacle"}${(l.justas || []).length > 1 ? ` · ${l.votos} de ${l.justas.length} justas` : ""}</span>${l.suspeita ? `<br><span class="s" style="color:var(--amarelo)">⚠ ${esc(l.suspeita)}</span>` : ""}</td>
     <td class="num s" data-r="Preço">${idade(l.visto)}</td>
     <td class="num" data-r="¼ Kelly"><b>${(l.kelly * 100).toFixed(2)}%</b></td></tr>` +
     (abertos.has(chaveL(l)) ? `<tr class="det"><td colspan="8">${livroHtml(l)}</td></tr>` : "")).join("")
@@ -267,7 +267,7 @@ async function carrega() {
   catch (e) { if (!$("login").hidden) return; }
 }
 carrega();
-setInterval(() => { if (!$("app").hidden && !document.hidden) carrega(); }, 30000);
+setInterval(() => { if (!$("app").hidden && !document.hidden) carrega(); }, 10000);
 setInterval(() => { if (!$("app").hidden) mostra(); }, 15000);
 </script>
 </body>
