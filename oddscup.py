@@ -380,7 +380,75 @@ def _kalshi():
     return out
 
 
-FONTES = {"Golazo": _golazo, "Bingo em Casa": _bingo, "Polymarket": _polymarket, "Kalshi": _kalshi}
+def _copawin():
+    """CopaWin (wncopa.com, API própria): 1x2 de todos os jogos de futebol. A data da CopaWin às vezes vem +1 dia
+    (29/11): o cruzamento tenta também 24 h antes."""
+    evs = [e for e in (_get("https://wncopa.com/api/events").get("data") or [])
+           if e.get("sport") == "football" and e.get("status") == "pending"]
+    ids = [str(e["id"]) for e in evs]
+
+    def lote(i):
+        return (_get("https://wncopa.com/api/odds/batch", ids=",".join(ids[i:i + 40])).get("data") or {})
+    odds = {}
+    with ThreadPoolExecutor(6) as ex:
+        for d in ex.map(lote, range(0, len(ids), 40)):
+            odds.update(d)
+    out = []
+    for e in evs:
+        h2h = next((m for m in odds.get(str(e["id"])) or [] if m.get("market") == "h2h"), None)
+        if not h2h:
+            continue
+        ini = _ts(e["commence_time"])
+        for oc in h2h.get("outcomes") or []:
+            if oc.get("sel") in ("home", "away", "draw") and oc.get("price"):
+                out.append(_of("CopaWin", "soccer", e.get("home_team", ""), e.get("away_team", ""), ini, "1x2", oc["sel"],
+                               float(oc["price"]), None, None, "https://wncopa.com/", e.get("league", ""),
+                               extra={"um_dia": True}))
+    return out
+
+
+BR365_ESPORTE = {66: "soccer", 67: "basketball"}
+
+
+def _br365():
+    """br365 (API do próprio site, /sports-native-api): resultado final dos jogos por campeonato (futebol 1x2,
+    basquete vencedor)."""
+    base = "https://www.br365.io/sports-native-api/api/v2"
+    camps = [c for c in (_get(f"{base}/menu/championships").get("data") or []) if c.get("sportId") in BR365_ESPORTE]
+
+    def camp(c):
+        try:
+            return c, (_get(f"{base}/events", championshipId=c["id"], pageSize=40).get("data") or {}).get("events") or []
+        except Exception:
+            return c, []
+    out = []
+    with ThreadPoolExecutor(8) as ex:
+        for c, evs in ex.map(camp, camps):
+            esp = BR365_ESPORTE[c["sportId"]]
+            for e in evs:
+                comp = [x.get("name", "") for x in e.get("competitors") or []]
+                if e.get("live") or len(comp) != 2 or not e.get("startDate"):
+                    continue
+                ini = _ts(e["startDate"])
+                for m in e.get("markets") or []:
+                    if m.get("typeId") != 1:
+                        continue
+                    for o in m.get("odds") or []:
+                        if o.get("status") != 0 or not o.get("price"):
+                            continue
+                        sel = {1: "home", 2: "draw", 3: "away"}.get(o.get("typeId"))
+                        if not sel:
+                            continue
+                        mercado = "1x2" if esp == "soccer" else "ML"
+                        if mercado == "ML" and sel == "draw":
+                            continue
+                        out.append(_of("br365", esp, comp[0], comp[1], ini, mercado, sel, float(o["price"]), None, None,
+                                       "https://www.br365.io/sports", c.get("name", "")))
+    return out
+
+
+FONTES = {"Golazo": _golazo, "Bingo em Casa": _bingo, "Polymarket": _polymarket, "Kalshi": _kalshi,
+          "CopaWin": _copawin, "br365": _br365}
 
 
 # ================================================================ livro de ofertas (na hora)
@@ -486,6 +554,9 @@ def _varrer():
             if ck not in cache:
                 cache[ck] = _par_evento(idx, o["esporte"], o["a"], o["b"], o["inicio"],
                                         janela=6 * 3600 if o["casa_ap"] == "Kalshi" else 3 * 3600, liga=o["liga_fonte"] or "")
+                if not cache[ck][0] and (o["extra"] or {}).get("um_dia"):  # CopaWin com a data +1 dia
+                    cache[ck] = _par_evento(idx, o["esporte"], o["a"], o["b"], o["inicio"] - timedelta(days=1),
+                                            janela=3 * 3600, liga=o["liga_fonte"] or "")
             e, inv = cache[ck]
             if e and e["inicio"] <= agora + timedelta(minutes=ANTES_MIN):
                 continue
