@@ -679,6 +679,9 @@ _ESPORTE_NO_NOME = re.compile(r"^\s*(?:Basquete|Futebol americano|Futebol|H[oó]
 def entender(texto, ocr=""):
     """Tip -> dict com o que é preciso para conferir. Tira o nome do esporte que grudou no time (26/11 Oca 20852: "Futebol
     americano · MIN Vikings v ATL Falcons" virou o time "Futebol americano  MIN Vikings")."""
+    # bilhete da Bingo em Casa: "Total de odds 2.16 → 3.121" é a odd do bilhete, não aposta de Total (30/11 TP Props 23097
+    # "ML Besiktas" virou "total" sem linha e foi para as não lidas)
+    ocr = re.sub(r"\bTotal de odds\b", "Cotação", ocr or "", flags=re.I)
     tip = _entender_bruto(texto, ocr)
     # Stake com jogador de UM nome só ("Marllon 2+ 3,00 | Jogador placagem (incluindo prol...", 26/11 Envios 21005): o leitor
     # geral exige nome e sobrenome; aqui o formato do bilhete garante que é jogador
