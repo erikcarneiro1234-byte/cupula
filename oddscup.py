@@ -382,7 +382,26 @@ def _kalshi():
 
 COPAWIN_INTERVALO = 600  # 30/11: a cada ~10 s a CopaWin bloqueou o IP do servidor (403 no site todo) -> 1 leitura a cada 10 min
 COPAWIN_PAUSA_403 = 2 * 3600
-_copawin_pausa = [time.time() + COPAWIN_PAUSA_403]  # (deploy de 30/11 ~18h: o IP estava bloqueado — espera 2 h)
+PAUSAS = cupula.PASTA / "oddscup_pausas.json"  # a pausa sobrevive às atualizações (antes cada deploy recomeçava as 2 h)
+
+
+def _pausa_ler(nome):
+    try:
+        return float(json.loads(PAUSAS.read_text(encoding="utf-8")).get(nome) or 0)
+    except Exception:
+        return 0.0
+
+
+def _pausa_gravar(nome, ate):
+    try:
+        d = json.loads(PAUSAS.read_text(encoding="utf-8")) if PAUSAS.exists() else {}
+    except Exception:
+        d = {}
+    d[nome] = ate
+    PAUSAS.write_text(json.dumps(d), encoding="utf-8")
+
+
+_copawin_pausa = [_pausa_ler("copawin")]
 
 
 def _copawin():
@@ -397,6 +416,7 @@ def _copawin():
     except requests.HTTPError as ex:
         if ex.response is not None and ex.response.status_code in (403, 429):
             _copawin_pausa[0] = time.time() + COPAWIN_PAUSA_403
+            _pausa_gravar("copawin", _copawin_pausa[0])
             log.warning("OddsCup: CopaWin recusou (403/429) — pausa de 2 h")
         raise
 
