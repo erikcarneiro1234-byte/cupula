@@ -1416,6 +1416,8 @@ def _golden_boost(texto, ocr=""):
     for i in [k for k, s in enumerate(segs) if re.search(r"golden\s*boo", s, re.I)]:
         if (r := _golden_boost_corpo(texto, t, segs[:i], segs[i:])) is not None:
             return r
+        if (r := _golden_boost_c(texto, t, [x for x in segs[i + 1:] if x])) is not None:
+            return r
     # o OCR estragou o "GOLDEN BOOST" do bilhete ("ESDENHOOST", 28/11 Envios 21818): o texto todo
     return _golden_boost_corpo(texto, t, segs, [])
 
@@ -1467,6 +1469,37 @@ def _golden_boost_corpo(texto, t, corpo, resto):
                     not re.search(r"simples|aberto|cota[cç][oõ]es|valor total|ganho|\d", prox, re.I) else ""  # (29/11 TP 22573)
                 times = [m.group(1).strip(), " ".join(x for x in ((m.group(2) or "").strip(), extra) if x)]
                 break
+    return _golden_pernas(texto, t, pares, times, odd)
+
+
+def _golden_boost_c(texto, t, depois):
+    """Formato C (30/11 TP Props 23125 "atalanta ml + 2.5 gols" virou só Over 2.5): o GOLDEN BOOST vem ANTES do jogo —
+    "2/10 x | GOLDEN BOOST | Lecce vs. Atalanta 2.30 » 3.00 | 1x2 | Atalanta | Total | Mais de 2.5 | Ganha: R$60.00"."""
+    k = next((k for k, s in enumerate(depois[:4]) if re.search(r"\S\s+vs\.?\s+\S", s)), None)
+    if k is None:
+        return None
+    jogo = depois[k]
+    if not (m := re.match(r"\W*(.+?)\s+vs\.?\s+(.+?)(?:\s+[\d.,:]+\s*[»›>]+.*|\s+\d+[.,]\d{2}.*)?\s*$", jogo)):
+        return None
+    times = [m.group(1).strip(), m.group(2).strip()]
+    odds = re.findall(r"(?<![\w.])\d+[.,]\d{2}(?![\w.])", jogo)
+    partes = []
+    for s in depois[k + 1:]:
+        if re.search(r"ganha|valor total|cota[cç]|aposta", s, re.I) or re.search(r"golden\s*boo|\d+/\d+", s, re.I):
+            break
+        x = re.sub(r"^\W*(?:[a-z@©®&]\s+)?\W*", "", s).strip(" -—'‘’")
+        if not odds and (o := re.fullmatch(r"[»›>\s]*(\d+[.,]\d{2})", x)):
+            odds = [o.group(1)]
+            continue
+        if len(re.sub(r"\W", "", x)) >= 2:
+            partes.append(x)
+    if not odds or len(partes) < 2 or len(partes) % 2:
+        return None
+    pares = [(partes[i], partes[i + 1]) for i in range(0, len(partes), 2)]
+    return _golden_pernas(texto, t, pares, times, _num(odds[-1]))
+
+
+def _golden_pernas(texto, t, pares, times, odd):
     if not times or not all(times) or not pares or not odd or not 1.01 < odd < 100:
         return None
     pernas = []
