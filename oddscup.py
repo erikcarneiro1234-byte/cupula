@@ -674,6 +674,72 @@ def _supers_finta(idx, agora):
     return out
 
 
+IVI_BOOST = 1.04  # 30/11: a turbinada da ivibet = odd normal x 1,04 arredondada para cima (conferido na tela: 2,95 -> 3,07; 2,12 -> 2,21)
+
+
+def _supers_ivibet(idx, agora):
+    """Odds turbinadas da ivibet (api/v4/boosted-odds + event/list?oddsBooster=1): cada uma é uma seleção simples."""
+    import math
+    H = {"Referer": "https://ivibet4.com/"}
+    bs = (_sessao.get("https://platform.ivibet4.com/api/v4/boosted-odds", params={"clientType": 0, "countryCode": "BR"},
+                      headers=H, timeout=30).json().get("data") or [])
+    if not bs:
+        return []
+    q = [("lang", "pt"), ("relations", "odds"), ("relations", "competitors"), ("relations", "league"), ("oddsBooster", "1"),
+         ("status_in", "0"), ("isLive", "false"), ("limit", "50"), ("period", "0")]
+    d = _sessao.get("https://platform.ivibet4.com/api/event/list", params=q, headers=H, timeout=30).json().get("data") or {}
+    rel = d.get("relations") or {}
+    comps = {c["id"]: c.get("name", "") for c in rel.get("competitors") or []}
+    ligas = {l["id"]: l.get("name", "") for l in rel.get("league") or []}
+    evs = {e["id"]: e for e in d.get("items") or []}
+    out = []
+    for bo in bs:
+        ev = evs.get(bo.get("eventId"))
+        if not ev or ev.get("sportId") not in IVI_ESPORTE:
+            continue
+        esp = IVI_ESPORTE[ev["sportId"]]
+        m = next((m for m in (rel.get("odds") or {}).get(str(ev["id"])) or []
+                  if m.get("id") == bo.get("marketId") and (m.get("specifiers") or None) == (bo.get("specifiers") or None)), None)
+        info = BINGO_MERCADOS[IVI_ESPORTE_BINGO[esp]].get(str((m or {}).get("vendorMarketId")))
+        oc = next((o for o in (m or {}).get("outcomes") or [] if o.get("id") == bo.get("outcomeId")), None)
+        if not m or not info or not oc or not oc.get("odds"):
+            continue
+        mercado, mapa = info
+        sel = mapa.get(str(oc.get("vendorOutcomeId")))
+        linha = None
+        if m.get("specifiers"):
+            mm = re.fullmatch(r"(?:total|hcp)=(-?[\d.]+)", m["specifiers"])
+            if not mm:
+                continue
+            linha = float(mm.group(1))
+            if mercado == "Handicap" and sel == "away":
+                linha = -linha
+        a, b = comps.get(ev.get("competitor1Id"), ""), comps.get(ev.get("competitor2Id"), "")
+        ini = _ts(ev["time"].replace(" ", "T") + "+00:00")
+        e, inv = _par_evento(idx, esp, a, b, ini, liga=ligas.get(ev.get("leagueId"), ""))
+        if not sel or not e or e["inicio"] <= agora + timedelta(minutes=ANTES_MIN):
+            continue
+        lado = ("away" if sel == "home" else "home") if inv and sel in ("home", "away") else sel
+        justa = _fair(e, mercado, lado, linha)
+        if not justa:
+            continue
+        normal = float(oc["odds"])
+        odd = math.ceil(normal * IVI_BOOST * 100 - 1e-9) / 100
+        ev_ = odd / justa - 1
+        nome = {"home": e["casa"], "away": e["fora"], "draw": "Empate", "over": "Mais de", "under": "Menos de"}[lado]
+        aposta = f"{nome} {linha:g}" if mercado == "Total" else f"{nome} {linha:+g}" if mercado == "Handicap" else nome
+        out.append({"ev": round(ev_, 4), "jogo": f"{e['casa']} x {e['fora']}", "liga": e["liga"], "esporte": "Odd turbinada",
+                    "inicio": e["inicio"].isoformat(), "aposta": aposta,
+                    "mercado": f"{ {'1x2': 'Resultado final (1X2)', 'ML': 'Vencedor'}.get(mercado, mercado)} · turbinada (normal {normal:g})",
+                    "casa": "ivibet", "odd": odd, "justa": justa, "disp": None,
+                    "link": f"https://ivibet4.com/br/boosted", "kelly": round(max(0, ev_ / (odd - 1)) / 4, 4),
+                    "justas": [{"casa": "Pinnacle", "justa": justa}], "votos": 1 if ev_ > 0 else 0, "suspeita": None,
+                    "limite_pinna": None, "visto": agora.isoformat(timespec="seconds"), "livro": None, "link_pinna": e["link"],
+                    "aba": "super",
+                    "pernas": [{"texto": aposta, "justa": justa, "jogo": f"{e['casa']} x {e['fora']}", "link_pinna": e["link"]}]})
+    return out
+
+
 FONTES = {"Golazo": _golazo, "Bingo em Casa": _bingo, "Polymarket": _polymarket, "Kalshi": _kalshi,
           "CopaWin": _copawin, "br365": _br365, "ivibet": _ivibet, "Finta": _finta}
 
@@ -843,11 +909,12 @@ def _varrer():
             vistas.add(k)
             unicas.append(l)
     linhas = unicas
-    try:  # Super Odds (aba própria no painel): mostra todas, com EV positivo ou não
-        supers = _supers_finta(idx, datetime.now(timezone.utc))
-    except Exception as ex:
-        supers = []
-        erros["Super Odds Finta"] = f"{type(ex).__name__}: {str(ex)[:80]}"
+    supers = []  # Super Odds (aba própria no painel): mostra todas, com EV positivo ou não
+    for nome_s, f_s in (("Finta", _supers_finta), ("ivibet", _supers_ivibet)):
+        try:
+            supers += f_s(idx, datetime.now(timezone.utc))
+        except Exception as ex:
+            erros[f"Super Odds {nome_s}"] = f"{type(ex).__name__}: {str(ex)[:80]}"
     linhas = linhas[:3000] + sorted(supers, key=lambda x: -x["ev"])
     dados = {"atualizado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "lido": lido.isoformat(timespec="seconds"),
              "segundos": round(time.time() - t0, 1), "casas": {k: {"ofertas": v[0], "ligadas": v[1]} for k, v in contagem.items()},
