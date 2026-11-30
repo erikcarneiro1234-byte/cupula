@@ -510,8 +510,33 @@ def _ivibet():
     return out
 
 
+FINTA_ESPORTE = {"Football": ("soccer", "1X2"), "Basketball": ("basketball", "Moneyline"), "Ice Hockey": ("hockey", "Moneyline"),
+                 "American Football": ("football", "Moneyline"), "MMA": ("mma", "Moneyline")}
+
+
+def _finta():
+    """Finta (finta.win, API do próprio site: /rs/finta/public/lobby): mercado principal de cada jogo (1x2 no futebol,
+    vencedor nos outros) com a odd atual."""
+    d = _get("https://finta.win/rs/finta/public/lobby")
+    out = []
+    for g in d.get("games") or []:
+        info = FINTA_ESPORTE.get(g.get("sport"))
+        if not info or g.get("locked") or g.get("mk") != info[1] or not g.get("starts_at"):
+            continue
+        esp, mk = info
+        mercado = "1x2" if mk == "1X2" else "ML"
+        for x in g.get("x") or []:
+            if len(x) < 3 or x[1] not in ("home", "away", "draw") or not x[2]:
+                continue
+            if mercado == "ML" and x[1] == "draw":
+                continue
+            out.append(_of("Finta", esp, g.get("home", ""), g.get("away", ""), _ts(g["starts_at"]), mercado, x[1], float(x[2]),
+                           None, None, "https://finta.win/", g.get("league", "")))
+    return out
+
+
 FONTES = {"Golazo": _golazo, "Bingo em Casa": _bingo, "Polymarket": _polymarket, "Kalshi": _kalshi,
-          "CopaWin": _copawin, "br365": _br365, "ivibet": _ivibet}
+          "CopaWin": _copawin, "br365": _br365, "ivibet": _ivibet, "Finta": _finta}
 
 
 # ================================================================ livro de ofertas (na hora)
