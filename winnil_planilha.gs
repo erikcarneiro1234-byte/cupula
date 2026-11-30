@@ -28,9 +28,13 @@ function atualizar() {
     var sh = SpreadsheetApp.getActive().getSheets()[0];
     var ult = sh.getLastRow();
     var guardadas = {};  // jogo -> Odd Builder digitada
+    var cores = {};      // jogo -> cores da linha que a pessoa pintou (30/11: as linhas pintadas de verde sumiam)
+    var PADRAO = { '#ffffff': 1, '#fff9c4': 1, '#f3f3f3': 1 };
     if (ult > 1) {
-      sh.getRange(2, 1, ult - 1, OB).getValues().forEach(function (l) {
+      var fundos = sh.getRange(2, 1, ult - 1, CAB.length).getBackgrounds();
+      sh.getRange(2, 1, ult - 1, OB).getValues().forEach(function (l, k) {
         if (l[1] && l[OB - 1] !== '') guardadas[l[1]] = l[OB - 1];
+        if (l[1] && fundos[k].some(function (c) { return !PADRAO[String(c).toLowerCase()]; })) cores[l[1]] = fundos[k];
       });
     }
     var jogos = d.jogos || [];
@@ -63,6 +67,9 @@ function atualizar() {
       }
     }
     visual(sh, Math.max(n, 1));
+    jogos.forEach(function (j, k) {  // devolve as cores pintadas, cada uma no seu jogo
+      if (cores[j.jogo]) sh.getRange(k + 2, 1, 1, CAB.length).setBackgrounds([cores[j.jogo]]);
+    });
     props.setProperty('versao', d.versao);
   } finally {
     lock.releaseLock();
@@ -87,7 +94,7 @@ function visual(sh, n) {
   sh.getRange(2, 3, linhas - 1, 1).setFontWeight('bold');
   sh.getRange(2, 4, linhas - 1, 1).setFontColor('#808080');
   sh.getRange(2, 5, linhas - 1, 1).setNumberFormat('0.000').setHorizontalAlignment('right');
-  sh.getRange(2, 6, linhas - 1, 1).setHorizontalAlignment('center').setFontColor('#808080');
+  sh.getRange(2, 6, linhas - 1, 1).setHorizontalAlignment('center').setFontColor('#808080').setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
   sh.getRange(2, 7, linhas - 1, 1).setNumberFormat('0.00').setHorizontalAlignment('center');
   sh.getRange(2, 8, linhas - 1, 1).setNumberFormat('0.00%').setHorizontalAlignment('center').setFontWeight('bold');
   sh.getRange(2, 9, linhas - 1, 1).setHorizontalAlignment('center');

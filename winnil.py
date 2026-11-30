@@ -279,7 +279,7 @@ def _publicar(estado, agora):
     jogos = [{"hora": hora(x), "jogo": x["jogo"], "liga": x.get("liga", ""), "link": x["link"], "odd": x["odd"],
               "favorito": x["favorito"] if x["fair"] is not None else
               f"{x['favorito']} (sem WTN na Pinna · ML {x.get('ml') or 0:.2f})",
-              "fair": x["fair"], "fair_em": f"saiu da Pinna {x['fora']}" if x.get("fora") else x["fair_em"]} for x in estado["jogos"]]
+              "fair": x["fair"], "fair_em": f"saiu {x['fora']}" if x.get("fora") else x["fair_em"]} for x in estado["jogos"]]
     estado["versao"] = agora.strftime("%Y-%m-%d %H:%M:%S")
     _gravar(ESTADO, estado)
     _gravar(SAIDA, {"versao": estado["versao"], "montada": estado["montagem"], "jogos": jogos})
