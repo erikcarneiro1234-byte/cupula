@@ -424,10 +424,10 @@ def vigiar_gols(agora=None, enviar=True):
 
 # ---- vigia da odd do Over 1.5 HT na Pinnacle (30/11, pedido do usuário) ----
 # Depois do aviso de gol (1 x 0 no 1º tempo), acompanha o Over 1.5 gols do 1º tempo AO VIVO na Pinnacle (a mesma API
-# pública da planilha Win To Nil) e responde de novo na tip quando a odd chegar a @1.90 ou menos. A odd da Bingo não dá
+# pública da planilha Win To Nil) e responde de novo na tip quando a odd chegar a @1.85 ou mais. A odd da Bingo não dá
 # para ler de fora: a da Pinnacle é o alarme para ir conferir lá. A Pinnacle sem login pode ter ATRASO (~30 min, segundo o
 # usuário): cada leitura (minuto do jogo no 365scores x odd da Pinnacle) fica guardada na tip ("pinna_ht") para medir.
-PINNA_AVISO = 1.90
+PINNA_AVISO = 1.85  # 30/11: avisa quando a odd SOBE e chega a @1.85 no mínimo (com 1 x 0 a odd começa baixa e sobe com o tempo)
 _PIN = {"quando": 0.0, "jogos": {}, "over": {}}
 
 
@@ -464,7 +464,7 @@ def _pinna_id(t):
 
 
 def vigiar_odd_ht(agora=None, enviar=True):
-    """Tips com o aviso de gol já dado: avisa (respondendo a tip) quando o Over 1.5 HT da Pinnacle chega a @1.90."""
+    """Tips com o aviso de gol já dado: avisa (respondendo a tip) quando o Over 1.5 HT da Pinnacle chega a @1.85 ou mais."""
     agora = agora or datetime.now(timezone.utc)
     for k, t, ini in _triplas(duplas=True):
         if t.get("status") != "aberta" or not t.get("gol_ht_avisado") or t.get("odd_ht_avisado") or not t.get("msg_id"):
@@ -495,7 +495,7 @@ def vigiar_odd_ht(agora=None, enviar=True):
             if odd is not None and (not serie or serie[-1][2] != odd):
                 serie.append([agora.isoformat(timespec="seconds"), minuto, odd])
                 del serie[:-80]
-            avisa = odd is not None and odd <= PINNA_AVISO
+            avisa = odd is not None and odd >= PINNA_AVISO
             if avisa:
                 x["odd_ht_avisado"] = agora.isoformat(timespec="seconds")
             r._gravar(d)
