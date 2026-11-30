@@ -422,8 +422,15 @@ def _copawin():
 
 
 def _copawin_ler():
-    evs = [e for e in (_get("https://wncopa.com/api/events").get("data") or [])
-           if e.get("sport") == "football" and e.get("status") == "pending"]
+    todos = _get("https://wncopa.com/api/events").get("data") or []
+    if todos:  # a planilha Win To Nil usa a lista guardada se a CopaWin recusar depois
+        try:
+            arq = cupula.PASTA / "copawin_eventos.json"
+            arq.with_suffix(".tmp").write_text(json.dumps({"quando": time.time(), "data": todos}), encoding="utf-8")
+            arq.with_suffix(".tmp").replace(arq)
+        except Exception:
+            pass
+    evs = [e for e in todos if e.get("sport") == "football" and e.get("status") == "pending"]
     ids = [str(e["id"]) for e in evs]
 
     def lote(i):

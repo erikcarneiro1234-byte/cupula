@@ -166,11 +166,34 @@ def _favorito(m, precos):
     return lado, d[lado]
 
 
+LISTA_COPAWIN = cupula.PASTA / "copawin_eventos.json"
+
+
+def _lista_copawin():
+    """Lista de jogos da CopaWin; guarda a última boa. Se a CopaWin recusar (30/11: bloqueou o IP do servidor), usa a guardada
+    de até 36 h (só jogos que ainda não começaram entram na planilha mesmo)."""
+    try:
+        evs = _get(COPAWIN, pinnacle=False).get("data") or []
+        if evs:
+            tmp = LISTA_COPAWIN.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"quando": time.time(), "data": evs}), encoding="utf-8")
+            tmp.replace(LISTA_COPAWIN)
+        return evs
+    except Exception as ex:
+        try:
+            d = json.loads(LISTA_COPAWIN.read_text(encoding="utf-8"))
+            if time.time() - d["quando"] < 36 * 3600:
+                log.warning(f"Win To Nil: CopaWin fora ({ex}); uso a lista guardada de {(time.time() - d['quando']) / 3600:.0f} h atrás")
+                return d["data"]
+        except Exception:
+            pass
+        raise
+
+
 # ---- montagem (21h) ----
 def montar(agora, ate=None):
     """Jogos de agora até o fim do dia `ate` (padrão: amanhã)."""
-    evs = [e for e in (_get(COPAWIN, pinnacle=False).get("data") or [])
-           if e.get("sport") == "football" and e.get("status") == "pending"]
+    evs = [e for e in _lista_copawin() if e.get("sport") == "football" and e.get("status") == "pending"]
     jogos, nil, precos = _pinnacle()
     amanha = ate or agora.date() + timedelta(days=1)
     cand = []  # jogos da Pinnacle que ainda não começaram, com nomes normalizados
