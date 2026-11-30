@@ -102,7 +102,7 @@
   <div class="abas" id="abas">
     <button data-a="jogo" class="on">Mercados de jogo <small id="nJogo"></small></button>
     <button data-a="props">Props <small>em breve</small></button>
-    <button data-a="super">Super Odds <small>em breve</small></button>
+    <button data-a="super">Super Odds <small id="nSuper"></small></button>
   </div>
 
   <div class="filtros">
@@ -125,7 +125,7 @@
   <div id="alertas"></div>
   <p class="info" id="info"></p>
   <div id="props" class="vazio" hidden>Props de jogador voltam quando tivermos a FanDuel como referência (a Pinnacle sozinha não serve para props).</div>
-  <div id="super" class="vazio" hidden>Super Odds: em breve.</div>
+  <div id="super" class="info" hidden>Super Odds (Finta): justa = produto das justas da Pinnacle de cada perna. Pernas do MESMO jogo dependem uma da outra: a justa fica aproximada (marcada com ⚠). Aqui aparecem todas, com EV positivo ou não. "até US$" = aposta máxima da promoção.</div>
   <table class="tab" id="tab">
     <thead><tr>
       <th data-o="ev">EV</th><th data-o="inicio">Jogo</th><th>Aposta</th><th data-o="casa">Casa</th>
@@ -171,6 +171,9 @@ function livroHtml(l) {
   const linhas = lv.map(([o, v]) => { acum += v; const ev = (o / l.justa - 1) * 100;
     return `<tr class="${ev > 0 ? "pos" : "neg"}"><td>${fmtOdd(o)}</td><td>US$ ${Math.round(v).toLocaleString("pt-BR")}</td>
       <td>US$ ${Math.round(acum).toLocaleString("pt-BR")}</td><td>${ev > 0 ? "+" : ""}${ev.toFixed(2)}%</td></tr>`; }).join("");
+  if (l.pernas) return `<div><b>Pernas</b> (justa de cada uma na Pinnacle):</div><table class="livro"><tr><th style="text-align:left">Perna</th><th style="text-align:left">Jogo</th><th>Justa</th></tr>` +
+    l.pernas.map(p => `<tr><td style="text-align:left">${esc(p.texto)}</td><td style="text-align:left">${esc(p.jogo)} <a href="${esc(p.link_pinna)}" target="_blank" rel="noopener">Pinnacle ↗</a></td><td>${fmtOdd(p.justa)}</td></tr>`).join("") +
+    `</table><div class="s">Justa total ${fmtOdd(l.justa)} · Super Odd ${fmtOdd(l.odd)}${l.ate ? " · vale até " + new Date(l.ate).toLocaleString("pt-BR", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"}) : ""}</div>`;
   return `<div><b>Vale até a odd ${fmtOdd(l.justa)}</b> (= justa, EV 0)${evMin ? ` · com EV ≥ ${evMin}%: odd ${fmtOdd(minOdd)} ou mais` : ""}</div>` +
     (lv.length ? `<table class="livro"><tr><th>Odd</th><th>Nesta odd</th><th>Acumulado</th><th>EV</th></tr>${linhas}</table>
       <div class="s">Riscado = abaixo da justa (sem valor). Acumulado = quanto dá para pegar até aquela odd.</div>`
@@ -217,7 +220,9 @@ function filtra() {
   const horas = num($("fHoras").value), liq = num($("fLiq").value), limP = num($("fLim").value), q = $("fBusca").value.trim().toLowerCase();
   const lim = Date.now() + horas * 3.6e6, susp = $("fSusp").checked, votos = Number($("fVotos").value || 0);
   if (velho()) return [];
-  return (D.linhas || []).filter(l => (susp || !l.suspeita) && (l.votos || 1) >= votos &&
+  if (aba === "super") return (D.linhas || []).filter(l => l.aba === "super" && !casasOff.has(l.casa) &&
+    (!q || `${l.jogo} ${l.liga} ${l.aposta} ${l.casa}`.toLowerCase().includes(q)));
+  return (D.linhas || []).filter(l => l.aba !== "super" && (susp || !l.suspeita) && (l.votos || 1) >= votos &&
     (evMin === null || l.ev * 100 >= evMin) && (evMax === null || l.ev * 100 <= evMax) &&
     (oMin === null || l.odd >= oMin) && (oMax === null || l.odd <= oMax) && new Date(l.inicio) <= lim &&
     (liq === null || l.disp === null || l.disp >= liq) && (limP === null || (l.limite_pinna || 0) >= limP) && !casasOff.has(l.casa) &&
@@ -226,18 +231,19 @@ function filtra() {
 // preço velho = perigo de EV falso: com a última volta de mais de 2 min, a lista some
 const velho = () => !D.atualizado || (Date.now() - new Date(D.atualizado)) > 120000;
 function mostra() {
-  $("tab").hidden = aba !== "jogo"; $("props").hidden = aba !== "props"; $("super").hidden = aba !== "super";
+  $("tab").hidden = aba === "props"; $("props").hidden = aba !== "props"; $("super").hidden = aba !== "super";
   const ls = filtra().sort((a, b) => {
     const va = a[ordem.k], vb = b[ordem.k];
     return (va > vb ? 1 : va < vb ? -1 : 0) * ordem.d; });
-  $("nJogo").textContent = (D.linhas || []).length;
+  $("nJogo").textContent = (D.linhas || []).filter(l => l.aba !== "super").length;
+  $("nSuper").textContent = (D.linhas || []).filter(l => l.aba === "super").length;
   const casas = Object.entries(D.casas || {}).map(([n, c]) => `${n} ${c.ofertas}`).join(" · ");
   $("info").textContent = `${ls.length} aposta(s) com os filtros · ${(D.linhas || []).length} com EV ≥ 0 · atualizado ${D.atualizado ? idade(D.atualizado) + " atrás" : "—"} · ofertas lidas: ${casas}. Justa = Pinnacle sem a margem (método power); "N de M justas" = quantas referências (Pinnacle, Golazo, Polymarket, Kalshi, cada uma sem margem) também dão EV+. Leitura de ${D.segundos ?? "—"} s.`;
   const erros = Object.entries(D.erros || {});
   $("alertas").innerHTML = (velho() ? `<div class="aviso">⏸ Os preços estão velhos (última leitura ${D.atualizado ? idade(D.atualizado) : "—"} atrás). A lista fica escondida até chegar leitura nova, para não mostrar EV falso.</div>` : "") +
     (erros.length ? `<div class="aviso">⚠ Fonte com problema agora: ${erros.map(([n, e]) => esc(n) + " (" + esc(e) + ")").join(" · ")}</div>` : "");
   $("corpo").innerHTML = ls.length ? ls.slice(0, 600).map(l => `<tr class="linha" data-k="${esc(chaveL(l))}">
-    <td data-r="EV"><span class="ev ${l.ev >= 0.1 ? "alto" : ""}">+${(l.ev * 100).toFixed(1)}%</span></td>
+    <td data-r="EV"><span class="ev ${l.ev >= 0.1 ? "alto" : ""}" ${l.ev < 0 ? 'style="background:var(--card2);color:var(--suave)"' : ""}>${l.ev >= 0 ? "+" : ""}${(l.ev * 100).toFixed(1)}%</span></td>
     <td class="jogo" data-r="Jogo"><b>${esc(l.jogo)}</b><span class="s">${esc(l.esporte)} · ${esc(l.liga)}</span><br><span class="s">${quando(l.inicio)}</span></td>
     <td data-r="Aposta">${esc(l.aposta)}<br><span class="s">${esc(l.mercado)}</span></td>
     <td data-r="Casa">${l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${esc(l.casa)} ↗</a>` : esc(l.casa)}</td>

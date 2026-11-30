@@ -380,9 +380,28 @@ def _kalshi():
     return out
 
 
+COPAWIN_INTERVALO = 600  # 30/11: a cada ~10 s a CopaWin bloqueou o IP do servidor (403 no site todo) -> 1 leitura a cada 10 min
+COPAWIN_PAUSA_403 = 2 * 3600
+_copawin_pausa = [time.time() + COPAWIN_PAUSA_403]  # (deploy de 30/11 ~18h: o IP estava bloqueado — espera 2 h)
+
+
 def _copawin():
-    """CopaWin (wncopa.com, API própria): 1x2 de todos os jogos de futebol. A data da CopaWin às vezes vem +1 dia
-    (29/11): o cruzamento tenta também 24 h antes."""
+    """CopaWin (wncopa.com, API própria): 1x2 de todos os jogos de futebol, lido DEVAGAR (a cada 10 min; recusou = pausa
+    de 2 h — nunca forçar). A data da CopaWin às vezes vem +1 dia (29/11): o cruzamento tenta também 24 h antes."""
+    if time.time() < _copawin_pausa[0]:
+        raise RuntimeError(f"CopaWin recusou o acesso; pausa até {datetime.fromtimestamp(_copawin_pausa[0], timezone(timedelta(hours=-3))):%H:%M}")
+    if time.time() - _cache_fonte.get("copawin", (0, None))[0] < COPAWIN_INTERVALO:
+        return _cache_fonte["copawin"][1]
+    try:
+        return _copawin_ler()
+    except requests.HTTPError as ex:
+        if ex.response is not None and ex.response.status_code in (403, 429):
+            _copawin_pausa[0] = time.time() + COPAWIN_PAUSA_403
+            log.warning("OddsCup: CopaWin recusou (403/429) — pausa de 2 h")
+        raise
+
+
+def _copawin_ler():
     evs = [e for e in (_get("https://wncopa.com/api/events").get("data") or [])
            if e.get("sport") == "football" and e.get("status") == "pending"]
     ids = [str(e["id"]) for e in evs]
@@ -390,9 +409,9 @@ def _copawin():
     def lote(i):
         return (_get("https://wncopa.com/api/odds/batch", ids=",".join(ids[i:i + 40])).get("data") or {})
     odds = {}
-    with ThreadPoolExecutor(6) as ex:
-        for d in ex.map(lote, range(0, len(ids), 40)):
-            odds.update(d)
+    for i in range(0, len(ids), 40):  # uma consulta por vez, com folga (nada de rajada)
+        odds.update(lote(i))
+        time.sleep(1)
     out = []
     for e in evs:
         h2h = next((m for m in odds.get(str(e["id"])) or [] if m.get("market") == "h2h"), None)
@@ -404,6 +423,7 @@ def _copawin():
                 out.append(_of("CopaWin", "soccer", e.get("home_team", ""), e.get("away_team", ""), ini, "1x2", oc["sel"],
                                float(oc["price"]), None, None, "https://wncopa.com/", e.get("league", ""),
                                extra={"um_dia": True}))
+    _cache_fonte["copawin"] = (time.time(), out)
     return out
 
 
@@ -532,6 +552,122 @@ def _finta():
                 continue
             out.append(_of("Finta", esp, g.get("home", ""), g.get("away", ""), _ts(g["starts_at"]), mercado, x[1], float(x[2]),
                            None, None, "https://finta.win/", g.get("league", "")))
+    return out + _finta_completo(d.get("games") or [])
+
+
+def _finta_completo(jogos):
+    """Handicap e total da Finta (/public/match/<id>), lidos a cada 60 s. Futebol: "Spread" (asiático) e "Total" (90 min);
+    basquete: só o total COM prorrogação ("Extra: Total {Full time with overtimes}") — o "Total" simples dela é sem
+    prorrogação e a Pinnacle conta a prorrogação."""
+    if time.time() - _cache_fonte.get("finta", (0, None))[0] < 60:
+        return _cache_fonte["finta"][1]
+    alvo = [g for g in jogos if g.get("sport") in ("Football", "Basketball") and not g.get("locked") and g.get("starts_at")]
+
+    def jogo(g):
+        try:
+            return g, _get(f"https://finta.win/rs/finta/public/match/{g['id']}")
+        except Exception:
+            return g, {}
+    out = []
+    with ThreadPoolExecutor(8) as ex:
+        for g, d in ex.map(jogo, alvo[:400]):
+            esp = "soccer" if g["sport"] == "Football" else "basketball"
+            for m in d.get("markets") or []:
+                nome = m.get("market")
+                if m.get("period") != 0:
+                    continue
+                if esp == "soccer" and nome in ("Spread", "Total") or esp == "basketball" and nome == "Extra: Total {Full time with overtimes}":
+                    mercado = "Handicap" if nome == "Spread" else "Total"
+                else:
+                    continue
+                for sel in m.get("selections") or []:
+                    if sel.get("locked") or not sel.get("odd") or sel.get("selection") not in ("home", "away", "over", "under"):
+                        continue
+                    out.append(_of("Finta", esp, g.get("home", ""), g.get("away", ""), _ts(g["starts_at"]), mercado, sel["selection"],
+                                   float(sel["odd"]), float(sel.get("line") or 0), None, "https://finta.win/", g.get("league", "")))
+    _cache_fonte["finta"] = (time.time(), out)
+    return out
+
+
+# ================================================================ Super Odds
+SUPER_MERCADO = {"Moneyline": "ML", "1X2": "1x2", "Total": "Total", "Spread": "Handicap", "Double Chance": "DC", "Draw no bet": "DNB"}
+
+
+def _justa_perna(e, mercado, lado, linha, esp):
+    """Justa Pinnacle de uma perna de Super Odd (inclui chance dupla e empate anula)."""
+    if mercado in ("DC", "DNB"):
+        ml = e["ml"]
+        if not all(k in ml for k in ("home", "away", "draw")):
+            return None
+        ps = dict(zip(("home", "away", "draw"), (1 / f for f in w.fair_power([ml["home"], ml["away"], ml["draw"]]))))
+        if mercado == "DNB":
+            p = ps[lado] / (ps["home"] + ps["away"]) if lado in ("home", "away") else None
+        else:
+            p = {"dc_1x": ps["home"] + ps["draw"], "dc_12": ps["home"] + ps["away"], "dc_x2": ps["draw"] + ps["away"]}.get(lado)
+        return round(1 / p, 3) if p else None
+    if mercado in ("Total", "Handicap") and esp != "soccer":
+        return None  # fora do futebol o total/handicap da Finta é sem prorrogação
+    if mercado == "1x2" and esp != "soccer":
+        mercado = "ML"
+    return _fair(e, mercado, lado, linha)
+
+
+def _supers_finta(idx, agora):
+    d = _get("https://finta.win/rs/finta/public/promos.js")
+    lista = list(d.get("supers") or [])
+    dia = d.get("day") or {}
+    for m in dia.get("markets") or []:  # Super Odd do dia: cada seleção turbinada vira uma aposta de uma perna
+        for sl in m.get("sels") or []:
+            if sl.get("odd") and sl.get("normal") and sl["odd"] > sl["normal"]:
+                lista.append({"id": f"dia-{sl.get('sel_id')}", "kind": "dia", "odd": sl["odd"], "normal_total": sl["normal"],
+                              "legs": [dict(bid=dia.get("bid"), home=dia.get("home"), away=dia.get("away"), league=dia.get("league"),
+                                            sport="Football", starts_at=dia.get("starts_at"), market=m.get("market"),
+                                            sel=sl.get("sel"), line=m.get("line"), period=m.get("period"), label=sl.get("label"))]})
+    out = []
+    for s_ in lista:
+        if s_.get("taken") or not s_.get("odd") or not s_.get("legs"):
+            continue
+        justa, pernas, jogos, falta = 1.0, [], set(), None
+        for lg in s_["legs"]:
+            esp = (FINTA_ESPORTE.get(lg.get("sport")) or (None,))[0]
+            mercado = SUPER_MERCADO.get(lg.get("market"))
+            if not esp or not mercado or (lg.get("period") or 0) != 0 or not lg.get("starts_at"):
+                falta = f"mercado {lg.get('market')} não comparável"
+                break
+            ini = _ts(lg["starts_at"])
+            e, inv = _par_evento(idx, esp, lg.get("home", ""), lg.get("away", ""), ini, liga=lg.get("league") or "")
+            if not e:
+                falta = "jogo não está na Pinnacle"
+                break
+            lado = lg.get("sel")
+            if lado in ("home", "away") and inv:
+                lado = "away" if lado == "home" else "home"
+            linha = float(lg.get("line") or 0) if mercado in ("Total", "Handicap") else None
+            f = _justa_perna(e, mercado, lado, linha, esp)
+            if not f:
+                falta = f"Pinnacle sem a linha de {lg.get('label') or lg.get('market')}"
+                break
+            justa *= f
+            jogos.add(e["id"])
+            pernas.append({"texto": lg.get("label") or f"{lg.get('market')} {lg.get('sel')}", "justa": f, "jogo": f"{e['casa']} x {e['fora']}",
+                           "inicio": e["inicio"].isoformat(), "link_pinna": e["link"], "liga": e["liga"]})
+        if falta or not pernas:
+            continue
+        if min(_ts(p_["inicio"]) for p_ in pernas) <= agora + timedelta(minutes=ANTES_MIN):
+            continue
+        justa = round(justa, 3)
+        ev = s_["odd"] / justa - 1
+        mesmo_jogo = len(jogos) < len(pernas)
+        out.append({"ev": round(ev, 4), "jogo": " / ".join(dict.fromkeys(p_["jogo"] for p_ in pernas)), "liga": pernas[0]["liga"],
+                    "esporte": "Super Odd" + (" relâmpago" if s_.get("flash") else ""), "inicio": min(p_["inicio"] for p_ in pernas),
+                    "aposta": " + ".join(p_["texto"] for p_ in pernas),
+                    "mercado": f"Super Odd ({len(pernas)} perna{'s' if len(pernas) > 1 else ''}) · normal {s_.get('normal_total')}",
+                    "casa": "Finta", "odd": s_["odd"], "justa": justa, "disp": s_.get("max_stake"),
+                    "link": "https://finta.win/super-odds", "kelly": round(max(0, ev / (s_["odd"] - 1)) / 4, 4),
+                    "justas": [{"casa": "Pinnacle", "justa": justa}], "votos": 1 if ev > 0 else 0,
+                    "suspeita": "pernas do mesmo jogo: a justa multiplicada é aproximada (as pernas dependem uma da outra)" if mesmo_jogo else None,
+                    "limite_pinna": None, "visto": agora.isoformat(timespec="seconds"), "livro": None,
+                    "link_pinna": pernas[0]["link_pinna"], "aba": "super", "pernas": pernas, "ate": s_.get("ends_at")})
     return out
 
 
@@ -704,9 +840,15 @@ def _varrer():
             vistas.add(k)
             unicas.append(l)
     linhas = unicas
+    try:  # Super Odds (aba própria no painel): mostra todas, com EV positivo ou não
+        supers = _supers_finta(idx, datetime.now(timezone.utc))
+    except Exception as ex:
+        supers = []
+        erros["Super Odds Finta"] = f"{type(ex).__name__}: {str(ex)[:80]}"
+    linhas = linhas[:3000] + sorted(supers, key=lambda x: -x["ev"])
     dados = {"atualizado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "lido": lido.isoformat(timespec="seconds"),
              "segundos": round(time.time() - t0, 1), "casas": {k: {"ofertas": v[0], "ligadas": v[1]} for k, v in contagem.items()},
-             "erros": erros, "linhas": linhas[:3000]}
+             "erros": erros, "linhas": linhas}
     tmp = ARQ.with_suffix(".tmp")
     tmp.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
     tmp.replace(ARQ)
