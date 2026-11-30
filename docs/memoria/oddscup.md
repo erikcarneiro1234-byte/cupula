@@ -22,3 +22,17 @@ liga à Pinnacle (power) -> oddscup_dados.json (EV >= 0). Página: /track/oddscu
 track_web.ligar), API POST /track/api/oddscup com o login do Track. Próximos: votação de justas (consenso das casas sharp,
 tipo "3 de 4 justas" do OddsRadar) — quando todas as casas discordam da Pinnacle é sinal de Pinnacle atrasada; SX Bet;
 FanDuel/props (precisa de serviço pago de odds); Super Odds.
+
+30/11 (tarde) — "tudo redondo, atraso zero, sem EV falso":
+- Serviço próprio `cupula-oddscup` (oddscup_servico.py); volta ~7-10 s (fontes em paralelo, cruzamento 1x por jogo);
+  painel busca a cada 10 s e esconde tudo se a leitura tiver >2 min. Deploy reinicia os dois serviços (try-restart).
+- Pinnacle antes do jogo = idêntica à Pinnacle da Golazo (16/16), o atraso é só ao vivo.
+- Votação de justas (Golazo/Polymarket/Kalshi sem margem); "suspeita" se divergem da Pinnacle (>2 pp ou >10%) ou EV>15%.
+- Nunca liga time principal com reserva/sub/feminino (Crusaders x Carrick Reserve League deu EV falso de 18%).
+- Some jogo a <5 min do início; filtros: liquidez mín. US$30 (só quem informa), limite Pinnacle mín. US$500.
+- Livro de ofertas (Golazo/Polymarket/Kalshi) com EV por degrau ao clicar; "vale até" = justa. Link da Pinnacle na justa.
+- Avisos privados da Golazo só passam se o OddsCup estiver fresco e a linha não for suspeita.
+- Casas novas: CopaWin (api/events + api/odds/batch: só 1x2; data às vezes +1 dia), br365 (/sports-native-api, Altenar
+  por trás; championships + events?championshipId&pageSize<=40, typeId 1). Pendentes: Futamina, 1win (dados por conexão
+  em tempo real), ivibet, Gamdom, VelvetSpin (Supabase), Finta (plataforma própria) — precisam de investigação/API.
+- Super odds da CopaWin: api/odds/boosted/, hot-simple, turbocards (vazios em 30/11).
