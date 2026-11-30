@@ -19,7 +19,12 @@ cd "$(dirname "$0")"
 SRV=ubuntu@163.176.75.30
 CHAVE=${CHAVE_SSH:-~/.ssh/vps_bot}  # colaborador: export CHAVE_SSH=~/.ssh/<sua_chave>
 OPT=/opt/cupula
-NOVO=/tmp/cupula_novo
+# 30/11: duas atualizações juntas (Victor e Erik às 23:40 de 29/11) usavam a MESMA pasta /tmp/cupula_novo e uma
+# subiu os arquivos da outra. Agora cada uma tem a sua pasta e só uma atualização roda por vez (trava no servidor).
+ID=$(date +%s)_$$
+NOVO=/tmp/cupula_novo_$ID
+TESTES=/tmp/cupula_testes_$ID
+TRAVA=/tmp/cupula_atualizando
 REG=.ultima_atualizacao.md5   # md5 de cada arquivo como ficou no servidor na última atualização
 ARQS=(aguas.py apresentar.py autolidas.py carteira.py banca.py banca_modelo.html bilhete.py cloudbet.py cupula.py cupula_servidor.py leitor_visao.py leitor2.py lesoes.py ocr_tesseract.py
       painel_cupula.py painel_cupula_modelo.html privado.py resultados.py seguro.py track.py track_modelo.html track_print.py track_web.py vigia_poly.py ht_relatorio.py bingo.py metodo_ht.html diag.py winnil.py)
@@ -30,6 +35,13 @@ for a in "$@"; do
 done
 ssh_() { ssh -n -i "$CHAVE" -o ConnectTimeout=15 "$SRV" "$@"; }
 md5() { md5sum < "$1" | cut -c1-32; }
+limpar() { ssh_ "rm -rf $NOVO $TESTES; [ -f $TRAVA/$ID ] && rm -rf $TRAVA" >/dev/null 2>&1; }
+trap limpar EXIT
+if [ $SIM -eq 0 ]; then  # trava: outra atualização rodando agora (a trava vence sozinha depois de 20 min)
+  QUEM=$(ssh_ "find $TRAVA -maxdepth 0 -mmin +20 -exec rm -rf {} \; 2>/dev/null; mkdir $TRAVA 2>/dev/null && touch $TRAVA/$ID && echo ok || cat $TRAVA/quem 2>/dev/null")
+  [ "$QUEM" = "ok" ] || { echo "Outra atualização está rodando agora ($QUEM). Espere ela terminar e rode de novo."; trap - EXIT; exit 1; }
+  ssh_ "echo '$(whoami)@$(hostname) desde $(date +%H:%M)' > $TRAVA/quem"
+fi
 
 echo "== 1. sintaxe"
 for f in "${ARQS[@]}"; do
@@ -61,14 +73,14 @@ if [ ${#MUDAR[@]} -eq 0 ]; then echo "Nada a atualizar: o servidor já está igu
 echo "vão para o servidor: ${MUDAR[*]}"
 
 echo "== 3. pasta de teste no servidor"
-ssh_ "sudo rm -rf $NOVO /tmp/cupula_testes && mkdir -p $NOVO /tmp/cupula_testes && cp $OPT/*.py $OPT/*.html $NOVO/" || exit 1
+ssh_ "sudo rm -rf $NOVO $TESTES && mkdir -p $NOVO $TESTES && cp $OPT/*.py $OPT/*.html $NOVO/" || exit 1
 scp -q -i "$CHAVE" "${MUDAR[@]}" "$SRV:$NOVO/" || exit 1
-scp -q -i "$CHAVE" testes/regressao.py testes/comparar.py "$SRV:/tmp/cupula_testes/" || exit 1
+scp -q -i "$CHAVE" testes/regressao.py testes/comparar.py "$SRV:$TESTES/" || exit 1
 
 echo "== 4. regressão (relendo todas as tips; leva uns 3 minutos)"
-ssh_ "cd $OPT && (sudo PYTHONDONTWRITEBYTECODE=1 venv/bin/python /tmp/cupula_testes/regressao.py $OPT /tmp/cupula_testes/antes.json & \
-      sudo PYTHONDONTWRITEBYTECODE=1 venv/bin/python /tmp/cupula_testes/regressao.py $NOVO /tmp/cupula_testes/depois.json & wait) >/dev/null 2>&1; \
-      python3 /tmp/cupula_testes/comparar.py /tmp/cupula_testes/antes.json /tmp/cupula_testes/depois.json"
+ssh_ "cd $OPT && (sudo PYTHONDONTWRITEBYTECODE=1 venv/bin/python $TESTES/regressao.py $OPT $TESTES/antes.json & \
+      sudo PYTHONDONTWRITEBYTECODE=1 venv/bin/python $TESTES/regressao.py $NOVO $TESTES/depois.json & wait) >/dev/null 2>&1; \
+      python3 $TESTES/comparar.py $TESTES/antes.json $TESTES/depois.json"
 DIFERENCA=$?
 if [ $SIM -eq 1 ]; then echo "(--sim: parei aqui, nada foi mudado)"; exit 0; fi
 if [ $DIFERENCA -ne 0 ]; then

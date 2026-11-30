@@ -9,7 +9,12 @@ set -uo pipefail
 cd "$(dirname "$0")"
 
 OPT=/opt/cupula
-NOVO=/tmp/cupula_novo
+# 30/11: duas atualizações juntas (Victor e Erik às 23:40 de 29/11) usavam a MESMA pasta /tmp/cupula_novo e uma
+# subiu os arquivos da outra. Agora cada uma tem a sua pasta e só uma atualização roda por vez (trava no servidor).
+ID=$(date +%s)_$$
+NOVO=/tmp/cupula_novo_$ID
+TESTES=/tmp/cupula_testes_$ID
+TRAVA=/tmp/cupula_atualizando
 REG=.ultima_atualizacao.md5
 ARQS=(aguas.py apresentar.py autolidas.py carteira.py bilhete.py cloudbet.py cupula.py cupula_servidor.py leitor_visao.py leitor2.py lesoes.py ocr_tesseract.py
       painel_cupula.py painel_cupula_modelo.html privado.py resultados.py seguro.py track.py track_modelo.html track_print.py track_web.py vigia_poly.py ht_relatorio.py bingo.py metodo_ht.html diag.py winnil.py)
@@ -19,6 +24,13 @@ for a in "$@"; do
   case "$a" in --sim) SIM=1 ;; --forcar) FORCAR=1 ;; *) echo "opção desconhecida: $a"; exit 2 ;; esac
 done
 md5() { md5sum < "$1" | cut -c1-32; }
+limpar() { sudo rm -rf $NOVO $TESTES; [ -f $TRAVA/$ID ] && rm -rf $TRAVA; }
+trap limpar EXIT
+if [ $SIM -eq 0 ]; then  # trava: outra atualização rodando agora (a trava vence sozinha depois de 20 min)
+  find $TRAVA -maxdepth 0 -mmin +20 -exec rm -rf {} \; 2>/dev/null
+  if mkdir $TRAVA 2>/dev/null; then touch $TRAVA/$ID; echo "$(whoami)@servidor desde $(date +%H:%M)" > $TRAVA/quem
+  else echo "Outra atualização está rodando agora ($(cat $TRAVA/quem 2>/dev/null)). Espere ela terminar e rode de novo."; trap - EXIT; exit 1; fi
+fi
 
 echo "== 1. sintaxe"
 for f in "${ARQS[@]}"; do
@@ -46,13 +58,13 @@ if [ ${#MUDAR[@]} -eq 0 ]; then echo "Nada a atualizar: o que está no ar já é
 echo "vão para o ar: ${MUDAR[*]}"
 
 echo "== 3. pasta de teste"
-sudo rm -rf $NOVO /tmp/cupula_testes && mkdir -p $NOVO /tmp/cupula_testes && cp $OPT/*.py $OPT/*.html $NOVO/ || exit 1
-cp "${MUDAR[@]}" $NOVO/ && cp testes/regressao.py testes/comparar.py /tmp/cupula_testes/ || exit 1
+sudo rm -rf $NOVO $TESTES && mkdir -p $NOVO $TESTES && cp $OPT/*.py $OPT/*.html $NOVO/ || exit 1
+cp "${MUDAR[@]}" $NOVO/ && cp testes/regressao.py testes/comparar.py $TESTES/ || exit 1
 
 echo "== 4. regressão (relendo todas as tips; leva uns 3 minutos)"
-(cd $OPT && (sudo PYTHONDONTWRITEBYTECODE=1 venv/bin/python /tmp/cupula_testes/regressao.py $OPT /tmp/cupula_testes/antes.json & \
-  sudo PYTHONDONTWRITEBYTECODE=1 venv/bin/python /tmp/cupula_testes/regressao.py $NOVO /tmp/cupula_testes/depois.json & wait) >/dev/null 2>&1)
-python3 /tmp/cupula_testes/comparar.py /tmp/cupula_testes/antes.json /tmp/cupula_testes/depois.json
+(cd $OPT && (sudo PYTHONDONTWRITEBYTECODE=1 venv/bin/python $TESTES/regressao.py $OPT $TESTES/antes.json & \
+  sudo PYTHONDONTWRITEBYTECODE=1 venv/bin/python $TESTES/regressao.py $NOVO $TESTES/depois.json & wait) >/dev/null 2>&1)
+python3 $TESTES/comparar.py $TESTES/antes.json $TESTES/depois.json
 DIFERENCA=$?
 if [ $SIM -eq 1 ]; then echo "(--sim: parei aqui, nada foi mudado)"; exit 0; fi
 if [ $DIFERENCA -ne 0 ]; then
