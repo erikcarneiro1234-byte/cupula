@@ -9,7 +9,7 @@ API https://api.4casters.io com header Authorization = GOLAZO_API_KEY do .env, g
 fair da Pinnacle (método power do Carlin, winnil.fair_power) e avisa no privado do AUTOMAÇÃO (uma mensagem por varredura,
 10 melhores).
 
-Regras do usuário: EV mínimo 2,5%; oferta com pelo menos US$ 30 disponíveis (sumUntaken); todos os mercados com valor
+Props DESLIGADAS desde 30/11 (PROPS=False) até ter FanDuel. Regras do usuário: EV mínimo 2,5%; oferta com pelo menos US$ 30 disponíveis (sumUntaken); todos os mercados com valor
 (vencedor/1x2, handicap, total, props de jogador NBA/NHL/NFL); só antes do jogo. Props: ele pediu comparar também com a
 FanDuel — não dá (só EUA; o acesso foi recusado), então só Pinnacle. Só AVISO, nunca aposta automática.
 
