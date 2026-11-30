@@ -19,7 +19,7 @@ Desde 29/11/2026 o servidor monta sozinho (sem PC nem Claude) a planilha do Win 
   O Apps Script `winnil_planilha.gs` (colado pelo usuário em Extensões > Apps Script, função instalar) puxa a cada 5 min e
   guarda a "Odd Builder" (amarela) pelo nome do jogo. Stake = ¼ Kelly com a fair, 0% sem valor.
 - Padrão (30/11, modelo do usuário): Hora | Jogo | Favorito (WTN 1ºT) | Liga | Fair | Atualizada | Odd Builder | 1/4 Kelly | Pinnacle.
-  Jogo sem o mercado também entra: "<favorito> (sem WTN na Pinna · ML 1.98)", fair vazia. Cabeçalho cinza #a6a6a6 com letra
+  Jogo sem o mercado só entra se o ML do favorito for até 2.00 (ML_SEM_MERCADO): "<favorito> (sem WTN na Pinna · ML 1.98)", fair vazia. Cabeçalho cinza #a6a6a6 com letra
   branca, linhas alternadas branco/#f3f3f3, Odd Builder amarela #fff9c4, Liga cinza, Hora e Favorito em negrito, link "abrir".
   Hora só HH:MM para o dia da lista; os de hoje que sobraram levam "dd/mm HH:MM".
 - Planilha em pt_BR: fórmulas pela API precisam de ";" (com "," dá #ERROR!).
