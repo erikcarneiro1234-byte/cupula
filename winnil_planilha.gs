@@ -36,17 +36,30 @@ function atualizar() {
     var n = jogos.length;
     var vals = jogos.map(function (j) {
       return [j.data_hora, j.jogo, j.favorito, j.odd, j.fair, j.fair_em,
-              '=HYPERLINK("' + j.link + '","Abrir")', guardadas[j.jogo] !== undefined ? guardadas[j.jogo] : ''];
+              j.link, guardadas[j.jogo] !== undefined ? guardadas[j.jogo] : ''];
     });
 
     sh.getRange(1, 1, 1, CAB.length).setValues([CAB]);
     if (ult > 1) sh.getRange(2, 1, ult - 1, CAB.length).clearContent();
     if (n) {
-      var fx = vals.map(function (v) { return v.slice(6, 7); });
+      sh.getRange(2, 1, n, 1).setNumberFormat('@');  // "30/11 15:00" fica texto (senão vira data)
+      sh.getRange(2, 6, n, 1).setNumberFormat('@');
       sh.getRange(2, 1, n, 6).setValues(vals.map(function (v) { return v.slice(0, 6); }));
-      sh.getRange(2, 7, n, 1).setFormulas(fx);
+      sh.getRange(2, 7, n, 1).setRichTextValues(vals.map(function (v) {
+        return [SpreadsheetApp.newRichTextValue().setText('Abrir').setLinkUrl(v[6]).build()];
+      }));
       sh.getRange(2, 8, n, 1).setValues(vals.map(function (v) { return [v[7]]; }));
-      sh.getRange(2, 9, n, 1).setFormulaR1C1('=IF(RC[-1]="","",MAX(0,(RC[-1]/RC[-4]-1)/(RC[-1]-1))/4)');
+      // Stake = 1/4 de Kelly com a fair: (odd/fair - 1)/(odd - 1)/4; 0% sem valor. Planilha em português usa ";".
+      var kelly = sh.getRange(2, 9, n, 1);
+      var ok = true;
+      try {
+        kelly.setFormulaR1C1('=IF(RC[-1]="","",MAX(0,(RC[-1]/RC[-4]-1)/(RC[-1]-1))/4)');
+        SpreadsheetApp.flush();
+        ok = String(sh.getRange(2, 9).getDisplayValue()).indexOf('#') !== 0;
+      } catch (e) { ok = false; }
+      if (!ok) {
+        kelly.setFormulaR1C1('=IF(RC[-1]="";"";MAX(0;(RC[-1]/RC[-4]-1)/(RC[-1]-1))/4)');
+      }
     }
     visual(sh, Math.max(n, 1));
     props.setProperty('versao', d.versao);
