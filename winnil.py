@@ -28,6 +28,7 @@ COPAWIN = "https://wncopa.com/api/events"
 MERCADO = "to win to nil 1st half"
 HORA_MONTAGEM = 21
 ANTES = timedelta(minutes=25)
+ML_SEM_MERCADO = 2.0  # jogo sem o mercado WTN só entra se o favorito pagar até isso no ML
 ESTADO = cupula.PASTA / "winnil_estado.json"
 SAIDA = cupula.PASTA / "site" / "winnil" / "dados.json"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
@@ -219,6 +220,8 @@ def montar(agora, ate=None):
         # 30/11 (modelo do usuário): jogo sem o mercado também entra, como "<favorito> (sem WTN na Pinna · ML 1.98)"
         esp = next((x for x in nil.get(m["id"], []) if _par(x["time"], norm(fav_pin))), None)
         od = _odd_nil(esp, precos) if esp else None
+        if not od and ml > ML_SEM_MERCADO:  # 30/11: sem o mercado, só favorito com ML até 2.00
+            continue
         vistos.add(m["id"])
         linhas.append({"id": m["id"], "esp": esp, "ini": ini.isoformat(), "jogo": nome, "favorito": fav_pin, "ml": ml,
                        "liga": (m.get("league") or {}).get("name", ""), "odd": od[0] if od else None,
