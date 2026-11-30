@@ -1500,6 +1500,8 @@ def _golden_boost_c(texto, t, depois):
 
 
 def _golden_pernas(texto, t, pares, times, odd):
+    # lixo de odd grudado no nome do time ("Barcelona 2-4.00", "Monaco 3-68 >»", 29/11 TP 22578/22612)
+    times = [re.sub(r"\s+\d[\d.,:-]*\s*[»›>]*.*$", "", x or "").strip() for x in times or []]
     if not times or not all(times) or not pares or not odd or not 1.01 < odd < 100:
         return None
     pernas = []
