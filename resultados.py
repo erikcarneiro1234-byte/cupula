@@ -1260,6 +1260,80 @@ def _super_odds_finta2(texto, ocr):
     return None
 
 
+# rebaixamento na liga (30/11 Envios 23078, 1win "Serie A. Antecipado | para ser despromovido, SC Internacional - Yes"):
+# liquida pela classificação da ESPN (fim da temporada, ou antes se já estiver matematicamente decidido)
+REBAIXA_LIGAS = [  # (regex do print, código ESPN, nome, quantos caem direto)
+    (r"brasil\W+s[eé]rie a|brasileir[aã]o\b(?!.*s[eé]rie b)", "bra.1", "Brasileirão Série A", 4),
+    (r"brasil\W+s[eé]rie b", "bra.2", "Brasileirão Série B", 4),
+    (r"inglaterra|england|premier league", "eng.1", "Premier League", 3),
+    (r"espanha|spain|la ?liga", "esp.1", "LaLiga", 3),
+    (r"it[aá]lia|italy|serie a", "ita.1", "Serie A (Itália)", 3),
+]
+
+
+def _rebaixamento(texto, ocr):
+    tudo = re.sub(r"\|\s*ODD_BOTAO\s*[\d.,]+\s*\|", " ", f"{ocr or ''}")
+    m = re.search(r"(?:para ser despromovid[oa]|ser[aá] rebaixad[oa]|rebaixamento|to be relegated)\s*[,:-]?\s*(?:\|\s*)?"
+                  r"([A-ZÀ-Ú][\wÀ-ú.' -]{2,40}?)\s*-\s*(Yes|No|Sim|N[aã]o)\b", tudo, re.I)
+    if not m:
+        return None
+    liga = next(((cod, nome, n) for rx, cod, nome, n in REBAIXA_LIGAS if re.search(rx, tudo, re.I)), None)
+    odd = re.search(r"ODD_BOTAO\s*(\d+[.,]\d+)", ocr or "")
+    unid = re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:u\b|%)", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+    if not liga or not odd or len(unid) != 1:
+        return None
+    time_ = re.sub(r"^(?:SC|EC|SE|CR|CA|FC|AC)\s+", "", " ".join(m.group(1).split()))
+    quando = None
+    meses = {"janeiro": 1, "fevereiro": 2, "março": 3, "marco": 3, "abril": 4, "maio": 5, "junho": 6, "julho": 7, "agosto": 8,
+             "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12}
+    if dt := re.search(r"(\d{1,2}) de ([a-zç]+),?\s*(\d{1,2}):(\d{2})", tudo, re.I):
+        if mes := meses.get(dt.group(2).lower()):
+            hoje = datetime.now(timezone(timedelta(hours=-3)))
+            ano = hoje.year + (1 if mes < hoje.month - 1 else 0)
+            quando = datetime(ano, mes, int(dt.group(1)), int(dt.group(3)), int(dt.group(4))).isoformat()
+    return {"casa": _casa_da_tip(texto) or _casa_do_print(ocr), "esporte": "soccer", "periodo": "ft", "tipo": "rebaixamento",
+            "time": time_, "sim": m.group(2).lower() in ("yes", "sim"), "liga": liga[0], "liga_nome": liga[1],
+            "caem": liga[2], "odd": _num(odd.group(1)), "unidades": _num(unid[0]), "alternativas": [], "inicio": quando,
+            "texto": " ".join(f"{texto or ''} {ocr or ''}".split())[:600]}
+
+
+def _res_rebaixamento(tip):
+    """(fração, texto) quando o rebaixamento do time está decidido; None enquanto não."""
+    d = _get(f"https://site.api.espn.com/apis/v2/sports/soccer/{tip['liga']}/standings", validade=600)
+    ent = (((d.get("children") or [{}])[0]).get("standings") or {}).get("entries") or []
+    tab = []
+    for e in ent:
+        st = {x.get("name"): x.get("value") for x in e.get("stats") or []}
+        tab.append({"nome": e["team"].get("displayName", ""), "pts": st.get("points") or 0, "j": st.get("gamesPlayed") or 0,
+                    "pos": st.get("rank") or 99})
+    n = len(tab)
+    if n < 10:
+        return None
+    notas = sorted(((max(_parecido(tip["time"], x["nome"]), _parecido(x["nome"], tip["time"])), i) for i, x in enumerate(tab)),
+                   reverse=True)
+    if notas[0][0] < 0.8 or (len(notas) > 1 and notas[1][0] >= notas[0][0] - 0.05):
+        return ("conferir", f"{tip['time']} não achado na tabela da ESPN ({tip['liga']})")
+    eu = tab[notas[0][1]]
+    rodadas = 2 * (n - 1)
+    caem, salvos = tip.get("caem") or 4, n - (tip.get("caem") or 4)
+    falta = lambda x: max(0, rodadas - x["j"])
+    if all(x["j"] >= rodadas for x in tab):
+        caiu = eu["pos"] > salvos
+        txt = f"{eu['nome']} terminou em {int(eu['pos'])}º ({int(eu['pts'])} pts)"
+    else:
+        acima_certo = sum(1 for x in tab if x is not eu and x["pts"] > eu["pts"] + 3 * falta(eu))
+        podem_passar = sum(1 for x in tab if x is not eu and x["pts"] + 3 * falta(x) >= eu["pts"])
+        if acima_certo >= salvos:
+            caiu = True
+        elif podem_passar < salvos:
+            caiu = False
+        else:
+            return None
+        txt = f"{eu['nome']} {'já rebaixado' if caiu else 'já livre do rebaixamento'} ({int(eu['pos'])}º, {int(eu['pts'])} pts)"
+    tip["_fonte"] = "ESPN"
+    return (1 if caiu == bool(tip.get("sim", True)) else -1), txt
+
+
 def _golazo_prop(texto, ocr):
     """Golazo, prop de jogador de NBA (29/11 Envios 22635): "JORDAN GOODWIN (REBOUNDS) | U4.5 1.869 | RISCO GANHO" (o link traz
     side=under&line=4.5). Lado e linha do print têm que bater com os do link, se o link tiver."""
@@ -3856,6 +3930,9 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                 and len(pernas) >= 2 and len(pernas) == (len(partes) - 1) // 2:
             _registrar_combo(tipster, f"{msg_id}#M", pernas, _num(m.group(1)), _num(m.group(2)), texto, recebida)
         return
+    if tip_pronta is None and "#" not in str(msg_id) and ocr and (rb := _rebaixamento(texto, ocr)):
+        log.info(f"Resultados: {tipster}:{msg_id} rebaixamento -> {descricao(rb)} @{rb['odd']} {rb['unidades']:g}u")
+        tip_pronta = rb
     if ocr and re.search(r"ODD_BOTAO", ocr) and tip_pronta is None:
         pernas, final, n_jogos = _multipla_1win(ocr)
         if n_jogos >= 2:  # múltipla da 1win: UMA aposta; nunca a 1ª seleção como simples
@@ -6665,6 +6742,8 @@ def _gol_jeito(tip):
 
 
 def _resultado_bruto(tip):
+    if tip.get("tipo") == "rebaixamento":
+        return _res_rebaixamento(tip)
     # duplo/triplo-duplo: o valor conferido é QUANTAS estatísticas chegaram a 10, então "Acima 0.5" (= fazer) é Over 1.5 /
     # Over 2.5 (25/11 Solcia 19947: Jokic 18/11/5 = 2 deu GREEN com a linha 0.5 gravada)
     if tip.get("stat") in ("DD", "TD") and tip.get("linha") is not None and tip["linha"] < 1:
@@ -7042,6 +7121,7 @@ def descricao(t):
         "total_sets": f"Sets exatos: {t.get('linha')}" if t.get("lado") == "exato" else f"Total de sets{linha}", "total_games": f"Total de games{linha}",
         "handicap_games": f"Handicap de games {t.get('time') or ''} {t.get('handicap', 0):+g}",
         "rounds": f"Total de rounds{linha}",
+        "rebaixamento": f"{t.get('time') or ''} rebaixado ({t.get('liga_nome') or t.get('liga') or ''}): {'Sim' if t.get('sim', True) else 'Não'}",
         "placar_exato": f"Resultado exato: {t.get('time') or ''} {t.get('gols_time', '?')}-{t.get('gols_outro', '?')}",
         "vence_round": f"{t.get('time') or ''} vence" + (f" por {' / '.join(t['metodo']) if isinstance(t['metodo'], list) else t['metodo']}"
                                                          if t.get("metodo") else "") + f" no round {t.get('round')}",
@@ -7782,6 +7862,15 @@ def vincular(chave):
         return
     tip = dict(t)
     v = {}
+    if tip.get("tipo") == "rebaixamento":  # não tem jogo: confere pela tabela a partir da data do print (última rodada)
+        with cupula._trava:
+            d2 = _ler()
+            if chave in d2["tips"]:
+                ini = tip.get("inicio") or datetime.now().isoformat(timespec="seconds")
+                d2["tips"][chave]["vinculo"] = {"inicio": datetime.fromisoformat(ini).replace(
+                    tzinfo=timezone(timedelta(hours=-3))).isoformat(), "espn": tip.get("liga")}
+                _gravar(d2)
+        return
     if tip.get("tipo") == "jogador" and not tip.get("times"):
         # tip sem o jogo ("1️⃣ Josh Cuevas 1.5+ recepções"): outra tip do MESMO jogador, mandada perto (2 dias), já tem o jogo
         rec = datetime.fromisoformat(tip["recebida"])

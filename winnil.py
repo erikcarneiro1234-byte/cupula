@@ -114,7 +114,8 @@ def fair_power(odds):
         else:
             hi = k
     k = (lo + hi) / 2
-    return [math.floor((1 / x ** k) * 1000 + 1e-9) / 1000 for x in p]
+    # corte igual ao truncate3 da extensão: toFixed(6) e fica com 3 casas
+    return [float(f"{1 / x ** k:.6f}"[:-3]) for x in p]
 
 
 def _pinnacle():
