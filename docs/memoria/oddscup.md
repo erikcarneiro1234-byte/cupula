@@ -41,3 +41,12 @@ FanDuel/props (precisa de serviço pago de odds); Super Odds.
   /public/props.js = props). Fora: Futamina (esportes atrás do desafio Cloudflare), Gamdom (OneBitTech: a API bloqueia
   um tipo de cliente = proteção, não contornar), 1win (tempo real interno), VelvetSpin (iframe terceirizado
   sport-iframe.x7q9f3.click, só carrega dentro do site). Caminho para elas: pedir API à casa.
+- 30/11 18h: a CopaWin BLOQUEOU o IP do servidor (403 no site todo) por consultas a cada 10 s. Agora: CopaWin 1 leitura a
+  cada 10 min, sem rajada, e 2 h de pausa se recusar; br365 2 min, ivibet 1 min, Finta completo 2 min. Regra: casa
+  sem API "oficial" = consultar devagar; recusou = pausa, nunca forçar. Atenção: winnil.py (planilha 21h) também usa a
+  CopaWin.
+- Super Odds da Finta (promos.js: supers + day) na aba Super Odds: justa = produto das justas Pinnacle das pernas
+  (DC/DNB derivados do 1x2); pernas do mesmo jogo = "aproximada" (suspeita). Finta completo: Spread/Total futebol,
+  basquete só "Extra: Total {Full time with overtimes}".
+- Extensão do Carlin erra em grade de linhas asiáticas (mostrou ~2,000 nos dois lados de 2.25/2.5/2.75 no San Jose x
+  Houston); o OddsCup pega os pares direto da API (Menos 2.5: 1,757/2,090 -> justa 2,203, conferido).
