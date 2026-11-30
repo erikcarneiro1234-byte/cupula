@@ -16,4 +16,4 @@ Desde 27/11/2026: `ht_relatorio.py` (chamado ~1 min no laço do cupula.py). Agru
 
 **Página pública (27/11):** https://150-230-229-46.sslip.io/metodo-ht/ — modelo `metodo_ht.html` (no ARQS) copiado para /opt/cupula/site/metodo-ht/index.html + dados.json regravados por `ht_relatorio.pagina()` (a cada ~1 min, só se mudou). Triplas/duplas/todas, lucro u, ROI, gráfico acumulado, por dia, por horário, lista. Sem nome de membro.
 
-- 30/11: vigia da odd (`vigiar_odd_ht`): depois do aviso de gol, lê o Over 1.5 do 1º tempo AO VIVO na Pinnacle (API guest, markets/live/straight) e responde a tip quando chega a @1.90 (PINNA_AVISO). Guarda a série minuto x odd em tip["pinna_ht"] para medir o atraso da Pinnacle sem login (~30 min segundo o usuário) — conferir depois.
+- 30/11: vigia da odd (`vigiar_odd_ht`): depois do aviso de gol, lê o Over 1.5 do 1º tempo AO VIVO na Pinnacle (API guest, markets/live/straight) e responde a tip quando a odd SOBE a @1.85 ou mais (PINNA_AVISO; o usuário corrigiu: "só quando chegar a 1.85 no mínimo"). Guarda a série minuto x odd em tip["pinna_ht"] para medir o atraso da Pinnacle sem login (~30 min segundo o usuário) — conferir depois.
