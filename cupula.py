@@ -1646,6 +1646,12 @@ async def _escutar_async():
                 await laco.run_in_executor(None, ht_relatorio.verificar)
             except Exception as ex:
                 log.error(f"Método HT: relatório falhou ({ex})")
+        if volta % 30 == 5:  # ~1 min: planilha Win To Nil 1º tempo (monta às 21h; fair atual 25 min antes de cada jogo)
+            try:
+                import winnil
+                await laco.run_in_executor(None, winnil.ciclo)
+            except Exception as ex:
+                log.error(f"Win To Nil: {ex}")
         if volta % 300 == 120:  # ~10 min: pendências (⏳) e o backup diário
             try:
                 await laco.run_in_executor(None, privado.pendencias)

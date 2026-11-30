@@ -1,0 +1,303 @@
+"""Planilha "Win To Nil 1º tempo" (29/11/2026) — roda sozinha no servidor, sem o PC e sem o Claude.
+
+- 21h (Brasília): monta a lista com os jogos de amanhã da CopaWin (wncopa.com) + os de hoje que ainda não começaram.
+  Só entra jogo que a Pinnacle tem com o mercado "<favorito> To Win To Nil 1st Half", e só o time favorito
+  (menor odd no 1X2 da Pinnacle).
+- 25 min antes de cada jogo: pega a odd ATUAL na Pinnacle e refaz a fair de todos os jogos que ainda faltam.
+- Fair igual à extensão "Pinnacle EV Calculator 4.3.4 by Carlin": método power (Sim/Não), truncada em 3 casas.
+- Saída: site/winnil/dados.json (https://150-230-229-46.sslip.io/winnil/dados.json). A planilha Google puxa esse
+  arquivo sozinha a cada 5 min (Apps Script em winnil_planilha.gs) e guarda a "Odd Builder" que a pessoa digitou.
+As regras de nome/horário para achar o jogo na Pinnacle são as mesmas do conferir_nil/conferir_nil.py.
+"""
+import json
+import logging
+import math
+import re
+import time
+import unicodedata
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+import cupula
+
+log = logging.getLogger("cupula")
+BRT = timezone(timedelta(hours=-3))
+API = "https://guest.api.arcadia.pinnacle.com/0.1"
+CHAVE = "CmX2KcMrXuFmNg6YFbmTxE0y9CIrOi0R"  # chave pública que o próprio site da Pinnacle usa
+COPAWIN = "https://wncopa.com/api/events"
+MERCADO = "to win to nil 1st half"
+HORA_MONTAGEM = 21
+ANTES = timedelta(minutes=25)
+ESTADO = cupula.PASTA / "winnil_estado.json"
+SAIDA = cupula.PASTA / "site" / "winnil" / "dados.json"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+
+
+def _get(url, pinnacle=True):
+    h = {"Accept": "application/json", "User-Agent": UA}
+    if pinnacle:
+        h.update({"X-API-Key": CHAVE, "Referer": "https://www.pinnacle.com/"})
+    for tentativa in range(3):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=40) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception:
+            if tentativa == 2:
+                raise
+            time.sleep(3)
+
+
+# ---- mesmas regras do conferir_nil.py ----
+def norm(s):
+    s = unicodedata.normalize("NFKD", (s or "").replace("ı", "i").replace("İ", "I").replace("ø", "o").replace("æ", "ae")).encode("ascii", "ignore").decode().lower()
+    for lixo in (".", "-", "'", "’", "fc ", " fc", "sc ", " sc", "ac ", "cf ", " sk", "fk ", " fk"):
+        s = s.replace(lixo, " ")
+    return " ".join(s.split())
+
+
+def _par(a, b):  # a e b já normalizados
+    if not a or not b:
+        return False
+    if a == b or a in b or b in a:
+        return True
+    pa, pb = set(a.split()), set(b.split())
+    if pa & pb and any(len(p) >= 4 for p in pa & pb):
+        return True
+    return any(x[:5] == y[:5] and len(x) >= 5 for x in pa for y in pb)
+
+
+def parecido(a, b):
+    return _par(norm(a), norm(b))
+
+
+def slug(x):
+    x = unicodedata.normalize("NFKD", (x or "").replace("ı", "i")).encode("ascii", "ignore").decode().lower()
+    return "-".join("".join(c if c.isalnum() else " " for c in x).split())
+
+
+def times_de(m):
+    ps = sorted(m.get("participants") or [], key=lambda p: p.get("alignment") != "home")
+    return [p.get("name", "") for p in ps]
+
+
+def link(m):
+    t = times_de(m)
+    return (f"https://www.pinnacle.com/en/soccer/{slug((m.get('league') or {}).get('name'))}/"
+            f"{slug(t[0])}-vs-{slug(t[1])}/{m['id']}/")
+
+
+_BASE = re.compile(r"\bu-?\d\d\b|\bwomen\b|\breserves?\b|\(w\)| w$")
+_BASE_OK = ("sub", " u1", " u2", " w", "women", "fem", "reserv", " ii", " b ")
+
+
+# ---- odds ----
+def decimal(americana):
+    """Odd americana da API -> decimal como o site mostra (3 casas)."""
+    a = float(americana)
+    return round(1 + (a / 100 if a > 0 else 100 / -a), 3)
+
+
+def fair_power(odds):
+    """Método power (igual à extensão do Carlin): acha k com soma (1/odd)^k = 1; fair = 1/(1/odd)^k, truncada em 3 casas."""
+    p = [1 / o for o in odds]
+    lo, hi = 0.0, 10.0
+    for _ in range(200):
+        k = (lo + hi) / 2
+        if sum(x ** k for x in p) > 1:
+            lo = k
+        else:
+            hi = k
+    k = (lo + hi) / 2
+    return [math.floor((1 / x ** k) * 1000 + 1e-9) / 1000 for x in p]
+
+
+def _pinnacle():
+    """Jogos da Pinnacle (pai), especiais Win To Nil 1º tempo de cada jogo e os preços de tudo."""
+    tudo = _get(f"{API}/sports/29/matchups?withSpecials=true&brandId=0")
+    jogos, nil = {}, {}
+    for m in tudo:
+        sp = m.get("special")
+        if sp:
+            desc = (sp.get("description") or "").lower()
+            pai = (m.get("parent") or {}).get("id") or m.get("parentId")
+            if pai and MERCADO in desc:
+                sim = next((p["id"] for p in m.get("participants") or [] if p.get("name") == "Yes"), None)
+                nao = next((p["id"] for p in m.get("participants") or [] if p.get("name") == "No"), None)
+                nil.setdefault(pai, []).append({"id": m["id"], "time": norm(desc.split(" to win")[0]), "sim": sim, "nao": nao})
+        elif m.get("type") == "matchup" and not m.get("parentId") and len(m.get("participants") or []) == 2:
+            jogos[m["id"]] = m
+    return jogos, nil, _precos()
+
+
+def _precos():
+    precos = {}
+    for mk in _get(f"{API}/sports/29/markets/straight?primaryOnly=false&withSpecials=true"):
+        if mk.get("type") == "moneyline" and not mk.get("isAlternate"):
+            precos.setdefault(mk.get("matchupId"), {})[mk.get("period")] = mk.get("prices") or []
+    return precos
+
+
+def _odd_nil(esp, precos):
+    """(odd do Sim, fair do Sim) do especial, ou None."""
+    pr = (precos.get(esp["id"]) or {}).get(1) or (precos.get(esp["id"]) or {}).get(0)
+    if not pr:
+        return None
+    por = {p.get("participantId"): p.get("price") for p in pr}
+    if por.get(esp["sim"]) is None or por.get(esp["nao"]) is None:
+        return None
+    sim, nao = decimal(por[esp["sim"]]), decimal(por[esp["nao"]])
+    return sim, fair_power([sim, nao])[0]
+
+
+def _favorito(m, precos):
+    """'home'/'away' pela menor odd do 1X2 (jogo todo) da Pinnacle."""
+    pr = (precos.get(m["id"]) or {}).get(0) or []
+    d = {p.get("designation"): decimal(p["price"]) for p in pr if p.get("price") is not None}
+    if "home" not in d or "away" not in d:
+        return None
+    return "home" if d["home"] <= d["away"] else "away"
+
+
+# ---- montagem (21h) ----
+def montar(agora, ate=None):
+    """Jogos de agora até o fim do dia `ate` (padrão: amanhã)."""
+    evs = [e for e in (_get(COPAWIN, pinnacle=False).get("data") or [])
+           if e.get("sport") == "football" and e.get("status") == "pending"]
+    jogos, nil, precos = _pinnacle()
+    amanha = ate or agora.date() + timedelta(days=1)
+    cand = []  # jogos da Pinnacle que ainda não começaram, com nomes normalizados
+    for m in jogos.values():
+        ini = datetime.fromisoformat(m["startTime"].replace("Z", "+00:00")).astimezone(BRT)
+        if ini <= agora or ini.date() > amanha:
+            continue
+        t = times_de(m)
+        base = bool(_BASE.search(" ".join(t + [(m.get("league") or {}).get("name", "")]).lower()))
+        cand.append((m, ini, norm(t[0]), norm(t[1]), base))
+    linhas, vistos = [], set()
+    for e in evs:
+        a, b = e.get("home_team") or "", e.get("away_team") or ""
+        na, nb = norm(a), norm(b)
+        nome = f"{a} x {b}"
+        base_ok = any(x in nome.lower() for x in _BASE_OK)
+        try:  # a CopaWin às vezes erra o DIA do jogo (29/11); a hora vale -> o mais perto na hora do dia (até 3 h)
+            casa = datetime.fromisoformat(e["commence_time"]).astimezone(BRT)
+        except Exception:
+            continue
+        achado, melhor = None, None
+        for m, ini, t0, t1, base in cand:
+            if base and not base_ok:
+                continue
+            if _par(na, t0) and _par(nb, t1):
+                virado = False
+            elif _par(na, t1) and _par(nb, t0):
+                virado = True
+            else:
+                continue
+            dif = abs((ini.hour * 60 + ini.minute) - (casa.hour * 60 + casa.minute))
+            dif = min(dif, 1440 - dif)
+            if dif > 180:
+                continue
+            nota = (dif, ini)
+            if melhor is None or nota < melhor:
+                achado, melhor = (m, ini, virado), nota
+        if not achado:
+            continue
+        m, ini, virado = achado
+        if m["id"] in vistos:
+            continue
+        lado = _favorito(m, precos)
+        if not lado:
+            continue
+        t = times_de(m)
+        fav_pin = t[0] if lado == "home" else t[1]
+        esp = next((x for x in nil.get(m["id"], []) if _par(x["time"], norm(fav_pin))), None)
+        if not esp:
+            continue  # a Pinnacle não tem o mercado para o favorito
+        od = _odd_nil(esp, precos)
+        if not od:
+            continue
+        vistos.add(m["id"])
+        fav = (a if lado == "home" else b) if not virado else (b if lado == "home" else a)
+        linhas.append({"id": m["id"], "esp": esp, "ini": ini.isoformat(), "jogo": nome, "favorito": fav,
+                       "odd": od[0], "fair": od[1], "fair_em": agora.strftime("%d/%m %H:%M"), "link": link(m)})
+    linhas.sort(key=lambda x: (x["ini"], x["jogo"]))
+    return linhas
+
+
+def atualizar(estado, agora):
+    """Odd/fair atuais da Pinnacle para os jogos que ainda não começaram. Jogo que ganhou o mercado depois da
+    montagem entra também (a planilha guarda a Odd Builder pelo nome do jogo, então inserir linha não bagunça)."""
+    ate = datetime.fromisoformat(estado["montagem"]).date() + timedelta(days=1)
+    novos = {x["id"]: x for x in montar(agora, ate)}
+    mudou = 0
+    for x in estado["jogos"]:
+        n = novos.pop(x["id"], None)
+        if n and datetime.fromisoformat(x["ini"]) > agora:
+            x["odd"], x["fair"], x["fair_em"] = n["odd"], n["fair"], n["fair_em"]
+            mudou += 1
+    estado["jogos"] = sorted(estado["jogos"] + list(novos.values()), key=lambda x: (x["ini"], x["jogo"]))
+    return mudou + len(novos)
+
+
+# ---- estado e saída ----
+def _ler():
+    try:
+        return json.loads(ESTADO.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _gravar(arq, dados):
+    arq.parent.mkdir(parents=True, exist_ok=True)
+    tmp = arq.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(arq)
+
+
+def _publicar(estado, agora):
+    jogos = [{"data_hora": datetime.fromisoformat(x["ini"]).strftime("%d/%m %H:%M"), "jogo": x["jogo"],
+              "favorito": x["favorito"], "odd": x["odd"], "fair": x["fair"], "fair_em": x["fair_em"], "link": x["link"]}
+             for x in estado["jogos"]]
+    estado["versao"] = agora.strftime("%Y-%m-%d %H:%M:%S")
+    _gravar(ESTADO, estado)
+    _gravar(SAIDA, {"versao": estado["versao"], "montada": estado["montagem"], "jogos": jogos})
+
+
+def ciclo(agora=None):
+    """Chamado ~1 vez por minuto pelo cupula.py."""
+    agora = agora or datetime.now(BRT)
+    estado = _ler()
+    dia = (agora.date() if agora.hour >= HORA_MONTAGEM else agora.date() - timedelta(days=1)).isoformat()
+    if estado.get("montagem") != dia:
+        if time.time() - estado.get("tentou", 0) < 600:
+            return
+        estado["tentou"] = time.time()
+        try:
+            linhas = montar(agora)
+        except Exception as ex:
+            _gravar(ESTADO, estado)
+            log.error(f"Win To Nil: montagem falhou ({ex})")
+            return
+        if not linhas and agora.hour < 23:
+            _gravar(ESTADO, estado)
+            log.warning("Win To Nil: nenhum jogo achado; tento de novo em 10 min")
+            return
+        estado.update({"montagem": dia, "jogos": linhas, "feitos": []})
+        _publicar(estado, agora)
+        log.info(f"Win To Nil: planilha montada com {len(linhas)} jogos")
+        return
+    feitos = set(estado.get("feitos") or [])
+    hora = sorted({x["ini"] for x in estado.get("jogos") or []} - feitos)
+    vez = [h for h in hora if datetime.fromisoformat(h) - ANTES <= agora]
+    if not vez:
+        return
+    agora_jogos = [h for h in vez if datetime.fromisoformat(h) > agora]
+    if agora_jogos:
+        try:
+            n = atualizar(estado, agora)
+            log.info(f"Win To Nil: fair atualizada ({n} jogos que faltam)")
+        except Exception as ex:
+            log.error(f"Win To Nil: atualização falhou ({ex})")
+            return
+    estado["feitos"] = sorted(feitos | set(vez))
+    _publicar(estado, agora)
