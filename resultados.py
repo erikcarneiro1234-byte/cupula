@@ -6756,9 +6756,33 @@ def _resultado_bruto(tip):
     if tip.get("tipo") == "jogador" and tip.get("stat") in GOL_JEITO:
         tip["_fonte"] = "ESPN"
         return _gol_jeito(tip)
+    if tip.get("tipo") == "vence_tempos":  # futebol "Vence os dois tempos" (29/11): placar de cada tempo pelo Flashscore
+        jogo, _ini = _acharFS(tip)
+        if not jogo:
+            return None
+        alvo = _alvo_do_placar(tip, [jogo["casa"], jogo["fora"]])
+        if not alvo:
+            return ("conferir", "não sei de qual time é a aposta") if jogo["fim"] else None
+        if not jogo["fim"]:
+            return None
+        i = 0 if alvo == jogo["casa"] else 1
+        # 1º tempo: placar do intervalo (lista do dia ou lances); 2º tempo = final − intervalo
+        p1 = (jogo.get("partes") or [(None, None)])[0]
+        if (None in p1 or "" in p1) and (lf := _lances_fs(jogo["id"])):
+            p1 = lf[0]
+        if None in p1 or "" in p1 or None in jogo["placar"] or "" in jogo["placar"]:
+            return "conferir", "placar de cada tempo não disponível"
+        t1 = (float(p1[0]), float(p1[1]))
+        t2 = (float(jogo["placar"][0]) - t1[0], float(jogo["placar"][1]) - t1[1])
+        if min(t2) < 0:
+            return "conferir", "placar de cada tempo não bate"
+        tip["_fonte"] = "Flashscore"
+        txt = f"{jogo['casa']} x {jogo['fora']}: 1º tempo {t1[0]:g} x {t1[1]:g} · 2º tempo {t2[0]:g} x {t2[1]:g}"
+        return (1 if all(p[i] > p[1 - i] for p in (t1, t2)) else -1), txt
     # (27/11: quarto também no futebol americano — "Total do 1º quarto", "1º quarto 1x2: Empate")
+    # (29/11: total do TIME num quarto do basquete — "Total de pontos do time da casa - 1º quarto")
     quarto = tip.get("quarto") if tip.get("esporte") in ("basketball", "football") and \
-        tip.get("tipo") in ("handicap", "total", "vencedor", "empate") else None
+        tip.get("tipo") in ("handicap", "total", "vencedor", "empate", "time_total") else None
     # futebol americano: quarto (também total do TIME no quarto) e total do time no 1º tempo (1º + 2º quartos), 27/11
     q_nfl = [tip["quarto"]] if tip.get("esporte") == "football" and tip.get("quarto") and \
         tip.get("tipo") in ("handicap", "total", "vencedor", "empate", "time_total") else \
@@ -6790,6 +6814,9 @@ def _resultado_bruto(tip):
         if quarto:
             if len(partes) < quarto or (not jogo["fim"] and len(partes) <= quarto):
                 return ("conferir", "placar do quarto não disponível") if jogo["fim"] else None
+            if tip.get("esporte") == "basketball" and len(partes) < 4:
+                # universitário masculino (NCAA) é em 2 TEMPOS: a 1ª parte seria o 1º tempo, não o 1º quarto (29/11)
+                return ("conferir", "jogo sem placar por quarto (2 tempos?)") if jogo["fim"] else None
             h, a = partes[quarto - 1]
             txt = f"{quarto}º quarto: {jogo['casa']} {h:g} x {a:g} {jogo['fora']}"
         else:
@@ -7101,6 +7128,7 @@ def descricao(t):
         "primeiro_gol": f"{t.get('time') or ''} marca o 1º gol",
         "primeiro_cartao": f"Primeiro cartão: {t.get('time') or ''}",
         "gol_contra": f"Gol contra no jogo: {'Sim' if t.get('sim') else 'Não'}",
+        "vence_tempos": f"{t.get('time') or ''} vence os dois tempos",
         "metade_produtiva": "Parte mais produtiva: " + {"1": "1º tempo", "2": "2º tempo"}.get(t.get("escolha"), "empate"),
         "metodo": f"{t.get('time') or ''} vence por " + (" / ".join(t["metodo"]) if isinstance(t.get("metodo"), list)
                                                            else t.get("metodo") or "?"),

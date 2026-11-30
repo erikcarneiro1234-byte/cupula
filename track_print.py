@@ -260,6 +260,13 @@ def _data_depois(i):
 MERCADOS_NOVOS = T.PASTA / "cupula_mercados_novos.json"
 
 
+def _gol_marcado(texto):
+    """O mercado fala de GOL marcado ("marcará de fora da área")? "Chutes no gol"/"chutes a gol" é chute, não gol (29/11: as
+    apostas de chutes no gol do jogador ficavam sem conferência por causa do "gol")."""
+    t = re.sub(r"\b(?:chutes?|remates?|finaliza\w*|tiros?)\s+(?:no|nos|ao|aos|a|de|em)\s+gol\b", " ", r._norm(texto or ""))
+    return bool(re.search(r"\bmarca|\bgol", t))
+
+
 def leitura_pelo_texto(b):
     """Aposta já planilhada sem conferência automática: pergunta de novo só pelo texto (mercado, aposta, jogo) — para as
     que chegaram antes de o mercado ser ensinado. Devolve a leitura (formato do resultados) ou None."""
@@ -273,7 +280,7 @@ def leitura_pelo_texto(b):
     a = resp["apostas"][0]
     a["situacao"] = "aberta"
     t = _leitura(a, b.get("casa"), b.get("odd"))
-    if t and re.search(r"\bmarca|\bgol", r._norm(f"{b.get('mercado')} {b.get('aposta')}")) and \
+    if t and _gol_marcado(f"{b.get('mercado')} {b.get('aposta')}") and \
             any(x.get("stat") in ("SH_FORA", "SH_DENTRO", "SH", "SOT", "SOG", "SH_OFF") for x in [t, *(t.get("pernas") or [])]):
         return None  # gol de um jeito lido como chute: não confio
     if t and b.get("inicio"):
@@ -340,7 +347,7 @@ def _rascunho(a, legenda, unidade):
     except ValueError:
         pass
     t = _leitura(a, casa, odd) if a["situacao"] == "aberta" else None
-    if t and re.search(r"\bmarca|\bgol", r._norm(f"{a.get('mercado')} {a.get('aposta')}")) and \
+    if t and _gol_marcado(f"{a.get('mercado')} {a.get('aposta')}") and \
             any(x.get("stat") in ("SH_FORA", "SH_DENTRO", "SH", "SOT", "SOG", "SH_OFF") for x in [t, *(t.get("pernas") or [])]):
         t = None  # "marcará de fora da área" é gol, não chute (26/11): esse eu não confiro
     if t:

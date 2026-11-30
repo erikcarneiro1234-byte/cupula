@@ -46,7 +46,7 @@ def em_limite():
 
 TIPOS = ("jogador", "total", "time_total", "vencedor", "dnb", "chance_dupla", "handicap", "ambas", "empate", "escanteios",
          "handicap_escanteios", "escanteios_1x2", "cartoes", "handicap_cartoes", "cartoes_1x2", "estat_time", "estat_1x2",
-         "estat_handicap", "primeiro_gol", "total_sets", "total_games", "handicap_games", "placar_exato")
+         "estat_handicap", "primeiro_gol", "total_sets", "total_games", "handicap_games", "placar_exato", "gol_contra", "vence_tempos")
 STATS = ("REB", "AST", "PTS", "3PM", "RA", "PRA", "PR", "PA", "STL", "BLK", "DD", "TD", "PF", "TOV", "FTA", "FTM",
          "REC", "REC_YDS", "RUSH_YDS", "RUSH_ATT", "PASS_YDS", "PASS_TD", "PASS_ATT", "PASS_CMP", "INT", "FGM", "ANY_TD", "TGT",
          "REC_LONG", "RUSH_LONG",
@@ -86,8 +86,9 @@ situacao:
 - "repetida": é a mesma aposta de uma das "tips recentes" do mesmo tipster (ou só muda a casa/odd dela).
 - "duvida": parece aposta e não dá para ter certeza, ou algum mercado é "sem_suporte".
 Regras: unidade = R$50. "1,25u" ou "1,25%" = 1.25. "Limite da casa: aposte até R$X": unidades = min(unidade, X/50). Odd: a da legenda com @ ("@1,85") se houver (número solto na legenda junto do link, sem @, é a odd justa: ignore), senão a do print (a do botão / odd total do bilhete; nunca a riscada). Kalshi/Polymarket: odd = payout ÷ custo. "ODD_BOTAO" no OCR = odd da aposta. Uma múltipla = UMA aposta com várias selecoes e a odd do bilhete; apostas separadas na mesma mensagem = vários itens em "apostas" ("só na dupla" = só a múltipla). "Over/Acima/Mais" = over; "Under/Abaixo/Menos" = under; "3+" ou "3 ou mais" = over 2.5; "marca a qualquer momento" = jogador G over 0.5; duplo-duplo DD / triplo-duplo TD over 0.5. Copie os nomes como no print, mas desfaça nome de time traduzido ao pé da letra pela 1win ("Bodo/Brilho" = Bodo/Glimt, "Nápoles" = Napoli, "Cidade de Ipswich" = Ipswich Town) e complete nome cortado só se for óbvio; em múltipla, cada seleção com o SEU jogo; "times" sempre os 2 times do jogo se aparecerem ([] só em aposta de jogador).
-tipo: jogador (jogador, stat, lado, linha) | total (do jogo: gols/pontos) | time_total (time) | vencedor (time) | dnb = empate anula (time) | chance_dupla (time, com_empate=true para "time ou empate") | handicap (time, handicap, asiático ou de pontos) | ambas (sim) | empate | escanteios (total do jogo, ou do time se time) | handicap_escanteios | escanteios_1x2 (time com mais) | cartoes (amarelos=true se o mercado diz "amarelos") | handicap_cartoes | cartoes_1x2 (time com mais cartões) | estat_time (total de uma estatística, do jogo se time=null) | estat_1x2 (time com mais) | estat_handicap (time, handicap da estatística) | primeiro_gol (time) | total_sets | total_games | handicap_games | placar_exato (time = o vencedor ou o 1º time se empate; gols_time e gols_outro = gols/sets dele e do adversário: "Minas 3-0" = time Minas, 3, 0).
-quarto (1-4): mercado de UM quarto no basquete/futebol americano ("Total do 1º quarto" = total com quarto 1; "1º quarto 1x2: Empate" = empate com quarto 1). europeu=true: handicap europeu / 3 vias ("Time (+1)" em "Resultado com handicap (3 vias)").
+tipo: jogador (jogador, stat, lado, linha) | total (do jogo: gols/pontos) | time_total (time) | vencedor (time) | dnb = empate anula (time) | chance_dupla (time, com_empate=true para "time ou empate") | handicap (time, handicap, asiático ou de pontos) | ambas (sim) | empate | escanteios (total do jogo, ou do time se time) | handicap_escanteios | escanteios_1x2 (time com mais) | cartoes (amarelos=true se o mercado diz "amarelos") | handicap_cartoes | cartoes_1x2 (time com mais cartões) | estat_time (total de uma estatística, do jogo se time=null) | estat_1x2 (time com mais) | estat_handicap (time, handicap da estatística) | primeiro_gol (time) | total_sets | total_games | handicap_games | placar_exato (time = o vencedor ou o 1º time se empate; gols_time e gols_outro = gols/sets dele e do adversário: "Minas 3-0" = time Minas, 3, 0) | gol_contra (sim: "Gol contra: Sim/Não") | vence_tempos (time: "Vence os dois tempos", futebol).
+"1x2 e ambas marcam: Time e Sim/Não" = DUAS selecoes do mesmo jogo: vencedor (ou empate) + ambas. "Margem da vitória: Time por N+" = handicap do time -(N-0.5) ("por 4+" = -3.5); margem exata ("por 2") = "sem_suporte".
+quarto (1-4): mercado de UM quarto no basquete/futebol americano ("Total do 1º quarto" = total com quarto 1; "1º quarto 1x2: Empate" = empate com quarto 1; "Total de pontos do time X - 1º quarto" = time_total com quarto 1). europeu=true: handicap europeu / 3 vias ("Time (+1)" em "Resultado com handicap (3 vias)").
 estat (só estat_*): 3 chutes/finalizações (todas), 4 chutes no gol, 12 faltas, 9 impedimentos, 147 chutes de fora da área, 146 de dentro, 51 desarmes, 23 defesas do goleiro, 14 tiros de meta, 15 laterais.
 stat de jogador: futebol SH chutes, SOT chutes no gol, FC faltas cometidas, FS sofridas, TKL desarmes, OFF impedimentos, SV defesas, G gols, AST assistências; hóquei SOG; basquete REB AST PTS 3PM RA PRA PR PA STL BLK PF; futebol americano REC recepções, REC_YDS, RUSH_YDS, RUSH_ATT, PASS_*, TGT, ANY_TD, FGM field goals feitos, REC_LONG maior recepção (jardas), RUSH_LONG maior corrida (jardas). Gol de um jeito (futebol): G_CAB marcará de cabeça, G_FORA marcará de fora da área, G_PEN marcará de pênalti (é GOL, não chute; over 0.5).
 "Gols exatos - Time: 0" = time_total under 0.5. Qualquer outro mercado (duelo entre jogadores, mapa/round específico, quarto que não seja total/1x2/handicap, gols exatos acima de 0, maior passe, primeiro chute, futuros) = "sem_suporte". periodo "1t" só se o mercado é do 1º tempo. Campos que não se aplicam = null."""
@@ -188,7 +189,7 @@ def _valida(s):
         if not time_:
             return None  # o time não é nenhum dos dois do jogo
     if t in ("vencedor", "dnb", "chance_dupla", "handicap", "time_total", "handicap_escanteios", "escanteios_1x2",
-             "handicap_cartoes", "cartoes_1x2", "estat_1x2", "estat_handicap", "primeiro_gol", "handicap_games"):
+             "handicap_cartoes", "cartoes_1x2", "estat_1x2", "estat_handicap", "primeiro_gol", "handicap_games", "vence_tempos"):
         if not time_:
             return None
         p["time"] = time_
@@ -206,7 +207,7 @@ def _valida(s):
         if s.get("estat") not in r.NOME_ESTAT:
             return None
         p["estat"] = s["estat"]
-    if t == "ambas":
+    if t in ("ambas", "gol_contra"):
         if s.get("sim") is None:
             return None
         p["sim"] = s["sim"]
@@ -220,7 +221,7 @@ def _valida(s):
     # resultado exato ("Minas 3-0")
     if s.get("quarto"):
         if s["esporte"] not in ("basketball", "football") or not 1 <= s["quarto"] <= 4 or \
-                t not in ("total", "vencedor", "handicap", "empate") + (("time_total",) if s["esporte"] == "football" else ()):
+                t not in ("total", "vencedor", "handicap", "empate", "time_total"):
             return None
         p["quarto"] = s["quarto"]
     if s.get("europeu"):
