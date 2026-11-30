@@ -1648,6 +1648,12 @@ async def _escutar_async():
                 await laco.run_in_executor(None, ht_relatorio.verificar)
             except Exception as ex:
                 log.error(f"Método HT: relatório falhou ({ex})")
+        if volta % 30 == 10:  # ~1 min: EV+ na Golazo x fair da Pinnacle (30/11) — em paralelo, a volta leva ~20 s
+            try:
+                import golazo_ev
+                threading.Thread(target=golazo_ev.varrer, daemon=True).start()
+            except Exception as ex:
+                log.error(f"Golazo EV: {ex}")
         if volta % 30 == 5:  # ~1 min: planilha Win To Nil 1º tempo (monta às 21h; fair atual 25 min antes de cada jogo)
             try:
                 import winnil
