@@ -17,7 +17,7 @@ TESTES=/tmp/cupula_testes_$ID
 TRAVA=/tmp/cupula_atualizando
 REG=.ultima_atualizacao.md5
 ARQS=(aguas.py apresentar.py autolidas.py carteira.py bilhete.py cloudbet.py cupula.py cupula_servidor.py leitor_visao.py leitor2.py lesoes.py ocr_tesseract.py
-      painel_cupula.py painel_cupula_modelo.html privado.py resultados.py seguro.py track.py track_modelo.html track_print.py track_web.py vigia_poly.py ht_relatorio.py bingo.py metodo_ht.html diag.py winnil.py vigia_externo.py golazo_ev.py oddscup.py oddscup_modelo.html)
+      painel_cupula.py painel_cupula_modelo.html privado.py resultados.py seguro.py track.py track_modelo.html track_print.py track_web.py vigia_poly.py ht_relatorio.py bingo.py metodo_ht.html diag.py winnil.py vigia_externo.py golazo_ev.py oddscup.py oddscup_modelo.html oddscup_servico.py)
 
 SIM=0; FORCAR=0
 for a in "$@"; do
@@ -79,6 +79,7 @@ for f in "${MUDAR[@]}"; do [ -f $OPT/$f ] && sudo cp $OPT/$f $OPT/versoes/$TS/; 
 ls -1d $OPT/versoes/*/ | head -n -20 | xargs -r sudo rm -rf
 for f in "${MUDAR[@]}"; do sudo cp $NOVO/$f $OPT/$f; done
 sudo systemctl restart cupula || exit 1
+sudo systemctl try-restart cupula-oddscup
 
 echo "== 6. conferindo se voltou (40 s)"
 sleep 40

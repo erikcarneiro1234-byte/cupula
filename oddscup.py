@@ -150,6 +150,18 @@ def _of(casa, esporte, a, b, inicio, mercado, sel, odd, linha=None, disp=None, l
             "linha": linha, "odd": odd, "disp": disp, "link": link, "liga_fonte": liga, "pj": pj, "extra": extra or {}}
 
 
+def _degraus(ofertas, conv=None):
+    """Livro de um lado: [[odd decimal, US$ disponível]] da melhor para a pior (mesma odd somada), até 8 degraus."""
+    import golazo_ev as G
+    soma = {}
+    for x in ofertas or []:
+        if x.get("odds") is None or (x.get("sumUntaken") or 0) <= 0:
+            continue
+        o = round(G._decimal_am(x["odds"]), 3)
+        soma[o] = soma.get(o, 0) + x["sumUntaken"]
+    return [[o, round(v, 2)] for o, v in sorted(soma.items(), reverse=True)[:8]]
+
+
 def _golazo():
     import golazo_ev as G
     out = []
@@ -161,24 +173,29 @@ def _golazo():
         fora = next((p for p in g.get("participants") or [] if p.get("homeAway") == "away"), {})
         a, b, esp, lk = casa.get("longName", ""), fora.get("longName", ""), g["sport"], G.SITE + g["id"]
         melhor = {}  # (mercado, sel, linha) -> (odd, disponível)
+        livros = {}  # (mercado, sel, linha) -> degraus
         if g.get("homeMoneylines1x2"):
             for sel, ofs in (("home", (g.get("homeMoneylines1x2") or {}).get("homeYes")),
                              ("away", (g.get("awayMoneylines1x2") or {}).get("awayYes")),
                              ("draw", (g.get("draw1x2") or {}).get("drawYes"))):
                 if (m := G._melhor_qualquer(ofs)):
                     melhor[("1x2", sel, None)] = (m[0], m[2])
+                    livros[("1x2", sel, None)] = _degraus(ofs)
         else:
             for sel, ofs in (("home", g.get("homeMoneylines")), ("away", g.get("awayMoneylines"))):
                 if (m := G._melhor_qualquer(ofs)):
                     melhor[("ML", sel, None)] = (m[0], m[2])
+                    livros[("ML", sel, None)] = _degraus(ofs)
         for sel, chave in (("home", "homeSpreads"), ("away", "awaySpreads")):
             for linha, ofs in (g.get(chave) or {}).items():
                 if (m := G._melhor_qualquer(ofs)):
                     melhor[("Handicap", sel, float(linha))] = (m[0], m[2])
+                    livros[("Handicap", sel, float(linha))] = _degraus(ofs)
         for sel in ("over", "under"):
             for linha, ofs in (g.get(sel) or {}).items():
                 if (m := G._melhor_qualquer(ofs)):
                     melhor[("Total", sel, float(linha))] = (m[0], m[2])
+                    livros[("Total", sel, float(linha))] = _degraus(ofs)
         # justa da própria bolsa: os dois lados com pelo menos US$ 100 (power)
         for (mercado, sel, linha), (odd, disp) in melhor.items():
             if mercado == "1x2":
@@ -195,7 +212,8 @@ def _golazo():
                 fs = w.fair_power([x[0] for x in lados])
                 idx = (["home", "away", "draw"].index(sel) if mercado in ("1x2", "ML") else 0)
                 pj = 1 / fs[idx]
-            out.append(_of("Golazo", esp, a, b, ini, mercado, sel, odd, linha, disp, lk, g.get("league"), pj))
+            out.append(_of("Golazo", esp, a, b, ini, mercado, sel, odd, linha, disp, lk, g.get("league"), pj,
+                           {"livro": livros.get((mercado, sel, linha))}))
     return out
 
 
@@ -367,16 +385,20 @@ def _livro(linha):
                 return None
             p, tam = asks[0]
             linha["odd"], linha["disp"] = round(1 / p, 4), round(p * tam, 2)
+            linha["livro"] = [[round(1 / pp, 3), round(pp * tt, 2)] for pp, tt in asks[:8]]
         elif linha["casa"] == "Kalshi" and ex.get("ticker"):
             b = _get(f"https://api.elections.kalshi.com/trade-api/v2/markets/{ex['ticker']}/orderbook").get("orderbook") or {}
             nos = b.get("no_dollars") or [[x[0] / 100, x[1]] for x in b.get("no") or []]
             if not nos:
                 return None
-            preco_no, qtd = max(((float(x[0]), float(x[1])) for x in nos), key=lambda x: x[0])
+            nos = sorted(((float(x[0]), float(x[1])) for x in nos), key=lambda x: -x[0])
+            preco_no, qtd = nos[0]
             p = round(1 - preco_no, 4)  # comprar "Sim" = pegar a melhor oferta de "Não"
             if not 0.01 < p < 0.99:
                 return None
             linha["odd"], linha["disp"] = round(1 / (p + _taxa_kalshi(p)), 4), round(p * qtd, 2)
+            linha["livro"] = [[round(1 / ((1 - pn) + _taxa_kalshi(1 - pn)), 3), round((1 - pn) * q, 2)]
+                              for pn, q in nos[:8] if 0.01 < 1 - pn < 0.99]
         else:
             return linha
     except Exception:
@@ -490,7 +512,7 @@ def _varrer():
                        "disp": round(o["disp"], 2) if o["disp"] is not None else None, "link": o["link"],
                        "kelly": round(max(0, ev / (o["odd"] - 1)) / 4, 4), "justas": justas, "votos": votos,
                        "suspeita": suspeita, "limite_pinna": lim, "visto": lido.isoformat(timespec="seconds"),
-                       "_extra": o["extra"]})
+                       "livro": (o["extra"] or {}).get("livro"), "_extra": o["extra"]})
     # Polymarket/Kalshi com EV: preço e liquidez reais no livro de ofertas agora
     conferir = [l for l in linhas if l["casa"] in ("Polymarket", "Kalshi") and l["ev"] >= 0.005]
     with ThreadPoolExecutor(12) as ex:

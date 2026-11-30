@@ -1648,12 +1648,6 @@ async def _escutar_async():
                 await laco.run_in_executor(None, ht_relatorio.verificar)
             except Exception as ex:
                 log.error(f"Método HT: relatório falhou ({ex})")
-        if volta % 30 == 40 % 30:  # OddsCup (painel EV+, 30/11): laço próprio sem parar; aqui só confere se está ligado
-            try:
-                import oddscup
-                oddscup.iniciar()
-            except Exception as ex:
-                log.error(f"OddsCup: {ex}")
         if volta % 30 == 10:  # ~1 min: EV+ na Golazo x fair da Pinnacle (30/11) — em paralelo, a volta leva ~20 s
             try:
                 import golazo_ev

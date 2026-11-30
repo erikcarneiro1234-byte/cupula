@@ -54,6 +54,13 @@
   .tag { display:inline-block; font-size:11px; background:var(--card2); border:1px solid var(--borda); border-radius:6px; padding:0 6px; margin-left:4px; color:var(--suave); }
   .num { font-variant-numeric:tabular-nums; white-space:nowrap; }
   .vazio { text-align:center; color:var(--suave); padding:40px 10px; }
+  .tab tr.linha { cursor:pointer; }
+  .det td { background:var(--card); }
+  .livro { border-collapse:collapse; margin:4px 0; }
+  .livro th, .livro td { padding:3px 12px; border-bottom:1px solid var(--borda); text-align:right; font-variant-numeric:tabular-nums; }
+  .livro th { color:var(--suave); font-size:11px; text-transform:uppercase; position:static; background:none; cursor:default; }
+  .livro .neg { color:var(--suave); text-decoration:line-through; }
+  .livro .pos { color:var(--verde); font-weight:700; }
   .entrar { max-width:400px; margin:14vh auto 0; text-align:center; padding:16px; }
   .entrar .campo { width:100%; text-align:center; font-size:20px; letter-spacing:.14em; text-transform:uppercase; padding:12px; margin:10px 0;
     background:var(--card2); border:1px solid var(--borda); color:var(--texto); border-radius:8px; }
@@ -154,6 +161,21 @@ $("fl").onsubmit = async e => {
 
 let D = {linhas: []}, ordem = guarda.ler("ordem", {k:"ev", d:-1}), aba = "jogo";
 let casasOff = new Set(guarda.ler("casasOff", []));
+const abertos = new Set();
+const chaveL = l => l.jogo + "|" + l.aposta + "|" + l.casa;
+function livroHtml(l) {
+  const lv = l.livro || [];
+  const evMin = num($("fEvMin").value) || 0;
+  const minOdd = l.justa * (1 + evMin / 100);
+  let acum = 0;
+  const linhas = lv.map(([o, v]) => { acum += v; const ev = (o / l.justa - 1) * 100;
+    return `<tr class="${ev > 0 ? "pos" : "neg"}"><td>${fmtOdd(o)}</td><td>US$ ${Math.round(v).toLocaleString("pt-BR")}</td>
+      <td>US$ ${Math.round(acum).toLocaleString("pt-BR")}</td><td>${ev > 0 ? "+" : ""}${ev.toFixed(2)}%</td></tr>`; }).join("");
+  return `<div><b>Vale até a odd ${fmtOdd(l.justa)}</b> (= justa, EV 0)${evMin ? ` · com EV ≥ ${evMin}%: odd ${fmtOdd(minOdd)} ou mais` : ""}</div>` +
+    (lv.length ? `<table class="livro"><tr><th>Odd</th><th>Nesta odd</th><th>Acumulado</th><th>EV</th></tr>${linhas}</table>
+      <div class="s">Riscado = abaixo da justa (sem valor). Acumulado = quanto dá para pegar até aquela odd.</div>`
+      : `<div class="s">Essa casa não mostra o livro de ofertas.</div>`);
+}
 const filtros = ["fEvMin","fEvMax","fOddMin","fOddMax","fHoras","fLiq","fLim","fFmt","fBusca","fVotos"];
 filtros.forEach(id => { const v = guarda.ler(id, null); if (v !== null) $(id).value = v; $(id).oninput = () => { guarda.por(id, $(id).value); mostra(); }; });
 $("fSusp").checked = !!guarda.ler("fSusp", false);
@@ -214,17 +236,23 @@ function mostra() {
   const erros = Object.entries(D.erros || {});
   $("alertas").innerHTML = (velho() ? `<div class="aviso">⏸ Os preços estão velhos (última leitura ${D.atualizado ? idade(D.atualizado) : "—"} atrás). A lista fica escondida até chegar leitura nova, para não mostrar EV falso.</div>` : "") +
     (erros.length ? `<div class="aviso">⚠ Fonte com problema agora: ${erros.map(([n, e]) => esc(n) + " (" + esc(e) + ")").join(" · ")}</div>` : "");
-  $("corpo").innerHTML = ls.length ? ls.slice(0, 600).map(l => `<tr>
+  $("corpo").innerHTML = ls.length ? ls.slice(0, 600).map(l => `<tr class="linha" data-k="${esc(chaveL(l))}">
     <td data-r="EV"><span class="ev ${l.ev >= 0.1 ? "alto" : ""}">+${(l.ev * 100).toFixed(1)}%</span></td>
     <td class="jogo" data-r="Jogo"><b>${esc(l.jogo)}</b><span class="s">${esc(l.esporte)} · ${esc(l.liga)}</span><br><span class="s">${quando(l.inicio)}</span></td>
     <td data-r="Aposta">${esc(l.aposta)}<br><span class="s">${esc(l.mercado)}</span></td>
     <td data-r="Casa">${l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${esc(l.casa)} ↗</a>` : esc(l.casa)}</td>
-    <td class="num" data-r="Odd"><b>${fmtOdd(l.odd)}</b>${l.disp !== null ? `<br><span class="s">até US$ ${Math.round(l.disp).toLocaleString("pt-BR")}</span>` : ""}${l.limite_pinna ? `<br><span class="s">limite Pinna US$ ${Math.round(l.limite_pinna).toLocaleString("pt-BR")}</span>` : ""}</td>
+    <td class="num" data-r="Odd"><b>${fmtOdd(l.odd)}</b><br><span class="s">vale até ${fmtOdd(l.justa)}</span>${l.disp !== null ? `<br><span class="s">até US$ ${Math.round(l.disp).toLocaleString("pt-BR")}</span>` : ""}${l.limite_pinna ? `<br><span class="s">limite Pinna US$ ${Math.round(l.limite_pinna).toLocaleString("pt-BR")}</span>` : ""}</td>
     <td class="num" data-r="Justa" title="${esc((l.justas || []).map(j => j.casa + " " + fmtOdd(j.justa)).join(" · "))}">${fmtOdd(l.justa)}<br><span class="s">${(l.justas || []).length > 1 ? `${l.votos} de ${l.justas.length} justas` : "só Pinnacle"}</span>${l.suspeita ? `<br><span class="s" style="color:var(--amarelo)">⚠ ${esc(l.suspeita)}</span>` : ""}</td>
     <td class="num s" data-r="Preço">${idade(l.visto)}</td>
-    <td class="num" data-r="¼ Kelly"><b>${(l.kelly * 100).toFixed(2)}%</b></td></tr>`).join("")
+    <td class="num" data-r="¼ Kelly"><b>${(l.kelly * 100).toFixed(2)}%</b></td></tr>` +
+    (abertos.has(chaveL(l)) ? `<tr class="det"><td colspan="8">${livroHtml(l)}</td></tr>` : "")).join("")
     : `<tr><td colspan="8" class="vazio">Nada com esses filtros agora.</td></tr>`;
 }
+$("corpo").onclick = e => {
+  if (e.target.closest("a")) return;
+  const tr = e.target.closest("tr.linha"); if (!tr) return;
+  const k = tr.dataset.k; abertos.has(k) ? abertos.delete(k) : abertos.add(k); mostra();
+};
 document.querySelectorAll("#tab th[data-o]").forEach(th => th.onclick = () => {
   ordem = {k: th.dataset.o, d: ordem.k === th.dataset.o ? -ordem.d : (th.dataset.o === "inicio" || th.dataset.o === "casa" ? 1 : -1)};
   guarda.por("ordem", ordem); mostra(); });

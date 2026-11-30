@@ -38,6 +38,15 @@ def problemas():
     _gravar(est)
     if len(antes) > 1 and antes[-1][1] - antes[0][1] >= 3:
         achados["reiniciando"] = f"o bot reiniciou {antes[-1][1] - antes[0][1]} vezes na última meia hora (caindo e voltando)"
+    oc = _sh("systemctl", "is-active", "cupula-oddscup")
+    if oc in ("failed", "inactive") and (PASTA / "oddscup_servico.py").exists():
+        achados["oddscup"] = f"o OddsCup está <b>{oc}</b> (o painel não atualiza)"
+    else:
+        try:
+            if time.time() - (PASTA / "oddscup_dados.json").stat().st_mtime > 300:
+                achados["oddscup_parado"] = "o OddsCup não lê odds há mais de 5 min (o painel esconde a lista)"
+        except OSError:
+            pass
     if ativo == "active":
         try:
             parado = time.time() - (PASTA / "batimento.txt").stat().st_mtime
@@ -77,7 +86,7 @@ def rodar():
             _avisar(f"🚨 <b>Vigia:</b> {txt}.")
             avisados[k] = time.time()
     for k in [k for k in avisados if k not in achados]:
-        _avisar(f"✅ <b>Vigia:</b> resolvido ({ {'parado': 'o bot está ligado de novo', 'reiniciando': 'o bot parou de reiniciar', 'travado': 'a conferência voltou a andar', 'limite': 'a leitura de prints voltou'}.get(k, k) }).")
+        _avisar(f"✅ <b>Vigia:</b> resolvido ({ {'parado': 'o bot está ligado de novo', 'reiniciando': 'o bot parou de reiniciar', 'travado': 'a conferência voltou a andar', 'limite': 'a leitura de prints voltou', 'oddscup': 'o OddsCup está ligado de novo', 'oddscup_parado': 'o OddsCup voltou a ler odds'}.get(k, k) }).")
         avisados.pop(k)
     est = _ler()
     est["avisados"] = avisados
