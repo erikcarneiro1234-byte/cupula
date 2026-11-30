@@ -434,6 +434,8 @@ def _br365():
     """br365 (API do próprio site, /sports-native-api): resultado final dos jogos por campeonato (futebol 1x2,
     basquete vencedor)."""
     base = "https://www.br365.io/sports-native-api/api/v2"
+    if time.time() - _cache_fonte.get("br365", (0, None))[0] < 120:  # ~40 campeonatos por leitura: a cada 2 min
+        return _cache_fonte["br365"][1]
     camps = [c for c in (_get(f"{base}/menu/championships").get("data") or []) if c.get("sportId") in BR365_ESPORTE]
 
     def camp(c):
@@ -464,6 +466,7 @@ def _br365():
                             continue
                         out.append(_of("br365", esp, comp[0], comp[1], ini, mercado, sel, float(o["price"]), None, None,
                                        "https://www.br365.io/sports", c.get("name", "")))
+    _cache_fonte["br365"] = (time.time(), out)
     return out
 
 
@@ -475,7 +478,7 @@ _cache_fonte = {}  # fonte -> (quando, ofertas): casa pesada é lida a cada 30 s
 def _ivibet():
     """ivibet (API do próprio site, platform.ivibet4.com/api/event/list): mesmos códigos de mercado da Bingo (Betradar:
     1 = 1x2, 18 = total, 16 = handicap no futebol; 219/225/223 no basquete e futebol americano, com prorrogação)."""
-    if time.time() - _cache_fonte.get("ivibet", (0, None))[0] < 30:
+    if time.time() - _cache_fonte.get("ivibet", (0, None))[0] < 60:  # (30/11: espaçado para a casa não bloquear)
         return _cache_fonte["ivibet"][1]
     url = "https://platform.ivibet4.com/api/event/list"
 
@@ -559,7 +562,7 @@ def _finta_completo(jogos):
     """Handicap e total da Finta (/public/match/<id>), lidos a cada 60 s. Futebol: "Spread" (asiático) e "Total" (90 min);
     basquete: só o total COM prorrogação ("Extra: Total {Full time with overtimes}") — o "Total" simples dela é sem
     prorrogação e a Pinnacle conta a prorrogação."""
-    if time.time() - _cache_fonte.get("finta", (0, None))[0] < 60:
+    if time.time() - _cache_fonte.get("finta", (0, None))[0] < 120:
         return _cache_fonte["finta"][1]
     alvo = [g for g in jogos if g.get("sport") in ("Football", "Basketball") and not g.get("locked") and g.get("starts_at")]
 
