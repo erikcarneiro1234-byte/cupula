@@ -26,6 +26,7 @@ API = "https://api.4casters.io"
 SITE = "https://golazo44.com/exchange-single/"
 EV_MIN = 0.025
 MIN_DISPONIVEL = 30.0
+PROPS = False  # 30/11: props de jogador fora até ter a FanDuel (a sharp das props); comparar com a Pinnacle não serve
 ESTADO = cupula.PASTA / "golazo_ev.json"
 PINNA_ESPORTE = {"basketball": 4, "hockey": 19, "football": 15, "soccer": 29, "mma": 22}
 LIGAS_BASE = {"NBA": "basketball", "NBA-PROPS": "basketball", "NCAAB": "basketball", "NHL": "hockey", "NHL-PROPS": "hockey",
@@ -294,6 +295,8 @@ def _varrer(enviar):
         pj, pp, mk = pinna[esporte]
         try:
             if g.get("isSpecials"):
+                if not PROPS:
+                    continue
                 p = _par_prop(g, pp)
                 ops = _oportunidades(g, None, mk, prop=p) if p else []
             else:
