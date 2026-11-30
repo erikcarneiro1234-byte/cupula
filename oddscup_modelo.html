@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OddsCup</title>
+<meta name="robots" content="noindex">
+<style>
+  :root { color-scheme:dark; --bg:#0b0d0f; --painel:#111417; --card:#15191d; --card2:#1a1f24; --borda:#22282e; --forte:#2c343b;
+    --texto:#eef2f5; --suave:#8b949c; --verde:#00e676; --vermelho:#ff4d6d; --amarelo:#ffc53d; --azul:#4dabf7;
+    --fverde:rgba(0,230,118,.14); --fazul:rgba(77,171,247,.14); --famar:rgba(255,197,61,.14); }
+  :root[data-theme="light"] { color-scheme:light; --bg:#f3f5f7; --painel:#fff; --card:#fff; --card2:#f0f3f6; --borda:#e2e7ec; --forte:#cfd6dd;
+    --texto:#12171c; --suave:#5d6872; --verde:#00873f; --vermelho:#d01c42; --amarelo:#8f6200; --azul:#1c6fc0;
+    --fverde:rgba(0,168,84,.12); --fazul:rgba(28,126,214,.1); --famar:rgba(201,138,0,.14); }
+  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { color-scheme:light; --bg:#f3f5f7; --painel:#fff; --card:#fff; --card2:#f0f3f6; --borda:#e2e7ec; --forte:#cfd6dd;
+    --texto:#12171c; --suave:#5d6872; --verde:#00873f; --vermelho:#d01c42; --amarelo:#8f6200; --azul:#1c6fc0;
+    --fverde:rgba(0,168,84,.12); --fazul:rgba(28,126,214,.1); --famar:rgba(201,138,0,.14); } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--texto); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  a { color:var(--azul); }
+  .wrap { max-width:1500px; margin:0 auto; padding:16px; }
+  .topo { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  .marca { font-weight:800; font-size:22px; letter-spacing:-.02em; }
+  .marca span { color:var(--verde); }
+  .sub { color:var(--suave); font-size:12px; }
+  .esp { flex:1; }
+  .btn { background:var(--card2); border:1px solid var(--borda); color:var(--texto); border-radius:8px; padding:7px 12px; cursor:pointer; font:inherit; }
+  .btn.prim { background:var(--verde); border-color:var(--verde); color:#04140b; font-weight:700; }
+  .abas { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .abas button { background:var(--card); border:1px solid var(--borda); color:var(--texto); border-radius:999px; padding:6px 14px; cursor:pointer; font:inherit; }
+  .abas button.on { border-color:var(--verde); background:var(--fverde); }
+  .abas button small { color:var(--suave); margin-left:4px; }
+  .filtros { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; background:var(--painel); border:1px solid var(--borda);
+    border-radius:12px; padding:10px 12px; margin-bottom:10px; }
+  .filtros label { color:var(--suave); font-size:12px; display:flex; align-items:center; gap:6px; }
+  .filtros input, .filtros select { background:var(--card2); border:1px solid var(--borda); color:var(--texto); border-radius:6px; padding:5px 7px; font:inherit; width:70px; }
+  .filtros input.busca { width:240px; }
+  .casas { display:none; background:var(--painel); border:1px solid var(--borda); border-radius:12px; padding:10px 12px; margin-bottom:10px; }
+  .casas.on { display:block; }
+  .casas .lista { display:flex; flex-wrap:wrap; gap:8px 18px; margin-top:6px; }
+  .casas label { display:flex; gap:6px; align-items:center; }
+  .casas small { color:var(--suave); }
+  .aviso { background:var(--famar); border:1px solid var(--borda); border-radius:10px; padding:8px 12px; margin-bottom:10px; font-size:13px; }
+  .info { color:var(--suave); font-size:12px; margin:0 0 8px; }
+  .tab { width:100%; border-collapse:collapse; background:var(--painel); border:1px solid var(--borda); border-radius:12px; overflow:hidden; }
+  .tab th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--suave); padding:9px 10px;
+    border-bottom:1px solid var(--borda); cursor:pointer; white-space:nowrap; background:var(--card); position:sticky; top:0; }
+  .tab td { padding:9px 10px; border-bottom:1px solid var(--borda); vertical-align:top; }
+  .tab tr:hover td { background:var(--card2); }
+  .ev { display:inline-block; background:var(--fverde); color:var(--verde); font-weight:800; border-radius:999px; padding:3px 9px; white-space:nowrap; }
+  .ev.alto { background:var(--famar); color:var(--amarelo); }
+  .jogo b { display:block; }
+  .s { color:var(--suave); font-size:12px; }
+  .tag { display:inline-block; font-size:11px; background:var(--card2); border:1px solid var(--borda); border-radius:6px; padding:0 6px; margin-left:4px; color:var(--suave); }
+  .num { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .vazio { text-align:center; color:var(--suave); padding:40px 10px; }
+  .entrar { max-width:400px; margin:14vh auto 0; text-align:center; padding:16px; }
+  .entrar .campo { width:100%; text-align:center; font-size:20px; letter-spacing:.14em; text-transform:uppercase; padding:12px; margin:10px 0;
+    background:var(--card2); border:1px solid var(--borda); color:var(--texto); border-radius:8px; }
+  .entrar .btn { width:100%; padding:12px; display:block; text-decoration:none; margin-top:8px; }
+  .erro { color:var(--vermelho); margin-top:8px; }
+  @media (max-width: 900px) {
+    .tab thead { display:none; }
+    .tab, .tab tbody, .tab tr, .tab td { display:block; width:100%; }
+    .tab tr { border-bottom:1px solid var(--forte); padding:6px 0; }
+    .tab td { border:0; padding:3px 10px; }
+    .tab td[data-r]::before { content:attr(data-r) ": "; color:var(--suave); font-size:12px; }
+    .filtros input.busca { width:100%; }
+  }
+</style>
+</head>
+<body>
+<main id="login" hidden>
+  <div class="entrar">
+    <div class="marca">Odds<span>Cup</span></div>
+    <p class="sub">Entre com o mesmo código do Cúpula Track. Peça ao bot no Telegram e digite aqui.</p>
+    <a class="btn" href="https://t.me/CupulaTrack_bot?start=painel" target="_blank" rel="noopener">1. Pedir o código ao bot</a>
+    <form id="fl">
+      <input class="campo" id="codigo" placeholder="XXXX-XXXX" maxlength="9" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" aria-label="Código">
+      <button class="btn prim">2. Entrar</button>
+    </form>
+    <div class="erro" id="el" role="alert"></div>
+  </div>
+</main>
+
+<main id="app" hidden>
+ <div class="wrap">
+  <div class="topo">
+    <div><div class="marca">Odds<span>Cup</span></div><div class="sub" id="sub">EV+ ao vivo · a lista se atualiza sozinha</div></div>
+    <div class="esp"></div>
+    <button class="btn" id="bTema" title="Tema">◐</button>
+    <a class="btn" href="/track/" style="text-decoration:none">Cúpula Track</a>
+  </div>
+
+  <div class="abas" id="abas">
+    <button data-a="jogo" class="on">Mercados de jogo <small id="nJogo"></small></button>
+    <button data-a="props">Props <small>em breve</small></button>
+    <button data-a="super">Super Odds <small>em breve</small></button>
+  </div>
+
+  <div class="filtros">
+    <label>EV % de <input id="fEvMin" type="number" step="0.5" value="1"> até <input id="fEvMax" type="number" step="1" placeholder="sem teto"></label>
+    <label>Odd de <input id="fOddMin" type="number" step="0.05" value="1.3"> até <input id="fOddMax" type="number" step="0.5" value="10"></label>
+    <label>Começa em até <select id="fHoras"><option>6</option><option>12</option><option>24</option><option>48</option><option selected>72</option><option value="999">tudo</option></select> h</label>
+    <label>Liquidez mín. US$ <input id="fLiq" type="number" step="10" placeholder="—"></label>
+    <label>Odd <select id="fFmt"><option value="d">Decimal</option><option value="a">Americana</option><option value="p">Probabilidade</option></select></label>
+    <input class="busca" id="fBusca" placeholder="Buscar jogo, liga, aposta, casa…">
+    <button class="btn" id="bCasas">Casas ▾</button>
+  </div>
+  <div class="casas" id="casas">
+    <span class="sub">Casas</span> · <a href="#" id="cTodas">todas</a> · <a href="#" id="cNenhuma">nenhuma</a>
+    <div class="lista" id="listaCasas"></div>
+  </div>
+
+  <div id="alertas"></div>
+  <p class="info" id="info"></p>
+  <div id="props" class="vazio" hidden>Props de jogador voltam quando tivermos a FanDuel como referência (a Pinnacle sozinha não serve para props).</div>
+  <div id="super" class="vazio" hidden>Super Odds: em breve.</div>
+  <table class="tab" id="tab">
+    <thead><tr>
+      <th data-o="ev">EV</th><th data-o="inicio">Jogo</th><th>Aposta</th><th data-o="casa">Casa</th>
+      <th data-o="odd">Odd</th><th>Justa</th><th data-o="visto">Preço</th><th data-o="kelly">¼ Kelly</th>
+    </tr></thead>
+    <tbody id="corpo"></tbody>
+  </table>
+ </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const guarda = { ler(k, d) { try { const v = localStorage.getItem("oddscup-" + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  por(k, v) { try { localStorage.setItem("oddscup-" + k, JSON.stringify(v)); } catch (e) {} } };
+const chave = { ler() { try { return localStorage.getItem("track-chave") || ""; } catch (e) { return ""; } },
+  por(v) { try { v ? localStorage.setItem("track-chave", v) : localStorage.removeItem("track-chave"); } catch (e) {} } };
+
+async function api(nome, corpo) {
+  const h = {"Content-Type":"application/json", "X-Track":"1"}; if (chave.ler()) h["X-Chave"] = chave.ler();
+  const r = await fetch("/track/api/" + nome, {method:"POST", headers:h, body:JSON.stringify(corpo || {}), credentials:"same-origin"});
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && nome !== "entrar") { chave.por(""); mostraLogin(); throw new Error("Entre de novo"); }
+  if (!r.ok) throw new Error(j.erro || "Erro");
+  return j;
+}
+function mostraLogin() { $("app").hidden = true; $("login").hidden = false; }
+$("fl").onsubmit = async e => {
+  e.preventDefault();
+  try { const j = await api("entrar", {codigo: $("codigo").value}); chave.por(j.chave); $("codigo").value = ""; carrega(); }
+  catch (x) { $("el").textContent = x.message; }
+};
+
+let D = {linhas: []}, ordem = guarda.ler("ordem", {k:"ev", d:-1}), aba = "jogo";
+let casasOff = new Set(guarda.ler("casasOff", []));
+const filtros = ["fEvMin","fEvMax","fOddMin","fOddMax","fHoras","fLiq","fFmt","fBusca"];
+filtros.forEach(id => { const v = guarda.ler(id, null); if (v !== null) $(id).value = v; $(id).oninput = () => { guarda.por(id, $(id).value); mostra(); }; });
+
+const num = v => v === "" || v === null || v === undefined ? null : Number(v);
+function fmtOdd(o) {
+  const f = $("fFmt").value;
+  if (f === "a") return o >= 2 ? "+" + Math.round((o - 1) * 100) : "-" + Math.round(100 / (o - 1));
+  if (f === "p") return (100 / o).toFixed(1) + "%";
+  return o.toFixed(o < 10 ? 3 : 2).replace(/0$/, "");
+}
+function quando(iso) {
+  const d = new Date(iso), ms = d - Date.now(), h = Math.floor(ms / 3.6e6), m = Math.floor(ms % 3.6e6 / 6e4);
+  const dia = d.toLocaleDateString("pt-BR", {weekday:"short", day:"2-digit", month:"2-digit"}).replace(".", "");
+  const hora = d.toLocaleTimeString("pt-BR", {hour:"2-digit", minute:"2-digit"});
+  const falta = ms <= 0 ? "começou" : h >= 24 ? Math.floor(h / 24) + "d " + (h % 24) + "h" : h + "h" + String(m).padStart(2, "0");
+  return `${dia}, ${hora} · ${falta}`;
+}
+function idade(iso) {
+  const s = Math.max(0, (Date.now() - new Date(iso)) / 1000);
+  return s < 60 ? Math.round(s) + " s" : s < 3600 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h";
+}
+
+function casasLista() {
+  const cont = {};
+  (D.linhas || []).forEach(l => cont[l.casa] = (cont[l.casa] || 0) + 1);
+  const nomes = [...new Set([...Object.keys(D.casas || {}), ...Object.keys(cont)])].sort();
+  $("listaCasas").innerHTML = nomes.map(n => `<label><input type="checkbox" data-c="${esc(n)}" ${casasOff.has(n) ? "" : "checked"}> ${esc(n)} <small>${cont[n] || 0}</small></label>`).join("");
+  $("listaCasas").querySelectorAll("input").forEach(i => i.onchange = () => {
+    i.checked ? casasOff.delete(i.dataset.c) : casasOff.add(i.dataset.c); guarda.por("casasOff", [...casasOff]); mostra(); });
+}
+$("bCasas").onclick = () => $("casas").classList.toggle("on");
+$("cTodas").onclick = e => { e.preventDefault(); casasOff.clear(); guarda.por("casasOff", []); casasLista(); mostra(); };
+$("cNenhuma").onclick = e => { e.preventDefault(); casasOff = new Set(Object.keys(D.casas || {})); guarda.por("casasOff", [...casasOff]); casasLista(); mostra(); };
+
+function filtra() {
+  const evMin = num($("fEvMin").value), evMax = num($("fEvMax").value), oMin = num($("fOddMin").value), oMax = num($("fOddMax").value);
+  const horas = num($("fHoras").value), liq = num($("fLiq").value), q = $("fBusca").value.trim().toLowerCase();
+  const lim = Date.now() + horas * 3.6e6;
+  return (D.linhas || []).filter(l =>
+    (evMin === null || l.ev * 100 >= evMin) && (evMax === null || l.ev * 100 <= evMax) &&
+    (oMin === null || l.odd >= oMin) && (oMax === null || l.odd <= oMax) && new Date(l.inicio) <= lim &&
+    (liq === null || (l.disp !== null && l.disp >= liq)) && !casasOff.has(l.casa) &&
+    (!q || `${l.jogo} ${l.liga} ${l.aposta} ${l.mercado} ${l.casa} ${l.esporte}`.toLowerCase().includes(q)));
+}
+function mostra() {
+  $("tab").hidden = aba !== "jogo"; $("props").hidden = aba !== "props"; $("super").hidden = aba !== "super";
+  const ls = filtra().sort((a, b) => {
+    const va = a[ordem.k], vb = b[ordem.k];
+    return (va > vb ? 1 : va < vb ? -1 : 0) * ordem.d; });
+  $("nJogo").textContent = (D.linhas || []).length;
+  const casas = Object.entries(D.casas || {}).map(([n, c]) => `${n} ${c.ofertas}`).join(" · ");
+  $("info").textContent = `${ls.length} aposta(s) com os filtros · ${(D.linhas || []).length} com EV ≥ 0 · atualizado ${D.atualizado ? idade(D.atualizado) + " atrás" : "—"} · ofertas lidas: ${casas}. Justa = Pinnacle sem a margem (método power).`;
+  const erros = Object.entries(D.erros || {});
+  $("alertas").innerHTML = erros.length ? `<div class="aviso">⚠ Fonte com problema agora: ${erros.map(([n, e]) => esc(n) + " (" + esc(e) + ")").join(" · ")}</div>` : "";
+  $("corpo").innerHTML = ls.length ? ls.slice(0, 600).map(l => `<tr>
+    <td data-r="EV"><span class="ev ${l.ev >= 0.1 ? "alto" : ""}">+${(l.ev * 100).toFixed(1)}%</span></td>
+    <td class="jogo" data-r="Jogo"><b>${esc(l.jogo)}</b><span class="s">${esc(l.esporte)} · ${esc(l.liga)}</span><br><span class="s">${quando(l.inicio)}</span></td>
+    <td data-r="Aposta">${esc(l.aposta)}<br><span class="s">${esc(l.mercado)}</span></td>
+    <td data-r="Casa">${l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${esc(l.casa)} ↗</a>` : esc(l.casa)}</td>
+    <td class="num" data-r="Odd"><b>${fmtOdd(l.odd)}</b>${l.disp !== null ? `<br><span class="s">até US$ ${Math.round(l.disp).toLocaleString("pt-BR")}</span>` : ""}</td>
+    <td class="num" data-r="Justa">${fmtOdd(l.justa)}<br><span class="s">Pinnacle</span></td>
+    <td class="num s" data-r="Preço">${idade(l.visto)}</td>
+    <td class="num" data-r="¼ Kelly"><b>${(l.kelly * 100).toFixed(2)}%</b></td></tr>`).join("")
+    : `<tr><td colspan="8" class="vazio">Nada com esses filtros agora.</td></tr>`;
+}
+document.querySelectorAll("#tab th[data-o]").forEach(th => th.onclick = () => {
+  ordem = {k: th.dataset.o, d: ordem.k === th.dataset.o ? -ordem.d : (th.dataset.o === "inicio" || th.dataset.o === "casa" ? 1 : -1)};
+  guarda.por("ordem", ordem); mostra(); });
+document.querySelectorAll("#abas button").forEach(b => b.onclick = () => {
+  aba = b.dataset.a; document.querySelectorAll("#abas button").forEach(x => x.classList.toggle("on", x === b)); mostra(); });
+$("bTema").onclick = () => { const t = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = t; guarda.por("tema", t); };
+const tema = guarda.ler("tema", null); if (tema) document.documentElement.dataset.theme = tema;
+
+async function carrega() {
+  try { D = await api("oddscup"); $("login").hidden = true; $("app").hidden = false; casasLista(); mostra(); }
+  catch (e) { if (!$("login").hidden) return; }
+}
+carrega();
+setInterval(() => { if (!$("app").hidden && !document.hidden) carrega(); }, 30000);
+setInterval(() => { if (!$("app").hidden) mostra(); }, 15000);
+</script>
+</body>
+</html>

@@ -406,6 +406,9 @@ class Site(BaseHTTPRequestHandler):
             u, sessao = self._quem()
             if not u:
                 return self._responder(401, {"erro": "entre de novo"})
+            if nome == "oddscup":  # painel OddsCup (30/11): mesmo login do Track, só membro do grupo
+                import oddscup
+                return self._responder(200, oddscup.dados())
             if nome == "sair":
                 with T._trava:
                     d = T._ler()
@@ -434,4 +437,9 @@ def ligar():
     tmp = pasta / "index.tmp"
     tmp.write_text((T.PASTA / "track_modelo.html").read_text(encoding="utf-8"), encoding="utf-8")
     tmp.replace(pasta / "index.html")
+    oc = pasta / "oddscup"  # OddsCup (30/11): /track/oddscup/ — o cookie do Track vale aqui também
+    oc.mkdir(exist_ok=True)
+    tmp = oc / "index.tmp"
+    tmp.write_text((T.PASTA / "oddscup_modelo.html").read_text(encoding="utf-8"), encoding="utf-8")
+    tmp.replace(oc / "index.html")
     ThreadingHTTPServer(("127.0.0.1", PORTA), Site).serve_forever()

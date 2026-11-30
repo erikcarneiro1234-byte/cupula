@@ -359,3 +359,12 @@ def _mandar(novos):
     except Exception as ex:
         log.error(f"Golazo EV: aviso falhou ({ex})")
     log.info(f"Golazo EV: {len(novos)} oportunidade(s) avisada(s)")
+
+
+def _melhor_qualquer(ofertas):
+    """Melhor oferta (maior odd) de qualquer tamanho — o painel do OddsCup filtra a liquidez."""
+    boas = [x for x in ofertas or [] if (x.get("sumUntaken") or 0) > 0 and x.get("odds") is not None]
+    if not boas:
+        return None
+    x = max(boas, key=lambda x: _decimal_am(x["odds"]))
+    return _decimal_am(x["odds"]), x["odds"], x["sumUntaken"]
