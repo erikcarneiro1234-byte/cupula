@@ -639,7 +639,7 @@ def _finta():
             if mercado == "ML" and x[1] == "draw":
                 continue
             out.append(_of("Finta", esp, g.get("home", ""), g.get("away", ""), _ts(g["starts_at"]), mercado, x[1], float(x[2]),
-                           None, None, "https://finta.win/", g.get("league", "")))
+                           None, None, f"https://finta.win/jogo/{g['id']}", g.get("league", "")))
     return out + _finta_completo(d.get("games") or [])
 
 
@@ -672,7 +672,7 @@ def _finta_completo(jogos):
                     if sel.get("locked") or not sel.get("odd") or sel.get("selection") not in ("home", "away", "over", "under"):
                         continue
                     out.append(_of("Finta", esp, g.get("home", ""), g.get("away", ""), _ts(g["starts_at"]), mercado, sel["selection"],
-                                   float(sel["odd"]), float(sel.get("line") or 0), None, "https://finta.win/", g.get("league", "")))
+                                   float(sel["odd"]), float(sel.get("line") or 0), None, f"https://finta.win/jogo/{g['id']}", g.get("league", "")))
     _cache_fonte["finta"] = (time.time(), out)
     return out
 
@@ -751,7 +751,8 @@ def _supers_finta(idx, agora):
                     "aposta": " + ".join(p_["texto"] for p_ in pernas),
                     "mercado": f"Super Odd ({len(pernas)} perna{'s' if len(pernas) > 1 else ''}) · normal {s_.get('normal_total')}",
                     "casa": "Finta", "odd": s_["odd"], "justa": justa, "disp": s_.get("max_stake"),
-                    "link": "https://finta.win/super-odds", "kelly": round(max(0, ev / (s_["odd"] - 1)) / 4, 4),
+                    "link": (f"https://finta.win/jogo/{s_['legs'][0].get('bid')}" if len(s_["legs"]) == 1 and s_["legs"][0].get("bid")
+                             else "https://finta.win/super-odds"), "kelly": round(max(0, ev / (s_["odd"] - 1)) / 4, 4),
                     "justas": [{"casa": "Pinnacle", "justa": justa}], "votos": 1 if ev > 0 else 0,
                     "suspeita": "pernas do mesmo jogo: a justa multiplicada é aproximada (as pernas dependem uma da outra)" if mesmo_jogo else None,
                     "limite_pinna": None, "visto": agora.isoformat(timespec="seconds"), "livro": None,
