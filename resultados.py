@@ -707,7 +707,8 @@ def entender(texto, ocr=""):
     # jogador (incluindo prorrogação)" (30/11, print do Track): "32+" = Over 31.5 (o leitor geral lia "Under 2")
     if (m := re.search(r"(?:^|\|)\s*\W{0,3}([A-ZÀ-Ú][\wÀ-ú'’.-]+(?:\s+[A-ZÀ-Ú][\wÀ-ú'’.-]+){1,3})\s+(\d{1,3})\s*\+[^|]{0,4}\|"
                            r"[^|]*?\bvs\.?\s[^|]*\|[^|]{0,6}\b([a-zà-ú ]{3,25}?)\s+do\s+jogador", ocr or "", re.I)) and \
-            (stat := _stat_de(m.group(3).lower())):
+            re.search(r"pontos|rebotes|assist|cestas|bloqueios|roubos|triplos", m.group(3), re.I) and \
+            (stat := _stat_de(m.group(3).lower())):  # só basquete (no futebol "chutes ao gol" já é lido certo como SOT)
         tip.update(tipo="jogador", jogador=m.group(1), candidatos=[m.group(1)], stat=stat, lado="over",
                    linha=int(m.group(2)) - 0.5, periodo="ft", esporte=tip.get("esporte") or "basketball")
     for x in [tip, *(tip.get("pernas") or [])]:
