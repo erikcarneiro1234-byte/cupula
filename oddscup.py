@@ -546,6 +546,15 @@ def _br365_detalhes_fundo():
 
 
 IVI_ESPORTE = {1: "soccer", 2: "basketball", 17: "football"}
+IVI_ALIAS = {1: "football", 2: "basketball", 17: "american-football"}
+
+
+def _link_ivibet(ev, liga):
+    """Link direto do jogo (30/11: o padrão do site é /br/prematch/<esporte>/<id-liga>-<liga>/<id-jogo>-<jogo>)."""
+    if not liga:
+        return "https://ivibet4.com/br/prematch"
+    return (f"https://ivibet4.com/br/prematch/{IVI_ALIAS.get(ev.get('sportId'), 'football')}/{liga['id']}-"
+            f"{liga.get('translationSlug') or liga.get('defaultSlug') or ''}/{ev['id']}-{ev.get('translationSlug') or ev.get('defaultSlug') or ''}")
 IVI_ESPORTE_BINGO = {"soccer": "soccer", "basketball": "basketball", "football": "football"}
 _cache_fonte = {}  # fonte -> (quando, ofertas): casa pesada é lida a cada 30 s, não a cada volta
 
@@ -578,13 +587,14 @@ def _ivibet():
         rel = d.get("relations") or {}
         comps = {c["id"]: c.get("name", "") for c in rel.get("competitors") or []}
         ligas = {l["id"]: l.get("name", "") for l in rel.get("league") or []}
+        ligas_obj = {l["id"]: l for l in rel.get("league") or []}
         odds = rel.get("odds") or {}
         for ev in d.get("items") or []:
             a, b = comps.get(ev.get("competitor1Id")), comps.get(ev.get("competitor2Id"))
             if not a or not b or not ev.get("time"):
                 continue
             ini = _ts(ev["time"].replace(" ", "T") + "+00:00")
-            lk = f"https://ivibet4.com/br/prematch/event/{ev.get('defaultSlug') or ''}-{ev['id']}"
+            lk = _link_ivibet(ev, ligas_obj.get(ev.get("leagueId")))
             mapa_esp = BINGO_MERCADOS[IVI_ESPORTE_BINGO[esp]]
             for m in odds.get(str(ev["id"])) or []:
                 info = mapa_esp.get(str(m.get("vendorMarketId")))
@@ -807,7 +817,8 @@ def _supers_ivibet(idx, agora):
                     "inicio": e["inicio"].isoformat(), "aposta": aposta,
                     "mercado": f"{ {'1x2': 'Resultado final (1X2)', 'ML': 'Vencedor'}.get(mercado, mercado)} · turbinada (normal {normal:g})",
                     "casa": "ivibet", "odd": odd, "justa": justa, "disp": None,
-                    "link": f"https://ivibet4.com/br/boosted", "kelly": round(max(0, ev_ / (odd - 1)) / 4, 4),
+                    "link": _link_ivibet(ev, next((l for l in rel.get("league") or [] if l["id"] == ev.get("leagueId")), None)),
+                    "kelly": round(max(0, ev_ / (odd - 1)) / 4, 4),
                     "justas": [{"casa": "Pinnacle", "justa": justa}], "votos": 1 if ev_ > 0 else 0, "suspeita": None,
                     "limite_pinna": None, "visto": agora.isoformat(timespec="seconds"), "livro": None, "link_pinna": e["link"],
                     "aba": "super",
