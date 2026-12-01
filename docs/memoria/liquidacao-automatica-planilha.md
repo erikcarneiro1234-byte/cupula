@@ -15,3 +15,4 @@ Pedido do usuário (27/11/2026): TODAS as pendentes resolvidas automaticamente; 
 **How to apply:** só ligar conferência nova depois de bater com as apostas já marcadas à mão. Ver [[feedback-mercado-novo]], [[sistema-apostas]].
 
 - 30/11: print com ✓ ao lado da seleção NÃO é ganha; jogo que ainda não começou nunca recebe resultado do print (track_print). Cartão do Track tem "💰 Retorno potencial" (valor × odd). Casas sempre com 1ª letra maiúscula (track.casa_padrao; dados antigos migrados).
+- 30/11: ANTHROPIC_API_KEY ainda NÃO foi colocada no .env (por isso o limite do login segue parando a leitura). Reserva sem Claude no Track: track_print._sem_claude = OCR (cupula._ler_print) + resultados.entender; só aceita aposta completa e marca obs "Lido sem o Claude: confira". Regra nova no entender: Bingo "Nome 32+ | A vs B | Pontos do jogador" = Over 31.5 (só stats de basquete; futebol "chutes ao gol" fica SOT).
