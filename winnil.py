@@ -125,7 +125,7 @@ def fair_power(odds):
 def _pinnacle():
     """Jogos da Pinnacle (pai), especiais Win To Nil 1º tempo de cada jogo e os preços de tudo."""
     tudo = _get(f"{API}/sports/29/matchups?withSpecials=true&brandId=0")
-    jogos, nil = {}, {}
+    jogos, nil, esc = {}, {}, {}
     for m in tudo:
         sp = m.get("special")
         if sp:
@@ -137,7 +137,11 @@ def _pinnacle():
                 nil.setdefault(pai, []).append({"id": m["id"], "time": norm(desc.split(" to win")[0]), "sim": sim, "nao": nao})
         elif m.get("type") == "matchup" and not m.get("parentId") and len(m.get("participants") or []) == 2:
             jogos[m["id"]] = m
-    return jogos, nil, _precos()
+        elif m.get("units") == "Corners" and m.get("parentId"):
+            esc[m["parentId"]] = m["id"]  # jogo de escanteios (filho) do jogo principal
+    precos = _precos()
+    precos["_esc"] = esc
+    return jogos, nil, precos
 
 
 def _precos():
@@ -150,12 +154,53 @@ def _precos():
             pts = next((q.get("points") for q in mk.get("prices") or []), None)
             if pts == 0.5 and ps.get("over") is not None and ps.get("under") is not None:
                 precos.setdefault(mk.get("matchupId"), {}).setdefault("tt", {})[mk["side"]] = (decimal(ps["under"]), decimal(ps["over"]))
+        elif mk.get("type") == "spread" and mk.get("period") == 0:  # handicap do jogo todo (usado nos escanteios)
+            ps = {q.get("designation"): q for q in mk.get("prices") or []}
+            h, a = ps.get("home"), ps.get("away")
+            if h and a and h.get("price") is not None and a.get("price") is not None and h.get("points") is not None:
+                d = precos.setdefault(mk.get("matchupId"), {})
+                d.setdefault("sp", {})[float(h["points"])] = (decimal(h["price"]), decimal(a["price"]))
+                if not mk.get("isAlternate"):
+                    d["sp_main"] = float(h["points"])
         elif mk.get("type") == "total" and mk.get("period") == 1:  # linhas de gols do 1º tempo (01/12: método 0x0 HT)
             ps = {q.get("designation"): q.get("price") for q in mk.get("prices") or []}
             pts = next((q.get("points") for q in mk.get("prices") or []), None)
             if pts is not None and ps.get("over") is not None and ps.get("under") is not None:
                 precos.setdefault(mk.get("matchupId"), {}).setdefault("t1", {})[float(pts)] = (decimal(ps["under"]), decimal(ps["over"]))
     return precos
+
+
+def _odd_esc(mid, precos):
+    """Handicap de ESCANTEIOS do time favorito nos escanteios, linha -1.5 (= vence os escanteios por 2+; é o que dá o
+    combo do builder "-1 europeu + -1 asiático", pedido do usuário 01/12/2026). Devolve (odd, justa, lado, como) ou None.
+    Justa power do par -1.5/+1.5 (igual à extensão do Carlin). Sem a -1.5: cruza -0.5 e -1.0:
+      P(1+) = 1/justa(-0.5);  -1.0 (margem 1 devolve): P(2+) * (j - 1) = 1 - P(1+)."""
+    cid = (precos.get("_esc") or {}).get(mid)
+    d = precos.get(cid) or {}
+    sp = d.get("sp") or {}
+    if not sp:
+        return None
+    main = d.get("sp_main")
+    if main is None or main == 0:
+        par0 = sp.get(0.0)
+        if not par0:
+            return None
+        lado = "home" if par0[0] <= par0[1] else "away"
+    else:
+        lado = "home" if main < 0 else "away"
+    i = 0 if lado == "home" else 1
+    chave = (lambda x: -x) if lado == "home" else (lambda x: x)  # linha do favorito -X fica em points -X (casa) ou +X (fora)
+    par = sp.get(chave(1.5))
+    if par:
+        return par[i], fair_power(list(par))[i], lado, "-1.5 direto"
+    p05, p1 = sp.get(chave(0.5)), sp.get(chave(1.0))
+    if not (p05 and p1):
+        return None
+    j05, j1 = fair_power(list(p05))[i], fair_power(list(p1))[i]
+    p2 = (1 - 1 / j05) / (j1 - 1)
+    if not 0 < p2 < 1:
+        return None
+    return None, float(f"{1 / p2:.6f}"[:-3]), lado, "cruzando -0.5 e -1"
 
 
 def _odd_ht00(mid, precos):
@@ -355,6 +400,14 @@ def montar(agora, ate=None):
                        "liga": (m.get("league") or {}).get("name", ""), "odd": od[0] if od else None,
                        "fair": od[1] if od else None, "fair_em": agora.strftime("%d/%m %H:%M") if od else "",
                        "link": link(m)})
+        # 2º MERCADO (01/12/2026): handicap de escanteios do favorito nos escanteios, -1.5 (vence por 2+). Linha própria;
+        # o nome do jogo leva " · escanteios" (a planilha guarda a Odd Builder pelo nome, não pode repetir).
+        oe = _odd_esc(m["id"], precos)
+        if oe:
+            linhas.append({"id": f"{m['id']}:esc", "mid": m["id"], "esp": None, "ini": ini.isoformat(),
+                           "jogo": f"{nome} · escanteios", "favorito": f"{t[0] if oe[2] == 'home' else t[1]} -1.5 escanteios "
+                           f"(vence por 2+ · {oe[3]})", "ml": ml_zebra, "liga": (m.get("league") or {}).get("name", ""),
+                           "odd": oe[0], "fair": oe[1], "fair_em": agora.strftime("%d/%m %H:%M"), "link": link(m)})
     linhas.sort(key=lambda x: (x["ini"], x["jogo"]))
     return linhas
 
@@ -368,7 +421,7 @@ def atualizar(estado, agora):
     mudou = 0
     for x in estado["jogos"]:
         n = novos.pop(x["id"], None)
-        if not n and datetime.fromisoformat(x["ini"]) > agora and x["id"] not in ainda:
+        if not n and datetime.fromisoformat(x["ini"]) > agora and x.get("mid", x["id"]) not in ainda:
             x["fora"] = agora.strftime("%H:%M")  # 30/11 Septemvri x Levski: o jogo saiu da Pinnacle (adiado/tirado)
         elif n:
             x.pop("fora", None)
@@ -410,7 +463,7 @@ def _publicar(estado, agora):
     estado["versao"] = agora.strftime("%Y-%m-%d %H:%M:%S")
     _gravar(ESTADO, estado)
     _gravar(SAIDA, {"versao": estado["versao"], "montada": estado["montagem"], "jogos": jogos,
-                    "cabecalho": ["Hora", "Jogo", "0x0 no 1º tempo", "Liga", "Fair", "Atualizada", "Odd Builder", "1/4 Kelly",
+                    "cabecalho": ["Hora", "Jogo", "Mercado", "Liga", "Fair", "Atualizada", "Odd Builder", "1/4 Kelly",
                                   "Pinnacle"]})
 
 
