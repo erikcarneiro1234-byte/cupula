@@ -100,17 +100,28 @@ def _pinnacle_esporte(esp):
     return [e for e in evs.values() if e["ml"] or e["spread"] or e["total"]]
 
 
+def _sem_cidade(x, y):
+    """Tira as palavras que os DOIS times do jogo têm (a cidade num clássico local): 01/12 "Maccabi Petah Tikva x Hapoel
+    Petah Tikva" (ivibet) ligou com "Beitar Petah Tikva x Maccabi Ironi Amishav Petah Tikva" (Pinnacle) só pelo "Petah Tikva".
+    Se um nome ficar vazio, fica o original."""
+    comum = set(x.split()) & set(y.split())
+    if not comum:
+        return x, y
+    x2, y2 = " ".join(p for p in x.split() if p not in comum), " ".join(p for p in y.split() if p not in comum)
+    return (x2, y2) if x2 and y2 else (x, y)
+
+
 def _par_evento(idx, esporte, a, b, inicio, janela=3 * 3600, liga=""):
     """(evento, invertido) da Pinnacle para o jogo "a x b" (a = casa na fonte, se ela souber). Time principal nunca liga com
     reserva/sub-21/feminino (30/11: Crusaders x Carrick da Bingo ligou com o da Reserve League e deu EV falso de 18%)."""
-    na, nb = w.norm(a), w.norm(b)
+    na, nb = _sem_cidade(w.norm(a), w.norm(b))
     base_fonte = bool(w._BASE.search(f"{a} {b} {liga}".lower())) or any(x in f" {a} {b} {liga} ".lower() for x in w._BASE_OK)
     melhor = None
     for e in idx.get(esporte) or []:
         dif = abs((e["inicio"] - inicio).total_seconds())
         if dif > janela or e["base"] != base_fonte:
             continue
-        nc, nf = e["nc"], e["nf"]
+        nc, nf = _sem_cidade(e["nc"], e["nf"])
         if w._par(na, nc) and w._par(nb, nf):
             inv = False
         elif w._par(na, nf) and w._par(nb, nc):
@@ -553,8 +564,11 @@ def _link_ivibet(ev, liga):
     """Link direto do jogo (30/11: o padrão do site é /br/prematch/<esporte>/<id-liga>-<liga>/<id-jogo>-<jogo>)."""
     if not liga:
         return "https://ivibet4.com/br/prematch"
+    # 01/12: o site monta o pedaço da liga a partir do NOME ("Taça do Rei" -> "ta-a-do-rei"); com o translationSlug
+    # ("taca-do-rei") ele jogava para a lista de futebol.
+    nome_liga = re.sub(r"[^a-z0-9]+", "-", (liga.get("name") or "").lower()).strip("-") or liga.get("translationSlug") or ""
     return (f"https://ivibet4.com/br/prematch/{IVI_ALIAS.get(ev.get('sportId'), 'football')}/{liga['id']}-"
-            f"{liga.get('translationSlug') or liga.get('defaultSlug') or ''}/{ev['id']}-{ev.get('translationSlug') or ev.get('defaultSlug') or ''}")
+            f"{nome_liga}/{ev['id']}-{ev.get('translationSlug') or ev.get('defaultSlug') or ''}")
 IVI_ESPORTE_BINGO = {"soccer": "soccer", "basketball": "basketball", "football": "football"}
 _cache_fonte = {}  # fonte -> (quando, ofertas): casa pesada é lida a cada 30 s, não a cada volta
 
