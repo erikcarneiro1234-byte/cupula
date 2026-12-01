@@ -1366,6 +1366,49 @@ def _golazo_prop(texto, ocr):
             "texto": " ".join(f"{texto or ''} {o}".split())[:600]}
 
 
+def _tp_props(texto, ocr=""):
+    """TP Props (01/12/2026, "muita odd errada"): a legenda já diz tudo —
+    "Labs - Filtro de Apostas feyenoord x ajax Futebol 3.5 gols + 10.5 cantos 1.5% @5.2 Limite: 100 Campeon".
+    Futebol sem jogador: ML / gols / cantos / ambas, juntados por "+" (combo). Odd = a da legenda (já turbinada). Antes:
+    "3.5 gols + 10.5 cantos" virava Escanteios Over 3.5, "barcelona ml + 4.5 gols" virava jogador La Coruña @2.66.
+    Outro mercado -> None (segue o leitor de sempre)."""
+    t = " ".join((texto or "").split())
+    m = re.search(r"filtro de apostas\s+(.+?)\s+x\s+(.+?)\s+futebol\s+(.+?)\s+(\d+(?:[.,]\d+)?)\s*%\s*@\s*(\d+(?:[.,]\d+)?)", t, re.I)
+    if not m:
+        return None
+    a = [p for p in m.group(1).split() if re.fullmatch(r"[A-Za-zÀ-ú.'-]+", p)]
+    a = a if len(a) <= 2 else a[-1:]
+    times = [" ".join(a), m.group(2).strip()]
+    if not times[0]:
+        return None
+    pernas = []
+    for perna in re.split(r"\s*\+\s*", m.group(3).strip().lower()):
+        if x := re.fullmatch(r"ml\s+(.+)|(.+?)\s+ml", perna):
+            nome = (x.group(1) or x.group(2)).strip()
+            dono = _time_citado(nome, times) if _norm(nome) in (_norm(times[0]), _norm(times[1])) else None
+            if not dono:
+                return None
+            pernas.append({"tipo": "vencedor", "time": dono})
+        elif x := re.fullmatch(r"(?:(over|mais de|under|menos de)\s+)?(\d+[.,]5)\s*(gols?|cantos|escanteios)", perna):
+            lado = "under" if (x.group(1) or "").startswith(("under", "menos")) else "over"
+            pernas.append({"tipo": "total" if x.group(3).startswith("gol") else "escanteios", "lado": lado,
+                           "linha": _num(x.group(2))})
+        elif re.fullmatch(r"ambas(?:\s+marcam)?(?:\s+sim)?", perna):
+            pernas.append({"tipo": "ambas", "sim": True})
+        else:
+            return None
+    for p in pernas:
+        p.update(periodo="ft", esporte="soccer", times=times)
+    base = {"esporte": "soccer", "times": times, "periodo": "ft", "odd": _num(m.group(5)), "unidades": _num(m.group(4)),
+            "alternativas": [], "texto": " ".join(f"{texto or ''} {ocr or ''}".split())[:600]}
+    if c := re.search(r"limite:?\s*[\d.,]+\s+(campeon|bingo em casa|99play|br365|bet365)", t, re.I):
+        base["casa"] = {"campeon": "Campeonbet", "bingo em casa": "Bingo em Casa", "99play": "99play", "br365": "BR365",
+                        "bet365": "Bet365"}[c.group(1).lower()]
+    if len(pernas) == 1:
+        return dict(pernas[0], **base)
+    return dict(base, tipo="combo", pernas=pernas)
+
+
 def _builder_boost(texto, ocr):
     """Builder Boost da Campeonbet (29/11 TP Props 22620 virou o jogador "Builder BoosT"; 22622 virou só escanteios):
     "Internacional RS vs. Bragantino 2-66 >> 4.00 | 1x2 | Internacional RS | Total | Mais de 2.5 | 3 Ganha: R$12.00".
@@ -4076,6 +4119,10 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     if tip_pronta is None and "#" not in str(msg_id) and ocr and (bb := _builder_boost(texto, ocr)):
         log.info(f"Resultados: {tipster}:{msg_id} Builder Boost -> {descricao(bb)} @{bb['odd']} {bb['unidades']:g}u")
         tip_pronta = bb
+    # TP Props: a legenda diz o jogo, a aposta, a odd e a unidade (01/12: gols + cantos viravam só escanteios)
+    if tip_pronta is None and "#" not in str(msg_id) and (tp := _tp_props(texto, ocr)):
+        log.info(f"Resultados: {tipster}:{msg_id} TP Props -> {descricao(tp)} @{tp['odd']} {tp['unidades']:g}u")
+        tip_pronta = tp
     # Oca no formato "CALL #" (18/11: Thybulle, Luka, Murray e as "2 INDIVIDUAIS"/"ESCADA" foram para as não lidas): a
     # legenda diz jogador/mercado/odd/unidade e o print a linha
     # (só quando o leitor de sempre não deu conta: aposta de jogador única ele já lê certo — 284 de 302 iguais)
@@ -4157,6 +4204,12 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # Oca "2u" no Parma só passava R$ 50 = 1u)
     if tip.get("unidades") and (m := re.search(r"limite da casa:?\s*aposte at[eé]\s*R\$\s*(\d+(?:\.\d{3})*(?:,\d+)?)", texto or "", re.I)):
         maximo = round(_num(m.group(1).replace(".", "")) / cupula.UNIDADE_BRL, 2)
+        if 0 < maximo < tip["unidades"]:
+            tip.update(unidades_tip=tip["unidades"], unidades=maximo)
+    # TP Props "10% @1.91 Limite 59.93" (01/12 Bayern ficou 10u): a aposta é o limite em R$ (regra do usuário de 02/11)
+    if tip.get("unidades") and not tip.get("unidades_tip") and re.search(r"filtro de apostas", texto or "", re.I) and \
+            (m := re.search(r"@\s*\d+(?:[.,]\d+)?\s+limite:?\s*(\d+(?:[.,]\d+)?)(?!\s*(?:dol|usd|\$))", " ".join((texto or "").split()), re.I)):
+        maximo = round(_num(m.group(1)) / cupula.UNIDADE_BRL, 2)
         if 0 < maximo < tip["unidades"]:
             tip.update(unidades_tip=tip["unidades"], unidades=maximo)
     # 21/11: Lemos "Flamengo ML 4u ou limite 10 dol (59 reais)" = R$ 59 (1.18u); 2% "até 4.00% (considerado 0.59%)" = 0.59u
