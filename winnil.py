@@ -27,6 +27,8 @@ CHAVE = "CmX2KcMrXuFmNg6YFbmTxE0y9CIrOi0R"  # chave pública que o próprio site
 COPAWIN = "https://wncopa.com/api/events"
 MERCADO = "to win to nil 1st half"
 HORA_MONTAGEM = 21
+MERCADO_HT00 = False  # 0x0 no 1º tempo (01/12 à tarde; desligado à noite a pedido do usuário, volta a zebra)
+MERCADO_ESC = False   # 2ª linha por jogo: escanteios -1.5 do favorito (idem)
 ANTES = timedelta(minutes=25)  # 30/11: o usuário confirmou 25 min
 ML_SEM_MERCADO = 2.0  # jogo sem o mercado WTN só entra se o favorito pagar até isso no ML
 ESTADO = cupula.PASTA / "winnil_estado.json"
@@ -386,12 +388,17 @@ def montar(agora, ate=None):
         if not lado:
             continue
         t = times_de(m)
-        # MÉTODO (01/12/2026 à tarde, pedido do usuário): EMPATE 0x0 NO 1º TEMPO (nenhum gol no HT).
-        # Antes: zebra não marca (01/12 manhã) e favorito Win To Nil 1º tempo (até 30/11).
-        zebra_lado = None
+        # MÉTODO (de volta em 01/12/2026 à noite, pedido do usuário): a ZEBRA (maior odd no resultado) NÃO marca gol no
+        # jogo = "Menos de 0.5 gols" do time zebra (team total da Pinnacle, jogo todo). O 0x0 HT e os escanteios -1.5
+        # (01/12 à tarde) ficam guardados em _odd_ht00 / _odd_esc, desligados (MERCADO_HT00 / MERCADO_ESC).
+        zebra_lado = "away" if lado == "home" else "home"
+        zebra = t[0] if zebra_lado == "home" else t[1]
         esp = None
-        od = _odd_ht00(m["id"], precos)
-        zebra = f"0x0 HT ({od[2]})" if od else "0x0 HT"
+        od = _odd_zebra(m["id"], zebra_lado, precos)
+        if MERCADO_HT00:
+            zebra_lado = None
+            od = _odd_ht00(m["id"], precos)
+            zebra = f"0x0 HT ({od[2]})" if od else "0x0 HT"
         if not od and (ml > ML_SEM_MERCADO or e.get("_pinnacle")):  # sem o mercado: só jogo com favorito claro (ML até 2.00);
             continue  # com a lista vinda da Pinnacle, só entra jogo que tem o mercado
         vistos.add(m["id"])
@@ -402,7 +409,7 @@ def montar(agora, ate=None):
                        "link": link(m)})
         # 2º MERCADO (01/12/2026): handicap de escanteios do favorito nos escanteios, -1.5 (vence por 2+). Linha própria;
         # o nome do jogo leva " · escanteios" (a planilha guarda a Odd Builder pelo nome, não pode repetir).
-        oe = _odd_esc(m["id"], precos)
+        oe = _odd_esc(m["id"], precos) if MERCADO_ESC else None
         if oe:
             linhas.append({"id": f"{m['id']}:esc", "mid": m["id"], "esp": None, "ini": ini.isoformat(),
                            "jogo": f"{nome} · escanteios", "favorito": f"{t[0] if oe[2] == 'home' else t[1]} -1.5 escanteios "
@@ -463,7 +470,7 @@ def _publicar(estado, agora):
     estado["versao"] = agora.strftime("%Y-%m-%d %H:%M:%S")
     _gravar(ESTADO, estado)
     _gravar(SAIDA, {"versao": estado["versao"], "montada": estado["montagem"], "jogos": jogos,
-                    "cabecalho": ["Hora", "Jogo", "Mercado", "Liga", "Fair", "Atualizada", "Odd Builder", "1/4 Kelly",
+                    "cabecalho": ["Hora", "Jogo", "Zebra (não marca)", "Liga", "Fair", "Atualizada", "Odd Builder", "1/4 Kelly",
                                   "Pinnacle"]})
 
 
