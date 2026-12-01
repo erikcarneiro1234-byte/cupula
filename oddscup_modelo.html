@@ -127,7 +127,7 @@
   <div id="alertas"></div>
   <p class="info" id="info"></p>
   <div id="props" class="vazio" hidden>Props de jogador voltam quando tivermos a FanDuel como referência (a Pinnacle sozinha não serve para props).</div>
-  <div id="super" class="info" hidden>Super Odds (Finta): justa = produto das justas da Pinnacle de cada perna. Pernas do MESMO jogo dependem uma da outra: a justa fica aproximada (marcada com ⚠). Aqui aparecem todas, com EV positivo ou não. "até US$" = aposta máxima da promoção.</div>
+  <div id="super" class="info" hidden>Super Odds (Finta): justa = produto das justas da Pinnacle de cada perna. Pernas do MESMO jogo dependem uma da outra: a justa fica aproximada (marcada com ⚠). Aqui aparecem todas, com EV positivo ou não. Golden Boost com pontos de jogador: "sem justa" (prop só com a FanDuel), só a odd turbinada e o aumento. "até US$" = aposta máxima da promoção.</div>
   <table class="tab" id="tab">
     <thead><tr>
       <th data-o="ev">EV</th><th data-o="inicio">Jogo</th><th>Aposta</th><th data-o="casa">Casa</th>
@@ -175,6 +175,7 @@ function calcTxt(v, justa) {
 }
 const chaveL = l => l.jogo + "|" + l.aposta + "|" + l.casa;
 function livroHtml(l) {
+  if (!l.justa) return `<div class="s">${esc(l.mercado)}. ${esc(l.suspeita || "")}</div>`;
   const lv = l.livro || [];
   const evMin = num($("fEvMin").value) || 0;
   const minOdd = l.justa * (1 + evMin / 100);
@@ -244,7 +245,7 @@ const velho = () => !D.atualizado || (Date.now() - new Date(D.atualizado)) > 120
 function mostra() {
   $("tab").hidden = aba === "props"; $("props").hidden = aba !== "props"; $("super").hidden = aba !== "super";
   const ls = filtra().sort((a, b) => {
-    const va = a[ordem.k], vb = b[ordem.k];
+    const va = a[ordem.k] ?? -Infinity, vb = b[ordem.k] ?? -Infinity;  // sem justa (Golden Boost com prop) fica no fim
     return (va > vb ? 1 : va < vb ? -1 : 0) * ordem.d; });
   $("nJogo").textContent = (D.linhas || []).filter(l => l.aba !== "super").length;
   $("nSuper").textContent = (D.linhas || []).filter(l => l.aba === "super").length;
@@ -254,15 +255,15 @@ function mostra() {
   $("alertas").innerHTML = (velho() ? `<div class="aviso">⏸ Os preços estão velhos (última leitura ${D.atualizado ? idade(D.atualizado) : "—"} atrás). A lista fica escondida até chegar leitura nova, para não mostrar EV falso.</div>` : "") +
     (erros.length ? `<div class="aviso">⚠ Fonte com problema agora: ${erros.map(([n, e]) => esc(n) + " (" + esc(e) + ")").join(" · ")}</div>` : "");
   $("corpo").innerHTML = ls.length ? ls.slice(0, 600).map(l => `<tr class="linha" data-k="${esc(chaveL(l))}">
-    <td data-r="EV"><span class="ev ${l.ev >= 0.1 ? "alto" : ""}" ${l.ev < 0 ? 'style="background:var(--card2);color:var(--suave)"' : ""}>${l.ev >= 0 ? "+" : ""}${(l.ev * 100).toFixed(1)}%</span></td>
+    <td data-r="EV">${l.ev === null ? `<span class="ev" style="background:var(--card2);color:var(--suave)">sem justa</span>` : `<span class="ev ${l.ev >= 0.1 ? "alto" : ""}" ${l.ev < 0 ? 'style="background:var(--card2);color:var(--suave)"' : ""}>${l.ev >= 0 ? "+" : ""}${(l.ev * 100).toFixed(1)}%</span>`}</td>
     <td class="jogo" data-r="Jogo"><b>${esc(l.jogo)}</b><span class="s">${esc(l.esporte)} · ${esc(l.liga)}</span><br><span class="s">${quando(l.inicio)}</span></td>
     <td data-r="Aposta">${esc(l.aposta)}<br><span class="s">${esc(l.mercado)}</span></td>
     <td data-r="Casa">${l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${esc(l.casa)} ↗</a>` : esc(l.casa)}</td>
-    <td class="num" data-r="Odd"><b>${fmtOdd(l.odd)}</b><br><span class="s">vale até ${fmtOdd(l.justa)}</span>${l.disp !== null ? `<br><span class="s">até US$ ${Math.round(l.disp).toLocaleString("pt-BR")}</span>` : ""}${l.limite_pinna ? `<br><span class="s">limite Pinna US$ ${Math.round(l.limite_pinna).toLocaleString("pt-BR")}</span>` : ""}
-      <div class="calc"><input type="number" step="0.01" min="1.01" inputmode="decimal" placeholder="odd na casa" title="Digite a odd que está na casa agora: mostra o EV e o ¼ Kelly (% da banca) nessa odd" data-ck="${esc(chaveL(l))}" data-j="${l.justa}" value="${calcs.get(chaveL(l)) || ""}"><span class="calcR">${calcTxt(calcs.get(chaveL(l)), l.justa)}</span></div></td>
-    <td class="num" data-r="Justa" title="${esc((l.justas || []).map(j => j.casa + " " + fmtOdd(j.justa)).join(" · "))}">${fmtOdd(l.justa)}<br><span class="s">${l.link_pinna ? `<a href="${esc(l.link_pinna)}" target="_blank" rel="noopener">Pinnacle ↗</a>` : "Pinnacle"}${(l.justas || []).length > 1 ? ` · ${l.votos} de ${l.justas.length} justas` : ""}</span>${l.suspeita ? `<br><span class="s" style="color:var(--amarelo)">⚠ ${esc(l.suspeita)}</span>` : ""}</td>
+    <td class="num" data-r="Odd"><b>${fmtOdd(l.odd)}</b>${l.justa ? `<br><span class="s">vale até ${fmtOdd(l.justa)}</span>` : ""}${l.disp !== null ? `<br><span class="s">até US$ ${Math.round(l.disp).toLocaleString("pt-BR")}</span>` : ""}${l.limite_pinna ? `<br><span class="s">limite Pinna US$ ${Math.round(l.limite_pinna).toLocaleString("pt-BR")}</span>` : ""}
+      ${l.justa ? "" : "<!--"}<div class="calc"><input type="number" step="0.01" min="1.01" inputmode="decimal" placeholder="odd na casa" title="Digite a odd que está na casa agora: mostra o EV e o ¼ Kelly (% da banca) nessa odd" data-ck="${esc(chaveL(l))}" data-j="${l.justa}" value="${calcs.get(chaveL(l)) || ""}"><span class="calcR">${calcTxt(calcs.get(chaveL(l)), l.justa)}</span></div>${l.justa ? "" : "-->"}</td>
+    <td class="num" data-r="Justa" title="${esc((l.justas || []).map(j => j.casa + " " + fmtOdd(j.justa)).join(" · "))}">${l.justa ? fmtOdd(l.justa) : "—"}<br><span class="s">${!l.justa ? "" : l.link_pinna ? `<a href="${esc(l.link_pinna)}" target="_blank" rel="noopener">Pinnacle ↗</a>` : "Pinnacle"}${(l.justas || []).length > 1 ? ` · ${l.votos} de ${l.justas.length} justas` : ""}</span>${l.suspeita ? `<br><span class="s" style="color:var(--amarelo)">⚠ ${esc(l.suspeita)}</span>` : ""}</td>
     <td class="num s" data-r="Preço">${idade(l.visto)}</td>
-    <td class="num" data-r="¼ Kelly"><b>${(l.kelly * 100).toFixed(2)}%</b></td></tr>` +
+    <td class="num" data-r="¼ Kelly"><b>${l.kelly === null ? "—" : (l.kelly * 100).toFixed(2) + "%"}</b></td></tr>` +
     (abertos.has(chaveL(l)) ? `<tr class="det"><td colspan="8">${livroHtml(l)}</td></tr>` : "")).join("")
     : `<tr><td colspan="8" class="vazio">Nada com esses filtros agora.</td></tr>`;
 }

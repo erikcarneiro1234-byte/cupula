@@ -769,6 +769,11 @@ def _supers_finta(idx, agora):
             jogos.add(e["id"])
             pernas.append({"texto": lg.get("label") or f"{lg.get('market')} {lg.get('sel')}", "justa": f, "jogo": f"{e['casa']} x {e['fora']}",
                            "inicio": e["inicio"].isoformat(), "link_pinna": e["link"], "liga": e["liga"]})
+        if any(lg.get("player") or str(lg.get("market", "")).startswith("Player") for lg in s_["legs"]):
+            # Golden Boost "time vence + pontos do jogador" (01/12, opção B do usuário): prop de jogador não tem justa
+            # (só com a FanDuel) -> aparece na aba só com a odd turbinada e o aumento, sem EV
+            out += _super_sem_justa(s_, agora)
+            continue
         if falta or not pernas:
             continue
         if min(_ts(p_["inicio"]) for p_ in pernas) <= agora + timedelta(minutes=ANTES_MIN):
@@ -788,6 +793,32 @@ def _supers_finta(idx, agora):
                     "limite_pinna": None, "visto": agora.isoformat(timespec="seconds"), "livro": None,
                     "link_pinna": pernas[0]["link_pinna"], "aba": "super", "pernas": pernas, "ate": s_.get("ends_at")})
     return out
+
+
+def _super_sem_justa(s_, agora):
+    """Super Odd com prop de jogador: lista sem justa/EV (o painel mostra "sem justa"), com o aumento sobre a normal."""
+    legs = s_["legs"]
+    inis = [_ts(lg["starts_at"]) for lg in legs if lg.get("starts_at")]
+    if not inis or min(inis) <= agora + timedelta(minutes=ANTES_MIN):
+        return []
+    def txt(lg):
+        if lg.get("player"):
+            lado = {"over": "mais de", "under": "menos de"}.get(lg.get("side"), lg.get("side") or "")
+            return f"{lg['player']} {lg.get('stat') or ''} {lado} {lg.get('line') or ''}".replace("  ", " ").strip()
+        return lg.get("label") or f"{lg.get('market')} {lg.get('sel')}"
+    normal = s_.get("normal_total")
+    aum = f" (+{(s_['odd'] / normal - 1) * 100:.0f}%)" if normal else ""
+    jogos = list(dict.fromkeys(f"{lg.get('home', '')} x {lg.get('away', '')}" for lg in legs))
+    return [{"ev": None, "jogo": " / ".join(jogos), "liga": legs[0].get("league", ""),
+             "esporte": "Golden Boost" if s_.get("kind") == "golden" else "Super Odd", "inicio": min(inis).isoformat(),
+             "aposta": " + ".join(txt(lg) for lg in legs),
+             "mercado": f"Super Odd ({len(legs)} pernas) · normal {normal} → {s_['odd']}{aum}",
+             "casa": "Finta", "odd": s_["odd"], "justa": None, "disp": s_.get("max_stake"),
+             "link": f"https://finta.win/jogo/{legs[0]['bid']}" if len(jogos) == 1 and legs[0].get("bid") else "https://finta.win/super-odds",
+             "kelly": None, "justas": [], "votos": 0,
+             "suspeita": "prop de jogador: sem justa (só com a FanDuel) — aqui só o aumento sobre a odd normal",
+             "limite_pinna": None, "visto": agora.isoformat(timespec="seconds"), "livro": None, "link_pinna": None,
+             "aba": "super", "pernas": None, "ate": s_.get("ends_at"), "sem_justa": True}]
 
 
 IVI_BOOST = 1.04  # 30/11: a turbinada da ivibet = odd normal x 1,04 arredondada para cima (conferido na tela: 2,95 -> 3,07; 2,12 -> 2,21)
@@ -1032,7 +1063,7 @@ def _varrer():
             supers += f_s(idx, datetime.now(timezone.utc))
         except Exception as ex:
             erros[f"Super Odds {nome_s}"] = f"{type(ex).__name__}: {str(ex)[:80]}"
-    linhas = linhas[:3000] + sorted(supers, key=lambda x: -x["ev"])
+    linhas = linhas[:3000] + sorted(supers, key=lambda x: -(x["ev"] if x["ev"] is not None else -9))
     dados = {"atualizado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "lido": lido.isoformat(timespec="seconds"),
              "segundos": round(time.time() - t0, 1), "casas": {k: {"ofertas": v[0], "ligadas": v[1]} for k, v in contagem.items()},
              "erros": erros, "linhas": linhas}
