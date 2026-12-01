@@ -27,3 +27,4 @@ Desde 29/11/2026 o servidor monta sozinho (sem PC nem Claude) a planilha do Win 
 
 Ver [[planilha-jogos-do-dia]].
 - 30/11: CopaWin bloqueou o IP do servidor (consultas do OddsCup). winnil guarda a última lista boa em copawin_eventos.json (também gravada pelo OddsCup) e usa ela por até 36 h se a CopaWin recusar. Não buscar por outro IP/caminho (seria contornar bloqueio).
+- 01/12/2026 MÉTODO NOVO (pedido do usuário 30/11): a planilha deixou de ser "favorito Win To Nil 1º tempo" e passou a ser "ZEBRA NÃO MARCA" = Menos de 0.5 gols do time zebra (maior odd no 1X2 da Pinnacle) no jogo todo (team_total period 0 da Pinnacle, side home/away, points 0.5); justa power do par Menos/Mais. Sem o mercado: só com favorito ML <= 2.00, texto "(sem o mercado na Pinna · ML <zebra>)". Coluna C "Zebra (não marca)"; o cabeçalho vai no dados.json ("cabecalho") e o .gs novo usa.
