@@ -111,10 +111,26 @@ def _sem_cidade(x, y):
     return (x2, y2) if x2 and y2 else (x, y)
 
 
+_SINONIMO = {"utd": "united", "atl": "atletico"}
+
+
+def _par_time(a, b, a0, b0):
+    """a/b = nomes sem a cidade (ver _sem_cidade); a0/b0 = originais. Igual ao winnil._par, mas se tirou a cidade e um dos
+    nomes só tem palavra genérica (sobrou "maccabi"), só liga com as MESMAS palavras (01/12: "Maccabi Petah Tikva" ligava
+    com "Maccabi Bnei Abu Snan")."""
+    if a0 == b0:
+        return True
+    ga, gb = set(a.split()) - w.GENERICOS, set(b.split()) - w.GENERICOS
+    if (ga and gb) or (a == a0 and b == b0):
+        return w._par(a, b)
+    return {_SINONIMO.get(p, p) for p in a.split()} == {_SINONIMO.get(p, p) for p in b.split()}
+
+
 def _par_evento(idx, esporte, a, b, inicio, janela=3 * 3600, liga=""):
     """(evento, invertido) da Pinnacle para o jogo "a x b" (a = casa na fonte, se ela souber). Time principal nunca liga com
     reserva/sub-21/feminino (30/11: Crusaders x Carrick da Bingo ligou com o da Reserve League e deu EV falso de 18%)."""
-    na, nb = _sem_cidade(w.norm(a), w.norm(b))
+    na0, nb0 = w.norm(a), w.norm(b)
+    na, nb = _sem_cidade(na0, nb0)
     base_fonte = bool(w._BASE.search(f"{a} {b} {liga}".lower())) or any(x in f" {a} {b} {liga} ".lower() for x in w._BASE_OK)
     melhor = None
     for e in idx.get(esporte) or []:
@@ -122,9 +138,9 @@ def _par_evento(idx, esporte, a, b, inicio, janela=3 * 3600, liga=""):
         if dif > janela or e["base"] != base_fonte:
             continue
         nc, nf = _sem_cidade(e["nc"], e["nf"])
-        if w._par(na, nc) and w._par(nb, nf):
+        if _par_time(na, nc, na0, e["nc"]) and _par_time(nb, nf, nb0, e["nf"]):
             inv = False
-        elif w._par(na, nf) and w._par(nb, nc):
+        elif _par_time(na, nf, na0, e["nf"]) and _par_time(nb, nc, nb0, e["nc"]):
             inv = True
         else:
             continue
