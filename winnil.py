@@ -494,11 +494,18 @@ def ciclo(agora=None):
     if lib and lib != estado.get("liberados"):  # chegou lista nova de jogos liberados -> refaz a lista já
         try:
             ate = datetime.fromisoformat(estado["montagem"]).date() + timedelta(days=1)
+            if agora.hour >= 18:  # lista das 20h: já entra o dia seguinte (01/12 a das 20h deixou a planilha vazia até as 21h)
+                ate = max(ate, agora.date() + timedelta(days=1))
             linhas = montar(agora, ate)
         except Exception as ex:
             log.error(f"Win To Nil: refazer com os liberados falhou ({ex})")
             return
-        estado.update({"jogos": linhas, "feitos": [], "liberados": lib})
+        # jogo que já começou continua na planilha (01/12: o Coventry sumiu às 20h, no meio do jogo)
+        ids = {x["id"] for x in linhas}
+        comecados = [x for x in estado.get("jogos") or [] if datetime.fromisoformat(x["ini"]) <= agora and x["id"] not in ids]
+        feitos = [h for h in estado.get("feitos") or [] if any(x["ini"] == h for x in comecados)]
+        linhas = sorted(comecados + linhas, key=lambda x: x["ini"])
+        estado.update({"jogos": linhas, "feitos": feitos, "liberados": lib})
         _publicar(estado, agora)
         log.info(f"Win To Nil: planilha refeita só com os jogos liberados da conta ({len(linhas)} jogos)")
         return
