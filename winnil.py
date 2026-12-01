@@ -204,7 +204,9 @@ def _lista_copawin():
 
 
 # ---- montagem (21h) ----
-USAR_COPAWIN = False  # 30/11: a CopaWin bloqueou o IP do servidor e não vai liberar -> a lista vem da própria Pinnacle
+# 30/11: a CopaWin bloqueou o IP do servidor (o OddsCup consultava demais). Agora: tenta a CopaWin UMA vez por montagem/
+# atualização (poucas por dia); recusou -> a lista vem da própria Pinnacle (só jogos com o mercado). Liberou -> volta sozinha.
+_copawin_ok = {"ultimo": None}
 
 
 def _lista_pinnacle(jogos, agora, ate):
@@ -225,9 +227,15 @@ def _lista_pinnacle(jogos, agora, ate):
 def montar(agora, ate=None):
     """Jogos de agora até o fim do dia `ate` (padrão: amanhã)."""
     jogos, nil, precos = _pinnacle()
-    if USAR_COPAWIN:
-        evs = [e for e in _lista_copawin() if e.get("sport") == "football" and e.get("status") == "pending"]
-    else:
+    try:
+        evs = [e for e in _get(COPAWIN, pinnacle=False).get("data") or [] if e.get("sport") == "football" and e.get("status") == "pending"]
+        if _copawin_ok["ultimo"] is False:
+            log.info("Win To Nil: a CopaWin voltou a responder — lista da CopaWin de novo")
+        _copawin_ok["ultimo"] = True
+    except Exception as ex:
+        if _copawin_ok["ultimo"] is not False:
+            log.warning(f"Win To Nil: CopaWin fora ({ex}) — lista da Pinnacle")
+        _copawin_ok["ultimo"] = False
         evs = _lista_pinnacle(jogos, agora, ate or agora.date() + timedelta(days=1))
     amanha = ate or agora.date() + timedelta(days=1)
     cand = []  # jogos da Pinnacle que ainda não começaram, com nomes normalizados
