@@ -827,7 +827,7 @@ def _supers_ivibet(idx, agora):
 
 
 FONTES = {"Golazo": _golazo, "Bingo em Casa": _bingo, "Polymarket": _polymarket, "Kalshi": _kalshi,
-          "CopaWin": _copawin, "br365": _br365, "ivibet": _ivibet, "Finta": _finta}
+          "br365": _br365, "ivibet": _ivibet, "Finta": _finta}  # (CopaWin fora: bloqueou o IP do servidor, 30/11)
 
 
 # ================================================================ livro de ofertas (na hora)

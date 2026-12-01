@@ -204,10 +204,31 @@ def _lista_copawin():
 
 
 # ---- montagem (21h) ----
+USAR_COPAWIN = False  # 30/11: a CopaWin bloqueou o IP do servidor e não vai liberar -> a lista vem da própria Pinnacle
+
+
+def _lista_pinnacle(jogos, agora, ate):
+    """Jogos de futebol da Pinnacle (time principal) de agora até o fim de `ate`, no formato da lista da CopaWin."""
+    out = []
+    for m in jogos.values():
+        ini = datetime.fromisoformat(m["startTime"].replace("Z", "+00:00"))
+        if ini.astimezone(BRT) <= agora or ini.astimezone(BRT).date() > ate:
+            continue
+        t = times_de(m)
+        if _BASE.search(" ".join(t + [(m.get("league") or {}).get("name", "")]).lower()):
+            continue
+        out.append({"sport": "football", "status": "pending", "home_team": t[0], "away_team": t[1],
+                    "commence_time": ini.isoformat(), "_pinnacle": True})
+    return out
+
+
 def montar(agora, ate=None):
     """Jogos de agora até o fim do dia `ate` (padrão: amanhã)."""
-    evs = [e for e in _lista_copawin() if e.get("sport") == "football" and e.get("status") == "pending"]
     jogos, nil, precos = _pinnacle()
+    if USAR_COPAWIN:
+        evs = [e for e in _lista_copawin() if e.get("sport") == "football" and e.get("status") == "pending"]
+    else:
+        evs = _lista_pinnacle(jogos, agora, ate or agora.date() + timedelta(days=1))
     amanha = ate or agora.date() + timedelta(days=1)
     cand = []  # jogos da Pinnacle que ainda não começaram, com nomes normalizados
     for m in jogos.values():
@@ -259,8 +280,8 @@ def montar(agora, ate=None):
         zebra = t[0] if zebra_lado == "home" else t[1]
         esp = None
         od = _odd_zebra(m["id"], zebra_lado, precos)
-        if not od and ml > ML_SEM_MERCADO:  # sem o mercado: só jogo com favorito claro (ML até 2.00)
-            continue
+        if not od and (ml > ML_SEM_MERCADO or e.get("_pinnacle")):  # sem o mercado: só jogo com favorito claro (ML até 2.00);
+            continue  # com a lista vinda da Pinnacle, só entra jogo que tem o mercado
         vistos.add(m["id"])
         linhas.append({"id": m["id"], "esp": esp, "zebra_lado": zebra_lado, "ini": ini.isoformat(), "jogo": nome,
                        "favorito": zebra, "ml": ml_zebra,
