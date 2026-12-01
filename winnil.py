@@ -224,15 +224,34 @@ def _lista_pinnacle(jogos, agora, ate):
     return out
 
 
+# 01/12/2026 (pedido do usuário): a conta dele na CopaWin tem cadeado na maioria dos jogos. O Claude do PC lê pelo Chrome
+# (logado) quais estão LIBERADOS (regra do próprio site, js/travas.js + /api/grupo/travas) e grava este arquivo no servidor
+# (9h e 21h). Se ele estiver fresco, a planilha usa SÓ esses jogos.
+LIBERADOS = cupula.PASTA / "copawin_liberados.json"
+
+
+def _liberados():
+    """(quando, eventos) da lista de jogos liberados da conta, ou (None, None) se não houver uma de até 36 h."""
+    try:
+        d = json.loads(LIBERADOS.read_text(encoding="utf-8"))
+        if time.time() - d["quando"] < 36 * 3600:
+            return d["quando"], [e for e in d["data"] if e.get("sport") == "football" and e.get("status") == "pending"]
+    except Exception:
+        pass
+    return None, None
+
+
 def montar(agora, ate=None):
     """Jogos de agora até o fim do dia `ate` (padrão: amanhã)."""
     jogos, nil, precos = _pinnacle()
-    try:
+    quando, evs = _liberados()
+    if evs is None:  # sem lista de liberados: CopaWin direto; se recusar, Pinnacle
+      try:
         evs = [e for e in _get(COPAWIN, pinnacle=False).get("data") or [] if e.get("sport") == "football" and e.get("status") == "pending"]
         if _copawin_ok["ultimo"] is False:
             log.info("Win To Nil: a CopaWin voltou a responder — lista da CopaWin de novo")
         _copawin_ok["ultimo"] = True
-    except Exception as ex:
+      except Exception as ex:
         if _copawin_ok["ultimo"] is not False:
             log.warning(f"Win To Nil: CopaWin fora ({ex}) — lista da Pinnacle")
         _copawin_ok["ultimo"] = False
@@ -374,9 +393,21 @@ def ciclo(agora=None):
             _gravar(ESTADO, estado)
             log.warning("Win To Nil: nenhum jogo achado; tento de novo em 10 min")
             return
-        estado.update({"montagem": dia, "jogos": linhas, "feitos": []})
+        estado.update({"montagem": dia, "jogos": linhas, "feitos": [], "liberados": _liberados()[0]})
         _publicar(estado, agora)
         log.info(f"Win To Nil: planilha montada com {len(linhas)} jogos")
+        return
+    lib = _liberados()[0]
+    if lib and lib != estado.get("liberados"):  # chegou lista nova de jogos liberados -> refaz a lista já
+        try:
+            ate = datetime.fromisoformat(estado["montagem"]).date() + timedelta(days=1)
+            linhas = montar(agora, ate)
+        except Exception as ex:
+            log.error(f"Win To Nil: refazer com os liberados falhou ({ex})")
+            return
+        estado.update({"jogos": linhas, "feitos": [], "liberados": lib})
+        _publicar(estado, agora)
+        log.info(f"Win To Nil: planilha refeita só com os jogos liberados da conta ({len(linhas)} jogos)")
         return
     feitos = set(estado.get("feitos") or [])
     hora = sorted({x["ini"] for x in estado.get("jogos") or []} - feitos)
