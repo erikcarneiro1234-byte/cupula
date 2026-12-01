@@ -53,7 +53,11 @@ def norm(s):
     s = unicodedata.normalize("NFKD", (s or "").replace("ı", "i").replace("İ", "I").replace("ø", "o").replace("æ", "ae")).encode("ascii", "ignore").decode().lower()
     for lixo in (".", "-", "'", "’", "fc ", " fc", "sc ", " sc", "ac ", "cf ", " sk", "fk ", " fk"):
         s = s.replace(lixo, " ")
-    return " ".join(s.split())
+    s = " ".join(s.split())
+    return APELIDOS.get(s, s)
+
+
+APELIDOS = {"atletico mg": "atletico mineiro", "atletico go": "atletico goianiense"}  # 01/12: "Atletico-MG" da CopaWin
 
 
 GENERICOS = {"maccabi", "hapoel", "ironi", "bnei", "beitar", "real", "club", "clube", "united", "utd", "city", "sporting",
