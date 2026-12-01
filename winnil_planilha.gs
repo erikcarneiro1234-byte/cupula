@@ -4,7 +4,7 @@
 // Instalar: cole tudo, salve, escolha a função "instalar" e clique em Executar (autorize uma vez). Pronto.
 
 var URL_DADOS = 'https://150-230-229-46.sslip.io/winnil/dados.json';
-var CAB = ['Hora', 'Jogo', 'Favorito (WTN 1ºT)', 'Liga', 'Fair', 'Atualizada', 'Odd Builder', '1/4 Kelly', 'Pinnacle'];
+var CAB = ['Hora', 'Jogo', 'Zebra (não marca)', 'Liga', 'Fair', 'Atualizada', 'Odd Builder', '1/4 Kelly', 'Pinnacle'];
 var LARG = [70, 255, 330, 220, 75, 95, 105, 95, 75];
 var OB = 7;  // coluna da Odd Builder
 
@@ -40,7 +40,8 @@ function atualizar() {
     var jogos = d.jogos || [];
     var n = jogos.length;
 
-    sh.getRange(1, 1, 1, CAB.length).setValues([CAB]);
+    var cab = (d.cabecalho && d.cabecalho.length === CAB.length) ? d.cabecalho : CAB;  // o servidor manda o nome das colunas
+    sh.getRange(1, 1, 1, CAB.length).setValues([cab]);
     if (ult > 1) sh.getRange(2, 1, ult - 1, CAB.length).clearContent();
     if (n) {
       sh.getRange(2, 1, n, 1).setNumberFormat('@');  // "15:00" e "29/11 23:00" ficam texto

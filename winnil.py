@@ -141,7 +141,20 @@ def _precos():
     for mk in _get(f"{API}/sports/29/markets/straight?primaryOnly=false&withSpecials=true"):
         if mk.get("type") == "moneyline" and not mk.get("isAlternate"):
             precos.setdefault(mk.get("matchupId"), {})[mk.get("period")] = mk.get("prices") or []
+        elif mk.get("type") == "team_total" and mk.get("period") == 0 and mk.get("side") in ("home", "away"):
+            ps = {q.get("designation"): q.get("price") for q in mk.get("prices") or []}
+            pts = next((q.get("points") for q in mk.get("prices") or []), None)
+            if pts == 0.5 and ps.get("over") is not None and ps.get("under") is not None:
+                precos.setdefault(mk.get("matchupId"), {}).setdefault("tt", {})[mk["side"]] = (decimal(ps["under"]), decimal(ps["over"]))
     return precos
+
+
+def _odd_zebra(mid, lado, precos):
+    """(odd, justa) do "Menos de 0.5 gols" do time `lado` no jogo todo (zebra não marca), ou None."""
+    par = ((precos.get(mid) or {}).get("tt") or {}).get(lado)
+    if not par:
+        return None
+    return par[0], fair_power(list(par))[0]
 
 
 def _odd_nil(esp, precos):
@@ -161,9 +174,9 @@ def _favorito(m, precos):
     pr = (precos.get(m["id"]) or {}).get(0) or []
     d = {p.get("designation"): decimal(p["price"]) for p in pr if p.get("price") is not None}
     if "home" not in d or "away" not in d:
-        return None, None
+        return None, None, None
     lado = "home" if d["home"] <= d["away"] else "away"
-    return lado, d[lado]
+    return lado, d[lado], d["away" if lado == "home" else "home"]
 
 
 LISTA_COPAWIN = cupula.PASTA / "copawin_eventos.json"
@@ -236,18 +249,21 @@ def montar(agora, ate=None):
         m, ini, virado = achado
         if m["id"] in vistos:
             continue
-        lado, ml = _favorito(m, precos)
+        lado, ml, ml_zebra = _favorito(m, precos)
         if not lado:
             continue
         t = times_de(m)
-        fav_pin = t[0] if lado == "home" else t[1]
-        # 30/11 (modelo do usuário): jogo sem o mercado também entra, como "<favorito> (sem WTN na Pinna · ML 1.98)"
-        esp = next((x for x in nil.get(m["id"], []) if _par(x["time"], norm(fav_pin))), None)
-        od = _odd_nil(esp, precos) if esp else None
-        if not od and ml > ML_SEM_MERCADO:  # 30/11: sem o mercado, só favorito com ML até 2.00
+        # MÉTODO NOVO (01/12/2026, pedido do usuário): a ZEBRA (maior odd no resultado) NÃO marca gol no jogo
+        # = "Menos de 0.5 gols" do time zebra (team total da Pinnacle, jogo todo). Antes: favorito Win To Nil 1º tempo.
+        zebra_lado = "away" if lado == "home" else "home"
+        zebra = t[0] if zebra_lado == "home" else t[1]
+        esp = None
+        od = _odd_zebra(m["id"], zebra_lado, precos)
+        if not od and ml > ML_SEM_MERCADO:  # sem o mercado: só jogo com favorito claro (ML até 2.00)
             continue
         vistos.add(m["id"])
-        linhas.append({"id": m["id"], "esp": esp, "ini": ini.isoformat(), "jogo": nome, "favorito": fav_pin, "ml": ml,
+        linhas.append({"id": m["id"], "esp": esp, "zebra_lado": zebra_lado, "ini": ini.isoformat(), "jogo": nome,
+                       "favorito": zebra, "ml": ml_zebra,
                        "liga": (m.get("league") or {}).get("name", ""), "odd": od[0] if od else None,
                        "fair": od[1] if od else None, "fair_em": agora.strftime("%d/%m %H:%M") if od else "",
                        "link": link(m)})
@@ -301,11 +317,13 @@ def _publicar(estado, agora):
 
     jogos = [{"hora": hora(x), "jogo": x["jogo"], "liga": x.get("liga", ""), "link": x["link"], "odd": x["odd"],
               "favorito": x["favorito"] if x["fair"] is not None else
-              f"{x['favorito']} (sem WTN na Pinna · ML {x.get('ml') or 0:.2f})",
+              f"{x['favorito']} (sem o mercado na Pinna · ML {x.get('ml') or 0:.2f})",
               "fair": x["fair"], "fair_em": f"saiu {x['fora']}" if x.get("fora") else x["fair_em"]} for x in estado["jogos"]]
     estado["versao"] = agora.strftime("%Y-%m-%d %H:%M:%S")
     _gravar(ESTADO, estado)
-    _gravar(SAIDA, {"versao": estado["versao"], "montada": estado["montagem"], "jogos": jogos})
+    _gravar(SAIDA, {"versao": estado["versao"], "montada": estado["montagem"], "jogos": jogos,
+                    "cabecalho": ["Hora", "Jogo", "Zebra (não marca)", "Liga", "Fair", "Atualizada", "Odd Builder", "1/4 Kelly",
+                                  "Pinnacle"]})
 
 
 def ciclo(agora=None):
