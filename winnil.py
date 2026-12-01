@@ -150,7 +150,43 @@ def _precos():
             pts = next((q.get("points") for q in mk.get("prices") or []), None)
             if pts == 0.5 and ps.get("over") is not None and ps.get("under") is not None:
                 precos.setdefault(mk.get("matchupId"), {}).setdefault("tt", {})[mk["side"]] = (decimal(ps["under"]), decimal(ps["over"]))
+        elif mk.get("type") == "total" and mk.get("period") == 1:  # linhas de gols do 1º tempo (01/12: método 0x0 HT)
+            ps = {q.get("designation"): q.get("price") for q in mk.get("prices") or []}
+            pts = next((q.get("points") for q in mk.get("prices") or []), None)
+            if pts is not None and ps.get("over") is not None and ps.get("under") is not None:
+                precos.setdefault(mk.get("matchupId"), {}).setdefault("t1", {})[float(pts)] = (decimal(ps["under"]), decimal(ps["over"]))
     return precos
+
+
+def _odd_ht00(mid, precos):
+    """(odd, justa, como) do 0x0 no 1º tempo (= Menos de 0.5 gols HT), ou None. 01/12/2026, pedido do usuário.
+    Tem o Under 0.5 do 1º tempo na Pinnacle -> justa power dele (igual à extensão do Carlin).
+    Não tem -> cruza linhas, cada uma com a justa power do próprio par:
+      P(2+ gols) = 1 - 1/justa(Under 1.5)
+      Under 1    (1 gol devolve):            P0 = P2 / (j - 1)
+      Under 0.75 (metade 0.5, metade 1):     P0 = (1 + P2) / (2j - 1)
+      Under 1.25 (metade 1, metade 1.5):     P0 = 2*P2/(j - 1) - (1 - P2)
+    justa = 1 / média dos P0 que deu para calcular."""
+    t1 = (precos.get(mid) or {}).get("t1") or {}
+    if 0.5 in t1:
+        u, o = t1[0.5]
+        return u, fair_power([u, o])[0], "Under 0.5 HT direto"
+    if 1.5 not in t1:
+        return None
+    j = {k: fair_power(list(v))[0] for k, v in t1.items() if k in (0.75, 1.0, 1.25, 1.5)}
+    p2 = 1 - 1 / j[1.5]
+    est = {}
+    if 1.0 in j:
+        est["U1"] = p2 / (j[1.0] - 1)
+    if 0.75 in j:
+        est["U0.75"] = (1 + p2) / (2 * j[0.75] - 1)
+    if 1.25 in j:
+        est["U1.25"] = 2 * p2 / (j[1.25] - 1) - (1 - p2)
+    est = {k: v for k, v in est.items() if 0 < v < 1 - p2}
+    if not est:
+        return None
+    p0 = sum(est.values()) / len(est)
+    return None, float(f"{1 / p0:.6f}"[:-3]), "cruzando " + "/".join(est) + " com U1.5"
 
 
 def _odd_zebra(mid, lado, precos):
@@ -305,12 +341,12 @@ def montar(agora, ate=None):
         if not lado:
             continue
         t = times_de(m)
-        # MÉTODO NOVO (01/12/2026, pedido do usuário): a ZEBRA (maior odd no resultado) NÃO marca gol no jogo
-        # = "Menos de 0.5 gols" do time zebra (team total da Pinnacle, jogo todo). Antes: favorito Win To Nil 1º tempo.
-        zebra_lado = "away" if lado == "home" else "home"
-        zebra = t[0] if zebra_lado == "home" else t[1]
+        # MÉTODO (01/12/2026 à tarde, pedido do usuário): EMPATE 0x0 NO 1º TEMPO (nenhum gol no HT).
+        # Antes: zebra não marca (01/12 manhã) e favorito Win To Nil 1º tempo (até 30/11).
+        zebra_lado = None
         esp = None
-        od = _odd_zebra(m["id"], zebra_lado, precos)
+        od = _odd_ht00(m["id"], precos)
+        zebra = f"0x0 HT ({od[2]})" if od else "0x0 HT"
         if not od and (ml > ML_SEM_MERCADO or e.get("_pinnacle")):  # sem o mercado: só jogo com favorito claro (ML até 2.00);
             continue  # com a lista vinda da Pinnacle, só entra jogo que tem o mercado
         vistos.add(m["id"])
@@ -374,7 +410,7 @@ def _publicar(estado, agora):
     estado["versao"] = agora.strftime("%Y-%m-%d %H:%M:%S")
     _gravar(ESTADO, estado)
     _gravar(SAIDA, {"versao": estado["versao"], "montada": estado["montagem"], "jogos": jogos,
-                    "cabecalho": ["Hora", "Jogo", "Zebra (não marca)", "Liga", "Fair", "Atualizada", "Odd Builder", "1/4 Kelly",
+                    "cabecalho": ["Hora", "Jogo", "0x0 no 1º tempo", "Liga", "Fair", "Atualizada", "Odd Builder", "1/4 Kelly",
                                   "Pinnacle"]})
 
 
