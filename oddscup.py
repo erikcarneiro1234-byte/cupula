@@ -1092,6 +1092,11 @@ def _laco():
                 log.info(f"OddsCup: {len(d['linhas'])} apostas EV>=0, volta de {d['segundos']} s")
         except Exception as ex:
             log.error(f"OddsCup: volta falhou ({type(ex).__name__}: {ex})")
+        try:
+            import autotracker
+            autotracker.postar_99play()  # superodds novas da 99play no Envios Cúpula (seu próprio controle de 60 s)
+        except Exception as ex:
+            log.error(f"AutoTracker: postar_99play falhou ({type(ex).__name__}: {ex})")
         time.sleep(max(PAUSA, 10 - (time.time() - t)))
 
 

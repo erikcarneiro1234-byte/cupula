@@ -1,0 +1,14 @@
+curl --url 'https://api.autotracker.app.br/oportunidades/superodds' \
+  -H 'accept: application/json, text/plain, */*' \
+  -H 'accept-language: pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7' \
+  -H 'authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjo2ODY0OTk3NzcxLCJlbWFpbCI6ImRpZWdvbWFycXVlc3NpbHZhMjMwMkBnbWFpbC5jb20iLCJzZXNzaW9uX3ZlcnNpb24iOjEsImV4cCI6MTc5NjMzMTEyMSwiaWF0IjoxNzk2MjQ0NzIxfQ.KYPbt67rn6Sv8IPs3FiM102VChl_68TKdiNCZWCsQNg' \
+  -H 'origin: https://www.autotracker.app.br' \
+  -H 'priority: u=1, i' \
+  -H 'referer: https://www.autotracker.app.br/' \
+  -H 'sec-ch-ua: "Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"' \
+  -H 'sec-ch-ua-mobile: ?0' \
+  -H 'sec-ch-ua-platform: "Windows"' \
+  -H 'sec-fetch-dest: empty' \
+  -H 'sec-fetch-mode: cors' \
+  -H 'sec-fetch-site: same-site' \
+  -H 'user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'
