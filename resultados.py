@@ -112,7 +112,9 @@ CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudb
          "betnacional": "Betnacional", "kto.": "KTO", "7games": "7Games", "br4bet": "Br4bet", "dbbet": "Dbbet",
          "luckvolt": "LuckVolt", "bingoemcasa": "BingoEmCasa", "copawin": "CopaWin", "overtimemarkets": "Overtime",
          "bc.game": "BC.Game", "bcgame": "BC.Game", "thunderpick": "Thunderpick", "gamdom": "Gamdom",
-         "finta.win": "Fintabet", "fintabet": "Fintabet", "golazo": "Golazo", "betonline": "Betonline", "betgreen": "Betgreen", "ingoem": "BingoEmCasa"}
+         "finta.win": "Fintabet", "fintabet": "Fintabet", "golazo": "Golazo", "betonline": "Betonline", "betgreen": "Betgreen", "ingoem": "BingoEmCasa",
+         # 02/12: link do Lemos "br365.io/sports?shareCode=..." ficava sem casa
+         "br365": "BR365", "futamina": "Futamina", "campeonbet": "Campeonbet"}
 NBA_TIMES = ["Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Hornets", "Chicago Bulls", "Cleveland Cavaliers",
              "Dallas Mavericks", "Denver Nuggets", "Detroit Pistons", "Golden State Warriors", "Houston Rockets", "Indiana Pacers",
              "LA Clippers", "Los Angeles Clippers", "Los Angeles Lakers", "Memphis Grizzlies", "Miami Heat", "Milwaukee Bucks",
@@ -684,6 +686,28 @@ def entender(texto, ocr=""):
     # "ML Besiktas" virou "total" sem linha e foi para as não lidas)
     ocr = re.sub(r"\bTotal de odds\b", "Cotação", ocr or "", flags=re.I)
     tip = _entender_bruto(texto, ocr)
+    # BR365 "ODDS TURBINADAS | Primeiro gol | Santos" com legenda "Santos primeiro gol 3u ou limite 50" (02/12 Lemos
+    # 23493/23259 e Santos x Botafogo): o "+15% APOSTA AUMENTADA" virava "Gols Over 15"
+    leg = re.sub(r"https?://\S+", " ", texto or "")
+    if re.search(r"\bprimeiro gol\b", leg, re.I) and \
+            not re.search(r"marcador|jogador|1\s*[ºo°]?\s*tempo|primeiro tempo|\bht\b|\bn[aã]o\b", leg, re.I):
+        cands = []
+        if m := re.search(r"primeiro gol\s*\|\s*(?:\S{1,2}\s+)?([A-ZÀ-Ú][\wÀ-ú.' -]{2,40}?)\s*\|", ocr or "", re.I):
+            cands.append(m.group(1))
+        if m := re.search(r"(?:^|[^\wÀ-ú])((?:[\wÀ-ú.'-]+\s+)?([\wÀ-ú.'-]+))\W{0,12}\s+primeiro gol", leg, re.I):
+            cands += [m.group(1), m.group(2)]
+        times, alvo = tip.get("times") if len(tip.get("times") or []) == 2 else None, None
+        for c in cands:
+            if times:
+                alvo = _time_citado(c, times)
+            elif jogo := _jogo_do_time(c.strip(), dict(tip, recebida=datetime.now(timezone.utc).isoformat()), ocr or ""):
+                times, alvo = jogo, max(jogo, key=lambda x: _parecido(c, x))
+            if alvo:
+                break
+        if alvo:
+            for c in ("jogador", "candidatos", "stat", "lado", "linha", "sim", "pernas"):
+                tip.pop(c, None)
+            tip.update(tipo="primeiro_gol", time=alvo, times=times, esporte="soccer", periodo="ft")
     # Stake com jogador de UM nome só ("Marllon 2+ 3,00 | Jogador placagem (incluindo prol...", 26/11 Envios 21005): o leitor
     # geral exige nome e sobrenome; aqui o formato do bilhete garante que é jogador
     if not tip.get("tipo") and tip.get("casa") == "Stake" and tip.get("times") and (m := re.search(
@@ -4204,6 +4228,13 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # Oca "2u" no Parma só passava R$ 50 = 1u)
     if tip.get("unidades") and (m := re.search(r"limite da casa:?\s*aposte at[eé]\s*R\$\s*(\d+(?:\.\d{3})*(?:,\d+)?)", texto or "", re.I)):
         maximo = round(_num(m.group(1).replace(".", "")) / cupula.UNIDADE_BRL, 2)
+        if 0 < maximo < tip["unidades"]:
+            tip.update(unidades_tip=tip["unidades"], unidades=maximo)
+    # Lemos "3u ou limite 50" / "0,85u ou 50 reais" (02/12 Santos primeiro gol ficou 3u = R$150): a aposta é o limite em R$
+    if tip.get("unidades") and not tip.get("unidades_tip") and (m := re.search(
+            r"\d+(?:[.,]\d+)?\s*u\s+ou\s+(?:limite\s*(?:de\s*)?(?:R\$\s*)?(\d+(?:[.,]\d+)?)(?![\d.,]|\s*(?:dol|usd|\$|%|u\b))"
+            r"|(?:R\$\s*)?(\d+(?:[.,]\d+)?)\s*reais)", " ".join((texto or "").split()), re.I)):
+        maximo = round(_num(m.group(1) or m.group(2)) / cupula.UNIDADE_BRL, 2)
         if 0 < maximo < tip["unidades"]:
             tip.update(unidades_tip=tip["unidades"], unidades=maximo)
     # TP Props "10% @1.91 Limite 59.93" (01/12 Bayern ficou 10u): a aposta é o limite em R$ (regra do usuário de 02/11)
