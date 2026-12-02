@@ -822,6 +822,47 @@ def _super_sem_justa(s_, agora):
              "aba": "super", "pernas": None, "ate": s_.get("ends_at"), "sem_justa": True}]
 
 
+AT_CASA = {"betbluff": "Betbluff", "campeonbet": "Campeonbet", "froggybet": "Froggybet",
+           "99play": "99play", "oddsturbo": "OddsTurbo", "bingoemcasa": "Bingo em Casa"}
+
+
+def _supers_autotracker(idx, agora):
+    """Superodds do AutoTracker (6 casas, inclusive a 99play). A justa e o EV são DELES (não da Pinnacle)."""
+    import autotracker
+    try:
+        ofs = autotracker.superodds()
+    except autotracker.TokenVencido:
+        return []
+    out = []
+    for o in ofs:
+        if not o.get("inicio") or not o.get("odd") or not o.get("pernas"):
+            continue
+        ini = _ts(o["inicio"])
+        if ini <= agora + timedelta(minutes=ANTES_MIN):
+            continue
+        ev, justa, odd = o.get("ev"), o.get("justa"), o["odd"]
+        normal, aum = o.get("normal"), o.get("aumento") or 0
+        casa = AT_CASA.get(o.get("casa"), (o.get("casa") or "").title())
+        fnorm = f"{normal:.2f}".replace(".", ",") if normal else "?"
+        fodd = f"{odd:.2f}".replace(".", ",")
+        maisp = f" (+{aum * 100:.0f}%)" if aum else ""
+        pernas = [{"texto": p.get("texto", ""), "justa": p.get("justa"), "jogo": o.get("jogo", ""),
+                   "inicio": o["inicio"], "link_pinna": None, "liga": o.get("liga", "")} for p in o["pernas"]]
+        out.append({
+            "ev": round(ev, 4) if ev is not None else None,
+            "jogo": o.get("jogo", ""), "liga": o.get("liga", ""), "esporte": "Super Odd",
+            "inicio": o["inicio"], "aposta": " + ".join(p.get("texto", "") for p in o["pernas"]),
+            "mercado": f"Super Odd ({len(o['pernas'])} perna{'s' if len(o['pernas']) > 1 else ''}) · normal {fnorm} → {fodd}{maisp}",
+            "casa": casa, "odd": odd, "justa": justa, "disp": None, "link": o.get("url"),
+            "kelly": round(max(0, ev / (odd - 1)) / 4, 4) if (ev is not None and odd > 1) else None,
+            "justas": [{"casa": "AutoTracker", "justa": justa}] if justa else [],
+            "votos": 1 if (ev is not None and ev > 0) else 0,
+            "suspeita": o.get("aviso") or "justa e EV do AutoTracker (não da Pinnacle)",
+            "limite_pinna": None, "visto": agora.isoformat(timespec="seconds"), "livro": None, "link_pinna": None,
+            "aba": "super", "pernas": pernas, "ate": o.get("ate"), "sem_justa": justa is None})
+    return out
+
+
 IVI_BOOST = 1.04  # 30/11: a turbinada da ivibet = odd normal x 1,04 arredondada para cima (conferido na tela: 2,95 -> 3,07; 2,12 -> 2,21)
 
 
@@ -1059,7 +1100,7 @@ def _varrer():
             unicas.append(l)
     linhas = unicas
     supers = []  # Super Odds (aba própria no painel): mostra todas, com EV positivo ou não
-    for nome_s, f_s in (("Finta", _supers_finta), ("ivibet", _supers_ivibet)):
+    for nome_s, f_s in (("Finta", _supers_finta), ("ivibet", _supers_ivibet), ("AutoTracker", _supers_autotracker)):
         try:
             supers += f_s(idx, datetime.now(timezone.utc))
         except Exception as ex:

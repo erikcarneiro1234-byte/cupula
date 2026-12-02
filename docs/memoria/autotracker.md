@@ -31,4 +31,15 @@ gente não consegue puxar direto (a 99play roda na Altenar, atrás de Cloudflare
   aparece no chat/terminal (bolinhas = token escondido, bytes e2 80 a2).
 - Quando vencer (401), o leitor deve avisar no privado para o Erik mandar um token novo pelo mesmo caminho.
 
+## O que vai pra onde (02/12)
+- **Telegram (tópico "Envios Cúpula", todos os membros):** só as superodds da **99play** de **odd baixa** (`ODD_MAX = 2.0`
+  em `autotracker.py`) — são as boas (ex.: 1,50 turbinada de 1,18). Combo de odd alta (3+, tipo 13,00) NÃO vai (o Erik
+  reclamou que "não se enquadra"). 1ª execução semeia as atuais como vistas sem postar; depois só posta as novas de
+  jogo que ainda não começou. A mensagem mostra: aposta, odd (normal → turbinada, +%%), **"Vale 1u (R$50)"** (limite 50
+  = 1u) e, se a mesma aposta já saiu num grupo da Cúpula na janela de repetida, **"🔁 Já saiu em outro grupo: <tipster>"**
+  (usa `resultados.entender` + `_mesma_aposta` + `_na_janela_repetida`; se o leitor não entende o mercado, não avisa).
+  O Lemos repassa muita superodd da 99play, então coincide bastante — por isso o aviso.
+- **OddsCup (aba "super"):** TODAS as superodds das 6 casas (betbluff, campeonbet, froggybet, 99play, oddsturbo,
+  bingoemcasa), com EV+ ou não, ordenadas por EV (`_supers_autotracker` em `oddscup.py`, justa/EV do AutoTracker).
+
 Ligado a [[oddscup]] e [[sistema-apostas]]. Props de futebol: ver também o plano do Oddschecker (bloqueado por Cloudflare).

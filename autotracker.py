@@ -14,6 +14,7 @@ import cupula
 log = logging.getLogger("autotracker")
 API = "https://api.autotracker.app.br/oportunidades"
 TOPICO_ENVIOS = 53  # tópico "Envios Cúpula" do grupo
+ODD_MAX = 2.0  # só posta superodd de odd BAIXA (as boas: ~1,5). Odd alta (combos 3+) não é o que o Erik quer
 ARQ = cupula.PASTA / "autotracker_99play.json"
 EMOJI = {"futebol": "⚽", "basquete": "🏀", "hoquei": "🏒", "tenis": "🎾", "volei": "🏐"}
 
@@ -82,7 +83,26 @@ def _ini(o):
         return None
 
 
-def _texto(o):
+def _repetida(o, rec):
+    """Tipsters da Cúpula (Lucxs/Lemos/2%...) que já mandaram ESTA MESMA aposta na janela de repetida. Se o leitor
+    não entender o mercado, não avisa (melhor faltar aviso que avisar errado)."""
+    try:
+        import resultados as R
+        novo = [t for p in (o.get("pernas") or []) if (t := R.entender(f"{o.get('jogo', '')} - {p.get('texto', '')}")).get("tipo")]
+        if not novo:
+            return []
+        quem = []
+        for tip in R._ler().get("tips", {}).values():
+            if tip.get("tipster") and tip.get("recebida") and R._na_janela_repetida(tip, rec) \
+                    and any(R._mesma_aposta(tip, n) for n in novo):
+                quem.append(tip["tipster"])
+        return list(dict.fromkeys(quem))
+    except Exception as ex:
+        log.error(f"AutoTracker: _repetida falhou ({type(ex).__name__}: {ex})")
+        return []
+
+
+def _texto(o, quem=None):
     pernas = o.get("pernas") or []
     aposta = " + ".join(p.get("texto", "") for p in pernas) or o.get("jogo", "")
     emj = EMOJI.get(o.get("esporte"), "🎯")
@@ -98,7 +118,10 @@ def _texto(o):
         cab,
         html.escape(aposta),
         f"📈 {_od(o.get('odd'))}  (normal {_od(o.get('normal'))}{mais})",
+        f"💰 Vale <b>1u</b> (R${int(cupula.UNIDADE_BRL)})",
     ]
+    if quem:
+        linhas.append(f"🔁 <b>Já saiu em outro grupo</b>: {html.escape(', '.join(quem))}")
     if o.get("url"):
         linhas.append(f'🔗 <a href="{html.escape(o["url"])}">abrir na 99play</a>')
     return "\n".join(linhas)
@@ -144,7 +167,8 @@ def postar_99play():
         nova = o["id"] not in e["vistas"]
         e["vistas"][o["id"]] = agora
         ini = _ini(o)
-        if nova and not primeira and ini and ini > agora_dt:
+        odd = o.get("odd") or 99
+        if nova and not primeira and ini and ini > agora_dt and odd <= ODD_MAX:
             novas.append(o)
 
     if primeira:
@@ -157,7 +181,7 @@ def postar_99play():
     for o in novas:
         try:
             cupula._api("sendMessage", chat_id=cupula.GRUPO, message_thread_id=TOPICO_ENVIOS,
-                        parse_mode="HTML", disable_web_page_preview=True, text=_texto(o))
+                        parse_mode="HTML", disable_web_page_preview=True, text=_texto(o, _repetida(o, agora_dt)))
             postadas += 1
             time.sleep(1.5)
         except Exception as ex:
