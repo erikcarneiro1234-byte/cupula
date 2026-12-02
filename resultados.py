@@ -114,7 +114,7 @@ CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudb
          "bc.game": "BC.Game", "bcgame": "BC.Game", "thunderpick": "Thunderpick", "gamdom": "Gamdom",
          "finta.win": "Fintabet", "fintabet": "Fintabet", "golazo": "Golazo", "betonline": "Betonline", "betgreen": "Betgreen", "ingoem": "BingoEmCasa",
          # 02/12: link do Lemos "br365.io/sports?shareCode=..." ficava sem casa
-         "br365": "BR365", "futamina": "Futamina", "campeonbet": "Campeonbet"}
+         "br365": "BR365", "futamina": "Futamina", "campeonbet": "Campeonbet", "betfury": "Betfury"}
 NBA_TIMES = ["Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Hornets", "Chicago Bulls", "Cleveland Cavaliers",
              "Dallas Mavericks", "Denver Nuggets", "Detroit Pistons", "Golden State Warriors", "Houston Rockets", "Indiana Pacers",
              "LA Clippers", "Los Angeles Clippers", "Los Angeles Lakers", "Memphis Grizzlies", "Miami Heat", "Milwaukee Bucks",
@@ -3901,6 +3901,33 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         else:
             log.info(f"Resultados: {tipster}:{msg_id} múltipla do mesmo jogo sem entender todas as seleções: não registro")
         return
+    # betfury/Betby "MÚLTIPLAS ... COMBO BOOST": prebuilt de 2+ jogos "<A> vs <B> | 1x2 <seleção>" (02/12 Envios 23469
+    # virou a simples errada "Real Sociedad" @1.08 — o 1.08 é só o "Prebuilt X1.08" da promo; a odd real é a "Cotação À N").
+    # Com 2+ pernas: ou lê a múltipla certa ou deixa nas não lidas; nunca registra como simples (regra: não registrar incerto).
+    if tip_pronta is None and "#" not in str(msg_id) and re.search(r"combo boost|m[uú]ltiplas", f"{texto or ''} {ocr or ''}", re.I):
+        bruto = " ".join(f"{texto or ''} {ocr or ''}".split())
+        legs = re.findall(r"([A-ZÀ-Ú][\wÀ-ú.'& -]{1,40}?)\s+vs\.?\s+([A-ZÀ-Ú][\wÀ-ú.'& -]{1,40}?)\s*\|\s*1x2\s+"
+                          r"([A-ZÀ-Ú0-9][\wÀ-ú.'& -]{1,40}?)\s*(?=[àÀ]\s*\||\|)", bruto)
+        if len(legs) >= 2:
+            od = re.search(r"cota[çc][aã]o\s*\+?\d*\s*[àÀa]\s*(\d+[.,]\d{2,3})(?!\d)", bruto, re.I)
+            un = re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*u\b", re.sub(r"https?://\S+", " ", texto or ""), re.I)
+            pernas, vistos, ok = [], set(), bool(od)
+            for a, b, sel in legs:
+                a, b, sel = a.strip(), b.strip(), sel.strip()
+                if (a, b) in vistos:
+                    continue
+                vistos.add((a, b))
+                time = _time_citado(sel, [a, b])  # a seleção tem que bater com um dos dois times; empate -> None -> não registra
+                if not time:
+                    ok = False
+                    break
+                pernas.append({"tipo": "vencedor", "time": time, "times": [a, b], "periodo": "ft", "esporte": "soccer"})
+            if ok and len(pernas) >= 2:
+                _registrar_combo(tipster, msg_id, pernas, _num(un.group(1)) if un else None, _num(od.group(1)), texto, recebida)
+                log.info(f"Resultados: {tipster}:{msg_id} combo boost betfury -> {len(pernas)} jogos @{_num(od.group(1))}")
+            else:
+                log.info(f"Resultados: {tipster}:{msg_id} combo boost sem entender todas as seleções/odd: não registro")
+            return
     # 22/11: bilhete da Betazo (sem o lado: sempre Over)
     if tip_pronta is None and "#" not in str(msg_id) and ocr and re.search(r"betazo", f"{texto or ''}", re.I) and \
             (bz := _bilhete_betazo(texto, ocr)):
