@@ -586,6 +586,7 @@ def _link_ivibet(ev, liga):
     return (f"https://ivibet4.com/br/prematch/{IVI_ALIAS.get(ev.get('sportId'), 'football')}/{liga['id']}-"
             f"{nome_liga}/{ev['id']}-{ev.get('translationSlug') or ev.get('defaultSlug') or ''}")
 IVI_ESPORTE_BINGO = {"soccer": "soccer", "basketball": "basketball", "football": "football"}
+_desde = {}  # (jogo, mercado, aposta, casa) -> quando apareceu na lista
 _cache_fonte = {}  # fonte -> (quando, ofertas): casa pesada é lida a cada 30 s, não a cada volta
 
 
@@ -1064,6 +1065,15 @@ def _varrer():
         except Exception as ex:
             erros[f"Super Odds {nome_s}"] = f"{type(ex).__name__}: {str(ex)[:80]}"
     linhas = linhas[:3000] + sorted(supers, key=lambda x: -(x["ev"] if x["ev"] is not None else -9))
+    # "desde" = quando a aposta apareceu na lista pela 1ª vez (02/12: ordem "Mais recentes" no painel). Some da lista e
+    # volta -> conta de novo.
+    agora_iso, vistas_agora = datetime.now(timezone.utc).isoformat(timespec="seconds"), {}
+    for l in linhas:
+        k = (l["jogo"], l["mercado"], l["aposta"], l["casa"])
+        vistas_agora[k] = _desde.get(k, agora_iso)
+        l["desde"] = vistas_agora[k]
+    _desde.clear()
+    _desde.update(vistas_agora)
     dados = {"atualizado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "lido": lido.isoformat(timespec="seconds"),
              "segundos": round(time.time() - t0, 1), "casas": {k: {"ofertas": v[0], "ligadas": v[1]} for k, v in contagem.items()},
              "erros": erros, "linhas": linhas}

@@ -117,6 +117,7 @@
     <input class="busca" id="fBusca" placeholder="Buscar jogo, liga, aposta, casa…">
     <label><input id="fSusp" type="checkbox" style="width:auto"> mostrar suspeitas</label>
     <label>Justas mín. <select id="fVotos"><option value="0">qualquer</option><option value="2">2+</option><option value="3">3+</option></select></label>
+    <label title="Mais recentes = as apostas que acabaram de aparecer ficam em cima">Ordem <select id="fOrdem"><option value="ev">maior EV</option><option value="desde">mais recentes</option><option value="inicio">começa antes</option></select></label>
     <button class="btn" id="bCasas">Casas ▾</button>
   </div>
   <div class="casas" id="casas">
@@ -210,6 +211,8 @@ function quando(iso) {
   const falta = ms <= 0 ? "começou" : h >= 24 ? Math.floor(h / 24) + "d " + (h % 24) + "h" : h + "h" + String(m).padStart(2, "0");
   return `${dia}, ${hora} · ${falta}`;
 }
+$("fOrdem").value = ["ev", "desde", "inicio"].includes(ordem.k) ? ordem.k : "ev";
+$("fOrdem").onchange = () => { const k = $("fOrdem").value; ordem = {k, d: k === "inicio" ? 1 : -1}; guarda.por("ordem", ordem); mostra(); };
 function idade(iso) {
   const s = Math.max(0, (Date.now() - new Date(iso)) / 1000);
   return s < 60 ? Math.round(s) + " s" : s < 3600 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h";
@@ -262,7 +265,7 @@ function mostra() {
     <td class="num" data-r="Odd"><b>${fmtOdd(l.odd)}</b>${l.justa ? `<br><span class="s">vale até ${fmtOdd(l.justa)}</span>` : ""}${l.disp !== null ? `<br><span class="s">até US$ ${Math.round(l.disp).toLocaleString("pt-BR")}</span>` : ""}${l.limite_pinna ? `<br><span class="s">limite Pinna US$ ${Math.round(l.limite_pinna).toLocaleString("pt-BR")}</span>` : ""}
       ${l.justa ? "" : "<!--"}<div class="calc"><input type="number" step="0.01" min="1.01" inputmode="decimal" placeholder="odd na casa" title="Digite a odd que está na casa agora: mostra o EV e o ¼ Kelly (% da banca) nessa odd" data-ck="${esc(chaveL(l))}" data-j="${l.justa}" value="${calcs.get(chaveL(l)) || ""}"><span class="calcR">${calcTxt(calcs.get(chaveL(l)), l.justa)}</span></div>${l.justa ? "" : "-->"}</td>
     <td class="num" data-r="Justa" title="${esc((l.justas || []).map(j => j.casa + " " + fmtOdd(j.justa)).join(" · "))}">${l.justa ? fmtOdd(l.justa) : "—"}<br><span class="s">${!l.justa ? "" : l.link_pinna ? `<a href="${esc(l.link_pinna)}" target="_blank" rel="noopener">Pinnacle ↗</a>` : "Pinnacle"}${(l.justas || []).length > 1 ? ` · ${l.votos} de ${l.justas.length} justas` : ""}</span>${l.suspeita ? `<br><span class="s" style="color:var(--amarelo)">⚠ ${esc(l.suspeita)}</span>` : ""}</td>
-    <td class="num s" data-r="Preço">${idade(l.visto)}</td>
+    <td class="num s" data-r="Preço">${idade(l.visto)}${l.desde ? `<br><span title="há quanto tempo a aposta está na lista">nova há ${idade(l.desde)}</span>` : ""}</td>
     <td class="num" data-r="¼ Kelly"><b>${l.kelly === null ? "—" : (l.kelly * 100).toFixed(2) + "%"}</b></td></tr>` +
     (abertos.has(chaveL(l)) ? `<tr class="det"><td colspan="8">${livroHtml(l)}</td></tr>` : "")).join("")
     : `<tr><td colspan="8" class="vazio">Nada com esses filtros agora.</td></tr>`;
@@ -282,7 +285,7 @@ $("corpo").onclick = e => {
 };
 document.querySelectorAll("#tab th[data-o]").forEach(th => th.onclick = () => {
   ordem = {k: th.dataset.o, d: ordem.k === th.dataset.o ? -ordem.d : (th.dataset.o === "inicio" || th.dataset.o === "casa" ? 1 : -1)};
-  guarda.por("ordem", ordem); mostra(); });
+  guarda.por("ordem", ordem); if ($("fOrdem")) $("fOrdem").value = ["ev", "desde", "inicio"].includes(ordem.k) ? ordem.k : "ev"; mostra(); });
 document.querySelectorAll("#abas button").forEach(b => b.onclick = () => {
   aba = b.dataset.a; document.querySelectorAll("#abas button").forEach(x => x.classList.toggle("on", x === b)); mostra(); });
 $("bTema").onclick = () => { const t = document.documentElement.dataset.theme === "light" ? "dark" : "light";
