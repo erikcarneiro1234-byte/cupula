@@ -708,6 +708,16 @@ def entender(texto, ocr=""):
             for c in ("jogador", "candidatos", "stat", "lado", "linha", "sim", "pernas"):
                 tip.pop(c, None)
             tip.update(tipo="primeiro_gol", time=alvo, times=times, esporte="soccer", periodo="ft")
+    # CopaWin "TOTAL DE CARTÕES — LIVERPOOL 1.91 || Menos 1.5" com o OCR quebrado ("MANCHESTER||ciry 210", "89 Liverpool vs
+    # Sunderland"): o leitor do cartão falha e o geral lia cartões do JOGO (02/12 Track 6606 cac fut e 6564 Peixe)
+    if tip.get("tipo") in ("cartoes", "escanteios") and not tip.get("time") and len(tip.get("times") or []) == 2 and \
+            (m := re.search(r"\b(?:escanteios|cart[oõ]es(?: amarelos)?)\s*[—–-]+\s*([A-Za-zÀ-ú][A-Za-zÀ-ú.' ]{2,30})", ocr or "", re.I)):
+        cab = _norm(m.group(1)).strip()
+        notas = {x: max(_parecido(cab, x), _parecido(x, cab), 1.0 if _norm(x).startswith(cab) and len(cab) >= 4 else 0)
+                 for x in tip["times"]}
+        dono = max(notas, key=notas.get)
+        if notas[dono] >= 0.8 and sorted(notas.values())[0] < 0.6:
+            tip["time"] = dono
     # Stake com jogador de UM nome só ("Marllon 2+ 3,00 | Jogador placagem (incluindo prol...", 26/11 Envios 21005): o leitor
     # geral exige nome e sobrenome; aqui o formato do bilhete garante que é jogador
     if not tip.get("tipo") and tip.get("casa") == "Stake" and tip.get("times") and (m := re.search(

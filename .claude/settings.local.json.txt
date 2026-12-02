@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ssh -n -i ~/.ssh/vps_bot ubuntu@163.176.75.30 *)"
+    ]
+  }
+}
