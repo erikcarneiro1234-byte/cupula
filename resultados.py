@@ -4232,9 +4232,11 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
             tip.update(unidades_tip=tip["unidades"], unidades=maximo)
     # Lemos "3u ou limite 50" / "0,85u ou 50 reais" (02/12 Santos primeiro gol ficou 3u = R$150): a aposta é o limite em R$
     if tip.get("unidades") and not tip.get("unidades_tip") and (m := re.search(
-            r"\d+(?:[.,]\d+)?\s*u\s+ou\s+(?:limite\s*(?:de\s*)?(?:R\$\s*)?(\d+(?:[.,]\d+)?)(?![\d.,]|\s*(?:dol|usd|\$|%|u\b))"
-            r"|(?:R\$\s*)?(\d+(?:[.,]\d+)?)\s*reais)", " ".join((texto or "").split()), re.I)):
-        maximo = round(_num(m.group(1) or m.group(2)) / cupula.UNIDADE_BRL, 2)
+            r"\d+(?:[.,]\d+)?\s*u\s+ou\s+(?:limite\s*(?:de\s*)?(?:R\$\s*)?(\d+(?:[.,]\d+)?)(?![\d.,]|\s*(?:d[oó]l|usd|\$|%|u\b))"
+            r"|(?:R\$\s*)?(\d+(?:[.,]\d+)?)\s*reais"  # "3,5u ou limite 20 dólares ou 111 reais" = R$ 111
+            r"|limite\s*\d+(?:[.,]\d+)?\s*(?:d[oó]l\w*|usd|\$)\s*(?:ou|\(|=)\s*(?:R\$\s*)?(\d+(?:[.,]\d+)?)\s*(?:reais|r\$))",
+            " ".join((texto or "").split()), re.I)):
+        maximo = round(_num(m.group(1) or m.group(2) or m.group(3)) / cupula.UNIDADE_BRL, 2)
         if 0 < maximo < tip["unidades"]:
             tip.update(unidades_tip=tip["unidades"], unidades=maximo)
     # TP Props "10% @1.91 Limite 59.93" (01/12 Bayern ficou 10u): a aposta é o limite em R$ (regra do usuário de 02/11)
