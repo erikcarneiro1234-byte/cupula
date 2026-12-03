@@ -110,8 +110,13 @@ def linhas_painel():
             continue
         casa = i.get("casa") or ""
         kelly = i.get("kelly_1_4")
-        sharps = [{"nome": s.get("nome"), "odd": s.get("odd"), "limite": s.get("limite"), "alt": s.get("alt")}
-                  for s in (i.get("sharps") or []) if s.get("odd")][:6]
+        sharps = []
+        for s in (i.get("sharps") or []):
+            od = s.get("odd") or next((v for v in (s.get("odds") or {}).values() if v), None)
+            if od or s.get("justa"):  # "estimada" (justa modelada) e sharp que só cotou o lado contrário também entram
+                sharps.append({"nome": s.get("nome"), "odd": od, "justa": s.get("justa"),
+                               "limite": s.get("limite"), "alt": s.get("alt")})
+        sharps = sharps[:6]
         linhas.append({
             "ev": round(ev, 4), "jogo": i.get("jogo", ""), "liga": i.get("liga", ""), "esporte": i.get("esporte", ""),
             "inicio": i.get("inicio"), "aposta": i.get("aposta_sel") or i.get("mercado", ""), "mercado": i.get("aposta_top", ""),

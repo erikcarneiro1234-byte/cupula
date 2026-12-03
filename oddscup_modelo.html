@@ -206,8 +206,13 @@ function idade(iso) {
 const barras = c => { c = Math.max(0, Math.min(3, c || 0)); return `<span class="barras" title="confiança ${c}/3">${[0,1,2].map(i => `<i class="${i < c ? "on" : ""}"></i>`).join("")}</span>`; };
 function sharpsHtml(l) {
   if (!l.sharps || !l.sharps.length) return `<span class="s">—</span>`;
-  return `<div class="sharps">` + l.sharps.slice(0, 4).map(s =>
-    `<div class="lin">${logo(s.nome)}<span class="od">${fmtOdd(s.odd)}</span>${s.limite ? `<span class="max">máx $${Math.round(s.limite).toLocaleString("pt-BR")}</span>` : ""}</div>`).join("") + `</div>`;
+  return `<div class="sharps">` + l.sharps.slice(0, 4).map(s => {
+    const od = s.odd ? fmtOdd(s.odd) : (s.justa ? `<span class="s" title="justa estimada (o sharp só cotou o outro lado)">~${fmtOdd(s.justa)}</span>` : "—");
+    const ic = s.nome === "estimada"
+      ? `<span title="estimativa do AutoTracker (nenhum book sharp tem esse mercado)" style="width:20px;text-align:center;display:inline-block">📐</span>`
+      : logo(s.nome);
+    return `<div class="lin">${ic}<span class="od">${od}</span>${s.limite ? `<span class="max">máx $${Math.round(s.limite).toLocaleString("pt-BR")}</span>` : ""}</div>`;
+  }).join("") + `</div>`;
 }
 const chaveL = l => l.jogo + "|" + l.mercado + "|" + l.aposta + "|" + l.casa;
 
