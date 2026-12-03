@@ -58,9 +58,13 @@ INSTRUCOES = (
     "do mesmo jogo) repita o jogo em cada seleção. Se algo estiver ilegível, deixe vazio/null e diga em 'duvidas'.")
 
 
+VISAO_LIGADA = False  # 03/12: a chave de API é só reserva para quando o login do dono bate o limite (pedido dele):
+#                       esta conferência extra (Opus, sempre pela chave) fica desligada. True = volta a conferir.
+
+
 def ligado():
     try:
-        return bool(cupula._env("ANTHROPIC_API_KEY"))
+        return VISAO_LIGADA and bool(cupula._env("ANTHROPIC_API_KEY"))
     except Exception:
         return False
 

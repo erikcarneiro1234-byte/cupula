@@ -95,11 +95,11 @@ stat de jogador: futebol SH chutes, SOT chutes no gol, FC faltas cometidas, FS s
 
 
 def _env(com_chave=True):
-    """Ambiente do Claude. Com ANTHROPIC_API_KEY no .env do servidor (pedido do usuário, 29/11: a leitura de prints parou às
-    17h porque o login dele bateu o limite semanal) o Claude roda pela chave de API — cobrança por uso, sem limite semanal e
-    sem dividir com as conversas do dono. Sem chave (ou com_chave=False, quando a chave falha): o login do usuário."""
+    """Ambiente do Claude. 03/12 (pedido do dono): SEMPRE pelo login dele primeiro; a chave de API (ANTHROPIC_API_KEY no
+    .env, cobrança por uso) só entra quando o login bate o limite ("hit your limit"): aí 30 min pela chave e tenta o login
+    de novo. Chave sem crédito/inválida: volta ao login (e à pausa de 10 min se ele ainda estiver no limite)."""
     env = {"HOME": "/home/ubuntu", "PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
-    if com_chave and time.time() >= _chave_ruim[0]:
+    if com_chave and time.time() < _login_esgotado[0] and time.time() >= _chave_ruim[0]:
         try:
             import cupula
             if chave := cupula._env("ANTHROPIC_API_KEY"):
@@ -110,6 +110,24 @@ def _env(com_chave=True):
 
 
 _chave_ruim = [0.0]  # até quando não usar a chave de API (sem crédito/inválida): cai no login por 30 min
+_login_esgotado = [0.0]  # até quando o login está no limite: usa a chave de API
+
+
+def login_estourou(msg):
+    """Erro de limite do LOGIN e tem chave boa: passa a usar a chave por 30 min (quem chamou tenta de novo na hora)."""
+    if time.time() < _login_esgotado[0] or time.time() < _chave_ruim[0]:
+        return False  # já estava pela chave (ou ela não serve): não é o login
+    if not re.search(r"hit your .{0,20}limit|weekly limit|usage limit|5-hour limit", msg or "", re.I):
+        return False
+    try:
+        import cupula
+        if not cupula._env("ANTHROPIC_API_KEY"):
+            return False
+    except Exception:
+        return False
+    _login_esgotado[0] = time.time() + 1800
+    r.log.info(f"Auto: login do Claude no limite ({(msg or '')[:80]}): uso a chave de API por 30 min")
+    return True
 
 
 def chave_falhou(msg):
@@ -160,6 +178,9 @@ def _perguntar(texto, arquivo=None):
             if x.get("is_error"):
                 if chave_falhou(str(x.get("result"))):
                     return None  # a próxima tentativa já vai pelo login (sem a pausa de 10 min)
+                if login_estourou(str(x.get("result"))):
+                    _chamadas["n"] -= 1
+                    return _perguntar(texto, arquivo)  # o login bateu o limite: de novo, já pela chave
                 _pausa_ate = time.time() + 600  # limite de uso/erro: tenta de novo em 10 min, sem gastar tentativa
                 anotar_limite(str(x.get("result")))
                 r.log.error(f"Auto: Claude com erro, pausa de 10 min ({str(x.get('result'))[:120]})")
