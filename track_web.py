@@ -348,6 +348,24 @@ def _acao(u, nome, p):
         return _planilha(d, u, p.get("hh"))
 
 
+def _token_autotracker(p):
+    """Token novo do AutoTracker vindo do favorito do dono (a senha do favorito fica em autotracker_chave.txt)."""
+    import hmac
+    import autotracker as AT
+    try:
+        certa = AT.ARQ_CHAVE.read_text().strip()
+    except OSError:
+        return 503, {"erro": "favorito ainda não configurado no servidor"}
+    if not certa or not hmac.compare_digest(str(p.get("chave") or ""), certa):
+        time.sleep(2)
+        return 403, {"erro": "favorito errado (senha não confere)"}
+    try:
+        v = AT.trocar_token(str(p.get("token") or ""))
+    except ValueError as ex:
+        return 400, {"erro": str(ex)}
+    return 200, {"ok": True, "vale_ate": v.astimezone(T.BRT).strftime("%d/%m %H:%M") if v else None}
+
+
 # ---------------------------------------------------------------- servidor
 class Site(BaseHTTPRequestHandler):
     server_version = "track"
@@ -398,6 +416,8 @@ class Site(BaseHTTPRequestHandler):
             if not isinstance(p, dict):
                 raise Invalido("Dados inválidos")
             nome = self.path.split("?")[0].rsplit("/", 1)[-1]
+            if nome == "autotracker-token":  # 03/12: favorito do dono no Chrome -> página autotracker-token.html
+                return self._responder(*_token_autotracker(p))
             if nome == "entrar":
                 chave = _entrar(p.get("codigo"))
                 if not chave:
@@ -437,6 +457,9 @@ def ligar():
     tmp = pasta / "index.tmp"
     tmp.write_text((T.PASTA / "track_modelo.html").read_text(encoding="utf-8"), encoding="utf-8")
     tmp.replace(pasta / "index.html")
+    tmp = pasta / "tk.tmp"  # 03/12: página que recebe o token do AutoTracker pelo favorito do Chrome
+    tmp.write_text((T.PASTA / "autotracker_token.html").read_text(encoding="utf-8"), encoding="utf-8")
+    tmp.replace(pasta / "autotracker-token.html")
     oc = pasta / "oddscup"  # OddsCup (30/11): /track/oddscup/ — o cookie do Track vale aqui também
     oc.mkdir(exist_ok=True)
     # 02/12: o modelo depende da FONTE do OddsCup — "autotracker" (clone do AutoTracker) ou "proprio" (pipeline antigo)

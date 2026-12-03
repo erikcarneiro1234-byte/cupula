@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -37,15 +37,57 @@ _ESP = {"futebol": "soccer", "basquete": "basketball", "hoquei": "hockey", "teni
 _cache = {"quando": 0.0, "ofertas": None}
 _cache_op = {"quando": 0.0, "dados": None}
 _ultima_rodada = [0.0]   # posta no máximo a cada 60 s
-_aviso_token = [0.0]     # avisa token vencido no máx. 1x a cada 3 h
+_aviso_token = [0.0]     # avisa token vencido no máx. 1x por hora (03/12: antes 3 h)
+_aviso_vence = [None]    # validade do token que já ganhou o aviso "vence em 1 h"
 
 
 class TokenVencido(Exception):
     pass
 
 
+ARQ_TOKEN = cupula.PASTA / "autotracker_token.txt"  # 03/12: token novo pelo favorito do Chrome (fora do .env)
+ARQ_CHAVE = cupula.PASTA / "autotracker_chave.txt"  # senha do favorito (só o servidor e o favorito do dono têm)
+
+
 def _token():
+    try:
+        t = ARQ_TOKEN.read_text().strip()
+        if t:
+            return t
+    except OSError:
+        pass
     return cupula._env("AUTOTRACKER_TOKEN")
+
+
+def validade_token(t=None):
+    """Quando o token vence (datetime UTC, do campo exp do JWT) ou None."""
+    import base64
+    try:
+        meio = (t or _token()).split(".")[1]
+        exp = json.loads(base64.urlsafe_b64decode(meio + "=" * (-len(meio) % 4))).get("exp")
+        return datetime.fromtimestamp(exp, timezone.utc) if exp else None
+    except Exception:
+        return None
+
+
+def trocar_token(t):
+    """Token novo (vindo do favorito): testa no AutoTracker e, se funcionar, guarda. Devolve a validade (datetime UTC)."""
+    import os
+    t = (t or "").strip()
+    if not re.fullmatch(r"eyJ[\w-]+\.[\w-]+\.[\w-]+", t) or len(t) > 4000:
+        raise ValueError("isso não parece um token do AutoTracker")
+    r = requests.get(f"{API}/superodds", timeout=30, headers={
+        "accept": "application/json", "authorization": f"Bearer {t}", "origin": "https://www.autotracker.app.br",
+        "referer": "https://www.autotracker.app.br/", "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/157.0.0.0"})
+    if r.status_code != 200:
+        raise ValueError(f"o AutoTracker recusou esse token ({r.status_code}): entre de novo no site e toque outra vez")
+    tmp = ARQ_TOKEN.with_suffix(".tmp")
+    tmp.write_text(t)
+    os.chmod(tmp, 0o600)
+    tmp.replace(ARQ_TOKEN)
+    _cache["ofertas"], _aviso_token[0], _aviso_vence[0] = None, 0.0, None
+    log.info(f"AutoTracker: token novo pelo favorito, vale até {validade_token(t)}")
+    return validade_token(t)
 
 
 def _req(url, timeout=30):
@@ -374,15 +416,32 @@ def _texto(o, quem=None):
     return "\n".join(linhas)
 
 
-def _avisar_token_vencido():
-    if time.time() - _aviso_token[0] < 3 * 3600:
+COMO_RENOVAR = ("abra o AutoTracker no Chrome (logado) e toque no favorito <b>Token AutoTracker</b> — uma página "
+                "nossa confirma \"token novo ok\".")
+
+
+def _avisar_vencendo():
+    """1 h antes de vencer: avisa uma vez por token (03/12: venceu ao meio-dia e ninguém viu até de noite)."""
+    v = validade_token()
+    if not v or _aviso_vence[0] == v or (v - datetime.now(timezone.utc)).total_seconds() > 3600:
         return
-    _aviso_token[0] = time.time()
+    _aviso_vence[0] = v
     try:
         import privado
-        privado.enviar("⚠️ O token do AutoTracker venceu. Me manda um novo (no navegador: F12 → Network → "
-                       "<code>superodds</code> → Copy as cURL → Bloco de Notas → scp do token.txt) para voltar a "
-                       "postar as superodds da 99play.")
+        privado.enviar(f"⏰ O token do AutoTracker vence às {v.astimezone(timezone(timedelta(hours=-3))):%H:%M}. "
+                       f"Para não parar as superodds da 99play: {COMO_RENOVAR}")
+    except Exception as ex:
+        log.error(f"AutoTracker: não consegui avisar token vencendo ({type(ex).__name__}: {ex})")
+
+
+def _avisar_token_vencido():
+    if time.time() - _aviso_token[0] < 3600:
+        return
+    _aviso_token[0] = time.time()
+    log.error("AutoTracker: token vencido, superodds da 99play PARADAS (avisei no privado)")
+    try:
+        import privado
+        privado.enviar(f"⚠️ O token do AutoTracker venceu: as superodds da 99play PARARAM. Para voltar: {COMO_RENOVAR}")
     except Exception as ex:
         log.error(f"AutoTracker: não consegui avisar token vencido ({type(ex).__name__}: {ex})")
 
@@ -393,6 +452,7 @@ def postar_99play():
     if time.time() - _ultima_rodada[0] < 60:
         return
     _ultima_rodada[0] = time.time()
+    _avisar_vencendo()
     try:
         of = superodds()
     except TokenVencido:

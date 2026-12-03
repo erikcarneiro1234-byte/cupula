@@ -23,3 +23,6 @@ exemplos_prints/
 *.baixando
 *.tmp
 copawin_liberados.tsv
+autotracker_token.txt
+autotracker_chave.txt
+favorito_autotracker.txt

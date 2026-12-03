@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Token AutoTracker</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0f1115;color:#e8e8e8;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}
+.c{max-width:420px;padding:24px;border-radius:12px;background:#1a1d24;text-align:center}
+.ok{color:#4ade80}.erro{color:#f87171}
+</style></head>
+<body><div class="c"><h2>Token AutoTracker</h2><p id="m">Enviando…</p></div>
+<script>
+// 03/12/2026: o favorito do Chrome (no site do AutoTracker) abre esta página com "#<senha>.<token>".
+// O token vai só no fragmento (#), que o navegador NÃO manda para nenhum servidor; aqui ele é apagado da barra
+// e enviado ao nosso servidor, que testa no AutoTracker e guarda.
+(function () {
+  var m = document.getElementById('m');
+  var h = location.hash.slice(1);
+  history.replaceState(null, '', location.pathname);
+  var i = h.indexOf('.');
+  if (i < 1) { m.className = 'erro'; m.textContent = 'Abra pelo favorito, com o AutoTracker aberto.'; return; }
+  fetch('/track/api/autotracker-token', {
+    method: 'POST', headers: {'Content-Type': 'application/json', 'X-Track': '1'},
+    body: JSON.stringify({chave: h.slice(0, i), token: decodeURIComponent(h.slice(i + 1))})
+  }).then(function (r) { return r.json(); }).then(function (j) {
+    if (j.ok) { m.className = 'ok'; m.textContent = '✅ Token novo ok' + (j.vale_ate ? ' — vale até ' + j.vale_ate : '') + '. Pode fechar.'; }
+    else { m.className = 'erro'; m.textContent = '❌ ' + (j.erro || 'falhou'); }
+  }).catch(function () { m.className = 'erro'; m.textContent = '❌ sem conexão com o servidor'; });
+})();
+</script></body></html>
