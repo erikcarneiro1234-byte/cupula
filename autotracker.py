@@ -13,12 +13,16 @@ import cupula
 
 log = logging.getLogger("autotracker")
 API = "https://api.autotracker.app.br/oportunidades"
+API_OP = "https://api.autotracker.app.br/oportunidades"  # feed completo de EV+ (o que o OddsCup mostra)
+LOGO = "https://www.autotracker.app.br/casas"            # logo de cada casa/sharp: /casas/<slug>.png
 TOPICO_ENVIOS = 53  # tópico "Envios Cúpula" do grupo
 ODD_MAX = 2.0  # só posta superodd de odd BAIXA (as boas: ~1,5). Odd alta (combos 3+) não é o que o Erik quer
+ANTES_MIN = 5  # jogo a menos de 5 min do início não entra (a casa já está fechando)
 ARQ = cupula.PASTA / "autotracker_99play.json"
 EMOJI = {"futebol": "⚽", "basquete": "🏀", "hoquei": "🏒", "tenis": "🎾", "volei": "🏐"}
 
 _cache = {"quando": 0.0, "ofertas": None}
+_cache_op = {"quando": 0.0, "dados": None}
 _ultima_rodada = [0.0]   # posta no máximo a cada 60 s
 _aviso_token = [0.0]     # avisa token vencido no máx. 1x a cada 3 h
 
@@ -31,11 +35,11 @@ def _token():
     return cupula._env("AUTOTRACKER_TOKEN")
 
 
-def _get(endpoint):
+def _req(url, timeout=30):
     t = _token()
     if not t:
         raise TokenVencido("sem AUTOTRACKER_TOKEN")
-    r = requests.get(f"{API}/{endpoint}", timeout=30, headers={
+    r = requests.get(url, timeout=timeout, headers={
         "accept": "application/json",
         "authorization": f"Bearer {t}",
         "origin": "https://www.autotracker.app.br",
@@ -47,6 +51,10 @@ def _get(endpoint):
     return r.json()
 
 
+def _get(endpoint):
+    return _req(f"{API}/{endpoint}")
+
+
 def superodds():
     """Todas as superodds no ar (cache de 60 s)."""
     if _cache["ofertas"] is not None and time.time() - _cache["quando"] < 60:
@@ -54,6 +62,70 @@ def superodds():
     of = (_get("superodds") or {}).get("ofertas") or []
     _cache.update(quando=time.time(), ofertas=of)
     return of
+
+
+def _iso(epoch):
+    if not epoch:
+        return None
+    try:
+        return datetime.fromtimestamp(float(epoch), timezone.utc).isoformat(timespec="seconds")
+    except (TypeError, ValueError, OSError):
+        return None
+
+
+def _tendencia(t):
+    """{'dp':..,'min':..} -> rótulo simples da direção da odd na casa."""
+    dp = (t or {}).get("dp")
+    if dp is None:
+        return None
+    if abs(dp) < 0.05:
+        return "estável"
+    return "subindo" if dp > 0 else "caindo"
+
+
+def oportunidades():
+    """Feed completo de EV+ do AutoTracker (cache de 12 s). ~20 MB, 5 mil itens."""
+    if _cache_op["dados"] is not None and time.time() - _cache_op["quando"] < 12:
+        return _cache_op["dados"]
+    d = _req(API_OP, timeout=60)
+    _cache_op.update(quando=time.time(), dados=d)
+    return d
+
+
+def linhas_painel():
+    """Transforma o feed do AutoTracker nas linhas do OddsCup (layout AutoTracker). O painel recria a tela
+    Oportunidades: casa com logo e odd, sharps de referência, justa/EV/stake — tudo calculado pelo AutoTracker."""
+    d = oportunidades()
+    agora = time.time()
+    linhas, casas = [], {}
+    for i in d.get("itens") or []:
+        ev = i.get("ev")
+        if ev is None or not i.get("inicio") or not i.get("odd"):
+            continue
+        try:
+            ini_ts = datetime.fromisoformat(i["inicio"].replace("Z", "+00:00")).timestamp()
+        except (TypeError, ValueError):
+            continue
+        if ini_ts <= agora + ANTES_MIN * 60:
+            continue
+        casa = i.get("casa") or ""
+        kelly = i.get("kelly_1_4")
+        sharps = [{"nome": s.get("nome"), "odd": s.get("odd"), "limite": s.get("limite"), "alt": s.get("alt")}
+                  for s in (i.get("sharps") or []) if s.get("odd")][:6]
+        linhas.append({
+            "ev": round(ev, 4), "jogo": i.get("jogo", ""), "liga": i.get("liga", ""), "esporte": i.get("esporte", ""),
+            "inicio": i.get("inicio"), "aposta": i.get("aposta_sel") or i.get("mercado", ""), "mercado": i.get("aposta_top", ""),
+            "casa": casa, "link": i.get("url"), "odd": i.get("odd"), "justa": i.get("justa"),
+            "kelly": kelly, "stake_u": round(kelly * 100, 2) if kelly else None,
+            "sharps": sharps, "n_sharps": i.get("n_sharps") or len(sharps), "tem_pinnacle": i.get("tem_pinnacle"),
+            "tendencia": _tendencia(i.get("tendencia")), "confianca": i.get("confianca"), "suspeito": bool(i.get("suspeito")),
+            "desde": _iso(i.get("desde")), "visto": _iso(i.get("t_soft") or i.get("desde")),
+            "clv": round((i.get("retencao") or {}).get("clv"), 4) if (i.get("retencao") or {}).get("clv") is not None else None,
+            "aba": "ev"})
+        casas[casa] = casas.get(casa, 0) + 1
+    linhas.sort(key=lambda l: -(l["ev"] if l["ev"] is not None else -9))
+    return {"linhas": linhas[:4000], "casas": {k: {"ofertas": v} for k, v in casas.items()},
+            "gerado": d.get("gerado"), "versao": d.get("versao"), "plano": d.get("plano")}
 
 
 def _estado():

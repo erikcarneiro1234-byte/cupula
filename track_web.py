@@ -439,7 +439,13 @@ def ligar():
     tmp.replace(pasta / "index.html")
     oc = pasta / "oddscup"  # OddsCup (30/11): /track/oddscup/ — o cookie do Track vale aqui também
     oc.mkdir(exist_ok=True)
+    # 02/12: o modelo depende da FONTE do OddsCup — "autotracker" (clone do AutoTracker) ou "proprio" (pipeline antigo)
+    try:
+        import oddscup
+        modelo = "oddscup_modelo.html" if getattr(oddscup, "FONTE", "autotracker") == "autotracker" else "oddscup_modelo_proprio.html"
+    except Exception:
+        modelo = "oddscup_modelo.html"
     tmp = oc / "index.tmp"
-    tmp.write_text((T.PASTA / "oddscup_modelo.html").read_text(encoding="utf-8"), encoding="utf-8")
+    tmp.write_text((T.PASTA / modelo).read_text(encoding="utf-8"), encoding="utf-8")
     tmp.replace(oc / "index.html")
     ThreadingHTTPServer(("127.0.0.1", PORTA), Site).serve_forever()

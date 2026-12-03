@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OddsCup</title>
+<meta name="robots" content="noindex">
+<style>
+  :root { color-scheme:dark; --bg:#1c1c1c; --painel:#242424; --card:#242424; --card2:#2d2d2d; --borda:#3a3a3a; --forte:#4a4a4a;
+    --texto:#f9fafb; --suave:#9ca3af; --verde:#4ade80; --vermelho:#f87171; --amarelo:#fbbf24; --azul:#4ecdc4; --teal:#4ecdc4;
+    --fverde:rgba(74,222,128,.13); --fazul:rgba(78,205,196,.14); --famar:rgba(251,191,36,.14); --fteal:rgba(78,205,196,.14); }
+  :root[data-theme="light"] { color-scheme:light; --bg:#f4f5f7; --painel:#fff; --card:#fff; --card2:#f1f3f5; --borda:#e3e6ea; --forte:#cfd4da;
+    --texto:#14181d; --suave:#687079; --verde:#0ca25a; --vermelho:#e23b55; --amarelo:#a06500; --azul:#0f9d8f; --teal:#0f9d8f;
+    --fverde:rgba(12,162,90,.12); --fazul:rgba(15,157,143,.1); --famar:rgba(160,101,0,.14); --fteal:rgba(15,157,143,.1); }
+  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { color-scheme:light; --bg:#f4f5f7; --painel:#fff; --card:#fff; --card2:#f1f3f5; --borda:#e3e6ea; --forte:#cfd4da;
+    --texto:#14181d; --suave:#687079; --verde:#0ca25a; --vermelho:#e23b55; --amarelo:#a06500; --azul:#0f9d8f; --teal:#0f9d8f;
+    --fverde:rgba(12,162,90,.12); --fazul:rgba(15,157,143,.1); --famar:rgba(160,101,0,.14); --fteal:rgba(15,157,143,.1); } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--texto); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  a { color:var(--azul); }
+  .wrap { max-width:1500px; margin:0 auto; padding:16px; }
+  .topo { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  .marca { font-weight:800; font-size:22px; letter-spacing:-.02em; }
+  .marca span { color:var(--teal); }
+  .sub { color:var(--suave); font-size:12px; }
+  .esp { flex:1; }
+  .btn { background:var(--card2); border:1px solid var(--borda); color:var(--texto); border-radius:8px; padding:7px 12px; cursor:pointer; font:inherit; }
+  .btn.prim { background:var(--teal); border-color:var(--teal); color:#06231f; font-weight:700; }
+  .abas { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .abas button { background:var(--card); border:1px solid var(--borda); color:var(--texto); border-radius:999px; padding:7px 15px; cursor:pointer; font:inherit; font-weight:600; transition:background .12s,border-color .12s; }
+  .abas button:hover { border-color:var(--forte); }
+  .abas button.on { border-color:var(--teal); background:var(--teal); color:#06231f; }
+  .abas button small { color:var(--suave); margin-left:4px; font-weight:500; }
+  .abas button.on small { color:rgba(6,35,31,.7); }
+  .filtros { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; background:var(--painel); border:1px solid var(--borda);
+    border-radius:12px; padding:10px 12px; margin-bottom:10px; }
+  .filtros label { color:var(--suave); font-size:12px; display:flex; align-items:center; gap:6px; }
+  .filtros input, .filtros select { background:var(--card2); border:1px solid var(--borda); color:var(--texto); border-radius:6px; padding:5px 7px; font:inherit; width:70px; }
+  .filtros input.busca { width:240px; }
+  .casas { display:none; background:var(--painel); border:1px solid var(--borda); border-radius:12px; padding:10px 12px; margin-bottom:10px; }
+  .casas.on { display:block; }
+  .casas .lista { display:flex; flex-wrap:wrap; gap:8px 18px; margin-top:6px; }
+  .casas label { display:flex; gap:6px; align-items:center; }
+  .casas small { color:var(--suave); }
+  .aviso { background:var(--famar); border:1px solid var(--borda); border-radius:10px; padding:8px 12px; margin-bottom:10px; font-size:13px; }
+  .info { color:var(--suave); font-size:12px; margin:0 0 8px; }
+  .tab { width:100%; border-collapse:collapse; background:var(--painel); border:1px solid var(--borda); border-radius:12px; overflow:hidden; }
+  .tab th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--suave); padding:9px 10px;
+    border-bottom:1px solid var(--borda); cursor:pointer; white-space:nowrap; background:var(--card); position:sticky; top:0; }
+  .tab td { padding:9px 10px; border-bottom:1px solid var(--borda); vertical-align:top; }
+  .tab tr:hover td { background:var(--card2); }
+  .ev { display:inline-block; background:var(--fverde); color:var(--verde); font-weight:800; border-radius:999px; padding:3px 9px; white-space:nowrap; }
+  .ev.alto { background:var(--famar); color:var(--amarelo); }
+  .jogo b { display:block; }
+  .jogo .liga { display:block; color:var(--suave); font-size:11px; text-transform:uppercase; letter-spacing:.03em; margin-bottom:1px; }
+  .jogo .tm { display:block; font-weight:700; font-size:14px; }
+  .jogo .ap { display:block; margin-top:2px; }
+  .jogo .meta { display:block; color:var(--suave); font-size:12px; margin-top:1px; }
+  .stake { font-weight:800; }
+  .s { color:var(--suave); font-size:12px; }
+  .tag { display:inline-block; font-size:11px; background:var(--card2); border:1px solid var(--borda); border-radius:6px; padding:0 6px; margin-left:4px; color:var(--suave); }
+  .num { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .vazio { text-align:center; color:var(--suave); padding:40px 10px; }
+  .tab tr.linha { cursor:pointer; }
+  .det td { background:var(--card); }
+  .livro { border-collapse:collapse; margin:4px 0; }
+  .livro th, .livro td { padding:3px 12px; border-bottom:1px solid var(--borda); text-align:right; font-variant-numeric:tabular-nums; }
+  .livro th { color:var(--suave); font-size:11px; text-transform:uppercase; position:static; background:none; cursor:default; }
+  .livro .neg { color:var(--suave); text-decoration:line-through; }
+  .livro .pos { color:var(--verde); font-weight:700; }
+  .entrar { max-width:400px; margin:14vh auto 0; text-align:center; padding:16px; }
+  .entrar .campo { width:100%; text-align:center; font-size:20px; letter-spacing:.14em; text-transform:uppercase; padding:12px; margin:10px 0;
+    background:var(--card2); border:1px solid var(--borda); color:var(--texto); border-radius:8px; }
+  .entrar .btn { width:100%; padding:12px; display:block; text-decoration:none; margin-top:8px; }
+  .erro { color:var(--vermelho); margin-top:8px; }
+  @media (max-width: 900px) {
+    .tab thead { display:none; }
+    .tab, .tab tbody, .tab tr, .tab td { display:block; width:100%; }
+    .tab tr { border-bottom:1px solid var(--forte); padding:6px 0; }
+    .tab td { border:0; padding:3px 10px; }
+    .tab td[data-r]::before { content:attr(data-r) ": "; color:var(--suave); font-size:12px; }
+    .filtros input.busca { width:100%; }
+  }
+.calc{margin-top:6px}.calc input{width:96px;padding:3px 6px;font-size:13px;border-radius:6px;border:1px solid var(--borda, #444);background:var(--card2, transparent);color:inherit}
+.calcR{display:block;font-size:12px;margin-top:3px;white-space:nowrap}
+</style>
+</head>
+<body>
+<main id="login" hidden>
+  <div class="entrar">
+    <div class="marca">Odds<span>Cup</span></div>
+    <p class="sub">Entre com o mesmo código do Cúpula Track. Peça ao bot no Telegram e digite aqui.</p>
+    <a class="btn" href="https://t.me/CupulaTrack_bot?start=painel" target="_blank" rel="noopener">1. Pedir o código ao bot</a>
+    <form id="fl">
+      <input class="campo" id="codigo" placeholder="XXXX-XXXX" maxlength="9" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" aria-label="Código">
+      <button class="btn prim">2. Entrar</button>
+    </form>
+    <div class="erro" id="el" role="alert"></div>
+  </div>
+</main>
+
+<main id="app" hidden>
+ <div class="wrap">
+  <div class="topo">
+    <div><div class="marca">Odds<span>Cup</span></div><div class="sub" id="sub">EV+ ao vivo · a lista se atualiza sozinha</div></div>
+    <div class="esp"></div>
+    <button class="btn" id="bTema" title="Tema">◐</button>
+    <a class="btn" href="/track/" style="text-decoration:none">Cúpula Track</a>
+  </div>
+
+  <div class="abas" id="abas">
+    <button data-a="jogo" class="on">Mercados de jogo <small id="nJogo"></small></button>
+    <button data-a="props">Props <small>em breve</small></button>
+    <button data-a="super">Super Odds <small id="nSuper"></small></button>
+  </div>
+
+  <div class="filtros">
+    <label>EV % de <input id="fEvMin" type="number" step="0.5" value="1"> até <input id="fEvMax" type="number" step="1" placeholder="sem teto"></label>
+    <label>Odd de <input id="fOddMin" type="number" step="0.05" value="1.3"> até <input id="fOddMax" type="number" step="0.5" value="10"></label>
+    <label>Começa em até <select id="fHoras"><option>6</option><option>12</option><option>24</option><option>48</option><option selected>72</option><option value="999">tudo</option></select> h</label>
+    <label>Liquidez mín. US$ <input id="fLiq" type="number" step="10" value="30"></label>
+    <label title="Linha da Pinnacle com limite baixo é menos confiável (a justa pode estar errada)">Limite Pinnacle mín. US$ <input id="fLim" type="number" step="100" value="500"></label>
+    <label>Odd <select id="fFmt"><option value="d">Decimal</option><option value="a">Americana</option><option value="p">Probabilidade</option></select></label>
+    <input class="busca" id="fBusca" placeholder="Buscar jogo, liga, aposta, casa…">
+    <label><input id="fSusp" type="checkbox" style="width:auto"> mostrar suspeitas</label>
+    <label>Justas mín. <select id="fVotos"><option value="0">qualquer</option><option value="2">2+</option><option value="3">3+</option></select></label>
+    <label title="Mais recentes = as apostas que acabaram de aparecer ficam em cima">Ordem <select id="fOrdem"><option value="ev">maior EV</option><option value="desde">mais recentes</option><option value="inicio">começa antes</option></select></label>
+    <button class="btn" id="bCasas">Casas ▾</button>
+  </div>
+  <div class="casas" id="casas">
+    <span class="sub">Casas</span> · <a href="#" id="cTodas">todas</a> · <a href="#" id="cNenhuma">nenhuma</a>
+    <div class="lista" id="listaCasas"></div>
+  </div>
+
+  <div id="alertas"></div>
+  <p class="info" id="info"></p>
+  <div id="props" class="vazio" hidden>Props de jogador voltam quando tivermos a FanDuel como referência (a Pinnacle sozinha não serve para props).</div>
+  <div id="super" class="info" hidden>Super Odds turbinadas das casas. Via AutoTracker (betbluff, campeonbet, froggybet, 99play, oddsturbo, bingoemcasa): justa e EV são do próprio AutoTracker, não da Pinnacle (marcadas ⚠). Via Finta: justa = produto das justas da Pinnacle de cada perna. Pernas do MESMO jogo dependem uma da outra: a justa fica aproximada (marcada com ⚠). Aqui aparecem todas, com EV positivo ou não. Golden Boost com pontos de jogador: "sem justa" (prop só com a FanDuel), só a odd turbinada e o aumento. "até US$" = aposta máxima da promoção.</div>
+  <table class="tab" id="tab">
+    <thead><tr>
+      <th data-o="ev">EV</th><th data-o="inicio">Jogo e aposta</th><th data-o="casa">Casa</th>
+      <th data-o="odd">Odd</th><th>Justa</th><th data-o="kelly" title="Stake sugerida: ¼ Kelly (% da banca)">Stake</th>
+    </tr></thead>
+    <tbody id="corpo"></tbody>
+  </table>
+ </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const guarda = { ler(k, d) { try { const v = localStorage.getItem("oddscup-" + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  por(k, v) { try { localStorage.setItem("oddscup-" + k, JSON.stringify(v)); } catch (e) {} } };
+const chave = { ler() { try { return localStorage.getItem("track-chave") || ""; } catch (e) { return ""; } },
+  por(v) { try { v ? localStorage.setItem("track-chave", v) : localStorage.removeItem("track-chave"); } catch (e) {} } };
+
+async function api(nome, corpo) {
+  const h = {"Content-Type":"application/json", "X-Track":"1"}; if (chave.ler()) h["X-Chave"] = chave.ler();
+  const r = await fetch("/track/api/" + nome, {method:"POST", headers:h, body:JSON.stringify(corpo || {}), credentials:"same-origin"});
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && nome !== "entrar") { chave.por(""); mostraLogin(); throw new Error("Entre de novo"); }
+  if (!r.ok) throw new Error(j.erro || "Erro");
+  return j;
+}
+function mostraLogin() { $("app").hidden = true; $("login").hidden = false; }
+$("fl").onsubmit = async e => {
+  e.preventDefault();
+  try { const j = await api("entrar", {codigo: $("codigo").value}); chave.por(j.chave); $("codigo").value = ""; carrega(); }
+  catch (x) { $("el").textContent = x.message; }
+};
+
+let D = {linhas: []}, ordem = guarda.ler("ordem", {k:"ev", d:-1}), aba = "jogo";
+let casasOff = new Set(guarda.ler("casasOff", []));
+const abertos = new Set();
+// 01/12/2026: calculadora por linha — a pessoa digita a odd que está na casa agora e vê EV e ¼ Kelly (% da banca) nela.
+const calcs = new Map();
+let calcPendente = false;
+function calcTxt(v, justa) {
+  const o = parseFloat(String(v || "").replace(",", "."));
+  if (!(o > 1) || !(justa > 1)) return "";
+  const ev = o / justa - 1, k = Math.max(0, ev / (o - 1)) / 4;
+  return `<b style="color:${ev > 0 ? "var(--verde, #2ecc71)" : "var(--vermelho, #e74c3c)"}">EV ${ev >= 0 ? "+" : ""}${(ev * 100).toFixed(1)}%</b> · ¼ Kelly <b>${(k * 100).toFixed(2)}%</b>${ev <= 0 ? " (não vale)" : ""}`;
+}
+const chaveL = l => l.jogo + "|" + l.aposta + "|" + l.casa;
+function livroHtml(l) {
+  if (!l.justa) return `<div class="s">${esc(l.mercado)}. ${esc(l.suspeita || "")}</div>`;
+  const lv = l.livro || [];
+  const evMin = num($("fEvMin").value) || 0;
+  const minOdd = l.justa * (1 + evMin / 100);
+  let acum = 0;
+  const linhas = lv.map(([o, v]) => { acum += v; const ev = (o / l.justa - 1) * 100;
+    return `<tr class="${ev > 0 ? "pos" : "neg"}"><td>${fmtOdd(o)}</td><td>US$ ${Math.round(v).toLocaleString("pt-BR")}</td>
+      <td>US$ ${Math.round(acum).toLocaleString("pt-BR")}</td><td>${ev > 0 ? "+" : ""}${ev.toFixed(2)}%</td></tr>`; }).join("");
+  if (l.pernas) return `<div><b>Pernas</b> (justa de cada uma na Pinnacle):</div><table class="livro"><tr><th style="text-align:left">Perna</th><th style="text-align:left">Jogo</th><th>Justa</th></tr>` +
+    l.pernas.map(p => `<tr><td style="text-align:left">${esc(p.texto)}</td><td style="text-align:left">${esc(p.jogo)} <a href="${esc(p.link_pinna)}" target="_blank" rel="noopener">Pinnacle ↗</a></td><td>${fmtOdd(p.justa)}</td></tr>`).join("") +
+    `</table><div class="s">Justa total ${fmtOdd(l.justa)} · Super Odd ${fmtOdd(l.odd)}${l.ate ? " · vale até " + new Date(l.ate).toLocaleString("pt-BR", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"}) : ""}</div>`;
+  return `<div><b>Vale até a odd ${fmtOdd(l.justa)}</b> (= justa, EV 0)${evMin ? ` · com EV ≥ ${evMin}%: odd ${fmtOdd(minOdd)} ou mais` : ""}</div>` +
+    (lv.length ? `<table class="livro"><tr><th>Odd</th><th>Nesta odd</th><th>Acumulado</th><th>EV</th></tr>${linhas}</table>
+      <div class="s">Riscado = abaixo da justa (sem valor). Acumulado = quanto dá para pegar até aquela odd.</div>`
+      : `<div class="s">Essa casa não mostra o livro de ofertas.</div>`);
+}
+const filtros = ["fEvMin","fEvMax","fOddMin","fOddMax","fHoras","fLiq","fLim","fFmt","fBusca","fVotos"];
+filtros.forEach(id => { const v = guarda.ler(id, null); if (v !== null) $(id).value = v; $(id).oninput = () => { guarda.por(id, $(id).value); mostra(); }; });
+$("fSusp").checked = !!guarda.ler("fSusp", false);
+$("fSusp").onchange = () => { guarda.por("fSusp", $("fSusp").checked); mostra(); };
+
+const num = v => v === "" || v === null || v === undefined ? null : Number(v);
+function fmtOdd(o) {
+  const f = $("fFmt").value;
+  if (f === "a") return o >= 2 ? "+" + Math.round((o - 1) * 100) : "-" + Math.round(100 / (o - 1));
+  if (f === "p") return (100 / o).toFixed(1) + "%";
+  return o.toFixed(o < 10 ? 3 : 2).replace(/0$/, "");
+}
+function quando(iso) {
+  const d = new Date(iso), ms = d - Date.now(), h = Math.floor(ms / 3.6e6), m = Math.floor(ms % 3.6e6 / 6e4);
+  const dia = d.toLocaleDateString("pt-BR", {weekday:"short", day:"2-digit", month:"2-digit"}).replace(".", "");
+  const hora = d.toLocaleTimeString("pt-BR", {hour:"2-digit", minute:"2-digit"});
+  const falta = ms <= 0 ? "começou" : h >= 24 ? Math.floor(h / 24) + "d " + (h % 24) + "h" : h + "h" + String(m).padStart(2, "0");
+  return `${dia}, ${hora} · ${falta}`;
+}
+$("fOrdem").value = ["ev", "desde", "inicio"].includes(ordem.k) ? ordem.k : "ev";
+$("fOrdem").onchange = () => { const k = $("fOrdem").value; ordem = {k, d: k === "inicio" ? 1 : -1}; guarda.por("ordem", ordem); mostra(); };
+function idade(iso) {
+  const s = Math.max(0, (Date.now() - new Date(iso)) / 1000);
+  return s < 60 ? Math.round(s) + " s" : s < 3600 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h";
+}
+
+function casasLista() {
+  const cont = {};
+  (D.linhas || []).forEach(l => cont[l.casa] = (cont[l.casa] || 0) + 1);
+  const nomes = [...new Set([...Object.keys(D.casas || {}), ...Object.keys(cont)])].sort();
+  $("listaCasas").innerHTML = nomes.map(n => `<label><input type="checkbox" data-c="${esc(n)}" ${casasOff.has(n) ? "" : "checked"}> ${esc(n)} <small>${cont[n] || 0}</small></label>`).join("");
+  $("listaCasas").querySelectorAll("input").forEach(i => i.onchange = () => {
+    i.checked ? casasOff.delete(i.dataset.c) : casasOff.add(i.dataset.c); guarda.por("casasOff", [...casasOff]); mostra(); });
+}
+$("bCasas").onclick = () => $("casas").classList.toggle("on");
+$("cTodas").onclick = e => { e.preventDefault(); casasOff.clear(); guarda.por("casasOff", []); casasLista(); mostra(); };
+$("cNenhuma").onclick = e => { e.preventDefault(); casasOff = new Set(Object.keys(D.casas || {})); guarda.por("casasOff", [...casasOff]); casasLista(); mostra(); };
+
+function filtra() {
+  const evMin = num($("fEvMin").value), evMax = num($("fEvMax").value), oMin = num($("fOddMin").value), oMax = num($("fOddMax").value);
+  const horas = num($("fHoras").value), liq = num($("fLiq").value), limP = num($("fLim").value), q = $("fBusca").value.trim().toLowerCase();
+  const lim = Date.now() + horas * 3.6e6, susp = $("fSusp").checked, votos = Number($("fVotos").value || 0);
+  if (velho()) return [];
+  if (aba === "super") return (D.linhas || []).filter(l => l.aba === "super" && !casasOff.has(l.casa) &&
+    (!q || `${l.jogo} ${l.liga} ${l.aposta} ${l.casa}`.toLowerCase().includes(q)));
+  return (D.linhas || []).filter(l => l.aba !== "super" && (susp || !l.suspeita) && (l.votos || 1) >= votos &&
+    (evMin === null || l.ev * 100 >= evMin) && (evMax === null || l.ev * 100 <= evMax) &&
+    (oMin === null || l.odd >= oMin) && (oMax === null || l.odd <= oMax) && new Date(l.inicio) <= lim &&
+    (liq === null || l.disp === null || l.disp >= liq) && (limP === null || (l.limite_pinna || 0) >= limP) && !casasOff.has(l.casa) &&
+    (!q || `${l.jogo} ${l.liga} ${l.aposta} ${l.mercado} ${l.casa} ${l.esporte}`.toLowerCase().includes(q)));
+}
+// preço velho = perigo de EV falso: com a última volta de mais de 2 min, a lista some
+const velho = () => !D.atualizado || (Date.now() - new Date(D.atualizado)) > 120000;
+function mostra() {
+  $("tab").hidden = aba === "props"; $("props").hidden = aba !== "props"; $("super").hidden = aba !== "super";
+  const ls = filtra().sort((a, b) => {
+    const va = a[ordem.k] ?? -Infinity, vb = b[ordem.k] ?? -Infinity;  // sem justa (Golden Boost com prop) fica no fim
+    return (va > vb ? 1 : va < vb ? -1 : 0) * ordem.d; });
+  $("nJogo").textContent = (D.linhas || []).filter(l => l.aba !== "super").length;
+  $("nSuper").textContent = (D.linhas || []).filter(l => l.aba === "super").length;
+  const casas = Object.entries(D.casas || {}).map(([n, c]) => `${n} ${c.ofertas}`).join(" · ");
+  $("info").textContent = `${ls.length} aposta(s) com os filtros · ${(D.linhas || []).length} com EV ≥ 0 · atualizado ${D.atualizado ? idade(D.atualizado) + " atrás" : "—"} · ofertas lidas: ${casas}. Justa = Pinnacle sem a margem (método power); "N de M justas" = quantas referências (Pinnacle, Golazo, Polymarket, Kalshi, cada uma sem margem) também dão EV+. Leitura de ${D.segundos ?? "—"} s.`;
+  const erros = Object.entries(D.erros || {});
+  $("alertas").innerHTML = (velho() ? `<div class="aviso">⏸ Os preços estão velhos (última leitura ${D.atualizado ? idade(D.atualizado) : "—"} atrás). A lista fica escondida até chegar leitura nova, para não mostrar EV falso.</div>` : "") +
+    (erros.length ? `<div class="aviso">⚠ Fonte com problema agora: ${erros.map(([n, e]) => esc(n) + " (" + esc(e) + ")").join(" · ")}</div>` : "");
+  $("corpo").innerHTML = ls.length ? ls.slice(0, 600).map(l => `<tr class="linha" data-k="${esc(chaveL(l))}">
+    <td data-r="EV">${l.ev === null ? `<span class="ev" style="background:var(--card2);color:var(--suave)">sem justa</span>` : `<span class="ev ${l.ev >= 0.1 ? "alto" : ""}" ${l.ev < 0 ? 'style="background:var(--card2);color:var(--suave)"' : ""}>${l.ev >= 0 ? "+" : ""}${(l.ev * 100).toFixed(1)}%</span>`}</td>
+    <td class="jogo" data-r="Jogo e aposta"><span class="liga">${esc(l.esporte)}${l.liga ? ` · ${esc(l.liga)}` : ""}</span><span class="tm">${esc(l.jogo)}</span><span class="ap">${esc(l.aposta)}</span><span class="meta">${esc(l.mercado)} · ${quando(l.inicio)}${l.desde ? ` · <span title="há quanto tempo a aposta está na lista">nova há ${idade(l.desde)}</span>` : ""}</span></td>
+    <td data-r="Casa">${l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${esc(l.casa)} ↗</a>` : esc(l.casa)}</td>
+    <td class="num" data-r="Odd"><b>${fmtOdd(l.odd)}</b>${l.justa ? `<br><span class="s">vale até ${fmtOdd(l.justa)}</span>` : ""}${l.disp !== null ? `<br><span class="s">até US$ ${Math.round(l.disp).toLocaleString("pt-BR")}</span>` : ""}${l.limite_pinna ? `<br><span class="s">limite Pinna US$ ${Math.round(l.limite_pinna).toLocaleString("pt-BR")}</span>` : ""}
+      ${l.justa ? "" : "<!--"}<div class="calc"><input type="number" step="0.01" min="1.01" inputmode="decimal" placeholder="odd na casa" title="Digite a odd que está na casa agora: mostra o EV e o ¼ Kelly (% da banca) nessa odd" data-ck="${esc(chaveL(l))}" data-j="${l.justa}" value="${calcs.get(chaveL(l)) || ""}"><span class="calcR">${calcTxt(calcs.get(chaveL(l)), l.justa)}</span></div>${l.justa ? "" : "-->"}</td>
+    <td class="num" data-r="Justa" title="${esc((l.justas || []).map(j => j.casa + " " + fmtOdd(j.justa)).join(" · "))}">${l.justa ? fmtOdd(l.justa) : "—"}<br><span class="s">${!l.justa ? "" : l.link_pinna ? `<a href="${esc(l.link_pinna)}" target="_blank" rel="noopener">Pinnacle ↗</a>` : "Pinnacle"}${(l.justas || []).length > 1 ? ` · ${l.votos} de ${l.justas.length} justas` : ""}</span>${l.suspeita ? `<br><span class="s" style="color:var(--amarelo)">⚠ ${esc(l.suspeita)}</span>` : ""}</td>
+    <td class="num" data-r="Stake"><b class="stake" style="color:${l.kelly ? "var(--verde)" : "var(--suave)"}">${l.kelly === null ? "—" : (l.kelly * 100).toFixed(2) + "%"}</b></td></tr>` +
+    (abertos.has(chaveL(l)) ? `<tr class="det"><td colspan="6">${livroHtml(l)}</td></tr>` : "")).join("")
+    : `<tr><td colspan="6" class="vazio">Nada com esses filtros agora.</td></tr>`;
+}
+$("corpo").addEventListener("input", e => {
+  const i = e.target.closest(".calc input"); if (!i) return;
+  calcs.set(i.dataset.ck, i.value);
+  i.nextElementSibling.innerHTML = calcTxt(i.value, parseFloat(i.dataset.j));
+});
+$("corpo").addEventListener("focusout", e => {
+  if (e.target.closest(".calc input") && calcPendente) { calcPendente = false; setTimeout(mostra, 0); }
+});
+$("corpo").onclick = e => {
+  if (e.target.closest("a") || e.target.closest(".calc")) return;
+  const tr = e.target.closest("tr.linha"); if (!tr) return;
+  const k = tr.dataset.k; abertos.has(k) ? abertos.delete(k) : abertos.add(k); mostra();
+};
+document.querySelectorAll("#tab th[data-o]").forEach(th => th.onclick = () => {
+  ordem = {k: th.dataset.o, d: ordem.k === th.dataset.o ? -ordem.d : (th.dataset.o === "inicio" || th.dataset.o === "casa" ? 1 : -1)};
+  guarda.por("ordem", ordem); if ($("fOrdem")) $("fOrdem").value = ["ev", "desde", "inicio"].includes(ordem.k) ? ordem.k : "ev"; mostra(); });
+document.querySelectorAll("#abas button").forEach(b => b.onclick = () => {
+  aba = b.dataset.a; document.querySelectorAll("#abas button").forEach(x => x.classList.toggle("on", x === b)); mostra(); });
+$("bTema").onclick = () => { const t = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = t; guarda.por("tema", t); };
+const tema = guarda.ler("tema", null); if (tema) document.documentElement.dataset.theme = tema;
+
+async function carrega() {
+  try { D = await api("oddscup"); $("login").hidden = true; $("app").hidden = false; casasLista();
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest(".calc")) calcPendente = true;  // não apaga o que está sendo digitado
+    else mostra(); }
+  catch (e) { if (!$("login").hidden) return; }
+}
+carrega();
+setInterval(() => { if (!$("app").hidden && !document.hidden) carrega(); }, 10000);
+setInterval(() => { if (!$("app").hidden) mostra(); }, 15000);
+</script>
+</body>
+</html>

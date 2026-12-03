@@ -33,6 +33,10 @@ import winnil as w
 
 log = logging.getLogger("cupula")
 ARQ = cupula.PASTA / "oddscup_dados.json"
+# 02/12: FONTE dos dados do painel. "autotracker" = recria a tela Oportunidades do AutoTracker (puxa SÓ de lá,
+# com logos das casas e sharps de referência; modelo oddscup_modelo.html). "proprio" = pipeline antigo (nós puxamos
+# das APIs e comparamos com a Pinnacle; modelo oddscup_modelo_proprio.html). Pra voltar ao antigo: troque para "proprio".
+FONTE = "autotracker"
 EV_GUARDA = 0.0  # guarda tudo com EV >= 0 (o painel filtra)
 EV_SUSPEITO = 0.15
 TOL_ABS, TOL_REL = 0.02, 0.10  # justa das referências x Pinnacle (probabilidade)
@@ -1124,13 +1128,35 @@ def _varrer():
     return dados
 
 
+def _varrer_autotracker():
+    """Monta o oddscup_dados.json a partir do feed de EV+ do AutoTracker (nenhuma leitura própria/Pinnacle)."""
+    t0 = time.time()
+    import autotracker
+    erros, linhas, casas = {}, [], {}
+    gerado = None
+    try:
+        p = autotracker.linhas_painel()
+        linhas, casas, gerado = p["linhas"], p["casas"], p.get("gerado")
+    except autotracker.TokenVencido:
+        erros["AutoTracker"] = "token vencido — me manda um novo (ver docs/memoria/autotracker.md)"
+    except Exception as ex:
+        erros["AutoTracker"] = f"{type(ex).__name__}: {str(ex)[:80]}"
+    agora = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    dados = {"atualizado": agora, "lido": gerado or agora, "segundos": round(time.time() - t0, 1),
+             "casas": casas, "erros": erros, "linhas": linhas, "fonte": "autotracker"}
+    tmp = ARQ.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(ARQ)
+    return dados
+
+
 def _laco():
     while True:
         t = time.time()
         try:
-            d = varrer()
+            d = _varrer_autotracker() if FONTE == "autotracker" else varrer()
             if d and int(t) % 600 < 40:
-                log.info(f"OddsCup: {len(d['linhas'])} apostas EV>=0, volta de {d['segundos']} s")
+                log.info(f"OddsCup[{FONTE}]: {len(d['linhas'])} oportunidades, volta de {d['segundos']} s")
         except Exception as ex:
             log.error(f"OddsCup: volta falhou ({type(ex).__name__}: {ex})")
         try:
@@ -1138,7 +1164,8 @@ def _laco():
             autotracker.postar_99play()  # superodds novas da 99play no Envios Cúpula (seu próprio controle de 60 s)
         except Exception as ex:
             log.error(f"AutoTracker: postar_99play falhou ({type(ex).__name__}: {ex})")
-        time.sleep(max(PAUSA, 10 - (time.time() - t)))
+        alvo = 15 if FONTE == "autotracker" else 10  # o feed do AutoTracker é grande (~20 MB): não puxa mais que ~1x/15 s
+        time.sleep(max(PAUSA, alvo - (time.time() - t)))
 
 
 def iniciar():
