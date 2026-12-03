@@ -718,6 +718,21 @@ def entender(texto, ocr=""):
         dono = max(notas, key=notas.get)
         if notas[dono] >= 0.8 and sorted(notas.values())[0] < 0.6:
             tip["time"] = dono
+    # Superbet "Escanteios/Cartões da Equipe": o time vem ANTES de "- Menos/Mais" (ou de "-N Cantos"), não no cabeçalho
+    # (02/12 Lemos 23560 "Fluminense -4.5 Cantos | ... Fluminense - Menos de 4.5 | Escanteios da Equipe" virou do JOGO)
+    if tip.get("tipo") in ("cartoes", "escanteios") and not tip.get("time") and len(tip.get("times") or []) == 2 and \
+            re.search(r"da equipe|do time|da casa\b|do visitante|cart[oõ]es da|escanteios da", f"{texto or ''} {ocr or ''}", re.I):
+        blob = " ".join(f"{texto or ''} {ocr or ''}".split())
+        # nome LIMPO do time (1-2 palavras com inicial maiúscula) logo antes da seleção "- Menos/Mais de N"
+        dono = None
+        for frag in re.findall(r"\b([A-ZÀ-Ú][\wÀ-ú'’]{2,19}(?:\s+[A-ZÀ-Ú][\wÀ-ú'’]{1,19})?)\s*-?\s*(?:menos|mais|under|over)\s*(?:de\s*)?\d", blob, re.I):
+            palavras = {p for x in tip["times"] for p in x.split() if len(p) >= 4}
+            if any(_parecido(frag, w) >= 0.85 or _parecido(w, frag) >= 0.85 for w in palavras) or \
+                    any(_parecido(frag, x) >= 0.8 for x in tip["times"]):
+                dono = frag.strip()
+                break
+        if dono:
+            tip["time"] = dono
     # Stake com jogador de UM nome só ("Marllon 2+ 3,00 | Jogador placagem (incluindo prol...", 26/11 Envios 21005): o leitor
     # geral exige nome e sobrenome; aqui o formato do bilhete garante que é jogador
     if not tip.get("tipo") and tip.get("casa") == "Stake" and tip.get("times") and (m := re.search(
