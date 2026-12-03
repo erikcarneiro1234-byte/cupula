@@ -39,7 +39,25 @@ gente não consegue puxar direto (a 99play roda na Altenar, atrás de Cloudflare
   = 1u) e, se a mesma aposta já saiu num grupo da Cúpula na janela de repetida, **"🔁 Já saiu em outro grupo: <tipster>"**
   (usa `resultados.entender` + `_mesma_aposta` + `_na_janela_repetida`; se o leitor não entende o mercado, não avisa).
   O Lemos repassa muita superodd da 99play, então coincide bastante — por isso o aviso.
-- **OddsCup (aba "super"):** TODAS as superodds das 6 casas (betbluff, campeonbet, froggybet, 99play, oddsturbo,
-  bingoemcasa), com EV+ ou não, ordenadas por EV (`_supers_autotracker` em `oddscup.py`, justa/EV do AutoTracker).
+## OddsCup virou um CLONE do AutoTracker (02/12)
+O Erik pediu pra recriar a tela "Oportunidades" do AutoTracker no nosso OddsCup, puxando **só** de lá (parou de puxar
+das APIs e comparar com a Pinnacle por conta própria).
+- **Fonte dos dados:** `GET https://api.autotracker.app.br/oportunidades` (feed completo de EV+, ~20 MB, ~5 mil itens,
+  `{versao, gerado, itens:[...]}`). Cada item: `casa, url, jogo, liga, esporte, inicio, mercado, aposta_top/sel, odd,
+  justa, ev, kelly_1_4, n_sharps, sharps:[{nome,odd,justa,limite,alt}], tendencia{dp,min}, confianca(0-3), suspeito,
+  desde, t_soft, retencao{clv}`. O `m7/i/v0/e/` é só telemetria, NÃO os dados.
+- `autotracker.py`: `oportunidades()` (cache 12 s) + `linhas_painel()` (mapeia pro schema do painel; **stake(u) =
+  kelly_1_4 × 100**, 1u = 1% da banca; tira jogo que já começou).
+- `oddscup.py`: flag **`FONTE = "autotracker"`**. `_varrer_autotracker()` monta o `oddscup_dados.json` só do AutoTracker
+  (nenhuma leitura própria). Laço espaça pra ~15 s (feed grande). **Pra voltar ao painel antigo: `FONTE = "proprio"`**
+  (volta `varrer()` + Pinnacle + modelo antigo).
+- **Logos das casas e dos sharps:** `https://www.autotracker.app.br/casas/<slug>.png` (hotlink; vale p/ pinnacle,
+  fanduel, etc. também). Lista de casas: `GET /oportunidades/casas` (56 slugs).
+- **Frontend:** `oddscup_modelo.html` = clone (colunas EV · Evento · Aposta · Casa[logo+odd clicável] · Sharps[logos+
+  odds+máx] · Começa em · Justa[tendência+barras de confiança+frescor] · Stake(u); painel de casas com logos pra
+  filtrar). O modelo antigo ficou em **`oddscup_modelo_proprio.html`**. `track_web.ligar()` serve um ou outro conforme
+  `oddscup.FONTE`.
+- **OddsCup modo antigo (aba "super"):** TODAS as superodds das 6 casas via `_supers_autotracker` — só roda no `varrer()`
+  (modo "proprio"). No modo "autotracker" a 99play já aparece no feed normal.
 
-Ligado a [[oddscup]] e [[sistema-apostas]]. Props de futebol: ver também o plano do Oddschecker (bloqueado por Cloudflare).
+Ligado a [[oddscup]] e [[sistema-apostas]]. Props de futebol: já vêm no feed do AutoTracker (não precisa mais do Oddschecker).
