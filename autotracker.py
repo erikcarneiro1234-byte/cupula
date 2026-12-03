@@ -4,6 +4,7 @@ Só MOSTRA/avisa — nunca aposta."""
 import html
 import json
 import logging
+import re
 import time
 from datetime import datetime, timezone
 
@@ -27,6 +28,9 @@ STAKE_MAX = 2.0     # teto de stake (u): não manda stake gigante num EV inflado
 PREVISAO = ("polymarket", "kalshi", "prophet", "novig")  # mercados de previsão: linha fina, inflam o EV
 ARQ = cupula.PASTA / "autotracker_99play.json"
 EMOJI = {"futebol": "⚽", "basquete": "🏀", "hoquei": "🏒", "tenis": "🎾", "volei": "🏐"}
+# esporte do feed -> esporte que o leitor/liquidação usam (o feed é autoritativo: sabe o esporte)
+_ESP = {"futebol": "soccer", "basquete": "basketball", "hoquei": "hockey", "tenis": "tennis", "volei": "volleyball",
+        "beisebol": "baseball", "fut_americano": "football", "tenis_mesa": "tennis", "esports": "esports"}
 
 _cache = {"quando": 0.0, "ofertas": None}
 _cache_op = {"quando": 0.0, "dados": None}
@@ -228,6 +232,96 @@ def _repetida(o, rec):
         return []
 
 
+# mercado da 99play -> código de stat (combos ANTES dos simples; o 1º que casar vale)
+_STAT_99 = [
+    (r"pontos?\s*\+\s*rebotes?\s*\+\s*assist\w*", "PRA"), (r"pontos?\s*\+\s*rebotes?", "PR"),
+    (r"pontos?\s*\+\s*assist\w*", "PA"), (r"rebotes?\s*\+\s*assist\w*|assist\w*\s*\+\s*rebotes?", "RA"),
+    (r"assist\w*", "AST"), (r"rebot\w*|rebound", "REB"), (r"roub\w*|steal", "STL"),
+    (r"bloqueio|toco|block", "BLK"), (r"cestas? de 3|arremessos? de 3|3\s*pont|3pm|triplo", "3PM"),
+    (r"pontos?\b|points?", "PTS"), (r"\bgols?\b|goals?", "G"), (r"chutes?|shots?", "SOG")]
+
+
+def _stat99(m):
+    m = (m or "").lower()
+    return next((c for rx, c in _STAT_99 if re.search(rx, m)), None)
+
+
+def _lado99(w):
+    w = (w or "").lower()
+    if w.startswith(("mais", "over", "acima", "más", "+")):
+        return "over"
+    if w.startswith(("menos", "under", "abaixo", "-")):
+        return "under"
+    return None
+
+
+def _tip_99play(texto, jogo, esporte):
+    """Monta a tip de UMA perna de superodd da 99play do texto + o jogo (do feed). Só devolve quando tem CERTEZA do
+    mercado; senão None (não registra no escuro — o leitor genérico lê errado total de time)."""
+    t = " ".join((texto or "").split())
+    if not t:
+        return None
+    times = [x.strip() for x in re.split(r"\s+[xX]\s+", jogo or "") if x.strip()]
+    esp = _ESP.get(esporte) or "soccer"
+    # total do 1º tempo (futebol): "1º tempo - total de gols: Mais de 1.25"
+    m = re.search(r"1\s*[ºo°]?\s*tempo\s*-\s*total de gols:?\s*(mais|menos)\s*de\s*(\d+(?:[.,]\d+)?)", t, re.I)
+    if m:
+        return {"tipo": "total", "times": times or None, "esporte": esp, "periodo": "1t",
+                "lado": _lado99(m.group(1)), "linha": float(m.group(2).replace(",", "."))}
+    # prop de JOGADOR: "<Mercado> (incluindo Prorrogação): <Jogador> (ABB) mais/menos N"
+    m = re.match(r"(.+?)\s*\(inclu[^)]*\):\s*(.+?)\s*\(([A-Za-z]{2,4})\)\s*"
+                 r"(mais|menos|over|under|acima|abaixo|más)\s*(?:de\s*)?(\d+(?:[.,]\d+)?)\s*$", t, re.I)
+    if m:
+        stat, lado = _stat99(m.group(1)), _lado99(m.group(4))
+        if stat and lado:
+            return {"tipo": "jogador", "jogador": m.group(2).strip(), "stat": stat, "lado": lado,
+                    "linha": float(m.group(5).replace(",", ".")), "times": times or None, "esporte": esp}
+        return None
+    # TOTAL DE TIME: "<Time> <mercado total> (incluindo Prorrogação): Mais/Menos de N"
+    m = re.match(r"(.+?)\s+(?:pontos totais|total(?:\s*\(mais/menos\))?|gols totais)\s*\(inclu[^)]*\):\s*"
+                 r"(mais|menos|over|under|acima|abaixo|más)\s*(?:de\s*)?(\d+(?:[.,]\d+)?)\s*$", t, re.I)
+    if m and times:
+        pref = m.group(1).strip().lower()
+        dono = next((x for x in times if x.lower() == pref or x.lower() in pref or pref in x.lower()), None)
+        if dono:
+            return {"tipo": "time_total", "time": dono, "times": times, "esporte": esp,
+                    "lado": _lado99(m.group(2)), "linha": float(m.group(3).replace(",", "."))}
+    return None
+
+
+def _planilhar(o, mid, recebida):
+    """Grava a superodd que acabou de ser postada como tip do 'Envios Cúpula' (aparece no Cúpula Track e liquida igual às
+    outras). Usa a fonte estruturada do AutoTracker (odd/linha exatas) + parser próprio da 99play. Se não tem CERTEZA do
+    mercado, NÃO grava (regra: não registrar no escuro — fica pra conferir à mão). 1u = limite R$50."""
+    if not mid:
+        return
+    import resultados as R
+    jogo, esp = o.get("jogo", ""), o.get("esporte")
+    pernas_src = o.get("pernas") or []
+    if not pernas_src:
+        return
+    tips = []
+    for p in pernas_src:
+        t = _tip_99play(p.get("texto", ""), jogo, esp)
+        if not t or (t["tipo"] in ("total", "time_total") and (t.get("linha") is None or t.get("lado") is None)) \
+                or (t["tipo"] == "jogador" and not (t.get("stat") and t.get("lado") and t.get("linha") is not None)):
+            log.info(f"AutoTracker: superodd {o.get('id')} não entendida ('{(p.get('texto') or '')[:60]}'): não planilha")
+            return
+        tips.append(t)
+    recebida = recebida or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    # texto descritivo (o registrar exige texto não-vazio; NÃO pode conter "super odd" nem "limite R$", que disparam travas)
+    desc = f"{jogo} · " + " + ".join((p.get("texto") or "") for p in pernas_src)
+    if len(tips) == 1:
+        tip = dict(tips[0], odd=o.get("odd"), unidades=1.0, casa="99play", periodo=tips[0].get("periodo", "ft"), texto=desc)
+        R.registrar("Envios Cúpula", mid, desc, "", recebida, tip_pronta=tip)
+    else:
+        for t, p in zip(tips, pernas_src):
+            t["odd"] = p.get("odd")
+            t.setdefault("periodo", "ft")
+        R._registrar_combo("Envios Cúpula", str(mid), tips, 1.0, o.get("odd"), desc, recebida)
+    log.info(f"AutoTracker: superodd {o.get('id')} planilhada em Envios Cúpula:{mid} @{o.get('odd')}")
+
+
 def _texto(o, quem=None):
     pernas = o.get("pernas") or []
     aposta = " + ".join(p.get("texto", "") for p in pernas) or o.get("jogo", "")
@@ -306,9 +400,13 @@ def postar_99play():
     postadas = 0
     for o in novas:
         try:
-            cupula._api("sendMessage", chat_id=cupula.GRUPO, message_thread_id=TOPICO_ENVIOS,
-                        parse_mode="HTML", disable_web_page_preview=True, text=_texto(o, _repetida(o, agora_dt)))
+            resp = cupula._api("sendMessage", chat_id=cupula.GRUPO, message_thread_id=TOPICO_ENVIOS,
+                               parse_mode="HTML", disable_web_page_preview=True, text=_texto(o, _repetida(o, agora_dt)))
             postadas += 1
+            try:  # grava na planilha (Cúpula Track) — não pode derrubar o post se falhar
+                _planilhar(o, (resp or {}).get("message_id"), agora_dt.isoformat(timespec="seconds"))
+            except Exception as ex:
+                log.error(f"AutoTracker: não planilhou {o.get('id')} ({type(ex).__name__}: {ex})")
             time.sleep(1.5)
         except Exception as ex:
             log.error(f"AutoTracker: falha ao postar {o.get('id')} ({type(ex).__name__}: {ex})")
