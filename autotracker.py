@@ -18,7 +18,7 @@ API_OP = "https://api.autotracker.app.br/oportunidades"  # feed completo de EV+ 
 LOGO = "https://www.autotracker.app.br/casas"            # logo de cada casa/sharp: /casas/<slug>.png
 TOPICO_ENVIOS = 53  # tópico "Envios Cúpula" do grupo
 ODD_MAX = 2.0  # só posta superodd de odd BAIXA (as boas: ~1,5). Odd alta (combos 3+) não é o que o Erik quer
-GOLDEN_MIN = 0.20  # só GOLDEN BOOST (1,14->1,50 = +31%; 1,18->1,50 = +27%). "Odds turbinadas" comuns sobem +2..10%
+GOLDEN_MIN = 0.11  # 03/12 (2ª): Golden Boost (+27..31%) e SUPER ODD (+11..14%: Fulham marca 1,53->1,70; Peñarol +0,5 1,32->1,50). turbinadas comuns +2..10% ficam fora
                    # (1,66->1,73): o Erik não quer essas (03/12). O feed não diz qual é qual: vale o tamanho do aumento
 ANTES_MIN = 5  # jogo a menos de 5 min do início não entra (a casa já está fechando)
 # --- Confiança: o que faz uma aposta ser "apostável sem conferir" (02/12) ---
@@ -391,7 +391,7 @@ def postar_99play():
         ini = _ini(o)
         odd = o.get("odd") or 99
         if nova and not primeira and ini and ini > agora_dt and odd <= ODD_MAX \
-                and (o.get("aumento") or 0) >= GOLDEN_MIN:
+                and (o.get("aumento") or 0) >= GOLDEN_MIN and not (o.get("justa") and odd < o["justa"]):
             novas.append(o)
 
     if primeira:
