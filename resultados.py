@@ -38,7 +38,7 @@ log = logging.getLogger("resultados")
 
 # ---------------- arquivo ----------------
 
-BANCO_TIPS = False  # 03/12: True = tips no banco SQLite (cupula_tips.db, banco.py); o JSON vira exportação. Ligar/desligar
+BANCO_TIPS = True  # 03/12: True = tips no banco SQLite (cupula_tips.db, banco.py); o JSON vira exportação. Ligar/desligar
 #                     só com o serviço PARADO (desligar: rode antes exportar_tips(forcar=True) com ele ainda ligado).
 _BANCO = None
 
