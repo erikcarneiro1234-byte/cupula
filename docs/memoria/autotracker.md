@@ -91,3 +91,10 @@ só aviso. `autotracker.postar_99play()` captura o `message_id` do post e chama 
   (mesma chave `Envios Cúpula:<id>`). Testado ponta-a-ponta em cópia das tips: grava certo e cruza com Lemos.
 - **Cuidado ao mexer:** o `desc`/texto passado ao `registrar` NÃO pode conter "super odd"/"superodd" nem "limite R$"
   (disparam travas que descartam/reduzem a aposta).
+
+## 03/12: só GOLDEN BOOST da 99play + stake sem teto
+- O Erik NÃO quer as "Odds turbinadas" comuns (ex.: Dallas Stars Menos de 3.5, 1,66 -> 1,73); quer só os **Golden Boost**
+  (1,14 -> 1,50; 1,18 -> 1,50). O feed não diz qual é qual: `GOLDEN_MIN = 0.20` em `autotracker.py` (aumento >= 20%).
+  Com odd <= 2, as turbinadas sobem +2..10% e os Golden Boost +27..31%.
+- **Teto de stake removido** (`STAKE_MAX = None`): o Erik quer ver o stake cheio. Odd bugada continua fora do
+  "só confiáveis" pelo `EV_MAX`.
