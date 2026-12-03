@@ -117,7 +117,10 @@ def login_estourou(msg):
     """Erro de limite do LOGIN e tem chave boa: passa a usar a chave por 30 min (quem chamou tenta de novo na hora)."""
     if time.time() < _login_esgotado[0] or time.time() < _chave_ruim[0]:
         return False  # já estava pela chave (ou ela não serve): não é o login
-    if not re.search(r"hit your .{0,20}limit|weekly limit|usage limit|5-hour limit", msg or "", re.I):
+    # 03/12 12:05: o login do servidor VENCEU ("this login reached its time limit and cannot be renewed. Run `claude auth
+    # login`") — também cai na chave até alguém refazer o login
+    if not re.search(r"hit your .{0,20}limit|weekly limit|usage limit|5-hour limit|failed to authenticate|cannot be renewed|"
+                     r"auth login|not logged in|please run /login", msg or "", re.I):
         return False
     try:
         import cupula

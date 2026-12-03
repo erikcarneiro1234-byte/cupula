@@ -236,6 +236,8 @@ def _repetida(o, rec):
 
 # mercado da 99play -> código de stat (combos ANTES dos simples; o 1º que casar vale)
 _STAT_99 = [
+    (r"pts\s*-\s*reb\s*-\s*ast", "PRA"), (r"pts\s*-\s*reb", "PR"), (r"pts\s*-\s*ast", "PA"), (r"reb\s*-\s*ast", "RA"),
+    (r"3\s*pt", "3PM"),  # 03/12: "Pts-Reb-Ast (incluindo Prorrogação)", "3pt conseguidos (...)"
     (r"pontos?\s*\+\s*rebotes?\s*\+\s*assist\w*", "PRA"), (r"pontos?\s*\+\s*rebotes?", "PR"),
     (r"pontos?\s*\+\s*assist\w*", "PA"), (r"rebotes?\s*\+\s*assist\w*|assist\w*\s*\+\s*rebotes?", "RA"),
     (r"assist\w*", "AST"), (r"rebot\w*|rebound", "REB"), (r"roub\w*|steal", "STL"),
@@ -255,6 +257,13 @@ def _lado99(w):
     if w.startswith(("menos", "under", "abaixo", "-")):
         return "under"
     return None
+
+
+def _dono99(nome, times):
+    """Qual dos 2 times do jogo (do feed) é o do texto ("Peñarol" em "Liverpool-URU x Peñarol"); dúvida = None."""
+    n = (nome or "").strip().lower()
+    achados = [x for x in times if x.lower() == n or n in x.lower() or x.lower() in n]
+    return achados[0] if len(achados) == 1 else None
 
 
 def _tip_99play(texto, jogo, esporte):
@@ -278,6 +287,22 @@ def _tip_99play(texto, jogo, esporte):
         if stat and lado:
             return {"tipo": "jogador", "jogador": m.group(2).strip(), "stat": stat, "lado": lado,
                     "linha": float(m.group(5).replace(",", ".")), "times": times or None, "esporte": esp}
+        return None
+    # HANDICAP de gols (03/12): "Handicap: Peñarol (+0.5)" — só linha .5 (inteira/.25 = asiático x europeu: não arrisca)
+    m = re.match(r"handicap:\s*(.+?)\s*\(([+-]?\d+(?:[.,]\d+)?)\)\s*$", t, re.I)
+    if m and times:
+        h = float(m.group(2).replace(",", "."))
+        dono = _dono99(m.group(1), times)
+        if dono and abs(h * 2) % 2 == 1:
+            return {"tipo": "handicap", "time": dono, "handicap": h, "times": times, "esporte": esp}
+        return None
+    # TIME MARCA (03/12): "Fulham para marcar: Sim" = total do time over 0.5; "Não" = under 0.5
+    m = re.match(r"(.+?)\s+para marcar:\s*(sim|n[ãa]o)\s*$", t, re.I)
+    if m and times:
+        dono = _dono99(m.group(1), times)
+        if dono:
+            return {"tipo": "time_total", "time": dono, "times": times, "esporte": esp,
+                    "lado": "over" if m.group(2).lower() == "sim" else "under", "linha": 0.5}
         return None
     # TOTAL DE TIME: "<Time> <mercado total> (incluindo Prorrogação): Mais/Menos de N"
     m = re.match(r"(.+?)\s+(?:pontos totais|total(?:\s*\(mais/menos\))?|gols totais)\s*\(inclu[^)]*\):\s*"
