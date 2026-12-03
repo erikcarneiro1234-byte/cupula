@@ -75,6 +75,10 @@
   .stake { font-weight:800; font-size:15px; }
   .s { color:var(--suave); font-size:12px; }
   .warn { color:var(--amarelo); }
+  .ok { color:var(--verde); font-size:11px; display:block; margin-top:3px; font-weight:600; }
+  .fr { color:var(--amarelo); font-size:11px; display:block; margin-top:3px; }
+  .prev { display:inline-block; width:20px; text-align:center; }
+  tr.linha.fraca td { opacity:.72; }
   .vazio { text-align:center; color:var(--suave); padding:40px 10px; }
   .tab tr.linha { cursor:pointer; }
   .det td { background:var(--card); }
@@ -128,6 +132,7 @@
     <label title="Quantas casas de referência (sharps) confirmam o preço">Sharps mín. <select id="fSharps"><option value="0">qualquer</option><option value="1">1+</option><option value="2">2+</option><option value="3">3+</option></select></label>
     <label>Odd <select id="fFmt"><option value="d">Decimal</option><option value="a">Americana</option><option value="p">Probabilidade</option></select></label>
     <input class="busca" id="fBusca" placeholder="Buscar jogo, liga, aposta, casa…">
+    <label title="Só o que dá pra apostar sem conferir: Pinnacle + 2 sharps de verdade, odd firme, oferta fresca, EV até 10%, sem suspeita"><input id="fConf" type="checkbox" style="width:auto" checked> <b>só confiáveis</b></label>
     <label><input id="fSusp" type="checkbox" style="width:auto"> mostrar suspeitas</label>
     <label title="Mais recentes = as apostas que acabaram de aparecer ficam em cima">Ordem <select id="fOrdem"><option value="ev">maior EV</option><option value="desde">mais recentes</option><option value="inicio">começa antes</option><option value="stake_u">maior stake</option></select></label>
     <button class="btn" id="bCasas">Casas ▾</button>
@@ -209,8 +214,8 @@ function sharpsHtml(l) {
   return `<div class="sharps">` + l.sharps.slice(0, 4).map(s => {
     const od = s.odd ? fmtOdd(s.odd) : (s.justa ? `<span class="s" title="justa estimada (o sharp só cotou o outro lado)">~${fmtOdd(s.justa)}</span>` : "—");
     const ic = s.nome === "estimada"
-      ? `<span title="estimativa do AutoTracker (nenhum book sharp tem esse mercado)" style="width:20px;text-align:center;display:inline-block">📐</span>`
-      : logo(s.nome);
+      ? `<span title="estimativa do AutoTracker (nenhum book sharp tem esse mercado)" class="prev">📐</span>`
+      : (s.prev ? `<span class="prev" title="mercado de previsão (Polymarket/Kalshi) — linha fina, não conta como sharp forte">🟡</span>` + logo(s.nome) : logo(s.nome));
     return `<div class="lin">${ic}<span class="od">${od}</span>${s.limite ? `<span class="max">máx $${Math.round(s.limite).toLocaleString("pt-BR")}</span>` : ""}</div>`;
   }).join("") + `</div>`;
 }
@@ -221,6 +226,8 @@ filtros.forEach(id => { const v = guarda.ler(id, null); if (v !== null && $(id))
 filtros.forEach(id => { if ($(id)) $(id).oninput = $(id).onchange = () => { guarda.por(id, $(id).value); mostra(); }; });
 $("fSusp").checked = !!guarda.ler("fSusp", false);
 $("fSusp").onchange = () => { guarda.por("fSusp", $("fSusp").checked); mostra(); };
+$("fConf").checked = guarda.ler("fConf", true) !== false;
+$("fConf").onchange = () => { guarda.por("fConf", $("fConf").checked); mostra(); };
 $("fOrdem").value = ["ev","desde","inicio","stake_u"].includes(ordem.k) ? ordem.k : "ev";
 $("fOrdem").onchange = () => { const k = $("fOrdem").value; ordem = {k, d: k === "inicio" ? 1 : -1}; guarda.por("ordem", ordem); mostra(); };
 
@@ -249,10 +256,11 @@ function filtra() {
   const esp = $("fEsporte").value, evMin = num($("fEvMin").value), evMax = num($("fEvMax").value);
   const oMin = num($("fOddMin").value), oMax = num($("fOddMax").value), horas = num($("fHoras").value);
   const q = $("fBusca").value.trim().toLowerCase(), susp = $("fSusp").checked, nsh = Number($("fSharps").value || 0);
+  const soConf = $("fConf").checked;
   const lim = Date.now() + horas * 3.6e6;
   if (velho()) return [];
   return (D.linhas || []).filter(l =>
-    (susp || !l.suspeito) && (!esp || l.esporte === esp) && (l.n_sharps || 0) >= nsh &&
+    (!soConf || l.confiavel) && (susp || !l.suspeito) && (!esp || l.esporte === esp) && (l.n_sharps || 0) >= nsh &&
     (evMin === null || l.ev * 100 >= evMin) && (evMax === null || l.ev * 100 <= evMax) &&
     (oMin === null || l.odd >= oMin) && (oMax === null || l.odd <= oMax) && new Date(l.inicio) <= lim && !casasOff.has(l.casa) &&
     (!q || `${l.jogo} ${l.liga} ${l.aposta} ${l.mercado} ${l.casa} ${l.esporte}`.toLowerCase().includes(q)));
@@ -262,19 +270,20 @@ function mostra() {
     const va = a[ordem.k] ?? -Infinity, vb = b[ordem.k] ?? -Infinity;
     return (va > vb ? 1 : va < vb ? -1 : 0) * ordem.d; });
   const casas = Object.keys(D.casas || {}).length;
-  $("info").textContent = `${ls.length} oportunidade(s) com os filtros · ${(D.linhas || []).length} no total · ${casas} casas · atualizado ${D.atualizado ? idade(D.atualizado) + " atrás" : "—"}. Justa, EV e stake são do AutoTracker (a odd da casa comparada às casas "sharp" de referência). Stake = ¼ Kelly em unidades (1u = 1% da banca).`;
+  const conf = (D.linhas || []).filter(l => l.confiavel).length;
+  $("info").textContent = `${ls.length} com os filtros · ${conf} confiáveis de ${(D.linhas || []).length} no total · ${casas} casas · atualizado ${D.atualizado ? idade(D.atualizado) + " atrás" : "—"}. "Confiável" = Pinnacle + 2 sharps de verdade, odd não caindo, oferta fresca, EV até 10%, sem suspeita — dá pra apostar sem conferir. Justa/EV/stake são do AutoTracker; stake = ¼ Kelly (1u = 1% da banca), com teto de ${2}u.`;
   const erros = Object.entries(D.erros || {});
   $("alertas").innerHTML = (velho() ? `<div class="aviso">⏸ Os preços estão velhos (última leitura ${D.atualizado ? idade(D.atualizado) : "—"} atrás). A lista fica escondida até chegar leitura nova.</div>` : "") +
     (erros.length ? `<div class="aviso">⚠ ${erros.map(([n, e]) => esc(n) + ": " + esc(e)).join(" · ")}</div>` : "");
-  $("corpo").innerHTML = ls.length ? ls.slice(0, 600).map(l => `<tr class="linha" data-k="${esc(chaveL(l))}">
+  $("corpo").innerHTML = ls.length ? ls.slice(0, 600).map(l => `<tr class="linha ${l.confiavel ? "" : "fraca"}" data-k="${esc(chaveL(l))}">
     <td data-r="EV"><span class="ev ${l.ev >= 0.1 ? "alto" : ""} ${l.ev < 0 ? "neg" : ""}">${l.ev >= 0 ? "+" : ""}${(l.ev * 100).toFixed(2)}%</span></td>
     <td class="evt" data-r="Evento"><span class="liga">${(ESP_EMOJI[l.esporte]||"")} ${esc(l.liga)}</span><span class="tm">${esc(l.jogo)}${l.suspeito ? ' <span class="warn" title="aposta suspeita (odd muito fora do normal)">⚠</span>' : ""}</span></td>
-    <td class="ap" data-r="Aposta"><span class="mkt">${esc(l.mercado)}</span><span class="sel">${esc(l.aposta)}</span></td>
+    <td class="ap" data-r="Aposta"><span class="mkt">${esc(l.mercado)}</span><span class="sel">${esc(l.aposta)}</span>${l.confiavel ? `<span class="ok" title="Pinnacle + ${l.n_bons} sharp(s) de verdade, odd firme, oferta fresca, EV são">✅ confiável</span>` : (l.motivos && l.motivos.length ? `<span class="fr" title="por que não dá pra apostar no escuro">⚠ ${esc(l.motivos.join(" · "))}</span>` : "")}</td>
     <td data-r="Casa">${l.link ? `<a class="casacol" href="${esc(l.link)}" target="_blank" rel="noopener">${logo(l.casa)}<span class="odd">${fmtOdd(l.odd)}</span></a>` : `<div class="casacol">${logo(l.casa)}<span class="odd">${fmtOdd(l.odd)}</span></div>`}</td>
     <td data-r="Sharps">${sharpsHtml(l)}</td>
     <td class="num" data-r="Começa em">${comeca(l.inicio)}<br><span class="s">${quando(l.inicio)}</span></td>
     <td class="num" data-r="Justa"><b>${fmtOdd(l.justa)}</b>${l.tendencia ? `<br><span class="tend ${l.tendencia==="subindo"?"sobe":l.tendencia==="caindo"?"cai":""}">→ ${esc(l.tendencia)}</span>` : ""}<br>${barras(l.confianca)} <span class="s">${idade(l.visto)}</span></td>
-    <td class="num" data-r="Stake (u)"><b class="stake" style="color:${l.stake_u ? "var(--verde)" : "var(--suave)"}">${l.stake_u === null ? "—" : l.stake_u.toFixed(2) + "u"}</b></td></tr>` +
+    <td class="num" data-r="Stake (u)"><b class="stake" style="color:${l.stake_u ? "var(--verde)" : "var(--suave)"}" ${l.stake_calc != null && l.stake_u != null && l.stake_calc > l.stake_u ? `title="calculado ${l.stake_calc}u, limitado a ${l.stake_u}u por segurança"` : ""}>${l.stake_u === null ? "—" : l.stake_u.toFixed(2) + "u"}</b>${l.stake_calc != null && l.stake_u != null && l.stake_calc > l.stake_u ? `<br><span class="s warn">teto</span>` : ""}</td></tr>` +
     (abertos.has(chaveL(l)) ? `<tr class="det"><td colspan="8">${detHtml(l)}</td></tr>` : "")).join("")
     : `<tr><td colspan="8" class="vazio">Nada com esses filtros agora.</td></tr>`;
 }

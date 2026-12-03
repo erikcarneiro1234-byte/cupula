@@ -18,6 +18,13 @@ LOGO = "https://www.autotracker.app.br/casas"            # logo de cada casa/sha
 TOPICO_ENVIOS = 53  # tópico "Envios Cúpula" do grupo
 ODD_MAX = 2.0  # só posta superodd de odd BAIXA (as boas: ~1,5). Odd alta (combos 3+) não é o que o Erik quer
 ANTES_MIN = 5  # jogo a menos de 5 min do início não entra (a casa já está fechando)
+# --- Confiança: o que faz uma aposta ser "apostável sem conferir" (02/12) ---
+EV_MAX = 0.10       # EV acima disso quase sempre é linha errada/limite baixo, não valor de verdade
+SHARPS_MIN = 2      # casas sharp DE VERDADE (fora mercado de previsão) pra confiar na justa
+CONF_MIN = 1        # confiança 0 = o próprio AutoTracker não confia; fica fora do padrão
+FRESCOR_H = 6       # oferta vista há mais de X h: o preço provavelmente já foi embora
+STAKE_MAX = 2.0     # teto de stake (u): não manda stake gigante num EV inflado por erro
+PREVISAO = ("polymarket", "kalshi", "prophet", "novig")  # mercados de previsão: linha fina, inflam o EV
 ARQ = cupula.PASTA / "autotracker_99play.json"
 EMOJI = {"futebol": "⚽", "basquete": "🏀", "hoquei": "🏒", "tenis": "🎾", "volei": "🏐"}
 
@@ -83,6 +90,16 @@ def _tendencia(t):
     return "subindo" if dp > 0 else "caindo"
 
 
+def _previsao(nome):
+    """Mercado de previsão (Polymarket/Kalshi/etc.): linha fina/parada, não conta como sharp forte."""
+    n = (nome or "").lower()
+    return any(p in n for p in PREVISAO)
+
+
+def _e_pinnacle(nome):
+    return "pinnacle" in (nome or "").lower()
+
+
 def oportunidades():
     """Feed completo de EV+ do AutoTracker (cache de 12 s). ~20 MB, 5 mil itens."""
     if _cache_op["dados"] is not None and time.time() - _cache_op["quando"] < 12:
@@ -115,15 +132,47 @@ def linhas_painel():
             od = s.get("odd") or next((v for v in (s.get("odds") or {}).values() if v), None)
             if od or s.get("justa"):  # "estimada" (justa modelada) e sharp que só cotou o lado contrário também entram
                 sharps.append({"nome": s.get("nome"), "odd": od, "justa": s.get("justa"),
-                               "limite": s.get("limite"), "alt": s.get("alt")})
+                               "limite": s.get("limite"), "alt": s.get("alt"), "prev": _previsao(s.get("nome"))})
+        sharps.sort(key=lambda s: (s["prev"], 0 if s.get("odd") else 1))  # sharp de verdade (e com odd) primeiro
         sharps = sharps[:6]
+
+        # --- é confiável? (apostável sem conferir) ---
+        bons = [s for s in sharps if not s["prev"]]  # sharps de verdade, fora mercado de previsão
+        tem_pinn = bool(i.get("tem_pinnacle")) or any(_e_pinnacle(s["nome"]) for s in bons)
+        conf = i.get("confianca")
+        tend = _tendencia(i.get("tendencia"))
+        visto_ts = i.get("t_soft") or i.get("desde")
+        idade_h = (agora - float(visto_ts)) / 3600 if visto_ts else None
+        stake_calc = round(kelly * 100, 2) if kelly else None
+        stake_u = min(stake_calc, STAKE_MAX) if stake_calc else None
+
+        motivos = []  # por que NÃO é confiável (vazio = confiável)
+        if ev <= 0:
+            motivos.append("EV não positivo")
+        if not tem_pinn:
+            motivos.append("sem Pinnacle")
+        if len(bons) < SHARPS_MIN:
+            motivos.append(f"só {len(bons)} sharp" + ("s" if len(bons) != 1 else ""))
+        if tend == "caindo":
+            motivos.append("odd caindo")
+        if conf is not None and conf < CONF_MIN:
+            motivos.append("confiança 0")
+        if ev > EV_MAX:
+            motivos.append(f"EV {round(ev * 100)}% (alto demais)")
+        if idade_h is not None and idade_h > FRESCOR_H:
+            motivos.append("oferta velha")
+        if i.get("suspeito"):
+            motivos.append("suspeita")
+        confiavel = not motivos
+
         linhas.append({
             "ev": round(ev, 4), "jogo": i.get("jogo", ""), "liga": i.get("liga", ""), "esporte": i.get("esporte", ""),
             "inicio": i.get("inicio"), "aposta": i.get("aposta_sel") or i.get("mercado", ""), "mercado": i.get("aposta_top", ""),
             "casa": casa, "link": i.get("url"), "odd": i.get("odd"), "justa": i.get("justa"),
-            "kelly": kelly, "stake_u": round(kelly * 100, 2) if kelly else None,
-            "sharps": sharps, "n_sharps": i.get("n_sharps") or len(sharps), "tem_pinnacle": i.get("tem_pinnacle"),
-            "tendencia": _tendencia(i.get("tendencia")), "confianca": i.get("confianca"), "suspeito": bool(i.get("suspeito")),
+            "kelly": kelly, "stake_u": stake_u, "stake_calc": stake_calc,
+            "sharps": sharps, "n_sharps": i.get("n_sharps") or len(sharps), "n_bons": len(bons),
+            "tem_pinnacle": tem_pinn, "tendencia": tend, "confianca": conf, "suspeito": bool(i.get("suspeito")),
+            "confiavel": confiavel, "motivos": motivos,
             "desde": _iso(i.get("desde")), "visto": _iso(i.get("t_soft") or i.get("desde")),
             "clv": round((i.get("retencao") or {}).get("clv"), 4) if (i.get("retencao") or {}).get("clv") is not None else None,
             "aba": "ev"})
