@@ -61,3 +61,17 @@ das APIs e comparar com a Pinnacle por conta própria).
   (modo "proprio"). No modo "autotracker" a 99play já aparece no feed normal.
 
 Ligado a [[oddscup]] e [[sistema-apostas]]. Props de futebol: já vêm no feed do AutoTracker (não precisa mais do Oddschecker).
+
+## Preset "Confiável" no OddsCup (02/12) — apostar sem conferir
+O Erik não quer conferir tip por tip; o painel agora marca o que dá pra apostar no escuro. Cálculo em
+`autotracker.py:linhas_painel()` (constantes no topo: EV_MAX=0.10, SHARPS_MIN=2, CONF_MIN=1, FRESCOR_H=6,
+STAKE_MAX=2.0, PREVISAO). Cada linha ganha `confiavel` (bool) + `motivos` (por que NÃO). **Confiável = todos:**
+Pinnacle presente (`tem_pinnacle` ou sharp "pinnacle"); ≥2 sharps DE VERDADE (fora mercado de previsão);
+odd não "caindo" (`tendencia`); confiança ≠ 0; EV entre 0 e 10% (EV acima disso quase sempre é linha errada/
+limite baixo, não valor); oferta vista há ≤6 h (`t_soft`/`desde`); não suspeita.
+- **Mercado de previsão** (Polymarket/Kalshi/Prophet/Novig): marcado `prev` em cada sharp, não conta como sharp
+  forte (linha fina infla o EV), aparece 🟡 no painel.
+- **Teto de stake:** `stake_u = min(¼Kelly×100, 2u)`; `stake_calc` guarda o bruto (painel mostra "teto" quando corta).
+- **Painel** (`oddscup_modelo.html`): checkbox "só confiáveis" LIGADO por padrão (localStorage `oddscup-fConf`);
+  selo ✅ confiável / ⚠ motivos em cada linha; linha não-confiável fica esmaecida (`.fraca`). No feed típico ~18%
+  ficam confiáveis (ex.: 188 de 1066).
