@@ -2275,6 +2275,34 @@ def _tripla_copawin(texto, ocr):
             "unidades": _num(unid[0]), "texto": " ".join(f"{texto or ''} {ocr}".split())[:600]}
 
 
+def _gols_time_luckvolt(texto, ocr):
+    """Simples da LuckVolt com total de gols de UM time (03/12 Envios 23926/23901: "Aposta simples | ... | o Mais de 0.5 |
+    2.00 | Gols do AnkaragucU | (RO Ankaragiicii x Gençlerbirligi S.K. | Hoje, 12:00 | Apostado Odd ..."). O leitor
+    genérico achava que "Apostado Odd"/"Luck Veslt Aberta" era um JOGADOR marcando gol. Sem certeza do time -> None."""
+    if not re.search(r"aposta\s+simples", ocr or "", re.I):
+        return None
+    sels = re.findall(r"(mais|menos)\s+de\s+(\d+(?:[.,]\d+)?)\s*\|?\s*(\d+[.,]\d{2})\s*\|\s*gols\s+d[oa]\s+([^|]+?)\s*\|\s*"
+                      r"([^|]+?\s+x\s+[^|]+?)\s*\|?\s*(?:hoje|amanh[ãa]|\d{2}/\d{2}(?:/\d{2,4})?),?\s*\d{1,2}:\d{2}", ocr, re.I)
+    if not sels or len({(s[0].lower(), s[1], s[2], _norm(s[3])) for s in sels}) != 1:
+        return None  # nenhuma ou mais de uma aposta diferente (o OCR lê o mesmo cartão 2x: igual não conta)
+    lado, linha, odd, dono_txt, jogo = sels[0]
+    limpa = lambda x: re.sub(r"^[^\wÀ-ú]*(?:(?!FC\b|SC\b|AC\b|CD\b|CF\b|SV\b|FK\b|NK\b|AS\b|US\b|SL\b)(?:[A-Za-z]{1,2}|\d{1,3})[^\w\s]*\s+)?",
+                             "", x.strip()).strip()
+    times = [limpa(x) for x in re.split(r"\s+x\s+", jogo, maxsplit=1)]
+    if len(times) != 2 or not all(len(_norm(x)) >= 3 for x in times):
+        return None
+    notas = [_parecido(dono_txt, x) for x in times]
+    i = max(range(2), key=lambda k: notas[k])
+    if notas[i] < 0.6 or notas[1 - i] >= notas[i] - 0.15:
+        return None  # não dá para saber de qual time são os gols
+    tip = {"tipo": "time_total", "time": times[i], "times": times, "lado": "over" if lado.lower() == "mais" else "under",
+           "linha": _num(linha), "odd": _num(odd), "periodo": "ft", "esporte": "soccer", "casa": "LuckVolt", "alternativas": [],
+           "texto": " ".join(f"{texto or ''} {ocr}".split())[:600]}
+    if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", re.sub(r"https?://\S+", " ", texto or "")):
+        tip["unidades"] = _num(m.group(1))
+    return tip
+
+
 def _multipla_copawin_v3(texto, ocr):
     """Múltipla da CopaWin no layout de dez/2026 (wncopa.com): "9 SELECOES COMBINADAS 89.82 | o Athletico-PR 1.53 |
     Resultado Final (90 min) : Athletico-PR vs Sao | Paulo | o Bahia 1.95 | Resultado Final (90 min) - Bahia vs
@@ -2475,6 +2503,8 @@ def _entender(texto, ocr=""):
     bruto = f"{texto or ''}\n{ocr or ''}"
     if re.search(r"copawn|copawin|wncopa", bruto, re.I) and ocr and (mv := _multipla_copawin_v3(texto, ocr)):
         return mv
+    if re.search(r"luckvolt|luck\s*v\w{1,3}t\b", bruto, re.I) and ocr and (gt := _gols_time_luckvolt(texto, ocr)):
+        return gt
     if re.search(r"copawn|copawin", bruto, re.I) and ocr and (lista := _multipla_copawin_lista(texto, ocr)):
         return lista
     if re.search(r"copawn|copawin", bruto, re.I) and ocr and (cartao := _cartao_copawin(texto, ocr)):
