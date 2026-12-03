@@ -151,11 +151,17 @@ def _precos():
     for mk in _get(f"{API}/sports/29/markets/straight?primaryOnly=false&withSpecials=true"):
         if mk.get("type") == "moneyline" and not mk.get("isAlternate"):
             precos.setdefault(mk.get("matchupId"), {})[mk.get("period")] = mk.get("prices") or []
-        elif mk.get("type") == "team_total" and mk.get("period") == 0 and mk.get("side") in ("home", "away"):
+        elif mk.get("type") == "team_total" and mk.get("period") in (0, 1) and mk.get("side") in ("home", "away"):
             ps = {q.get("designation"): q.get("price") for q in mk.get("prices") or []}
             pts = next((q.get("points") for q in mk.get("prices") or []), None)
-            if pts == 0.5 and ps.get("over") is not None and ps.get("under") is not None:
-                precos.setdefault(mk.get("matchupId"), {}).setdefault("tt", {})[mk["side"]] = (decimal(ps["under"]), decimal(ps["over"]))
+            if pts is None or ps.get("over") is None or ps.get("under") is None:
+                continue
+            par = (decimal(ps["under"]), decimal(ps["over"]))
+            d = precos.setdefault(mk.get("matchupId"), {})
+            if mk["period"] == 0 and pts == 0.5:
+                d.setdefault("tt", {})[mk["side"]] = par
+            # 03/12: outras linhas (jogo todo 1.5/2.5 e 1º tempo 0.5) para estimar quando não há a 0.5 do jogo todo
+            d.setdefault("tt_linhas", {}).setdefault((mk["period"], mk["side"]), {})[float(pts)] = par
         elif mk.get("type") == "spread" and mk.get("period") == 0:  # handicap do jogo todo (usado nos escanteios)
             ps = {q.get("designation"): q for q in mk.get("prices") or []}
             h, a = ps.get("home"), ps.get("away")
@@ -236,12 +242,43 @@ def _odd_ht00(mid, precos):
     return None, float(f"{1 / p0:.6f}"[:-3]), "cruzando " + "/".join(est) + " com U1.5"
 
 
+FRACAO_1T = 0.45  # parte dos gols de um time que sai no 1º tempo (futebol, média ~44-45%)
+
+
+def _lambda_poisson(p_ate, k):
+    """Média de gols λ tal que P(gols <= k) = p_ate (Poisson), por bisseção."""
+    from math import exp, factorial
+    cdf = lambda lam: sum(exp(-lam) * lam ** i / factorial(i) for i in range(k + 1))
+    lo, hi = 1e-6, 15.0
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if cdf(mid) > p_ate else (lo, mid)
+    return (lo + hi) / 2
+
+
 def _odd_zebra(mid, lado, precos):
-    """(odd, justa) do "Menos de 0.5 gols" do time `lado` no jogo todo (zebra não marca), ou None."""
-    par = ((precos.get(mid) or {}).get("tt") or {}).get(lado)
-    if not par:
-        return None
-    return par[0], fair_power(list(par))[0]
+    """(odd, justa, como) do "Menos de 0.5 gols" do time `lado` no jogo todo (zebra não marca), ou None.
+    Sem essa linha na Pinnacle (03/12: Emmen só com 1.5, Jaén só com o 1º tempo), a justa é ESTIMADA (odd None):
+    pela linha do jogo todo (Poisson: P(<= k) da justa do Menos -> λ -> P(0)) ou, sem ela, pelo Menos 0.5 do 1º tempo
+    (λ do 1º tempo / FRACAO_1T)."""
+    from math import exp, floor, log
+    d = precos.get(mid) or {}
+    par = (d.get("tt") or {}).get(lado)
+    if par:
+        return par[0], fair_power(list(par))[0], None
+    linhas = d.get("tt_linhas") or {}
+    jogo = {k: v for k, v in (linhas.get((0, lado)) or {}).items() if k != 0.5 and k % 1 == 0.5}
+    if jogo:
+        L = min(jogo)  # a linha mais baixa diz mais sobre o 0
+        p_ate = 1 / fair_power(list(jogo[L]))[0]
+        lam = _lambda_poisson(p_ate, int(floor(L)))
+        return None, round(exp(lam), 3), f"estimada pela linha {L:g} do jogo"
+    ht = (linhas.get((1, lado)) or {}).get(0.5)
+    if ht:
+        p0_ht = 1 / fair_power(list(ht))[0]
+        lam = -log(p0_ht) / FRACAO_1T
+        return None, round(exp(lam), 3), "estimada pelo 1º tempo"
+    return None
 
 
 def _odd_nil(esp, precos):
@@ -402,6 +439,8 @@ def montar(agora, ate=None):
         if not od and (ml > ML_SEM_MERCADO or e.get("_pinnacle")):  # sem o mercado: só jogo com favorito claro (ML até 2.00);
             continue  # com a lista vinda da Pinnacle, só entra jogo que tem o mercado
         vistos.add(m["id"])
+        if od and len(od) > 2 and od[2] and not MERCADO_HT00:
+            zebra = f"{zebra} (justa {od[2]})"
         linhas.append({"id": m["id"], "esp": esp, "zebra_lado": zebra_lado, "ini": ini.isoformat(), "jogo": nome,
                        "favorito": zebra, "ml": ml_zebra,
                        "liga": (m.get("league") or {}).get("name", ""), "odd": od[0] if od else None,
@@ -436,6 +475,7 @@ def atualizar(estado, agora):
             x["ml"] = n["ml"]
             if n["fair"] is not None:  # mercado sumiu: fica a última fair
                 x["esp"], x["odd"], x["fair"], x["fair_em"] = n["esp"], n["odd"], n["fair"], n["fair_em"]
+                x["favorito"] = n["favorito"]  # (03/12: leva o "(justa estimada ...)" quando a justa não é da linha 0.5)
                 mudou += 1
     estado["jogos"] = sorted(estado["jogos"] + list(novos.values()), key=lambda x: (x["ini"], x["jogo"]))
     return mudou + len(novos)
