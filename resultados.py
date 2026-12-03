@@ -685,6 +685,8 @@ def entender(texto, ocr=""):
     # bilhete da Bingo em Casa: "Total de odds 2.16 → 3.121" é a odd do bilhete, não aposta de Total (30/11 TP Props 23097
     # "ML Besiktas" virou "total" sem linha e foi para as não lidas)
     ocr = re.sub(r"\bTotal de odds\b", "Cotação", ocr or "", flags=re.I)
+    # rodapé "+18 · Jogue com responsabilidade" não é linha de aposta (03/12 Envios 23292 virou "Over 18 gols")
+    ocr = re.sub(r"\+\s*18\s*\W{0,3}\s*jogue com responsabilidade", " ", ocr, flags=re.I)
     tip = _entender_bruto(texto, ocr)
     # BR365 "ODDS TURBINADAS | Primeiro gol | Santos" com legenda "Santos primeiro gol 3u ou limite 50" (02/12 Lemos
     # 23493/23259 e Santos x Botafogo): o "+15% APOSTA AUMENTADA" virava "Gols Over 15"
@@ -2244,6 +2246,66 @@ def _tripla_copawin(texto, ocr):
             "unidades": _num(unid[0]), "texto": " ".join(f"{texto or ''} {ocr}".split())[:600]}
 
 
+def _multipla_copawin_v3(texto, ocr):
+    """Múltipla da CopaWin no layout de dez/2026 (wncopa.com): "9 SELECOES COMBINADAS 89.82 | o Athletico-PR 1.53 |
+    Resultado Final (90 min) : Athletico-PR vs Sao | Paulo | o Bahia 1.95 | Resultado Final (90 min) - Bahia vs
+    Atletico-MG | ... | Odds total (correlação ajustada) 89.82 | Valor apostado R$ 30,00". O 2º time às vezes quebra de
+    linha ("Sao | Paulo"). 03/12 Envios 23292 virou "Total de gols Over 18" (o "+18 Jogue com responsabilidade" do
+    rodapé). Uma seleção que não der para entender, ou o nº de seleções não bater -> None (não registra pela metade)."""
+    o = ocr or ""
+    topo = re.search(r"(\d+)\s*sele[cç][oõ]es combinadas\s*\|?\s*(\d+[.,]\d{2})(?!\d)", o, re.I)
+    if not topo or not re.search(r"odds? total", o, re.I):
+        return None
+    qtd, odd = int(topo.group(1)), _num(topo.group(2))
+    corpo = re.split(r"\|\s*odds? total", o[topo.end():], maxsplit=1, flags=re.I)[0]  # 1ª leitura do OCR
+    pedacos = [p.strip() for p in corpo.split("|") if p.strip()]
+    cab = re.compile(r"^\W{0,3}\s*(?:[oe]\s+)?([^\d|]{2,50}?)\s+(\d+[.,]\d{2})$")  # "o Athletico-PR 1.53" ("o"/"e" = bolinha)
+    sels, i = [], 0
+    while i < len(pedacos):
+        mc = cab.match(pedacos[i])
+        if not mc or i + 1 >= len(pedacos):
+            i += 1
+            continue
+        mm = re.match(r"(.+?)\s*[·:\-]\s*(.+?)\s+vs\.?(?:\s+(.*))?$", pedacos[i + 1])  # "Bragantino vs" | "Fluminense"
+        if not mm:
+            return None
+        b, j = (mm.group(3) or "").strip(), i + 2
+        while j < len(pedacos) and not cab.match(pedacos[j]):  # 2º time quebrado na linha de baixo
+            b = f"{b} {pedacos[j]}".strip()
+            j += 1
+        sels.append((mc.group(1).strip(), mm.group(1).strip(), mm.group(2).strip(), b, _num(mc.group(2))))
+        i = j
+    if len(sels) != qtd or qtd < 2:
+        return None
+    pernas = []
+    for sel, mercado, a, b, od in sels:
+        times = [a, b]
+        if re.search(r"resultado final|vencedor da partida|\b1x2\b", mercado, re.I) and \
+                not re.search(r"tempo|sem empate|chance dupla|dupla", mercado, re.I):
+            if _norm(sel) == "empate":
+                p = {"tipo": "empate", "periodo": "ft"}
+            elif dono := _time_citado(sel, times):
+                p = {"tipo": "vencedor", "time": dono, "periodo": "ft"}
+            else:
+                return None
+        else:
+            p = entender("copawin", f"{a} x {b} | {mercado} | {sel}")
+            if not p.get("tipo") or p["tipo"] == "combo" or not _perna_completa(p):
+                return None
+            p = {k: v for k, v in p.items() if k in ("tipo", "estat", "time", "lado", "linha", "handicap", "periodo", "sim",
+                                                     "amarelos", "com_empate", "empate", "europeu", "jogador", "candidatos",
+                                                     "stat")}
+            if re.search(r"1º\s*tempo|1\s*tempo", mercado, re.I):
+                p["periodo"] = "1t"
+        p.update(esporte="soccer", times=times, odd=od)
+        pernas.append(p)
+    tip = {"esporte": "soccer", "casa": "CopaWin", "texto": " ".join(f"{texto or ''} {o}".split())[:600], "alternativas": [],
+           "tipo": "combo", "pernas": pernas, "periodo": "ft", "times": pernas[0]["times"], "odd": odd}
+    if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", re.sub(r"https?://\S+", " ", texto or "")):
+        tip["unidades"] = _num(m.group(1))
+    return tip
+
+
 def _multipla_copawin_lista(texto, ocr):
     """Múltipla da CopaWin em lista ("Aposta Múltipla | Odd combinada: 2.14 | 2 SELEÇÕES COMBINADAS | Lion City |
     Vencedor (sem empate) - Lion City vs Adelaide United - 1.53 | Empate ou Flamengo W | Chance Dupla (1º Tempo) - Bahia W
@@ -2382,6 +2444,8 @@ def _entender(texto, ocr=""):
     # o nome do canal encaminhado ("📍 2% - Alts · ver original 👤 Andershow") não é unidade: "2%" ≠ 2u
     texto = re.sub(r"\b2\s*%\s*-\s*Alts\b|👤\s*\S+", " ", texto or "", flags=re.I)  # "👤 2%" = autor, não unidade
     bruto = f"{texto or ''}\n{ocr or ''}"
+    if re.search(r"copawn|copawin|wncopa", bruto, re.I) and ocr and (mv := _multipla_copawin_v3(texto, ocr)):
+        return mv
     if re.search(r"copawn|copawin", bruto, re.I) and ocr and (lista := _multipla_copawin_lista(texto, ocr)):
         return lista
     if re.search(r"copawn|copawin", bruto, re.I) and ocr and (cartao := _cartao_copawin(texto, ocr)):

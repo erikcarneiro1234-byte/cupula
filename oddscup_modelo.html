@@ -271,7 +271,7 @@ function mostra() {
     return (va > vb ? 1 : va < vb ? -1 : 0) * ordem.d; });
   const casas = Object.keys(D.casas || {}).length;
   const conf = (D.linhas || []).filter(l => l.confiavel).length;
-  $("info").textContent = `${ls.length} com os filtros · ${conf} confiáveis de ${(D.linhas || []).length} no total · ${casas} casas · atualizado ${D.atualizado ? idade(D.atualizado) + " atrás" : "—"}. "Confiável" = Pinnacle + 2 sharps de verdade, odd não caindo, oferta fresca, EV até 10%, sem suspeita — dá pra apostar sem conferir. Justa/EV/stake são do AutoTracker; stake = ¼ Kelly (1u = 1% da banca), com teto de ${2}u.`;
+  $("info").textContent = `${ls.length} com os filtros · ${conf} confiáveis de ${(D.linhas || []).length} no total · ${casas} casas · atualizado ${D.atualizado ? idade(D.atualizado) + " atrás" : "—"}. "Confiável" = Pinnacle + 2 sharps de verdade, odd não caindo, oferta fresca, EV até 10%, sem suspeita — dá pra apostar sem conferir. Justa/EV/stake são do AutoTracker; stake = ¼ Kelly (1u = 1% da banca).
   const erros = Object.entries(D.erros || {});
   $("alertas").innerHTML = (velho() ? `<div class="aviso">⏸ Os preços estão velhos (última leitura ${D.atualizado ? idade(D.atualizado) : "—"} atrás). A lista fica escondida até chegar leitura nova.</div>` : "") +
     (erros.length ? `<div class="aviso">⚠ ${erros.map(([n, e]) => esc(n) + ": " + esc(e)).join(" · ")}</div>` : "");

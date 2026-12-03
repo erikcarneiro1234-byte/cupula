@@ -18,13 +18,15 @@ API_OP = "https://api.autotracker.app.br/oportunidades"  # feed completo de EV+ 
 LOGO = "https://www.autotracker.app.br/casas"            # logo de cada casa/sharp: /casas/<slug>.png
 TOPICO_ENVIOS = 53  # tópico "Envios Cúpula" do grupo
 ODD_MAX = 2.0  # só posta superodd de odd BAIXA (as boas: ~1,5). Odd alta (combos 3+) não é o que o Erik quer
+GOLDEN_MIN = 0.20  # só GOLDEN BOOST (1,14->1,50 = +31%; 1,18->1,50 = +27%). "Odds turbinadas" comuns sobem +2..10%
+                   # (1,66->1,73): o Erik não quer essas (03/12). O feed não diz qual é qual: vale o tamanho do aumento
 ANTES_MIN = 5  # jogo a menos de 5 min do início não entra (a casa já está fechando)
 # --- Confiança: o que faz uma aposta ser "apostável sem conferir" (02/12) ---
 EV_MAX = 0.10       # EV acima disso quase sempre é linha errada/limite baixo, não valor de verdade
 SHARPS_MIN = 2      # casas sharp DE VERDADE (fora mercado de previsão) pra confiar na justa
 CONF_MIN = 1        # confiança 0 = o próprio AutoTracker não confia; fica fora do padrão
 FRESCOR_H = 6       # oferta vista há mais de X h: o preço provavelmente já foi embora
-STAKE_MAX = 2.0     # teto de stake (u): não manda stake gigante num EV inflado por erro
+STAKE_MAX = None    # sem teto (03/12: o Erik quer ver o stake cheio; odd bugada já sai do "só confiáveis" pelo EV_MAX)
 PREVISAO = ("polymarket", "kalshi", "prophet", "novig")  # mercados de previsão: linha fina, inflam o EV
 ARQ = cupula.PASTA / "autotracker_99play.json"
 EMOJI = {"futebol": "⚽", "basquete": "🏀", "hoquei": "🏒", "tenis": "🎾", "volei": "🏐"}
@@ -148,7 +150,7 @@ def linhas_painel():
         visto_ts = i.get("t_soft") or i.get("desde")
         idade_h = (agora - float(visto_ts)) / 3600 if visto_ts else None
         stake_calc = round(kelly * 100, 2) if kelly else None
-        stake_u = min(stake_calc, STAKE_MAX) if stake_calc else None
+        stake_u = (min(stake_calc, STAKE_MAX) if STAKE_MAX else stake_calc) if stake_calc else None
 
         motivos = []  # por que NÃO é confiável (vazio = confiável)
         if ev <= 0:
@@ -388,7 +390,8 @@ def postar_99play():
         e["vistas"][o["id"]] = agora
         ini = _ini(o)
         odd = o.get("odd") or 99
-        if nova and not primeira and ini and ini > agora_dt and odd <= ODD_MAX:
+        if nova and not primeira and ini and ini > agora_dt and odd <= ODD_MAX \
+                and (o.get("aumento") or 0) >= GOLDEN_MIN:
             novas.append(o)
 
     if primeira:
