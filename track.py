@@ -50,7 +50,21 @@ def _api(metodo, **dados):
     return resp["result"]
 
 
+BANCO_TRACK = False  # 03/12: True = apostas no banco SQLite (cupula_track.db, banco.py); o JSON vira exportação.
+#                      Ligar/desligar só com o serviço PARADO (desligar: rode antes _banco().exportar_json(forcar=True)).
+_BANCO = None
+
+
+def _banco():
+    global _BANCO
+    if _BANCO is None or _BANCO.json != ARQ:
+        _BANCO = __import__("banco").Colecao(ARQ, "apostas", padrao={"usuarios": {}, "apostas": {}, "espera": {}, "seq": 0})
+    return _BANCO
+
+
 def _ler():
+    if BANCO_TRACK:
+        return _banco().ler()
     if not ARQ.exists():
         return {"usuarios": {}, "apostas": {}, "espera": {}, "seq": 0}
     return json.loads(ARQ.read_text(encoding="utf-8"))
@@ -87,7 +101,10 @@ def _gravar(d):
             b.pop("liq_status", None)
         elif b.get("liq_status") != b["status"]:
             b["liquidada"], b["liq_status"] = _agora(), b["status"]
-    seguro.gravar_json(ARQ, d, ensure_ascii=False)
+    if BANCO_TRACK:  # grava só as apostas que mudaram
+        _banco().gravar(d)
+    else:
+        seguro.gravar_json(ARQ, d, ensure_ascii=False)
     with _mudou:  # avisa as páginas abertas na hora (track_web: ação "espera")
         GRAVACOES[0] += 1
         _mudou.notify_all()

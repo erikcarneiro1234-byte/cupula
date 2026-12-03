@@ -562,6 +562,7 @@ def backup_diario():
     pasta = cupula.PASTA / "backups"
     pasta.mkdir(exist_ok=True)
     zipado = pasta / f"cupula_{hoje}.zip"
+    __import__("banco").exportar_todas(forcar=True)  # banco ligado: os JSON do backup saem do banco agora
     with zipfile.ZipFile(zipado, "w", zipfile.ZIP_DEFLATED) as z:
         for nome in ARQUIVOS_BACKUP:
             if (cupula.PASTA / nome).exists():

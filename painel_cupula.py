@@ -241,7 +241,8 @@ def vigiar(intervalo=2):
     ultimo = None
     while True:
         try:
-            agora = resultados.ARQ.stat().st_mtime
+            __import__("banco").exportar_todas()  # banco ligado: mantém cupula_tips.json/cupula_track.json em dia
+            agora = resultados.assinatura_tips()
             if agora != ultimo:
                 gerar()
                 ultimo = agora

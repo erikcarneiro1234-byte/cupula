@@ -38,12 +38,38 @@ log = logging.getLogger("resultados")
 
 # ---------------- arquivo ----------------
 
+BANCO_TIPS = False  # 03/12: True = tips no banco SQLite (cupula_tips.db, banco.py); o JSON vira exportação. Ligar/desligar
+#                     só com o serviço PARADO (desligar: rode antes exportar_tips(forcar=True) com ele ainda ligado).
+_BANCO = None
+
+
+def _banco():
+    global _BANCO
+    if _BANCO is None or _BANCO.json != ARQ:  # (testes trocam r.ARQ)
+        _BANCO = __import__("banco").Colecao(ARQ, "tips", padrao={"topico": None, "tips": {}})
+    return _BANCO
+
+
+def assinatura_tips():
+    """Muda sempre que as tips mudam (o painel usa para se regerar), nos dois modos."""
+    return ("db", _banco().versao()) if BANCO_TIPS else ARQ.stat().st_mtime_ns
+
+
+def exportar_tips(forcar=False):
+    """Banco ligado: regrava o cupula_tips.json (backup/scripts) se mudou. Desligado: nada a fazer."""
+    if BANCO_TIPS:
+        return _banco().exportar_json(forcar=forcar)
+    return False
+
+
 def _ler():
     """Lê as tips. Arquivo existe mas não deu para ler (sendo trocado bem nessa hora): tenta de novo; se não der, ERRO —
     nunca devolve "nenhuma tip" (03/11: a leitura vazia foi gravada por cima e sobraram 8 tips de ~1050)."""
     # 15/11 (servidor lento): o arquivo (4 MB) era relido a cada chamada (~0,2 s cada). Agora fica uma cópia na memória
     # enquanto o arquivo não muda (data/tamanho/inode) e cada chamada recebe uma cópia independente (pickle, ~2x mais
     # rápido que reler o JSON) — quem mexe na cópia sem gravar não afeta os outros, como antes.
+    if BANCO_TIPS:
+        return _banco().ler()
     import time
     for tentativa in range(6):
         try:
@@ -74,6 +100,9 @@ def _assinatura():
 
 
 def _gravar(d):
+    if BANCO_TIPS:  # grava só as tips que mudaram (a trava de "apagar muitas" fica no banco.py)
+        _banco().gravar(d)
+        return
     # trava: gravar MUITO menos tips do que tem no arquivo é sinal de leitura errada -> não grava (e avisa no log)
     try:
         sig = _assinatura()
