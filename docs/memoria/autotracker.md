@@ -75,3 +75,19 @@ limite baixo, não valor); oferta vista há ≤6 h (`t_soft`/`desde`); não susp
 - **Painel** (`oddscup_modelo.html`): checkbox "só confiáveis" LIGADO por padrão (localStorage `oddscup-fConf`);
   selo ✅ confiável / ⚠ motivos em cada linha; linha não-confiável fica esmaecida (`.fraca`). No feed típico ~18%
   ficam confiáveis (ex.: 188 de 1066).
+
+## Superodds da 99play agora PLANILHAM (03/12)
+Pedido do Erik: as superodds que o bot posta no Envios Cúpula têm que virar tip no Cúpula Track (liquidar depois), não
+só aviso. `autotracker.postar_99play()` captura o `message_id` do post e chama `_planilhar(o, mid, recebida)`.
+- **Leitor próprio `_tip_99play(texto, jogo, esporte)`** (NÃO usa o `entender` genérico — ele lê errado total de time:
+  "Anadolu Efes SK Pontos Totais 89.5" virava "jogador Anadolu Efes"). Usa o `jogo` do feed pra pegar os dois times certo.
+  Entende: prop de jogador (`<Mercado> (incluindo Prorrogação): <Jogador> (ABB) mais/menos N` → stat via `_STAT_99`),
+  total de time (`<Time> Pontos Totais/Total (Mais/Menos) (incluindo Prorrogação): Mais/Menos de N` → time_total) e
+  total de 1º tempo de futebol. Mercado que não reconhece (ex.: "Tempo com mais pontos") → **pula** (não grava no escuro).
+- Grava como **tipster "Envios Cúpula"**, msg_id = id do post, 1u (R$50), casa "99play", odd = a turbinada do feed, via
+  `R.registrar(... tip_pronta=...)` (simples) ou `R._registrar_combo` (combo). `recebida` != None de propósito: NÃO dispara
+  o aviso 🔁 do registrar (o 🔁 "já saiu em outro grupo" já vai no texto do post); mas `repetida_de` é gravado igual.
+- O bot relê o próprio post (conta de usuário), mas a trava "super odd" do `registrar` faz essa releitura não duplicar
+  (mesma chave `Envios Cúpula:<id>`). Testado ponta-a-ponta em cópia das tips: grava certo e cruza com Lemos.
+- **Cuidado ao mexer:** o `desc`/texto passado ao `registrar` NÃO pode conter "super odd"/"superodd" nem "limite R$"
+  (disparam travas que descartam/reduzem a aposta).
