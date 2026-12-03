@@ -3425,8 +3425,45 @@ def _linhas_print(ocr):
     return achados
 
 
+# Linhas que NÃO existem para o mercado do jogo inteiro (03/12, auditoria das 6.089 tips: 24 leituras assim, todas erradas
+# — "total de gols 52.5", "total 0.5" no hóquei e "total 3.5" na NFL eram props de jogador lidas como total do jogo; e
+# "Over 18 gols" era o "+18" do rodapé). Só vale para o jogo todo (sem tempo/quarto/set). (mínimo, máximo)
+LINHAS_POSSIVEIS = {("total", "soccer"): (0.5, 9.5), ("time_total", "soccer"): (0.5, 6.5),
+                    ("escanteios", "soccer"): (1.5, 25.5), ("cartoes", "soccer"): (0.5, 15.5),
+                    ("total", "hockey"): (2.5, 12.5), ("time_total", "hockey"): (0.5, 7.5),
+                    ("total", "football"): (20, 110), ("time_total", "football"): (3, 60)}
+
+
+def _linha_impossivel(tip, esporte=None):
+    """Motivo (texto) se a linha/odd da tip (ou de alguma perna da múltipla) não pode existir; None se está ok."""
+    for p in [tip] + list(tip.get("pernas") or []):
+        es = p.get("esporte") or esporte or tip.get("esporte")
+        lim = LINHAS_POSSIVEIS.get((p.get("tipo"), es))
+        if lim and p.get("linha") is not None and (p.get("periodo") or "ft") == "ft" and not p.get("quarto") \
+                and not p.get("set") and not (lim[0] <= p["linha"] <= lim[1]):
+            return f"{p['tipo']} de {es} com linha {p['linha']:g} (possível: {lim[0]:g} a {lim[1]:g})"
+    if tip.get("tipo") != "combo" and (tip.get("odd") or 0) > 200:
+        return f"odd @{tip['odd']:g} numa simples"
+    # múltipla de jogos DIFERENTES com a odd de cada perna: o produto tem que bater com a odd total (regra do usuário).
+    # Aceita casa que turbina (odd até ~1,6x o produto) ou arredonda; mesmo jogo não entra (a casa ajusta a correlação).
+    ps = tip.get("pernas") or []
+    jogos = {tuple(sorted(_norm(x) for x in (p.get("times") or []))) for p in ps}
+    if tip.get("tipo") == "combo" and tip.get("odd") and len(ps) >= 2 and all(p.get("odd") for p in ps) \
+            and len(jogos) == len(ps) and all(jogos):
+        prod = 1.0
+        for p in ps:
+            prod *= p["odd"]
+        if not 0.6 <= prod / tip["odd"] <= 1.05:
+            return f"produto das odds das pernas {prod:.2f} não bate com a odd da múltipla @{tip['odd']:g}"
+    return None
+
+
 def _registrar_combo(tipster, chave_msg, pernas, unidades, odd, texto, recebida):
     """Grava a múltipla de várias simples (de jogos diferentes) como uma tip combo."""
+    if motivo := _linha_impossivel({"tipo": "combo", "pernas": pernas, "odd": odd,
+                                    "esporte": (pernas or [{}])[0].get("esporte")}):
+        log.info(f"Resultados: múltipla {tipster}:{chave_msg}: {motivo} — não registro (leitura errada?)")
+        return
     with cupula._trava:
         d = _ler()
         chave = f"{tipster}:{chave_msg}"
@@ -4334,6 +4371,9 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     if tip["tipo"] in ("total", "time_total") and tip.get("esporte") == "basketball" and not tip.get("set") and             not tip.get("quarto") and (tip.get("linha") or 999) < (40 if tip["tipo"] == "total" else 15):
         log.info(f"Resultados {tipster}:{msg_id}: total de basquete com linha {tip.get('linha')} — não registro (prop?)")
         return
+    if motivo := _linha_impossivel(tip):
+        log.info(f"Resultados {tipster}:{msg_id}: {motivo} — não registro (leitura errada?)")
+        return
     if tip["tipo"] != "jogador" and not (tip.get("times") or tip.get("time")):
         return  # mercado de time/jogo sem dizer qual jogo: não tem como conferir
     if tip["tipo"] in ("total", "time_total", "escanteios", "cartoes", "total_sets", "total_games") and             (tip.get("linha") is None or tip.get("lado") is None):
@@ -5081,9 +5121,25 @@ _SESSAO_GLOBAL = None
 _TRAVA_SESSAO = __import__("threading").Lock()
 
 
+_BLOQUEADO = {}  # host -> até quando não tentar (site que nos bloqueou com 403/429)
+BLOQUEIO_PAUSA = 600
+
+
 def _get_rede(url, params, chave):
     agora = datetime.now().timestamp()
+    # 03/12: a ESPN (Akamai) bloqueia o IP do servidor com 403 e o bot tentava de novo a cada busca — 82% da CPU do bot ia
+    # em refazer conexão HTTPS só para levar 403 (servidor com carga 16 em 4 núcleos, atrasando tudo). Site que bloqueou:
+    # 10 min sem tentar (aí testa de novo sozinho). NÃO contorna o bloqueio, só para de insistir.
+    host = url.split("/")[2] if "://" in url else url
+    if _BLOQUEADO.get(host, 0) > agora:
+        raise requests.HTTPError(f"{host} bloqueado (403/429), pausa até {datetime.fromtimestamp(_BLOQUEADO[host]):%H:%M}")
     r = _sessao().get(url, params=params, timeout=25)
+    if r.status_code in (403, 429):
+        # 365scores é a fonte principal de resultado: pausa curta (1 min); 429 (devagar) também; 403 dos outros: 10 min
+        pausa = 60 if r.status_code == 429 or "365scores" in host else BLOQUEIO_PAUSA
+        if _BLOQUEADO.get(host, 0) < agora:
+            log.info(f"Resultados: {host} respondeu {r.status_code}: {pausa // 60} min sem tentar")
+        _BLOQUEADO[host] = agora + pausa
     r.raise_for_status()
     dados = r.json()
     # 365scores às vezes dá "encerrado" (statusGroup 4) com placar -1 x -1 para jogo ATRASADO que nem começou (06/11
