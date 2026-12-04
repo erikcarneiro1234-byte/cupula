@@ -91,6 +91,12 @@ só aviso. `autotracker.postar_99play()` captura o `message_id` do post e chama 
   (mesma chave `Envios Cúpula:<id>`). Testado ponta-a-ponta em cópia das tips: grava certo e cruza com Lemos.
 - **Cuidado ao mexer:** o `desc`/texto passado ao `registrar` NÃO pode conter "super odd"/"superodd" nem "limite R$"
   (disparam travas que descartam/reduzem a aposta).
+- **04/12 "tem que ler TODAS e registrar":** o leitor também entende "Vencedor do encontro: <Time>/Empate",
+  "Total cartões: Mais/Menos de N" e "<Time> para marcar em ambos os tempos: Sim/Não" (tipo novo `marca_tempos`, liquida
+  pelo placar de cada tempo do Flashscore, igual `vence_tempos`), além de handicap .5 e "<Time> para marcar: Sim/Não".
+  Perna que ainda não entende → **aviso no privado AUTOMAÇÃO** ("Superodd postada mas NÃO planilhada", com texto e msg):
+  ensinar o `_tip_99play` e planilhar à mão com `AT._planilhar(o, mid, recebida)` (serviço parado; o `o` vem de
+  `AT.superodds()`; o mid sai do journal do `cupula`: "Envios Cúpula msg N" na hora do post).
 
 ## 03/12: só GOLDEN BOOST da 99play + stake sem teto
 - O Erik NÃO quer as "Odds turbinadas" comuns (ex.: Dallas Stars Menos de 3.5, 1,66 -> 1,73); quer só os **Golden Boost**
