@@ -1238,7 +1238,7 @@ def _perna_completa(p):
         return True
     if tipo == "gol_contra":
         return p.get("sim") is not None
-    if tipo in ("primeiro_gol", "primeiro_cartao"):
+    if tipo in ("primeiro_gol", "primeiro_cartao", "vence_tempos", "marca_tempos"):
         return bool(p.get("time"))
     if tipo == "jogador":
         return bool(p.get("stat")) and p.get("lado") is not None and p.get("linha") is not None
@@ -7124,7 +7124,8 @@ def _resultado_bruto(tip):
     if tip.get("tipo") == "jogador" and tip.get("stat") in GOL_JEITO:
         tip["_fonte"] = "ESPN"
         return _gol_jeito(tip)
-    if tip.get("tipo") == "vence_tempos":  # futebol "Vence os dois tempos" (29/11): placar de cada tempo pelo Flashscore
+    if tip.get("tipo") in ("vence_tempos", "marca_tempos"):  # futebol "Vence os dois tempos" (29/11) / "Time para marcar
+        # em ambos os tempos" (04/12, superodd 99play): placar de cada tempo pelo Flashscore
         jogo, _ini = _acharFS(tip)
         if not jogo:
             return None
@@ -7146,6 +7147,9 @@ def _resultado_bruto(tip):
             return "conferir", "placar de cada tempo não bate"
         tip["_fonte"] = "Flashscore"
         txt = f"{jogo['casa']} x {jogo['fora']}: 1º tempo {t1[0]:g} x {t1[1]:g} · 2º tempo {t2[0]:g} x {t2[1]:g}"
+        if tip["tipo"] == "marca_tempos":
+            marcou = all(p[i] >= 1 for p in (t1, t2))
+            return (1 if marcou == (tip.get("sim") is not False) else -1), txt
         return (1 if all(p[i] > p[1 - i] for p in (t1, t2)) else -1), txt
     # (27/11: quarto também no futebol americano — "Total do 1º quarto", "1º quarto 1x2: Empate")
     # (29/11: total do TIME num quarto do basquete — "Total de pontos do time da casa - 1º quarto")
@@ -7506,6 +7510,7 @@ def descricao(t):
         "primeiro_cartao": f"Primeiro cartão: {t.get('time') or ''}",
         "gol_contra": f"Gol contra no jogo: {'Sim' if t.get('sim') else 'Não'}",
         "vence_tempos": f"{t.get('time') or ''} vence os dois tempos",
+        "marca_tempos": f"{t.get('time') or ''} marca nos dois tempos: {'Não' if t.get('sim') is False else 'Sim'}",
         "metade_produtiva": "Parte mais produtiva: " + {"1": "1º tempo", "2": "2º tempo"}.get(t.get("escolha"), "empate"),
         "metodo": f"{t.get('time') or ''} vence por " + (" / ".join(t["metodo"]) if isinstance(t.get("metodo"), list)
                                                            else t.get("metodo") or "?"),

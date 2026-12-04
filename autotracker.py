@@ -330,6 +330,24 @@ def _tip_99play(texto, jogo, esporte):
             return {"tipo": "jogador", "jogador": m.group(2).strip(), "stat": stat, "lado": lado,
                     "linha": float(m.group(5).replace(",", ".")), "times": times or None, "esporte": esp}
         return None
+    # VENCEDOR (04/12): "Vencedor do encontro: PSG" / "...: Empate"
+    m = re.match(r"vencedor do (?:encontro|jogo|partida)(?:\s*\(inclu[^)]*\))?:\s*(.+?)\s*$", t, re.I)
+    if m and times:
+        if re.fullmatch(r"empate", m.group(1), re.I):
+            return {"tipo": "empate", "times": times, "esporte": esp}
+        dono = _dono99(m.group(1), times)
+        return {"tipo": "vencedor", "time": dono, "times": times, "esporte": esp} if dono else None
+    # CARTÕES do jogo (04/12): "Total cartões: Menos de 7.5"
+    m = re.match(r"total (?:de )?cart(?:õ|o)es:\s*(mais|menos)\s*de\s*(\d+(?:[.,]\d+)?)\s*$", t, re.I)
+    if m:
+        return {"tipo": "cartoes", "times": times or None, "esporte": esp, "lado": _lado99(m.group(1)),
+                "linha": float(m.group(2).replace(",", "."))}
+    # TIME MARCA NOS DOIS TEMPOS (04/12): "Bayern Munich para marcar em ambos os tempos: Sim"
+    m = re.match(r"(.+?)\s+para marcar em ambos os tempos:\s*(sim|n[ãa]o)\s*$", t, re.I)
+    if m and times:
+        dono = _dono99(m.group(1), times)
+        return {"tipo": "marca_tempos", "time": dono, "times": times, "esporte": esp,
+                "sim": m.group(2).lower() == "sim"} if dono else None
     # HANDICAP de gols (03/12): "Handicap: Peñarol (+0.5)" — só linha .5 (inteira/.25 = asiático x europeu: não arrisca)
     m = re.match(r"handicap:\s*(.+?)\s*\(([+-]?\d+(?:[.,]\d+)?)\)\s*$", t, re.I)
     if m and times:
@@ -375,6 +393,12 @@ def _planilhar(o, mid, recebida):
         if not t or (t["tipo"] in ("total", "time_total") and (t.get("linha") is None or t.get("lado") is None)) \
                 or (t["tipo"] == "jogador" and not (t.get("stat") and t.get("lado") and t.get("linha") is not None)):
             log.info(f"AutoTracker: superodd {o.get('id')} não entendida ('{(p.get('texto') or '')[:60]}'): não planilha")
+            try:  # 04/12 ("tem que ler TODAS"): avisa na hora, para ensinar o leitor e planilhar à mão
+                import privado
+                privado.enviar(f"📝 Superodd postada mas NÃO planilhada (mercado novo): <code>{html.escape(p.get('texto') or '')}</code> "
+                               f"· {html.escape(jogo)} · msg {mid}")
+            except Exception:
+                pass
             return
         tips.append(t)
     recebida = recebida or datetime.now(timezone.utc).isoformat(timespec="seconds")
