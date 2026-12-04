@@ -18,3 +18,4 @@
 - [Planilha Win To Nil automática](planilha-winnil.md) — servidor monta 21h, fair 25 min antes, Apps Script puxa; planilha 1QTwgyi0…
 - [Scanner EV+ Golazo](golazo-ev.md) — Golazo/4casters x fair Pinnacle, EV≥2,5%, ≥US$30, avisos no privado, CLV
 - [OddsCup](oddscup.md) — FOCO desde 30/11: painel EV+ de várias casas no estilo OddsRadar; props só com FanDuel
+- [AutoTracker / superodds 99play](autotracker.md) — JÁ FUNCIONA desde 02/12: servidor puxa as superodds da 99play pela API do AutoTracker (não da 99play direto), posta no Envios e planilha; token pelo favorito do Erik
