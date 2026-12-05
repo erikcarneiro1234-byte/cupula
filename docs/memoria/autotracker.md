@@ -115,3 +115,6 @@ só aviso. `autotracker.postar_99play()` captura o `message_id` do post e chama 
 - O token venceu 12:06 e ninguém viu até 20h (superodds paradas). Não há rota de refresh no AutoTracker (só /auth/login com senha) e a extensão do Chrome bloqueia o Claude de ler o JWT: NÃO contornar.
 - Agora: favorito "Token AutoTracker" (bookmarklet; texto em `favorito_autotracker.txt` no PC, fora do git) abre `/track/autotracker-token.html#<senha>.<token>` (fragmento não vai a servidor); a página manda para `track_web` `/track/api/autotracker-token`, que confere a senha (`/opt/cupula/autotracker_chave.txt`), testa o token e grava em `/opt/cupula/autotracker_token.txt` (600). `autotracker._token()` lê esse arquivo antes do .env.
 - Avisos no privado: 1 h antes de vencer (pelo exp do JWT) e, vencido, a cada 1 h.
+
+## 04/12: br365, Velvet Spin e justa própria
+Ver [[superodds-altenar]]: superodds das casas Altenar (br365, Velvet Spin) direto da API pública; justa da Pinnacle/FanDuel nas que não são 99play; EV negativo não posta.

@@ -308,71 +308,201 @@ def _dono99(nome, times):
     return achados[0] if len(achados) == 1 else None
 
 
+def _sem_acento(s):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", s or "") if unicodedata.category(c) != "Mn")
+
+
+def _nl(s):
+    """Texto normalizado p/ casar mercado: minúsculo, sem acento, sem '(incluindo prorrogação)', espaços simples."""
+    s = _sem_acento(" ".join((s or "").split())).lower()
+    s = re.sub(r"\(\s*(?:incl\w*\.?|inc\.?|including|com|c/)\s*(?:a\s+)?(?:prorroga\w*|ot|overtime|prol\w*|extra time)\s*\)", " ", s)
+    s = re.sub(r"\b(?:incl\w*\.?|including)\s+(?:a\s+)?(?:prorroga\w*|ot|overtime)\b", " ", s)
+    s = re.sub(r"\(\s*(?:tempo regulamentar|90 ?min\w*|regular time)\s*\)", " ", s)
+    return " ".join(s.split())
+
+
+_LADO_RX = r"(mais|acima|over|menos|abaixo|under|o|u)\b\.?\s*(?:de\s+|do\s+|que\s+)?([+-]?\d+(?:[.,]\d+)?)"
+_SIM = ("sim", "yes", "s")
+_NAO = ("nao", "no", "n")
+# stats de jogador (normalizado, sem acento). Combos ANTES dos simples; futebol: chutes a gol antes de gol
+_STAT_N = [
+    (r"pts\s*[-+/]\s*reb\s*[-+/]\s*ast|pontos\s*\+\s*rebotes\s*\+\s*assist|points\s*\+\s*rebounds\s*\+\s*assists|\bpra\b", "PRA"),
+    (r"pts\s*[-+/]\s*reb|pontos\s*\+\s*rebotes|points\s*\+\s*rebounds", "PR"),
+    (r"pts\s*[-+/]\s*ast|pontos\s*\+\s*assist|points\s*\+\s*assists", "PA"),
+    (r"reb\s*[-+/]\s*ast|rebotes\s*\+\s*assist|assist\w*\s*\+\s*rebotes|rebounds\s*\+\s*assists", "RA"),
+    (r"3\s*pt|3\s*pontos|cestas? de 3|arremessos? de 3|bolas? de 3|three|3-point|triplos?|3pm", "3PM"),
+    (r"chutes? (?:a|ao|no|em) gol|finaliza\w* (?:a|ao|no) gol|shots? on (?:goal|target)|remates? (?:a|à) baliza", "SOG"),
+    (r"total de chutes|chutes|finaliza\w*|remates?|\bshots?\b", "SH"),
+    (r"assist\w*", "AST"), (r"rebot\w*|rebounds?", "REB"), (r"roub\w*|steals?", "STL"),
+    (r"tocos?|bloqueios?|blocks?", "BLK"), (r"defesas?|saves?", "SV"),
+    (r"pontos?\b|points?\b|\bpts\b", "PTS"), (r"\bgols?\b|goals?|marcar", "G"),
+]
+
+
+def _stat_n(m):
+    return next((c for rx, c in _STAT_N if re.search(rx, m)), None)
+
+
+def _lado_n(w):
+    w = (w or "").lower()
+    return "over" if w in ("mais", "acima", "over", "o") else "under" if w in ("menos", "abaixo", "under", "u") else None
+
+
+def _num_n(x):
+    return float(str(x).replace(",", "."))
+
+
+def _time_n(nome, times):
+    """Qual dos 2 times é o citado (sem acento, por pedaço do nome); dúvida = None."""
+    n = _nl(nome).strip(" -:.")
+    if not n:
+        return None
+    tn = [_nl(t) for t in times]
+    achados = [t for t, x in zip(times, tn) if x == n or n in x or (len(x) > 2 and x in n)]
+    if len(achados) != 1:  # por palavra significativa ("Spurs" x "San Antonio Spurs"; "Man United")
+        pal = [p for p in n.split() if len(p) > 3]
+        achados = [t for t, x in zip(times, tn) if pal and any(p in x.split() for p in pal)] if len(achados) != 1 else achados
+    return achados[0] if len(achados) == 1 else None
+
+
 def _tip_99play(texto, jogo, esporte):
-    """Monta a tip de UMA perna de superodd da 99play do texto + o jogo (do feed). Só devolve quando tem CERTEZA do
-    mercado; senão None (não registra no escuro — o leitor genérico lê errado total de time)."""
-    t = " ".join((texto or "").split())
-    if not t:
+    """Monta a tip de UMA perna de superodd (99play/br365/...) do texto + o jogo (do feed). Só devolve quando tem CERTEZA
+    do mercado; senão None (não registra no escuro). 04/12: reescrito com muitas formas de escrita (PT/EN, com/sem acento,
+    "incluindo prorrogação", Mais/Acima/Over, ":" ou "-")."""
+    bruto = " ".join((texto or "").split())
+    if not bruto:
         return None
-    times = [x.strip() for x in re.split(r"\s+[xX]\s+", jogo or "") if x.strip()]
+    times = [x.strip() for x in re.split(r"\s+[xX]\s+|\s+vs\.?\s+|\s+@\s+", jogo or "") if x.strip()]
     esp = _ESP.get(esporte) or "soccer"
-    # total do 1º tempo (futebol): "1º tempo - total de gols: Mais de 1.25"
-    m = re.search(r"1\s*[ºo°]?\s*tempo\s*-\s*total de gols:?\s*(mais|menos)\s*de\s*(\d+(?:[.,]\d+)?)", t, re.I)
-    if m:
-        return {"tipo": "total", "times": times or None, "esporte": esp, "periodo": "1t",
-                "lado": _lado99(m.group(1)), "linha": float(m.group(2).replace(",", "."))}
-    # prop de JOGADOR: "<Mercado> (incluindo Prorrogação): <Jogador> (ABB) mais/menos N"
-    m = re.match(r"(.+?)\s*\(inclu[^)]*\):\s*(.+?)\s*\(([A-Za-z]{2,4})\)\s*"
-                 r"(mais|menos|over|under|acima|abaixo|más)\s*(?:de\s*)?(\d+(?:[.,]\d+)?)\s*$", t, re.I)
-    if m:
-        stat, lado = _stat99(m.group(1)), _lado99(m.group(4))
-        if stat and lado:
-            return {"tipo": "jogador", "jogador": m.group(2).strip(), "stat": stat, "lado": lado,
-                    "linha": float(m.group(5).replace(",", ".")), "times": times or None, "esporte": esp}
+    t = _nl(bruto)
+    # período: 1º tempo vale; 2º tempo / quarto / parcial -> não sei conferir com certeza
+    if re.search(r"\b(?:2|segundo)\s*[ºo°]?\s*(?:tempo|half)|2nd half|\b\d\s*[ºo°]?\s*(?:quarto|quarter|periodo|set|inning)|\b(?:1st|2nd|3rd|4th) quarter", t):
         return None
-    # VENCEDOR (04/12): "Vencedor do encontro: PSG" / "...: Empate"
-    m = re.match(r"vencedor do (?:encontro|jogo|partida)(?:\s*\(inclu[^)]*\))?:\s*(.+?)\s*$", t, re.I)
-    if m and times:
-        if re.fullmatch(r"empate", m.group(1), re.I):
-            return {"tipo": "empate", "times": times, "esporte": esp}
-        dono = _dono99(m.group(1), times)
-        return {"tipo": "vencedor", "time": dono, "times": times, "esporte": esp} if dono else None
-    # CARTÕES do jogo (04/12): "Total cartões: Menos de 7.5"
-    m = re.match(r"total (?:de )?cart(?:õ|o)es:\s*(mais|menos)\s*de\s*(\d+(?:[.,]\d+)?)\s*$", t, re.I)
-    if m:
-        return {"tipo": "cartoes", "times": times or None, "esporte": esp, "lado": _lado99(m.group(1)),
-                "linha": float(m.group(2).replace(",", "."))}
-    # TIME MARCA NOS DOIS TEMPOS (04/12): "Bayern Munich para marcar em ambos os tempos: Sim"
-    m = re.match(r"(.+?)\s+para marcar em ambos os tempos:\s*(sim|n[ãa]o)\s*$", t, re.I)
-    if m and times:
-        dono = _dono99(m.group(1), times)
-        return {"tipo": "marca_tempos", "time": dono, "times": times, "esporte": esp,
-                "sim": m.group(2).lower() == "sim"} if dono else None
-    # HANDICAP de gols (03/12): "Handicap: Peñarol (+0.5)" — só linha .5 (inteira/.25 = asiático x europeu: não arrisca)
-    m = re.match(r"handicap:\s*(.+?)\s*\(([+-]?\d+(?:[.,]\d+)?)\)\s*$", t, re.I)
-    if m and times:
-        h = float(m.group(2).replace(",", "."))
-        dono = _dono99(m.group(1), times)
+    periodo = "1t" if re.search(r"\b(?:1|primeiro)\s*[ºo°]?\s*tempo|1st half|\bht\b|intervalo", t) else "ft"
+    t = re.sub(r"\b(?:1|primeiro)\s*[ºo°]?\s*tempo\s*[-:]?\s*|1st half\s*[-:]?\s*", "", t).strip()
+    if re.search(r"\s+e\s+(?:ambas|total|mais|menos)|ambas .* ou total|chance dupla e|1x2 e|& |\bmulti|exat|impar|par\b|"
+                 r"intervalo/|/final|escala|corrida|faixa|alcance|handicap europeu|handicap 1x2|\(\d+:\d+\)", t):
+        return None  # combinados, placar/gols exatos, ímpar/par, faixas, handicap europeu: fora
+    base = {"times": times or None, "esporte": esp, "periodo": periodo}
+    # separa "mercado: seleção" (último ':'); sem ':' tenta " - "
+    if ":" in t:
+        mer, sel = t.rsplit(":", 1)
+    elif " - " in t:
+        mer, sel = t.rsplit(" - ", 1)
+    else:
+        mer, sel = t, ""
+    mer, sel = mer.strip(" -"), sel.strip(" -")
+    lado = re.search(_LADO_RX, sel) or re.search(_LADO_RX + r"\s*$", t)
+    lado_v = _lado_n(lado.group(1)) if lado else None
+    linha = _num_n(lado.group(2)) if lado else None
+    sim = sel in _SIM if sel in _SIM + _NAO else None
+
+    # ---------- JOGADOR: "Nome (ABB)" no texto, ou "jogador - nome", "jogador marcar ... nome"
+    abb = re.search(r"([a-z][a-z .'\-]+?)\s*\(([a-z]{2,4})\)", t)
+    nome_j = None
+    if abb and not _time_n(abb.group(1), times):
+        nome_j = abb.group(1)
+        nome_j = re.sub(r"^.*?(?:jogador|player)\s*-\s*", "", nome_j)
+        nome_j = re.sub(r"^.*?\s-\s", "", nome_j).strip()
+    elif m_ := re.match(r"(?:jogador|player)\s+(?:para\s+)?(marcar ou dar assistencia|marcar|dar assistencia|assistencia)\s+(.+?)$", mer):
+        nome_j = m_.group(2)
+    if nome_j and lado_v and linha is not None:
+        resto = t.replace(nome_j, " ")
+        if re.search(r"marcar ou dar assist|gol ou assist|goal or assist", resto):
+            return None  # gol OU assistência: o liquidador não tem esse stat
+        stat = _stat_n(resto)
+        if stat:
+            nome = " ".join(w.capitalize() if w.islower() else w for w in nome_j.split())
+            orig = re.search(re.escape(nome_j), _sem_acento(bruto), re.I)  # mantém a grafia original do nome
+            if orig:
+                nome = bruto[orig.start():orig.end()]
+            return dict(base, tipo="jogador", jogador=nome, stat=stat, lado=lado_v, linha=linha)
+        return None
+    if nome_j:
+        return None
+
+    # ---------- VENCEDOR / 1X2 / ML
+    if re.fullmatch(r"(?:vencedor|ganhador)(?: (?:do|da) (?:encontro|jogo|partida|confronto))?|resultado(?: final| da partida| do jogo)?|"
+                    r"1\s*x\s*2|money ?line|\bml\b|para (?:ganhar|vencer)|quem vence|match winner|winner|to win|"
+                    r"vencedor \(?tempo regulamentar\)?|tempo regulamentar|full ?time result|resultado \(?1x2\)?", mer):
+        if sel in ("empate", "draw", "x"):
+            return dict(base, tipo="empate") if times else None
+        dono = _time_n(sel, times)
+        return dict(base, tipo="vencedor", time=dono) if dono else None
+    if m_ := re.fullmatch(r"(.+?) (?:para )?(?:vencer|ganhar|vence|to win)", mer):
+        dono = _time_n(m_.group(1), times)
+        if dono and sim is True:
+            return dict(base, tipo="vencedor", time=dono)
+        return None
+    # ---------- EMPATE ANULA (DNB)
+    if re.search(r"empate (?:anula|devolve)|draw no bet|\bdnb\b|sem empate", mer):
+        dono = _time_n(sel, times)
+        return dict(base, tipo="dnb", time=dono) if dono else None
+    # ---------- CHANCE DUPLA
+    if re.search(r"chance dupla|dupla hipotese|hipotese dupla|double chance", mer):
+        cod = sel.replace(" ", "")
+        if cod in ("1x", "x2", "12") and len(times) == 2:
+            return dict(base, tipo="chance_dupla", com_empate=cod != "12",
+                        time=None if cod == "12" else times[0] if cod == "1x" else times[1])
+        lados = [x.strip() for x in re.split(r"\s+ou\s+|\s+or\s+|/", sel) if x.strip()]
+        if len(lados) == 2:
+            emp = [x for x in lados if x in ("empate", "draw", "x")]
+            outros = [_time_n(x, times) for x in lados if x not in ("empate", "draw", "x")]
+            if None in outros:
+                return None
+            return dict(base, tipo="chance_dupla", com_empate=bool(emp), time=outros[0] if emp else None)
+        return None
+    # ---------- AMBAS MARCAM
+    if re.search(r"ambas(?: as)?(?: (?:equipes|equipas|times))? (?:marcam|para marcar)|ambos(?: os times)? marcam|\bbtts\b|both teams to score", mer):
+        if sim is None or re.search(r"\d\+", mer):
+            return None
+        return dict(base, tipo="ambas", sim=sim)
+    # ---------- PRIMEIRO GOL (time)
+    if re.fullmatch(r"primeiro (?:gol|time a marcar|a marcar)|(?:time|equipe) a marcar primeiro|first (?:goal|team to score)", mer):
+        dono = _time_n(sel, times)
+        return dict(base, tipo="primeiro_gol", time=dono) if dono and periodo == "ft" else None
+    # ---------- TIME: marca nos 2 tempos / vence os 2 tempos / sem sofrer / para marcar
+    if m_ := re.fullmatch(r"(.+?) para marcar em ambos os tempos", mer):
+        dono = _time_n(m_.group(1), times)
+        return dict(base, tipo="marca_tempos", time=dono, sim=sim) if dono and sim is not None else None
+    if m_ := re.fullmatch(r"(.+?) (?:para )?vencer (?:em )?ambos (?:os )?tempos", mer):
+        dono = _time_n(m_.group(1), times)
+        return dict(base, tipo="vence_tempos", time=dono, sim=sim) if dono and sim is True else None
+    if m_ := re.fullmatch(r"(.+?) (?:sem sofrer gols?|clean sheet|nao sofre gols?)", mer):
+        dono = _time_n(m_.group(1), times)
+        return dict(base, tipo="sem_sofrer", time=dono) if dono and sim is True else None
+    if m_ := re.fullmatch(r"(.+?) (?:para marcar|marca|to score)", mer):
+        dono = _time_n(m_.group(1), times)
+        if dono and sim is not None:
+            return dict(base, tipo="time_total", time=dono, lado="over" if sim else "under", linha=0.5)
+        return None
+    # ---------- HANDICAP (asiático/spread; só linha .5)
+    if re.search(r"handicap|spread|linha|run line|puck line", mer) and not re.search(r"escanteio|canto|cart", mer):
+        m_ = re.match(r"(.+?)\s*\(?\s*([+-]?\d+(?:[.,]\d+)?)\s*\)?$", sel)
+        if not m_:
+            return None
+        h, dono = _num_n(m_.group(2)), _time_n(m_.group(1), times)
         if dono and abs(h * 2) % 2 == 1:
-            return {"tipo": "handicap", "time": dono, "handicap": h, "times": times, "esporte": esp}
+            return dict(base, tipo="handicap", time=dono, handicap=h)
         return None
-    # TIME MARCA (03/12): "Fulham para marcar: Sim" = total do time over 0.5; "Não" = under 0.5
-    m = re.match(r"(.+?)\s+para marcar:\s*(sim|n[ãa]o)\s*$", t, re.I)
-    if m and times:
-        dono = _dono99(m.group(1), times)
+    # ---------- TOTAIS (jogo / time / escanteios / cartões)
+    if lado_v and linha is not None:
+        if re.search(r"chute|falta|impedimento|desarme|defesa|passe|lateral|tiro de meta|penalt|pontos? do jogador", mer):
+            return None
+        alvo = re.sub(r"\b(?:total|totais|de|do|da|gols?|pontos?|mais/menos|mais ou menos|over/under|escanteios?|cantos?|"
+                      r"cartoes|cartao|corners?|cards?|goals?|points?|team|time|equipe|\(|\)|-)\b", " ", mer)
+        alvo = " ".join(alvo.replace("(", " ").replace(")", " ").replace("-", " ").split())
+        dono = _time_n(alvo, times) if alvo else None
+        if re.search(r"escanteio|canto|corner", mer):
+            return None if dono else dict(base, tipo="escanteios", lado=lado_v, linha=linha)
+        if re.search(r"cart(?:ao|oes)|cards?", mer):
+            return None if dono else dict(base, tipo="cartoes", lado=lado_v, linha=linha)
         if dono:
-            return {"tipo": "time_total", "time": dono, "times": times, "esporte": esp,
-                    "lado": "over" if m.group(2).lower() == "sim" else "under", "linha": 0.5}
-        return None
-    # TOTAL DE TIME: "<Time> <mercado total> (incluindo Prorrogação): Mais/Menos de N"
-    m = re.match(r"(.+?)\s+(?:pontos totais|total(?:\s*\(mais/menos\))?|gols totais)\s*\(inclu[^)]*\):\s*"
-                 r"(mais|menos|over|under|acima|abaixo|más)\s*(?:de\s*)?(\d+(?:[.,]\d+)?)\s*$", t, re.I)
-    if m and times:
-        pref = m.group(1).strip().lower()
-        dono = next((x for x in times if x.lower() == pref or x.lower() in pref or pref in x.lower()), None)
-        if dono:
-            return {"tipo": "time_total", "time": dono, "times": times, "esporte": esp,
-                    "lado": _lado99(m.group(2)), "linha": float(m.group(3).replace(",", "."))}
+            return dict(base, tipo="time_total", time=dono, lado=lado_v, linha=linha)
+        if alvo:  # sobrou palavra que não é time nem termo conhecido: não arrisca
+            return None
+        return dict(base, tipo="total", lado=lado_v, linha=linha)
     return None
 
 
@@ -405,7 +535,7 @@ def _planilhar(o, mid, recebida):
     # texto descritivo (o registrar exige texto não-vazio; NÃO pode conter "super odd" nem "limite R$", que disparam travas)
     desc = f"{jogo} · " + " + ".join((p.get("texto") or "") for p in pernas_src)
     if len(tips) == 1:
-        tip = dict(tips[0], odd=o.get("odd"), unidades=1.0, casa="99play", periodo=tips[0].get("periodo", "ft"), texto=desc)
+        tip = dict(tips[0], odd=o.get("odd"), unidades=1.0, casa=o.get("casa") or "99play", periodo=tips[0].get("periodo", "ft"), texto=desc)
         R.registrar("Envios Cúpula", mid, desc, "", recebida, tip_pronta=tip)
     else:
         for t, p in zip(tips, pernas_src):
@@ -413,6 +543,26 @@ def _planilhar(o, mid, recebida):
             t.setdefault("periodo", "ft")
         R._registrar_combo("Envios Cúpula", str(mid), tips, 1.0, o.get("odd"), desc, recebida)
     log.info(f"AutoTracker: superodd {o.get('id')} planilhada em Envios Cúpula:{mid} @{o.get('odd')}")
+
+
+def _stake_u(o):
+    """04/12 (Jordan/Victor): quanto a bet vale de verdade = 1/4 Kelly × 100 em unidades (1u = R$50, igual ao OddsCup),
+    pela justa (AutoTracker na 99play, Pinnacle na br365). Sem justa: None (fica o 1u padrão)."""
+    j, ev, _ = o.get("pinna") or (None, None, None)
+    odd = o.get("odd") or 0
+    if not j or ev is None or ev <= 0 or odd <= 1:
+        return None
+    return round(ev / (odd - 1) / 4 * 100, 2)
+
+
+def _vale(o):
+    """04/12 (Victor): a unidade é de cada um -> stake em % da banca (¼ Kelly), limite e justa, uma por linha."""
+    u = _stake_u(o)
+    j, ev, motivo = o.get("pinna") or (None, None, "sem justa")
+    vale = f"💰 Vale <b>{u:.2f}%</b>".replace(".", ",") if u is not None else "💰 Vale <b>1%</b> (padrão, sem justa)"
+    justa = (f"📌 Justa {j:.3f}".replace(".", ",") + (" (FanDuel)" if o.get("fonte_justa") == "FanDuel" else "")) if j \
+        else f"⚠️ Justa: não achei ({motivo})"
+    return "\n".join([vale, f"🔒 Limite R$ {int(cupula.UNIDADE_BRL)}", justa])
 
 
 def _texto(o, quem=None):
@@ -427,16 +577,16 @@ def _texto(o, quem=None):
     except (TypeError, ValueError):
         mais = ""
     linhas = [
-        "🔥 <b>Super Odd · 99play</b> (limite R$50)",
+        f"🔥 <b>Super Odd · {o.get('casa') or '99play'}</b>" + (" · 🥇 <b>Golden Boost</b>" if "golden" in (o.get("selo") or "").lower() else ""),
         cab,
         html.escape(aposta),
         f"📈 {_od(o.get('odd'))}  (normal {_od(o.get('normal'))}{mais})",
-        f"💰 Vale <b>1u</b> (R${int(cupula.UNIDADE_BRL)})",
+        _vale(o),
     ]
     if quem:
         linhas.append(f"🔁 <b>Já saiu em outro grupo</b>: {html.escape(', '.join(quem))}")
     if o.get("url"):
-        linhas.append(f'🔗 <a href="{html.escape(o["url"])}">abrir na 99play</a>')
+        linhas.append(f'🔗 <a href="{html.escape(o["url"])}">abrir na {o.get("casa") or "99play"}</a>')
     return "\n".join(linhas)
 
 
@@ -470,45 +620,647 @@ def _avisar_token_vencido():
         log.error(f"AutoTracker: não consegui avisar token vencido ({type(ex).__name__}: {ex})")
 
 
-def postar_99play():
-    """Posta no Envios Cúpula as superodds NOVAS da 99play. 1ª vez: marca as atuais como vistas, SEM postar
-    (evita despejar todas de uma vez). Só posta jogos que ainda não começaram."""
-    if time.time() - _ultima_rodada[0] < 60:
-        return
-    _ultima_rodada[0] = time.time()
-    _avisar_vencendo()
+BR365_ESP = {66: "futebol", 67: "basquete"}
+BR365_SELOS = ("golden boost",)  # selo que a própria br365 põe nas boas (1,38->1,50; 1,48->1,70). "Novos jogadores" = boas-vindas: fora
+# 04/12: casas Altenar com a lista pública de superodds (sem login). casa -> (API de promoções, integração, link, prefixo do id)
+ALTENAR_CASAS = {
+    "br365": ("https://www.br365.io/sports-native-api/api/v2/promotions", "24games2", "https://br365.io/sports", "br365"),
+    # 05/12: a Velvet Spin saiu daqui e vem do AutoTracker (CASAS_TRACKER): a lista dela (20) não trazia os Golden Boost
+    # de dentro do jogo (Chelsea x Liverpool escanteios +9,5 1,69 -> 1,90). Para voltar a ler direto do site:
+    # "Velvet Spin": ("https://velvetspin.fun/sports-native-api-apuesterapido4/api/v2/promotions", "apuesterapido4",
+    #                 "https://velvetspin.fun/sports", "velvet"),
+}
+# 05/12: casas que vêm do feed do AutoTracker -> (nome no post/planilha, chave de 1ª vez). chave None = posta já as abertas
+CASAS_TRACKER = {"99play": ("99play", "iniciado")}  # 05/12: a Velvet usa o AutoTracker só para a JUSTA (_justa_do_feed);
+# para postar também as turbinadas comuns dela pelo tracker: CASAS_TRACKER["velvetspin"] = ("Velvet Spin", None) e tirar de SO_GOLDEN
+SEM_PROP_FUTEBOL = ("Velvet Spin",)  # 04/12 (Victor): prop de jogador de FUTEBOL não manda; basquete (props também) e aposta normal sim
+
+
+def _prop_jogador(texto, jogo, esporte):
+    """Perna que é prop de JOGADOR ("Chutes a Gol - Fulano (CHE)", "Jogador marcar ou dar assistência Fulano", marcador)."""
+    if re.search(r"jogador|player|marcador|goalscorer|scorer", texto or "", re.I) or re.search(r"\([A-Z]{2,4}\)", texto or ""):
+        return True
+    t = _tip_99play(texto, jogo, esporte)
+    return bool(t and t.get("tipo") == "jogador")
+
+
+def _altenar_perna(mercado, sel, times):
+    """A Altenar escreve 1/X/2 no lugar do time ("1x2: 1", "2 para vencer ambos os tempos: Sim"): troca pelo nome."""
+    mercado, sel = (mercado or "").strip(), (sel or "").strip()
+    if len(times) == 2:
+        if sel in ("1", "2"):
+            sel = times[int(sel) - 1]
+        elif sel.upper() == "X":
+            sel = "Empate"
+        m = re.match(r"([12]) (?=[A-Za-zÀ-ú])", mercado)
+        if m:
+            mercado = times[int(m.group(1)) - 1] + mercado[1:]
+    return f"{mercado}: {sel}"
+
+
+def _altenar_texto(texto, jogo):
+    """Mesma troca de 1/X/2 pelo time num texto pronto "Mercado: seleção" (pernas da Velvet que vêm do AutoTracker)."""
+    times = [x.strip() for x in re.split(r"\s+[xX]\s+", jogo or "") if x.strip()]
+    if ":" not in (texto or "") or len(times) != 2:
+        return texto
+    mercado, sel = texto.rsplit(":", 1)
+    return _altenar_perna(mercado, sel, times)
+
+
+BOOSTS_JOGOS = False  # 05/12: o GetEvents da Altenar dá 403 a partir do servidor; a lista da br365 já traz os Golden Boost
+ALTENAR_WIDGET = "https://sb2frontend-altenar2.biahosted.com/api/widget/GetEvents"
+_altenar_jogos = {}  # casa -> (quando, ofertas): cache de 5 min (a resposta do futebol tem ~3 MB)
+
+
+def _boosts_jogos(casa):
+    """05/12 (Victor: "abriu bet na Velvet e você não mandou"): a lista de promoções vem cortada em 20 e a da Velvet
+    estava cheia de odd alta, sem o Golden Boost Frankfurt x Bremen ambas marcam 1,36 -> 1,50, que só aparecia DENTRO do
+    jogo. Os boosts também vêm nas odds dos jogos (GetEvents, mercados principais) com boostInfo (price = turbinada,
+    id = id da promoção; property 3 = Golden Boost). Cache de 5 min."""
+    q = _altenar_jogos.get(casa)
+    if q and time.time() - q[0] < 300:
+        return q[1]
+    _, integ, url, pref = ALTENAR_CASAS[casa]
+    out = []
+    for sid, esporte in BR365_ESP.items():
+        r = requests.get(ALTENAR_WIDGET, timeout=40, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                         params={"culture": "pt-BR", "timezoneOffset": 180, "integration": integ, "deviceType": 1,
+                                 "numFormat": "en-GB", "countryCode": "BR", "eventCount": 0, "sportId": sid})
+        r.raise_for_status()
+        j = r.json()
+        odds = {o["id"]: o for o in j.get("odds") or [] if (o.get("boostInfo") or {}).get("price")
+                and not o["boostInfo"].get("isWelcome")}
+        if not odds:
+            continue
+        comp = {c["id"]: c.get("name", "") for c in j.get("competitors") or []}
+        champ = {c["id"]: c.get("name", "") for c in j.get("champs") or []}
+        mercados = {m["id"]: m for m in j.get("markets") or []}
+        for ev in j.get("events") or []:
+            if ev.get("status") not in (0, None):
+                continue
+            times = [comp.get(c, "") for c in ev.get("competitorIds") or []]
+            jogo = " x ".join(times) if len(times) == 2 else (ev.get("name") or "").replace(" vs. ", " x ")
+            for mid in ev.get("marketIds") or []:
+                m = mercados.get(mid) or {}
+                for oid in m.get("oddIds") or []:
+                    o = odds.get(oid)
+                    if not o:
+                        continue
+                    b = o["boostInfo"]
+                    try:
+                        odd, normal = float(b["price"]), float(o.get("price") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    out.append({
+                        "id": f"{pref}:{b.get('id') or 'odd' + str(oid)}", "odd_id": oid, "casa": casa,
+                        "selo": "Golden Boost" if b.get("property") == 3 else "Odds Turbinadas",
+                        "tipo": "simples", "odd": odd, "normal": normal or None,
+                        "aumento": (odd / normal - 1) if normal > 1 else 0, "jogo": jogo,
+                        "liga": champ.get(ev.get("champId"), ""), "esporte": esporte, "inicio": ev.get("startDate"),
+                        "url": url, "pernas": [{"texto": _altenar_perna(m.get("name"), o.get("name"), times), "odd": odd}],
+                    })
+    _altenar_jogos[casa] = (time.time(), out)
+    return out
+
+
+def _altenar_oferta(d, casa, pref, url):
+    """Um item da API de promoções da Altenar -> oferta no formato do AutoTracker (None = boas-vindas/ilegível/prop)."""
     try:
-        of = superodds()
-    except TokenVencido:
-        _avisar_token_vencido()
-        return
-    except Exception as ex:
-        log.error(f"AutoTracker: leitura falhou ({type(ex).__name__}: {ex})")
-        return
+        sel = ((d.get("action") or {}).get("selections") or [{}])
+        if any(((s.get("odd") or {}).get("boostInfo") or {}).get("isWelcome") for s in sel):
+            return None
+        odd, normal = float(d["price"]), float(d.get("basePrice") or 0)
+        times = [t.get("name", "") for t in d.get("teams") or []]
+        # esporte: no item (br365) ou na seleção (Velvet Spin manda sportId vazio no item)
+        sid = d.get("sportId") or next((((s.get("sport") or {}).get("id") or (s.get("event") or {}).get("sportId"))
+                                        for s in sel if (s.get("sport") or s.get("event"))), None)
+        jogo = " x ".join(times) if len(times) == 2 else (d.get("title") or "").replace(" vs. ", " x ")
+        esporte = BR365_ESP.get(sid, "futebol")
+        pernas = [{"texto": _altenar_perna(l.get("market"), l.get("label"), times), "odd": l.get("price")} for l in d.get("legs") or []]
+        if casa in SEM_PROP_FUTEBOL and esporte == "futebol" and any(_prop_jogador(p["texto"], jogo, esporte) for p in pernas):
+            return None
+        return {
+            "id": f"{pref}:{d['id']}", "casa": casa, "selo": d.get("badge") or "",
+            "tipo": "combo" if len(pernas) > 1 else "simples",
+            "odd": odd, "normal": normal or None, "aumento": (odd / normal - 1) if normal > 1 else 0,
+            "jogo": jogo, "liga": d.get("subtitle") or "", "esporte": esporte, "evento": d.get("eventId"),
+            "inicio": d.get("startsAt"), "url": url.format(ev=d.get("eventId")), "pernas": pernas, "odd_ids": d.get("oddIds") or [],
+        }
+    except (KeyError, TypeError, ValueError):
+        return None
 
-    e = _estado()
+
+# 05/12 (Victor + Erik: "as odds turbinadas limitam a conta, as Golden Boost não" -> "foca nelas, mapeia tudo"):
+# TODOS os Golden Boost, jogo a jogo. A lista geral vem cortada em 20 (a da Velvet nem traz Golden Boost); o mapa
+# promotions/boosts dá os jogos com boost e promotions?eventId=X traz todas as promoções do jogo, com o selo.
+GOLDEN_SCAN = {  # casa -> (API de promoções, integração, link (ev = id do jogo), prefixo do id)
+    "br365": ("https://www.br365.io/sports-native-api/api/v2/promotions", "24games2", "https://br365.io/sports", "br365"),
+    "Velvet Spin": ("https://velvetspin.fun/sports-native-api-apuesterapido4/api/v2/promotions", "apuesterapido4",
+                    "https://velvetspin.io/sports#/event/{ev}", "velvet"),
+}
+SO_GOLDEN = ("Velvet Spin",)  # nessas casas só vai Golden Boost (turbinada comum limita a conta)
+GOLDEN_POR_RODADA = 15  # jogos consultados por rodada (1/min) por casa; cada jogo é reconsultado a cada 10 min
+_golden = {}  # casa -> {"mapa": (quando, [ids]), "ev": {id: (quando, [itens])}}
+_HDR = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+
+
+def _golden_boosts(casa):
+    api, integ, url, pref = GOLDEN_SCAN[casa]
+    g = _golden.setdefault(casa, {"mapa": (0.0, []), "ev": {}})
     agora = time.time()
-    agora_dt = datetime.now(timezone.utc)
-    e["vistas"] = {k: v for k, v in e.get("vistas", {}).items() if agora - v < 2 * 86400}
-    nove = [o for o in of if o.get("casa") == "99play" and o.get("id")]
-    primeira = not e.get("iniciado")
+    if agora - g["mapa"][0] > 300:
+        r = requests.get(api + "/boosts", params={"integration": integ}, timeout=30, headers=_HDR)
+        r.raise_for_status()
+        g["mapa"] = (agora, [str(k) for k in (r.json().get("data") or {})])
+    evs = g["mapa"][1]
+    for k in [k for k in g["ev"] if k not in evs]:  # jogo que saiu do mapa (começou/acabou o boost)
+        g["ev"].pop(k, None)
+    pend = sorted((ev for ev in evs if agora - g["ev"].get(ev, (0.0, []))[0] > 600),
+                  key=lambda ev: g["ev"].get(ev, (0.0, []))[0])[:GOLDEN_POR_RODADA]
+    for ev in pend:  # jogo nunca consultado primeiro, depois o mais antigo
+        try:
+            r = requests.get(api, params={"integration": integ, "eventId": ev}, timeout=20, headers=_HDR)
+            r.raise_for_status()
+            g["ev"][ev] = (time.time(), [d for d in r.json().get("data") or [] if "golden" in (d.get("badge") or "").lower()])
+        except Exception as ex:
+            log.error(f"AutoTracker: Golden Boost da {casa} no jogo {ev} falhou ({type(ex).__name__}: {ex})")
+            break
+        time.sleep(0.2)
+    out = []
+    for _, itens in g["ev"].values():
+        for d in itens:
+            o = _altenar_oferta(d, casa, pref, url)
+            if o:
+                o["selo"] = "Golden Boost"
+                out.append(o)
+    return out
 
-    novas = []
-    for o in nove:
-        nova = o["id"] not in e["vistas"]
-        e["vistas"][o["id"]] = agora
+
+def superodds_altenar(casa):
+    """04/12: superodds de uma casa Altenar direto da API pública do site (sem login), no MESMO formato das
+    ofertas do AutoTracker (casa, odd, normal, aumento, jogo, liga, esporte, inicio, url, pernas). br365 e Velvet Spin.
+    05/12: + todos os Golden Boost jogo a jogo (GOLDEN_SCAN); nas casas de SO_GOLDEN, só eles."""
+    out = []
+    if casa in ALTENAR_CASAS:
+        api, integ, url, pref = ALTENAR_CASAS[casa]
+        r = requests.get(api, params={"integration": integ}, timeout=30, headers=_HDR)
+        r.raise_for_status()
+        out = [o for o in (_altenar_oferta(d, casa, pref, url) for d in r.json().get("data") or []) if o]
+    if casa in GOLDEN_SCAN:
+        try:
+            ja = {o["id"] for o in out}
+            out += [o for o in _golden_boosts(casa) if o["id"] not in ja]
+        except Exception as ex:
+            log.error(f"AutoTracker: Golden Boost da {casa} falhou ({type(ex).__name__}: {ex})")
+    if casa in SO_GOLDEN:
+        out = [o for o in out if "golden" in (o.get("selo") or "").lower()]
+    try:  # 05/12: + os boosts que só aparecem dentro do jogo (a lista acima vem cortada em 20)
+        ja = {o["id"] for o in out} | {i for o in out for i in o.get("odd_ids") or []}
+        for o in (_boosts_jogos(casa) if BOOSTS_JOGOS and casa in ALTENAR_CASAS else []):
+            if o["id"] in ja or o["odd_id"] in ja:
+                continue
+            if casa in SEM_PROP_FUTEBOL and o["esporte"] == "futebol" and _prop_jogador(o["pernas"][0]["texto"], o["jogo"], o["esporte"]):
+                continue
+            ja.add(o["id"])
+            out.append(o)
+    except Exception as ex:
+        log.error(f"AutoTracker: boosts dos jogos da {casa} falharam ({type(ex).__name__}: {ex})")
+    return out
+
+
+def _justa_do_feed(ofs, feed, cid):
+    """Velvet: põe na oferta do site a justa do AutoTracker da MESMA aposta (mesmo jogo pelo link e mesma odd)."""
+    por_ev = {}
+    for f in feed or []:
+        m = re.search(r"/event/(\d+)", f.get("url") or "")
+        if f.get("casa") == cid and m and len(f.get("pernas") or []) == 1:
+            por_ev.setdefault(m.group(1), []).append(f)
+    for o in ofs:
+        for f in por_ev.get(str(o.get("evento")), []):
+            if abs((f.get("odd") or 0) - (o.get("odd") or 0)) < 0.011 and len(o.get("pernas") or []) == 1:
+                o["justa"] = f.get("justa")
+                break
+
+
+def superodds_br365():
+    return superodds_altenar("br365")
+
+
+# ---- 04/12: justa da PINNACLE (devig power da extensão do Carlin, winnil.fair_power) — não usa a justa do AutoTracker
+PINNA_FILTRO = True   # odd turbinada abaixo da justa da Pinnacle (EV negativo) não posta
+_pinna = {"quando": 0.0, "idx": {}}
+
+
+def _idx_pinnacle():
+    """Jogos da Pinnacle (antes do jogo) por esporte, em cache de 60 s. Usa o mesmo leitor do OddsCup."""
+    if time.time() - _pinna["quando"] > 60:
+        import oddscup as OC
+        idx = {}
+        for esp in ("soccer", "basketball"):
+            try:
+                idx[esp] = OC._pinnacle_esporte(esp)
+            except Exception as ex:
+                log.error(f"AutoTracker: Pinnacle {esp} falhou ({type(ex).__name__}: {ex})")
+                idx[esp] = (_pinna["idx"] or {}).get(esp) or []
+        _pinna.update(quando=time.time(), idx=idx)
+    return _pinna["idx"]
+
+
+_APELIDO_TIME = {"psg": "Paris Saint-Germain", "man utd": "Manchester United", "man united": "Manchester United",
+                 "man city": "Manchester City", "inter": "Inter Milan", "inter milao": "Inter Milan", "atletico": "Atletico Madrid",
+                 "spurs": "Tottenham Hotspur", "wolves": "Wolverhampton Wanderers", "nottm forest": "Nottingham Forest",
+                 "bayern": "Bayern Munich", "leverkusen": "Bayer Leverkusen", "gladbach": "Borussia Monchengladbach",
+                 "dortmund": "Borussia Dortmund", "rb leipzig": "RB Leipzig", "napoles": "Napoli", "milao": "AC Milan"}
+_pinna_x = {"quando": 0.0, "d": None}
+
+
+def _pinna_extras():
+    """04/12 (Victor: "a Pinnacle tem esses mercados, só que em inglês"): especiais do futebol (Both Teams To Score,
+    Team To Score First...), jogo-filho de ESCANTEIOS (units=Corners) e totais de TIME. Cache de 90 s."""
+    if _pinna_x["d"] is not None and time.time() - _pinna_x["quando"] < 90:
+        return _pinna_x["d"]
+    import winnil as w
+    tudo = w._get(f"{w.API}/sports/29/matchups?withSpecials=true&brandId=0")
+    esp, esc = {}, {}
+    for m in tudo:
+        sp = m.get("special")
+        pai = (m.get("parent") or {}).get("id") or m.get("parentId")
+        if sp and pai:
+            esp.setdefault(pai, []).append({"id": m["id"], "desc": (sp.get("description") or "").lower(),
+                                            "ps": [(p.get("id"), p.get("name") or "") for p in m.get("participants") or []]})
+        elif m.get("units") == "Corners" and pai:
+            esc[pai] = m["id"]
+    preco_p, tot, tt = {}, {}, {}
+    for mk in w._get(f"{w.API}/sports/29/markets/straight?primaryOnly=false&withSpecials=true"):
+        if mk.get("period") != 0:
+            continue
+        ps = mk.get("prices") or []
+        for q in ps:
+            if q.get("participantId") is not None and q.get("price") is not None:
+                preco_p[q["participantId"]] = w.decimal(q["price"])
+        d = {q.get("designation"): q for q in ps if q.get("price") is not None}
+        if "over" in d and "under" in d and d["over"].get("points") is not None:
+            par = (w.decimal(d["over"]["price"]), w.decimal(d["under"]["price"]))
+            if mk.get("type") == "total":
+                tot.setdefault(mk.get("matchupId"), {})[float(d["over"]["points"])] = par
+            elif mk.get("type") == "team_total" and mk.get("side") in ("home", "away"):
+                tt.setdefault((mk.get("matchupId"), mk["side"]), {})[float(d["over"]["points"])] = par
+    _pinna_x.update(quando=time.time(), d={"esp": esp, "esc": esc, "preco": preco_p, "tot": tot, "tt": tt})
+    return _pinna_x["d"]
+
+
+def _justa_pinna_extra(e, inv, t, times):
+    """Justa Pinnacle (power, igual à extensão) de ambas marcam / primeiro gol / escanteios / total de time (futebol)."""
+    import winnil as w
+    x = _pinna_extras()
+    lado = None
+    if t.get("time"):
+        lado = "home" if t["time"] == times[0] else "away"
+        if inv:
+            lado = "away" if lado == "home" else "home"
+    if t["tipo"] in ("ambas", "primeiro_gol"):
+        um_tempo = t.get("periodo") == "1t"
+        for sp in x["esp"].get(e["id"]) or []:
+            d = sp["desc"]
+            if t["tipo"] == "ambas":
+                if "both teams to score" not in d or ("half" in d) != um_tempo or re.search(r"\bor\b|\band\b|&|\+", d.replace("both teams to score", "")):
+                    continue
+                alvo = "yes" if t["sim"] else "no"
+            else:
+                if not re.search(r"(?:team|first) to score first|first team to score|to score first goal|first goal", d) or "half" in d:
+                    continue
+                alvo = _nl(e["casa"] if lado == "home" else e["fora"])
+            odds = [x["preco"].get(pid) for pid, _ in sp["ps"]]
+            if len(odds) < 2 or None in odds:
+                continue
+            fs = w.fair_power(odds)
+            for (pid, nome), f in zip(sp["ps"], fs):
+                n = _nl(nome)
+                if n == alvo or (t["tipo"] == "primeiro_gol" and _time_n(nome, [e["casa"] if lado == "home" else e["fora"]])
+                                 and not _time_n(nome, [e["fora"] if lado == "home" else e["casa"]])):
+                    return f
+        return None
+    if t["tipo"] == "escanteios" and t.get("periodo") == "ft":
+        par = (x["tot"].get(x["esc"].get(e["id"])) or {}).get(t["linha"])
+        if par:
+            fo, fu = w.fair_power(list(par))
+            return fo if t["lado"] == "over" else fu
+        return None
+    if t["tipo"] == "time_total" and t.get("periodo") == "ft" and lado:
+        par = (x["tt"].get((e["id"], lado)) or {}).get(t["linha"])
+        if par:
+            fo, fu = w.fair_power(list(par))
+            return fo if t["lado"] == "over" else fu
+    return None
+
+
+def _justa_pinnacle(o):
+    """(justa, ev, motivo): justa da Pinnacle da superodd inteira (produto das pernas). motivo = por que não tem."""
+    try:
+        import oddscup as OC
+        jogo, esp_feed = o.get("jogo", ""), o.get("esporte")
+        times = [x.strip() for x in re.split(r"\s+[xX]\s+", jogo) if x.strip()]
+        esp = _ESP.get(esp_feed) or "soccer"
         ini = _ini(o)
-        odd = o.get("odd") or 99
-        if nova and not primeira and ini and ini > agora_dt and odd <= ODD_MAX \
-                and (o.get("aumento") or 0) >= GOLDEN_MIN and not (o.get("justa") and odd < o["justa"]):
+        if len(times) != 2 or not ini or esp not in ("soccer", "basketball"):
+            return None, None, "jogo não comparável"
+        e, inv = OC._par_evento(_idx_pinnacle(), esp, times[0], times[1], ini, liga=o.get("liga") or "")
+        if not e:  # 04/12: apelido da casa x nome da Pinnacle ("PSG" x "Paris Saint-Germain")
+            ap = [_APELIDO_TIME.get(_nl(x), x) for x in times]
+            if ap != times:
+                e, inv = OC._par_evento(_idx_pinnacle(), esp, ap[0], ap[1], ini, liga=o.get("liga") or "")
+        if not e:
+            return None, None, "jogo não está na Pinnacle"
+        justa = 1.0
+        for p in o.get("pernas") or []:
+            t = _tip_99play(p.get("texto", ""), jogo, esp_feed)
+            f = None
+            if t and t.get("periodo", "ft") == "ft":
+                lado = None
+                if t["tipo"] in ("vencedor", "handicap", "dnb") or (t["tipo"] == "chance_dupla" and t.get("time")):
+                    lado = "home" if t.get("time") == times[0] else "away"
+                    if inv:
+                        lado = "away" if lado == "home" else "home"
+                if t["tipo"] == "vencedor":
+                    f = OC._justa_perna(e, "1x2" if esp == "soccer" else "ML", lado, None, esp)
+                elif t["tipo"] == "empate" and esp == "soccer":
+                    f = OC._justa_perna(e, "1x2", "draw", None, esp)
+                elif t["tipo"] == "dnb" and esp == "soccer":
+                    f = OC._justa_perna(e, "DNB", lado, None, esp)
+                elif t["tipo"] == "chance_dupla" and esp == "soccer":
+                    dc = "dc_12" if not t.get("com_empate") else ("dc_1x" if lado == "home" else "dc_x2")
+                    f = OC._justa_perna(e, "DC", dc, None, esp)
+                elif t["tipo"] == "total":  # basquete: total da Pinnacle já tem prorrogação (igual à superodd)
+                    f = OC._fair(e, "Total", t["lado"], t["linha"])
+                elif t["tipo"] == "handicap":
+                    f = OC._fair(e, "Handicap", lado, t["handicap"])
+                elif esp == "soccer" and t["tipo"] in ("ambas", "primeiro_gol", "escanteios", "time_total"):
+                    f = _justa_pinna_extra(e, inv, t, times)
+            elif t and esp == "soccer" and t["tipo"] == "ambas":  # ambas marcam do 1º tempo
+                f = _justa_pinna_extra(e, inv, t, times)
+            if not f:
+                return None, None, "mercado sem linha na Pinnacle"
+            justa *= f
+        if justa == 1.0:
+            return None, None, "mercado sem linha na Pinnacle"
+        justa = round(justa, 3)
+        return justa, (o.get("odd") or 0) / justa - 1, None
+    except Exception as ex:
+        log.error(f"AutoTracker: justa Pinnacle falhou ({type(ex).__name__}: {ex})")
+        return None, None, "Pinnacle fora do ar"
+
+
+# ---- 04/12: FanDuel (basquete sem justa na Pinnacle/AutoTracker). Devig = extensão "FanDuel EV+ Calculator 2.1 by Carlin":
+# mesmo método power da Pinnacle, mas a justa é ARREDONDADA em 3 casas (não truncada). API pública do sportsbook (NJ).
+FD_API = "https://sbapi.nj.sportsbook.fanduel.com/api"
+FD_AK = "FhMFpcPWXMeyZxOx"
+_fd_cache = {}
+# stat do leitor -> (aba da FanDuel, pedaço do marketType)
+FD_STAT = {"PTS": ("player-points", "TOTAL_POINTS"), "REB": ("player-rebounds", "TOTAL_REBOUNDS"),
+           "AST": ("player-assists", "TOTAL_ASSISTS"), "3PM": ("player-threes", "MADE_THREES"),
+           "PRA": ("player-combos", "PTS_+_REB_+_AST"), "PR": ("player-combos", "PTS_+_REB"),
+           "PA": ("player-combos", "PTS_+_AST"), "RA": ("player-combos", "REB_+_AST")}
+
+
+def _fd_get(caminho, seg=120, **params):
+    chave = (caminho, tuple(sorted(params.items())))
+    if chave in _fd_cache and time.time() - _fd_cache[chave][0] < seg:
+        return _fd_cache[chave][1]
+    r = requests.get(f"{FD_API}/{caminho}", params=dict(params, _ak=FD_AK), timeout=25,
+                     headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+    r.raise_for_status()
+    d = r.json()
+    _fd_cache[chave] = (time.time(), d)
+    if len(_fd_cache) > 200:
+        _fd_cache.pop(next(iter(_fd_cache)))
+    return d
+
+
+def _fd_k(odds):
+    """k do método power (igual calculateFairOdd da extensão: Newton a partir de k=1, soma 0,5..1,5, k 0,5..1,5)."""
+    import math
+    p = [1 / o for o in odds]
+    if not 0.5 <= sum(p) <= 1.5:
+        return None
+    k = 1.0
+    for _ in range(20):
+        f = sum(x ** k for x in p) - 1
+        d = sum(x ** k * math.log(x) for x in p)
+        if abs(d) < 1e-9:
+            break
+        diff = f / d
+        k -= diff
+        if abs(diff) < 1e-9:
+            break
+    return k if 0.5 <= k <= 1.5 else None
+
+
+def _fd_dec(r):
+    try:
+        return float(r["winRunnerOdds"]["trueOdds"]["decimalOdds"]["decimalOdds"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _fd_nome(nome_mercado, jogador):
+    """'Victor Wembanyama - Alt Pts + Reb' ou 'V Wembanyama - ...' é do jogador 'Victor Wembanyama'."""
+    m, j = _nl(nome_mercado).split(" - ")[0].strip(), _nl(jogador).split()
+    if not j or not m:
+        return False
+    if m == " ".join(j) or m.startswith(" ".join(j) + " "):
+        return True
+    mp = m.split()
+    return len(mp) >= 2 and mp[-1] == j[-1] and mp[0][0] == j[0][0]
+
+
+def _fd_evento(times, ini):
+    """eventId da FanDuel do jogo (nome "Visitante @ Mandante"; jogos virtuais com apelido entre parênteses ficam fora)."""
+    d = _fd_get("content-managed-page", 300, page="CUSTOM", customPageId="nba", timezone="America/New_York")
+    for ev in ((d.get("attachments") or {}).get("events") or {}).values():
+        nome = ev.get("name") or ""
+        if "@" not in nome or "(" in nome:
+            continue
+        lados = [x.strip() for x in nome.split("@")]
+        try:
+            dt = datetime.fromisoformat(ev["openDate"].replace("Z", "+00:00"))
+        except Exception:
+            continue
+        if ini and abs((dt - ini).total_seconds()) > 4 * 3600:
+            continue
+        if all(_time_n(t, lados) for t in times) and len({_time_n(t, lados) for t in times}) == 2:
+            return ev.get("eventId"), d
+    return None, d
+
+
+def _fd_justa_perna(t, times, ini):
+    """Justa FanDuel de UMA perna de basquete: prop de jogador (linha principal ou alternativa) ou ML/spread/total."""
+    eid, pag = _fd_evento(times, ini)
+    if not eid:
+        return None
+    if t["tipo"] == "jogador":
+        aba, chave = FD_STAT.get(t["stat"], (None, None))
+        if not aba:
+            return None
+        def mercados(aba_, chave_):
+            mk_ = ((_fd_get("event-page", 120, eventId=eid, tab=aba_).get("attachments") or {}).get("markets") or {}).values()
+            return [m for m in mk_ if str(m.get("eventId")) == str(eid) and chave_ in (m.get("marketType") or "")
+                    and "QUARTER" not in (m.get("marketType") or "") and "HALF" not in (m.get("marketType") or "")
+                    and _fd_nome(m.get("marketName"), t["jogador"])]
+
+        def principal_de(ms):
+            p_ = next((m for m in ms if "_ALT_" not in m["marketType"] and len(m.get("runners") or []) == 2), None)
+            par_ = {(r.get("result") or {}).get("type"): r for r in (p_ or {}).get("runners") or []}
+            return par_ if "OVER" in par_ and "UNDER" in par_ else None
+        meus = mercados(aba, chave)
+        par = principal_de(meus)
+        if par is None and t["stat"] in ("PR", "PA", "RA", "PRA"):
+            # 04/12: combo (Pts+Reb etc.) só tem a escada ALT (só Over) -> margem tirada da linha principal de
+            # PONTOS do mesmo jogador (mesmo jogo, mesma casa)
+            par = principal_de(mercados("player-points", "TOTAL_POINTS"))
+        if par is None:
+            return None
+        k = _fd_k([_fd_dec(par["OVER"]), _fd_dec(par["UNDER"])])
+        if not k:
+            return None
+        lado = "OVER" if t["lado"] == "over" else "UNDER"
+        if any(chave in (m.get("marketType") or "") and "_ALT_" not in m["marketType"] for m in meus) \
+                and abs(float(par[lado].get("handicap") or 0) - t["linha"]) < 1e-9:
+            odd = _fd_dec(par[lado])
+        else:  # linha alternativa (só Over): usa o k da linha principal do mesmo jogador
+            odd = None
+            for m in meus:
+                if "_ALT_" not in m["marketType"]:
+                    continue
+                for r in m.get("runners") or []:
+                    mm = re.search(r"\b(over|under)\s+(\d+(?:\.\d+)?)", _nl(r.get("runnerName")))
+                    if mm and mm.group(1).upper() == lado and abs(float(mm.group(2)) - t["linha"]) < 1e-9:
+                        odd = _fd_dec(r)
+        return round(odd ** k, 3) if odd else None
+    # jogo: ML / spread / total (na página nba)
+    mk = [m for m in ((pag.get("attachments") or {}).get("markets") or {}).values() if str(m.get("eventId")) == str(eid)]
+    def achar(tipo):
+        return next((m for m in mk if m.get("marketType") == tipo and len(m.get("runners") or []) == 2), None)
+    if t["tipo"] == "vencedor":
+        m = achar("MONEY_LINE")
+        if not m:
+            return None
+        odds = [_fd_dec(r) for r in m["runners"]]
+        i = next((n for n, r in enumerate(m["runners"]) if _time_n(r.get("runnerName"), [t["time"]])), None)
+    elif t["tipo"] == "handicap":
+        m = achar("MATCH_HANDICAP_(2-WAY)")
+        if not m:
+            return None
+        odds = [_fd_dec(r) for r in m["runners"]]
+        i = next((n for n, r in enumerate(m["runners"]) if _time_n(r.get("runnerName"), [t["time"]])
+                  and abs(float(r.get("handicap") or 0) - t["handicap"]) < 1e-9), None)
+    elif t["tipo"] == "total":
+        m = achar("TOTAL_POINTS_(OVER/UNDER)")
+        if not m:
+            return None
+        odds = [_fd_dec(r) for r in m["runners"]]
+        i = next((n for n, r in enumerate(m["runners"]) if (mm := re.search(r"(over|under)\s+(\d+(?:\.\d+)?)", _nl(r.get("runnerName"))))
+                  and mm.group(1) == t["lado"] and abs(float(mm.group(2)) - t["linha"]) < 1e-9), None)
+    else:
+        return None
+    if i is None or None in odds:
+        return None
+    k = _fd_k(odds)
+    return round(odds[i] ** k, 3) if k else None
+
+
+def _justa_fanduel(o):
+    """(justa, ev, motivo) pela FanDuel — só basquete (NBA)."""
+    try:
+        jogo, esp_feed = o.get("jogo", ""), o.get("esporte")
+        if (_ESP.get(esp_feed) or "soccer") != "basketball":
+            return None, None, "FanDuel só no basquete"
+        times = [x.strip() for x in re.split(r"\s+[xX]\s+", jogo) if x.strip()]
+        justa = 1.0
+        for p in o.get("pernas") or []:
+            t = _tip_99play(p.get("texto", ""), jogo, esp_feed)
+            f = _fd_justa_perna(t, times, _ini(o)) if t and t.get("periodo", "ft") == "ft" else None
+            if not f:
+                return None, None, "sem a linha na FanDuel"
+            justa *= f
+        justa = round(justa, 3)
+        return justa, (o.get("odd") or 0) / justa - 1, None
+    except Exception as ex:
+        log.error(f"AutoTracker: justa FanDuel falhou ({type(ex).__name__}: {ex})")
+        return None, None, "FanDuel fora do ar"
+
+
+def _justa(o, casa):
+    """Justa da superodd (04/12, Victor): 99play = a do AutoTracker; resto = Pinnacle. Basquete sem nenhuma das duas = FanDuel.
+    05/12: Velvet Spin também vem do AutoTracker -> justa dele; sem justa lá, tenta a Pinnacle."""
+    if casa in ("99play", "Velvet Spin"):
+        j = _justa_tracker(o)
+        if not j[0] and casa != "99play":
+            jp = _justa_pinnacle(o)
+            j = jp if jp[0] else (None, None, f"{j[2]}; {jp[2]}")
+    else:
+        j = _justa_pinnacle(o)
+    if not j[0] and (_ESP.get(o.get("esporte")) or "soccer") == "basketball":
+        fd = _justa_fanduel(o)
+        if fd[0]:
+            o["fonte_justa"] = "FanDuel"
+            return fd
+        return None, None, f"{j[2]}; {fd[2]}"
+    return j
+
+
+def _justa_tracker(o):
+    """99play (04/12, Victor): usa a justa do próprio AutoTracker (tem basquete, props etc.)."""
+    j = o.get("justa")
+    try:
+        j = float(j) if j else None
+    except (TypeError, ValueError):
+        j = None
+    o["fonte_justa"] = "AutoTracker"
+    return (j, (o.get("odd") or 0) / j - 1, None) if j else (None, None, "sem justa no AutoTracker")
+
+
+def _boa(o):
+    """Superodd que vale postar: odd baixa e aumento de Golden Boost/SUPER ODD (ou o selo Golden Boost da br365)."""
+    odd = o.get("odd") or 99
+    if odd > ODD_MAX:
+        return False
+    if PINNA_FILTRO and (o.get("pinna") or (None, None))[1] is not None and o["pinna"][1] < 0:
+        return False  # abaixo da justa (Pinnacle; na 99play a do AutoTracker)
+    return (o.get("aumento") or 0) >= GOLDEN_MIN or (o.get("selo") or "").lower() in BR365_SELOS
+
+
+def _postar(ofertas, casa, e, chave_ini):
+    """Posta no Envios Cúpula as superodds NOVAS de uma casa. 1ª vez da casa: marca as atuais como vistas, SEM postar."""
+    agora, agora_dt = time.time(), datetime.now(timezone.utc)
+    primeira = bool(chave_ini) and not e.get(chave_ini)  # chave_ini=None: sem semear, posta já as boas abertas
+    novas = []
+    rec = e.setdefault("recusadas", {})  # 04/12: id -> quando foi recusada pela justa (reavalia a cada 10 min)
+    for k in [k for k, v in rec.items() if agora - v > 2 * 86400]:
+        rec.pop(k, None)
+    for o in ofertas:
+        if primeira or o["id"] in e["vistas"]:  # já postada (ou semeada): só renova a data
+            e["vistas"][o["id"]] = agora
+            continue
+        # 04/12 (Wembanyama 99play): só marca como vista a que for POSTADA. Antes marcava tudo antes do filtro, e a
+        # superodd recusada uma vez (aumento/justa) nunca mais era reavaliada, mesmo quando passava a valer.
+        ini = _ini(o)
+        if not (ini and ini > agora_dt + timedelta(minutes=ANTES_MIN) and _boa(o)):
+            continue
+        if agora - rec.get(o["id"], 0) < 600:
+            continue
+        o["pinna"] = _justa(o, casa)
+        if _boa(o):
             novas.append(o)
-
+            e["vistas"][o["id"]] = agora
+            rec.pop(o["id"], None)
+        else:
+            if o["id"] not in rec:
+                log.info(f"AutoTracker: {o['id']} abaixo da justa ({o['odd']} < {o['pinna'][0]}): não posta")
+            rec[o["id"]] = agora
     if primeira:
-        e["iniciado"] = True
-        _salvar(e)
-        log.info(f"AutoTracker: 1ª vez, {len(nove)} superodds da 99play marcadas como vistas (sem postar)")
+        e[chave_ini] = True
+        log.info(f"AutoTracker: 1ª vez, {len(ofertas)} superodds da {casa} marcadas como vistas (sem postar)")
         return
-
     postadas = 0
     for o in novas:
         try:
@@ -522,6 +1274,46 @@ def postar_99play():
             time.sleep(1.5)
         except Exception as ex:
             log.error(f"AutoTracker: falha ao postar {o.get('id')} ({type(ex).__name__}: {ex})")
-    _salvar(e)
     if postadas:
-        log.info(f"AutoTracker: {postadas} superodds novas da 99play postadas no Envios Cúpula")
+        log.info(f"AutoTracker: {postadas} superodds novas da {casa} postadas no Envios Cúpula")
+
+
+def postar_99play():
+    """Posta no Envios Cúpula as superodds NOVAS da 99play (AutoTracker), da br365 e os Golden Boost da Velvet Spin (site; justa do AutoTracker).
+    1ª vez de cada casa: marca as atuais como vistas, SEM postar. Só jogos que ainda não começaram."""
+    if time.time() - _ultima_rodada[0] < 60:
+        return
+    _ultima_rodada[0] = time.time()
+    e = _estado()
+    e["vistas"] = {k: v for k, v in e.get("vistas", {}).items() if time.time() - v < 2 * 86400}
+    _avisar_vencendo()
+    try:
+        of = superodds()
+    except TokenVencido:
+        _avisar_token_vencido()
+        of = None
+    except Exception as ex:
+        log.error(f"AutoTracker: leitura falhou ({type(ex).__name__}: {ex})")
+        of = None
+    for casa in list(ALTENAR_CASAS) + [c for c in GOLDEN_SCAN if c not in ALTENAR_CASAS]:  # br365 e Velvet Spin (site)
+        try:
+            ofs = [o for o in superodds_altenar(casa) if o.get("id")]
+            if casa == "Velvet Spin" and of:
+                _justa_do_feed(ofs, of, "velvetspin")
+            _postar(ofs, casa, e, None)  # 04/12: Victor quer as já abertas também
+        except Exception as ex:
+            log.error(f"AutoTracker: {casa} falhou ({type(ex).__name__}: {ex})")
+    _salvar(e)
+    if of is None:
+        return
+    for cid, (nome, chave) in CASAS_TRACKER.items():
+        ofs = [dict(o, casa=nome) for o in of if o.get("casa") == cid and o.get("id")]  # cópia: o feed fica em cache
+        if cid == "velvetspin":  # a Velvet (Altenar) escreve "Primeiro gol: 1": troca 1/X/2 pelo time
+            ofs = [dict(o, pernas=[dict(p, texto=_altenar_texto(p.get("texto", ""), o.get("jogo", ""))) for p in o.get("pernas") or []])
+                   for o in ofs]
+        if nome in SEM_PROP_FUTEBOL:  # Velvet (Victor 04/12): prop de jogador de futebol não vai
+            ofs = [o for o in ofs if not (o.get("esporte") == "futebol"
+                                         and any(_prop_jogador(p.get("texto", ""), o.get("jogo", ""), "futebol")
+                                                 for p in o.get("pernas") or []))]
+        _postar(ofs, nome, e, chave)
+    _salvar(e)
