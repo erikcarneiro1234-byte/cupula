@@ -577,7 +577,7 @@ def _texto(o, quem=None):
     except (TypeError, ValueError):
         mais = ""
     linhas = [
-        f"🔥 <b>Super Odd · {o.get('casa') or '99play'}</b>",
+        f"🔥 <b>Super Odd · {o.get('casa') or '99play'}</b>" + (" · 🥇 <b>Golden Boost</b>" if "golden" in (o.get("selo") or "").lower() else ""),
         cab,
         html.escape(aposta),
         f"📈 {_od(o.get('odd'))}  (normal {_od(o.get('normal'))}{mais})",
@@ -625,9 +625,14 @@ BR365_SELOS = ("golden boost",)  # selo que a própria br365 põe nas boas (1,38
 # 04/12: casas Altenar com a lista pública de superodds (sem login). casa -> (API de promoções, integração, link, prefixo do id)
 ALTENAR_CASAS = {
     "br365": ("https://www.br365.io/sports-native-api/api/v2/promotions", "24games2", "https://br365.io/sports", "br365"),
-    "Velvet Spin": ("https://velvetspin.fun/sports-native-api-apuesterapido4/api/v2/promotions", "apuesterapido4",
-                    "https://velvetspin.fun/sports", "velvet"),
+    # 05/12: a Velvet Spin saiu daqui e vem do AutoTracker (CASAS_TRACKER): a lista dela (20) não trazia os Golden Boost
+    # de dentro do jogo (Chelsea x Liverpool escanteios +9,5 1,69 -> 1,90). Para voltar a ler direto do site:
+    # "Velvet Spin": ("https://velvetspin.fun/sports-native-api-apuesterapido4/api/v2/promotions", "apuesterapido4",
+    #                 "https://velvetspin.fun/sports", "velvet"),
 }
+# 05/12: casas que vêm do feed do AutoTracker -> (nome no post/planilha, chave de 1ª vez). chave None = posta já as abertas
+CASAS_TRACKER = {"99play": ("99play", "iniciado")}  # 05/12: a Velvet usa o AutoTracker só para a JUSTA (_justa_do_feed);
+# para postar também as turbinadas comuns dela pelo tracker: CASAS_TRACKER["velvetspin"] = ("Velvet Spin", None) e tirar de SO_GOLDEN
 SEM_PROP_FUTEBOL = ("Velvet Spin",)  # 04/12 (Victor): prop de jogador de FUTEBOL não manda; basquete (props também) e aposta normal sim
 
 
@@ -639,39 +644,202 @@ def _prop_jogador(texto, jogo, esporte):
     return bool(t and t.get("tipo") == "jogador")
 
 
-def superodds_altenar(casa):
-    """04/12: superodds de uma casa Altenar direto da API pública do site (sem login), no MESMO formato das ofertas do
-    AutoTracker (casa, odd, normal, aumento, jogo, liga, esporte, inicio, url, pernas). br365 e Velvet Spin."""
-    api, integ, url, pref = ALTENAR_CASAS[casa]
-    r = requests.get(api, params={"integration": integ}, timeout=30,
-                     headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
-    r.raise_for_status()
+def _altenar_perna(mercado, sel, times):
+    """A Altenar escreve 1/X/2 no lugar do time ("1x2: 1", "2 para vencer ambos os tempos: Sim"): troca pelo nome."""
+    mercado, sel = (mercado or "").strip(), (sel or "").strip()
+    if len(times) == 2:
+        if sel in ("1", "2"):
+            sel = times[int(sel) - 1]
+        elif sel.upper() == "X":
+            sel = "Empate"
+        m = re.match(r"([12]) (?=[A-Za-zÀ-ú])", mercado)
+        if m:
+            mercado = times[int(m.group(1)) - 1] + mercado[1:]
+    return f"{mercado}: {sel}"
+
+
+def _altenar_texto(texto, jogo):
+    """Mesma troca de 1/X/2 pelo time num texto pronto "Mercado: seleção" (pernas da Velvet que vêm do AutoTracker)."""
+    times = [x.strip() for x in re.split(r"\s+[xX]\s+", jogo or "") if x.strip()]
+    if ":" not in (texto or "") or len(times) != 2:
+        return texto
+    mercado, sel = texto.rsplit(":", 1)
+    return _altenar_perna(mercado, sel, times)
+
+
+BOOSTS_JOGOS = False  # 05/12: o GetEvents da Altenar dá 403 a partir do servidor; a lista da br365 já traz os Golden Boost
+ALTENAR_WIDGET = "https://sb2frontend-altenar2.biahosted.com/api/widget/GetEvents"
+_altenar_jogos = {}  # casa -> (quando, ofertas): cache de 5 min (a resposta do futebol tem ~3 MB)
+
+
+def _boosts_jogos(casa):
+    """05/12 (Victor: "abriu bet na Velvet e você não mandou"): a lista de promoções vem cortada em 20 e a da Velvet
+    estava cheia de odd alta, sem o Golden Boost Frankfurt x Bremen ambas marcam 1,36 -> 1,50, que só aparecia DENTRO do
+    jogo. Os boosts também vêm nas odds dos jogos (GetEvents, mercados principais) com boostInfo (price = turbinada,
+    id = id da promoção; property 3 = Golden Boost). Cache de 5 min."""
+    q = _altenar_jogos.get(casa)
+    if q and time.time() - q[0] < 300:
+        return q[1]
+    _, integ, url, pref = ALTENAR_CASAS[casa]
     out = []
-    for d in r.json().get("data") or []:
-        try:
-            sel = ((d.get("action") or {}).get("selections") or [{}])
-            if any(((s.get("odd") or {}).get("boostInfo") or {}).get("isWelcome") for s in sel):
-                continue
-            odd, normal = float(d["price"]), float(d.get("basePrice") or 0)
-            times = [t.get("name", "") for t in d.get("teams") or []]
-            # esporte: no item (br365) ou na seleção (Velvet Spin manda sportId vazio no item)
-            sid = d.get("sportId") or next((((s.get("sport") or {}).get("id") or (s.get("event") or {}).get("sportId"))
-                                            for s in sel if (s.get("sport") or s.get("event"))), None)
-            jogo = " x ".join(times) if len(times) == 2 else (d.get("title") or "").replace(" vs. ", " x ")
-            esporte = BR365_ESP.get(sid, "futebol")
-            pernas = [{"texto": f"{l.get('market', '')}: {l.get('label', '')}", "odd": l.get("price")} for l in d.get("legs") or []]
-            if casa in SEM_PROP_FUTEBOL and esporte == "futebol" and any(_prop_jogador(p["texto"], jogo, esporte) for p in pernas):
-                continue
-            out.append({
-                "id": f"{pref}:{d['id']}", "casa": casa, "selo": d.get("badge") or "",
-                "tipo": "combo" if len(pernas) > 1 else "simples",
-                "odd": odd, "normal": normal or None, "aumento": (odd / normal - 1) if normal > 1 else 0,
-                "jogo": jogo, "liga": d.get("subtitle") or "", "esporte": esporte,
-                "inicio": d.get("startsAt"), "url": url, "pernas": pernas,
-            })
-        except (KeyError, TypeError, ValueError):
+    for sid, esporte in BR365_ESP.items():
+        r = requests.get(ALTENAR_WIDGET, timeout=40, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                         params={"culture": "pt-BR", "timezoneOffset": 180, "integration": integ, "deviceType": 1,
+                                 "numFormat": "en-GB", "countryCode": "BR", "eventCount": 0, "sportId": sid})
+        r.raise_for_status()
+        j = r.json()
+        odds = {o["id"]: o for o in j.get("odds") or [] if (o.get("boostInfo") or {}).get("price")
+                and not o["boostInfo"].get("isWelcome")}
+        if not odds:
             continue
+        comp = {c["id"]: c.get("name", "") for c in j.get("competitors") or []}
+        champ = {c["id"]: c.get("name", "") for c in j.get("champs") or []}
+        mercados = {m["id"]: m for m in j.get("markets") or []}
+        for ev in j.get("events") or []:
+            if ev.get("status") not in (0, None):
+                continue
+            times = [comp.get(c, "") for c in ev.get("competitorIds") or []]
+            jogo = " x ".join(times) if len(times) == 2 else (ev.get("name") or "").replace(" vs. ", " x ")
+            for mid in ev.get("marketIds") or []:
+                m = mercados.get(mid) or {}
+                for oid in m.get("oddIds") or []:
+                    o = odds.get(oid)
+                    if not o:
+                        continue
+                    b = o["boostInfo"]
+                    try:
+                        odd, normal = float(b["price"]), float(o.get("price") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    out.append({
+                        "id": f"{pref}:{b.get('id') or 'odd' + str(oid)}", "odd_id": oid, "casa": casa,
+                        "selo": "Golden Boost" if b.get("property") == 3 else "Odds Turbinadas",
+                        "tipo": "simples", "odd": odd, "normal": normal or None,
+                        "aumento": (odd / normal - 1) if normal > 1 else 0, "jogo": jogo,
+                        "liga": champ.get(ev.get("champId"), ""), "esporte": esporte, "inicio": ev.get("startDate"),
+                        "url": url, "pernas": [{"texto": _altenar_perna(m.get("name"), o.get("name"), times), "odd": odd}],
+                    })
+    _altenar_jogos[casa] = (time.time(), out)
     return out
+
+
+def _altenar_oferta(d, casa, pref, url):
+    """Um item da API de promoções da Altenar -> oferta no formato do AutoTracker (None = boas-vindas/ilegível/prop)."""
+    try:
+        sel = ((d.get("action") or {}).get("selections") or [{}])
+        if any(((s.get("odd") or {}).get("boostInfo") or {}).get("isWelcome") for s in sel):
+            return None
+        odd, normal = float(d["price"]), float(d.get("basePrice") or 0)
+        times = [t.get("name", "") for t in d.get("teams") or []]
+        # esporte: no item (br365) ou na seleção (Velvet Spin manda sportId vazio no item)
+        sid = d.get("sportId") or next((((s.get("sport") or {}).get("id") or (s.get("event") or {}).get("sportId"))
+                                        for s in sel if (s.get("sport") or s.get("event"))), None)
+        jogo = " x ".join(times) if len(times) == 2 else (d.get("title") or "").replace(" vs. ", " x ")
+        esporte = BR365_ESP.get(sid, "futebol")
+        pernas = [{"texto": _altenar_perna(l.get("market"), l.get("label"), times), "odd": l.get("price")} for l in d.get("legs") or []]
+        if casa in SEM_PROP_FUTEBOL and esporte == "futebol" and any(_prop_jogador(p["texto"], jogo, esporte) for p in pernas):
+            return None
+        return {
+            "id": f"{pref}:{d['id']}", "casa": casa, "selo": d.get("badge") or "",
+            "tipo": "combo" if len(pernas) > 1 else "simples",
+            "odd": odd, "normal": normal or None, "aumento": (odd / normal - 1) if normal > 1 else 0,
+            "jogo": jogo, "liga": d.get("subtitle") or "", "esporte": esporte, "evento": d.get("eventId"),
+            "inicio": d.get("startsAt"), "url": url.format(ev=d.get("eventId")), "pernas": pernas, "odd_ids": d.get("oddIds") or [],
+        }
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+# 05/12 (Victor + Erik: "as odds turbinadas limitam a conta, as Golden Boost não" -> "foca nelas, mapeia tudo"):
+# TODOS os Golden Boost, jogo a jogo. A lista geral vem cortada em 20 (a da Velvet nem traz Golden Boost); o mapa
+# promotions/boosts dá os jogos com boost e promotions?eventId=X traz todas as promoções do jogo, com o selo.
+GOLDEN_SCAN = {  # casa -> (API de promoções, integração, link (ev = id do jogo), prefixo do id)
+    "br365": ("https://www.br365.io/sports-native-api/api/v2/promotions", "24games2", "https://br365.io/sports", "br365"),
+    "Velvet Spin": ("https://velvetspin.fun/sports-native-api-apuesterapido4/api/v2/promotions", "apuesterapido4",
+                    "https://velvetspin.io/sports#/event/{ev}", "velvet"),
+}
+SO_GOLDEN = ("Velvet Spin",)  # nessas casas só vai Golden Boost (turbinada comum limita a conta)
+GOLDEN_POR_RODADA = 15  # jogos consultados por rodada (1/min) por casa; cada jogo é reconsultado a cada 10 min
+_golden = {}  # casa -> {"mapa": (quando, [ids]), "ev": {id: (quando, [itens])}}
+_HDR = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+
+
+def _golden_boosts(casa):
+    api, integ, url, pref = GOLDEN_SCAN[casa]
+    g = _golden.setdefault(casa, {"mapa": (0.0, []), "ev": {}})
+    agora = time.time()
+    if agora - g["mapa"][0] > 300:
+        r = requests.get(api + "/boosts", params={"integration": integ}, timeout=30, headers=_HDR)
+        r.raise_for_status()
+        g["mapa"] = (agora, [str(k) for k in (r.json().get("data") or {})])
+    evs = g["mapa"][1]
+    for k in [k for k in g["ev"] if k not in evs]:  # jogo que saiu do mapa (começou/acabou o boost)
+        g["ev"].pop(k, None)
+    pend = sorted((ev for ev in evs if agora - g["ev"].get(ev, (0.0, []))[0] > 600),
+                  key=lambda ev: g["ev"].get(ev, (0.0, []))[0])[:GOLDEN_POR_RODADA]
+    for ev in pend:  # jogo nunca consultado primeiro, depois o mais antigo
+        try:
+            r = requests.get(api, params={"integration": integ, "eventId": ev}, timeout=20, headers=_HDR)
+            r.raise_for_status()
+            g["ev"][ev] = (time.time(), [d for d in r.json().get("data") or [] if "golden" in (d.get("badge") or "").lower()])
+        except Exception as ex:
+            log.error(f"AutoTracker: Golden Boost da {casa} no jogo {ev} falhou ({type(ex).__name__}: {ex})")
+            break
+        time.sleep(0.2)
+    out = []
+    for _, itens in g["ev"].values():
+        for d in itens:
+            o = _altenar_oferta(d, casa, pref, url)
+            if o:
+                o["selo"] = "Golden Boost"
+                out.append(o)
+    return out
+
+
+def superodds_altenar(casa):
+    """04/12: superodds de uma casa Altenar direto da API pública do site (sem login), no MESMO formato das
+    ofertas do AutoTracker (casa, odd, normal, aumento, jogo, liga, esporte, inicio, url, pernas). br365 e Velvet Spin.
+    05/12: + todos os Golden Boost jogo a jogo (GOLDEN_SCAN); nas casas de SO_GOLDEN, só eles."""
+    out = []
+    if casa in ALTENAR_CASAS:
+        api, integ, url, pref = ALTENAR_CASAS[casa]
+        r = requests.get(api, params={"integration": integ}, timeout=30, headers=_HDR)
+        r.raise_for_status()
+        out = [o for o in (_altenar_oferta(d, casa, pref, url) for d in r.json().get("data") or []) if o]
+    if casa in GOLDEN_SCAN:
+        try:
+            ja = {o["id"] for o in out}
+            out += [o for o in _golden_boosts(casa) if o["id"] not in ja]
+        except Exception as ex:
+            log.error(f"AutoTracker: Golden Boost da {casa} falhou ({type(ex).__name__}: {ex})")
+    if casa in SO_GOLDEN:
+        out = [o for o in out if "golden" in (o.get("selo") or "").lower()]
+    try:  # 05/12: + os boosts que só aparecem dentro do jogo (a lista acima vem cortada em 20)
+        ja = {o["id"] for o in out} | {i for o in out for i in o.get("odd_ids") or []}
+        for o in (_boosts_jogos(casa) if BOOSTS_JOGOS and casa in ALTENAR_CASAS else []):
+            if o["id"] in ja or o["odd_id"] in ja:
+                continue
+            if casa in SEM_PROP_FUTEBOL and o["esporte"] == "futebol" and _prop_jogador(o["pernas"][0]["texto"], o["jogo"], o["esporte"]):
+                continue
+            ja.add(o["id"])
+            out.append(o)
+    except Exception as ex:
+        log.error(f"AutoTracker: boosts dos jogos da {casa} falharam ({type(ex).__name__}: {ex})")
+    return out
+
+
+def _justa_do_feed(ofs, feed, cid):
+    """Velvet: põe na oferta do site a justa do AutoTracker da MESMA aposta (mesmo jogo pelo link e mesma odd)."""
+    por_ev = {}
+    for f in feed or []:
+        m = re.search(r"/event/(\d+)", f.get("url") or "")
+        if f.get("casa") == cid and m and len(f.get("pernas") or []) == 1:
+            por_ev.setdefault(m.group(1), []).append(f)
+    for o in ofs:
+        for f in por_ev.get(str(o.get("evento")), []):
+            if abs((f.get("odd") or 0) - (o.get("odd") or 0)) < 0.011 and len(o.get("pernas") or []) == 1:
+                o["justa"] = f.get("justa")
+                break
 
 
 def superodds_br365():
@@ -1022,8 +1190,15 @@ def _justa_fanduel(o):
 
 
 def _justa(o, casa):
-    """Justa da superodd (04/12, Victor): 99play = a do AutoTracker; resto = Pinnacle. Basquete sem nenhuma das duas = FanDuel."""
-    j = _justa_tracker(o) if casa == "99play" else _justa_pinnacle(o)
+    """Justa da superodd (04/12, Victor): 99play = a do AutoTracker; resto = Pinnacle. Basquete sem nenhuma das duas = FanDuel.
+    05/12: Velvet Spin também vem do AutoTracker -> justa dele; sem justa lá, tenta a Pinnacle."""
+    if casa in ("99play", "Velvet Spin"):
+        j = _justa_tracker(o)
+        if not j[0] and casa != "99play":
+            jp = _justa_pinnacle(o)
+            j = jp if jp[0] else (None, None, f"{j[2]}; {jp[2]}")
+    else:
+        j = _justa_pinnacle(o)
     if not j[0] and (_ESP.get(o.get("esporte")) or "soccer") == "basketball":
         fd = _justa_fanduel(o)
         if fd[0]:
@@ -1104,27 +1279,41 @@ def _postar(ofertas, casa, e, chave_ini):
 
 
 def postar_99play():
-    """Posta no Envios Cúpula as superodds NOVAS da 99play (pelo AutoTracker), da br365 e da Velvet Spin (04/12: direto do site).
+    """Posta no Envios Cúpula as superodds NOVAS da 99play (AutoTracker), da br365 e os Golden Boost da Velvet Spin (site; justa do AutoTracker).
     1ª vez de cada casa: marca as atuais como vistas, SEM postar. Só jogos que ainda não começaram."""
     if time.time() - _ultima_rodada[0] < 60:
         return
     _ultima_rodada[0] = time.time()
     e = _estado()
     e["vistas"] = {k: v for k, v in e.get("vistas", {}).items() if time.time() - v < 2 * 86400}
-    for casa in ALTENAR_CASAS:  # br365 e Velvet Spin: API pública, não precisa do token do AutoTracker
-        try:
-            _postar([o for o in superodds_altenar(casa) if o.get("id")], casa, e, None)  # 04/12: Victor quer as já abertas também
-        except Exception as ex:
-            log.error(f"AutoTracker: {casa} falhou ({type(ex).__name__}: {ex})")
-    _salvar(e)
     _avisar_vencendo()
     try:
         of = superodds()
     except TokenVencido:
         _avisar_token_vencido()
-        return
+        of = None
     except Exception as ex:
         log.error(f"AutoTracker: leitura falhou ({type(ex).__name__}: {ex})")
+        of = None
+    for casa in list(ALTENAR_CASAS) + [c for c in GOLDEN_SCAN if c not in ALTENAR_CASAS]:  # br365 e Velvet Spin (site)
+        try:
+            ofs = [o for o in superodds_altenar(casa) if o.get("id")]
+            if casa == "Velvet Spin" and of:
+                _justa_do_feed(ofs, of, "velvetspin")
+            _postar(ofs, casa, e, None)  # 04/12: Victor quer as já abertas também
+        except Exception as ex:
+            log.error(f"AutoTracker: {casa} falhou ({type(ex).__name__}: {ex})")
+    _salvar(e)
+    if of is None:
         return
-    _postar([o for o in of if o.get("casa") == "99play" and o.get("id")], "99play", e, "iniciado")
+    for cid, (nome, chave) in CASAS_TRACKER.items():
+        ofs = [dict(o, casa=nome) for o in of if o.get("casa") == cid and o.get("id")]  # cópia: o feed fica em cache
+        if cid == "velvetspin":  # a Velvet (Altenar) escreve "Primeiro gol: 1": troca 1/X/2 pelo time
+            ofs = [dict(o, pernas=[dict(p, texto=_altenar_texto(p.get("texto", ""), o.get("jogo", ""))) for p in o.get("pernas") or []])
+                   for o in ofs]
+        if nome in SEM_PROP_FUTEBOL:  # Velvet (Victor 04/12): prop de jogador de futebol não vai
+            ofs = [o for o in ofs if not (o.get("esporte") == "futebol"
+                                         and any(_prop_jogador(p.get("texto", ""), o.get("jogo", ""), "futebol")
+                                                 for p in o.get("pernas") or []))]
+        _postar(ofs, nome, e, chave)
     _salvar(e)
