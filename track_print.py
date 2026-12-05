@@ -425,7 +425,11 @@ def recebido(m):
         return
     _uso["n"] += 1
     _uso["p"][u] = _uso["p"].get(u, 0) + 1
-    aviso = T._mandar(u, "🔎 Lendo o print…" if _fila.qsize() < 6 else "⏳ Na fila: leio esse print em seguida…")["message_id"]
+    # posição na fila (05/12, Victor: com muitos prints de outra pessoa na frente, "o povo fica em choque" sem resposta)
+    na_frente = max(0, len(_pend) - 6)  # 6 leitores ao mesmo tempo (ligar): só conta quem está esperando vaga
+    aviso = T._mandar(u, "🔎 Lendo o print…" if not na_frente else
+                      f"⏳ Você é o {na_frente + 1}º na fila ({na_frente} print{'s' if na_frente > 1 else ''} na frente). "
+                      "Já já leio o seu…")["message_id"]
     item = (u, arq["file_id"], legenda, grupo, n_foto, unidade, aviso)
     with T._trava:
         _andando[u] = _andando.get(u, 0) + 1
@@ -472,6 +476,10 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
         blocos = [x for x in re.split(r"\n\s*\n", legenda or "") if x.strip()]
         if len(blocos) > 1:  # um bloco por foto, na ordem
             legenda = blocos[min(n_foto, len(blocos) - 1)]
+    try:  # chegou a vez: troca o "⏳ Você é o Nº na fila" por "Lendo"
+        dizer("🔎 Lendo o print…")
+    except Exception:
+        pass  # já estava "Lendo" (o Telegram recusa texto igual)
     imagem = _baixar(file_id)
     arq_print = _guardar_print(u, aviso, n_foto, imagem)
     for espera in (30, 90, 240, None):  # sobrecarga/erro passageiro: espera e tenta de novo (os outros prints aguardam na fila)
