@@ -23,7 +23,7 @@ Sempre em **português**. O usuário acompanha pelo celular: respostas curtas, s
 - Nada de mensagem nova no grupo da Cúpula (o bot já posta os resultados). Nada de apostar, de mexer no `.env`, de
   contornar proteção de sites (Stake e 99play bloqueiam: fica o OCR), de ligar aposta automática, de 2ª conta Cloudbet.
 - Não registre o que não tem certeza: deixe na lista de não lidas e pergunte.
-- Unidade = R$50 (u = % = stake; desde 07/11/2026). Odd de múltipla = produto das seleções. "Botão azul = odd da aposta".
+- Unidade = R$100 (u = % = stake; desde 07/12/2026, era R$50 de 07/11 a 06/12). Limite em reais na tip ("só passa 100 reais", "limite R$X") = X/100 u. Superodd (limite R$50) = 0,5u. Odd de múltipla = produto das seleções. "Botão azul = odd da aposta".
 
 A memória detalhada (como cada parte funciona, regras do usuário, histórico de erros) está em **`docs/memoria/`**
 (índice: `docs/memoria/MEMORY.md`) — leia o índice e os arquivos citados antes de mexer. Cópia de 28/11/2026 da memória do

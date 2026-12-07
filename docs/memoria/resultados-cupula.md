@@ -265,3 +265,6 @@ Stake "Acima 0.5 Duplo-Duplo" = DD Over 1.5 (DD conta estatísticas com 10+).
 - 06/12 (Envios 27153, LuckVolt "Total de gols do Anaheim Ducks - 3º período"): período do HÓQUEI = campo `quarto` (1-3)
   com esporte hockey; liquida pelo placar de cada parte do Flashscore (mesmo caminho do quarto do basquete). Vale no
   leitor da LuckVolt (`_gols_time_luckvolt`), no Claude das não lidas e no Track print (`autolidas._valida`).
+- 07/12: UNIDADE = R$100 (Erik: "1u = 100 agora"; cupula.UNIDADE_BRL). "vale 1.5u, mas só passa 100 reais" = 1u (frase
+  "só passa/aceita X reais" é limite). Superodd do AutoTracker: aposta = limite R$50 = 0,5u (autotracker.LIMITE_SUPERODD_BRL).
+  LuckVolt "Cartões do <Time>"/"Escanteios do <Time>" = cartões/escanteios do time (_gols_time_luckvolt).
