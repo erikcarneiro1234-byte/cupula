@@ -415,7 +415,7 @@ def vigiar():
 # acabou e as fontes do bot (365scores/Flashscore/ESPN) não deram resultado, ou "não achei o jogo": o Claude do servidor
 # procura o resultado na web (só WebSearch/WebFetch; nada de executar ou ler arquivos) e devolve JSON. Só liquida se DUAS
 # buscas independentes derem o MESMO resultado e o mesmo placar; dúvida = tenta de novo depois (até PEND_TENTATIVAS).
-AUTO_PENDENTES = True
+AUTO_PENDENTES = False  # 07/12 Erik: "PARE de conferir manualmente, tá gastando todos os meus tokens"
 PEND_TENTATIVAS, PEND_INTERVALO = 6, 1800  # tentativas por tip; s entre tentativas da mesma tip
 PEND_LIMITE_DIA, RESERVA_LIDAS = 160, 60  # buscas/dia das pendentes; chamadas do dia guardadas para as não lidas
 _pend_dia = {"dia": None, "n": 0}
