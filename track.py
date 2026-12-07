@@ -50,7 +50,7 @@ def _api(metodo, **dados):
     return resp["result"]
 
 
-BANCO_TRACK = False  # 03/12: True = apostas no banco SQLite (cupula_track.db, banco.py); o JSON vira exportação.
+BANCO_TRACK = True  # 06/12 ligado (Erik). 03/12: True = apostas no banco SQLite (cupula_track.db, banco.py); o JSON vira exportação.
 #                      Ligar/desligar só com o serviço PARADO (desligar: rode antes _banco().exportar_json(forcar=True)).
 _BANCO = None
 
