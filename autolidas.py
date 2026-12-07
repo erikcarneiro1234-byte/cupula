@@ -63,7 +63,7 @@ _SEL = {"type": "object", "additionalProperties": False, "properties": {
     "esporte": {"type": "string", "enum": list(ESPORTES)},
     "times": {"type": "array", "items": {"type": "string"}, "description": "[mandante, visitante] do jogo"},
     "time": _ou_nulo("string"), "jogador": _ou_nulo("string"), "stat": _ou_nulo("string", enum=list(STATS)),
-    "estat": _ou_nulo("integer"), "lado": _ou_nulo("string", enum=["over", "under"]), "linha": _ou_nulo("number"),
+    "estat": _ou_nulo("integer"), "lado": _ou_nulo("string", enum=["over", "under", "exato"]), "linha": _ou_nulo("number"),
     "handicap": _ou_nulo("number"), "sim": _ou_nulo("boolean"), "amarelos": _ou_nulo("boolean"),
     "com_empate": _ou_nulo("boolean"), "periodo": {"type": "string", "enum": ["ft", "1t"]},
     "quarto": _ou_nulo("integer"), "europeu": _ou_nulo("boolean"),
@@ -91,7 +91,7 @@ tipo: jogador (jogador, stat, lado, linha) | total (do jogo: gols/pontos) | time
 quarto (1-4): mercado de UM quarto no basquete/futebol americano, ou de UM PERÍODO no hóquei (1-3: "Total de gols do Time X - 3º período" = time_total com quarto 3) ("Total do 1º quarto" = total com quarto 1; "1º quarto 1x2: Empate" = empate com quarto 1; "Total de pontos do time X - 1º quarto" = time_total com quarto 1). europeu=true: handicap europeu / 3 vias ("Time (+1)" em "Resultado com handicap (3 vias)").
 estat (só estat_*): 3 chutes/finalizações (todas), 4 chutes no gol, 12 faltas, 9 impedimentos, 147 chutes de fora da área, 146 de dentro, 51 desarmes, 23 defesas do goleiro, 14 tiros de meta, 15 laterais.
 stat de jogador: futebol SH chutes, SOT chutes no gol, FC faltas cometidas, FS sofridas, TKL desarmes, OFF impedimentos, SV defesas, G gols, AST assistências; hóquei SOG; basquete REB AST PTS 3PM RA PRA PR PA STL BLK PF; futebol americano REC recepções, REC_YDS, RUSH_YDS, RUSH_ATT, PASS_*, TGT, ANY_TD, FGM field goals feitos, REC_LONG maior recepção (jardas), RUSH_LONG maior corrida (jardas). Gol de um jeito (futebol): G_CAB marcará de cabeça, G_FORA marcará de fora da área, G_PEN marcará de pênalti (é GOL, não chute; over 0.5).
-"Gols exatos - Time: 0" = time_total under 0.5. Qualquer outro mercado (duelo entre jogadores, mapa/round específico, quarto que não seja total/1x2/handicap, gols exatos acima de 0, maior passe, primeiro chute, futuros) = "sem_suporte". periodo "1t" só se o mercado é do 1º tempo. Campos que não se aplicam = null."""
+"Gols exatos - Time: 0" = time_total under 0.5. "Sets exatos: 3"/"Total exato de sets: exatamente 3" = total_sets, lado "exato", linha 3 (lado "exato" só aqui). Qualquer outro mercado (duelo entre jogadores, mapa/round específico, quarto que não seja total/1x2/handicap, gols exatos acima de 0, maior passe, primeiro chute, futuros) = "sem_suporte". periodo "1t" só se o mercado é do 1º tempo. Campos que não se aplicam = null."""
 
 
 def _env(com_chave=True):
@@ -205,6 +205,8 @@ def _valida(s):
     p = {"tipo": t, "esporte": s["esporte"], "times": times or None, "periodo": s["periodo"]}
     time_ = (s.get("time") or "").strip() or None
     lado, linha, hc = s.get("lado"), s.get("linha"), s.get("handicap")
+    if lado == "exato" and (t != "total_sets" or linha != int(linha or 0) or not linha):
+        return None  # "exato" só em "Sets exatos: 3" (07/12 Track 8094)
     if t == "jogador":
         if not s.get("jogador") or s.get("stat") not in STATS or lado is None or linha is None or s["periodo"] != "ft":
             return None
