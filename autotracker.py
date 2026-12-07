@@ -19,6 +19,7 @@ LOGO = "https://www.autotracker.app.br/casas"            # logo de cada casa/sha
 TOPICO_ENVIOS = 53  # tópico "Envios Cúpula" do grupo
 ODD_MAX = 2.0  # só posta superodd de odd BAIXA (as boas: ~1,5). Odd alta (combos 3+) não é o que o Erik quer
 GOLDEN_MIN = 0.11  # 03/12 (2ª): Golden Boost (+27..31%) e SUPER ODD (+11..14%: Fulham marca 1,53->1,70; Peñarol +0,5 1,32->1,50). turbinadas comuns +2..10% ficam fora
+AUMENTO_MIN_EV = 0.03  # 07/12: aumento de 3% a 11% só posta com justa confirmando EV+ (ver _boa)
                    # (1,66->1,73): o Erik não quer essas (03/12). O feed não diz qual é qual: vale o tamanho do aumento
 ANTES_MIN = 5  # jogo a menos de 5 min do início não entra (a casa já está fechando)
 # --- Confiança: o que faz uma aposta ser "apostável sem conferir" (02/12) ---
@@ -1444,7 +1445,7 @@ def _justa_tracker(o):
     return (j, (o.get("odd") or 0) / j - 1, None) if j else (None, None, "sem justa no AutoTracker")
 
 
-def _boa(o):
+def _boa(o, pre=False):
     """Superodd que vale postar: odd baixa e aumento de Golden Boost/SUPER ODD (ou o selo Golden Boost da br365)."""
     odd = o.get("odd") or 99
     if odd > ODD_MAX:
@@ -1452,7 +1453,11 @@ def _boa(o):
     ev = (o.get("pinna") or (None, None))[1]
     if PINNA_FILTRO and ev is not None and ev < EV_MIN:
         return False  # abaixo da justa ou quase em cima dela (Pinnacle; na 99play/Velvet a do AutoTracker)
-    return (o.get("aumento") or 0) >= GOLDEN_MIN or (o.get("selo") or "").lower() in BR365_SELOS
+    if (o.get("aumento") or 0) >= GOLDEN_MIN or (o.get("selo") or "").lower() in BR365_SELOS:
+        return True
+    # 07/12 (Haliburton 5.5 ast 99play 1,38->1,50 = +8,3%, justa 1,43: o Peixe postou e a Cúpula não): aumento menor que o
+    # GOLDEN_MIN também passa quando a justa CONFIRMA valor (EV >= EV_MIN). pre=True: 1ª triagem, antes de calcular a justa.
+    return (o.get("aumento") or 0) >= AUMENTO_MIN_EV and (pre or ev is not None)
 
 
 def _postar(ofertas, casa, e, chave_ini):
@@ -1470,7 +1475,7 @@ def _postar(ofertas, casa, e, chave_ini):
         # 04/12 (Wembanyama 99play): só marca como vista a que for POSTADA. Antes marcava tudo antes do filtro, e a
         # superodd recusada uma vez (aumento/justa) nunca mais era reavaliada, mesmo quando passava a valer.
         ini = _ini(o)
-        if not (ini and ini > agora_dt + timedelta(minutes=ANTES_MIN) and _boa(o)):
+        if not (ini and ini > agora_dt + timedelta(minutes=ANTES_MIN) and _boa(o, pre=True)):
             continue
         if agora - rec.get(o["id"], 0) < 600:
             continue
