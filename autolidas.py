@@ -113,8 +113,13 @@ _chave_ruim = [0.0]  # até quando não usar a chave de API (sem crédito/invál
 _login_esgotado = [0.0]  # até quando o login está no limite: usa a chave de API
 
 
+CHAVE_SO_PRINTS = True  # 07/12 (dono): créditos da API exclusivos da leitura de prints (track_print via api_json)
+
+
 def login_estourou(msg):
     """Erro de limite do LOGIN e tem chave boa: passa a usar a chave por 30 min (quem chamou tenta de novo na hora)."""
+    if CHAVE_SO_PRINTS:
+        return False  # 07/12: crédito da chave é só dos prints do Track; login no limite = pausa, como antes da chave
     if time.time() < _login_esgotado[0] or time.time() < _chave_ruim[0]:
         return False  # já estava pela chave (ou ela não serve): não é o login
     # 03/12 12:05: o login do servidor VENCEU ("this login reached its time limit and cannot be renewed. Run `claude auth
