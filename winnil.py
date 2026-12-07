@@ -28,8 +28,11 @@ COPAWIN = "https://wncopa.com/api/events"
 MERCADO = "to win to nil 1st half"
 HORA_MONTAGEM = 21
 MERCADO_HT00 = False  # 0x0 no 1º tempo (01/12 à tarde; desligado à noite a pedido do usuário, volta a zebra)
+MERCADO_VENCE0 = True  # 06/12 (Erik/Victor): fair do favorito vence a 0 (jogo todo) no lugar da zebra não marca
 MERCADO_ESC = False   # 2ª linha por jogo: escanteios -1.5 do favorito (idem)
+REVISOES = (7, 14, 18)  # 04/12 (Victor): além das 21h, confere a lista às 7h, 14h e 18h (jogo que aparece de manhã)
 ANTES = timedelta(minutes=25)  # 30/11: o usuário confirmou 25 min
+A_CADA = 300  # 05/12 (Victor): fair de todos os jogos que faltam a cada 5 min (só com a lista de liberados: não bate na CopaWin)
 ML_SEM_MERCADO = 2.0  # jogo sem o mercado WTN só entra se o favorito pagar até isso no ML
 ESTADO = cupula.PASTA / "winnil_estado.json"
 SAIDA = cupula.PASTA / "site" / "winnil" / "dados.json"
@@ -127,7 +130,7 @@ def fair_power(odds):
 def _pinnacle():
     """Jogos da Pinnacle (pai), especiais Win To Nil 1º tempo de cada jogo e os preços de tudo."""
     tudo = _get(f"{API}/sports/29/matchups?withSpecials=true&brandId=0")
-    jogos, nil, esc = {}, {}, {}
+    jogos, nil, esc, wtn = {}, {}, {}, {}
     for m in tudo:
         sp = m.get("special")
         if sp:
@@ -137,12 +140,17 @@ def _pinnacle():
                 sim = next((p["id"] for p in m.get("participants") or [] if p.get("name") == "Yes"), None)
                 nao = next((p["id"] for p in m.get("participants") or [] if p.get("name") == "No"), None)
                 nil.setdefault(pai, []).append({"id": m["id"], "time": norm(desc.split(" to win")[0]), "sim": sim, "nao": nao})
+            elif pai and desc.endswith(" to win to nil"):  # 06/12: "<time> To Win To Nil" do jogo todo
+                sim = next((p["id"] for p in m.get("participants") or [] if p.get("name") == "Yes"), None)
+                nao = next((p["id"] for p in m.get("participants") or [] if p.get("name") == "No"), None)
+                wtn.setdefault(pai, []).append({"id": m["id"], "time": norm(desc.split(" to win")[0]), "sim": sim, "nao": nao})
         elif m.get("type") == "matchup" and not m.get("parentId") and len(m.get("participants") or []) == 2:
             jogos[m["id"]] = m
         elif m.get("units") == "Corners" and m.get("parentId"):
             esc[m["parentId"]] = m["id"]  # jogo de escanteios (filho) do jogo principal
     precos = _precos()
     precos["_esc"] = esc
+    precos["_wtn"] = wtn
     return jogos, nil, precos
 
 
@@ -431,7 +439,13 @@ def montar(agora, ate=None):
         zebra_lado = "away" if lado == "home" else "home"
         zebra = t[0] if zebra_lado == "home" else t[1]
         esp = None
-        od = _odd_zebra(m["id"], zebra_lado, precos)
+        od = _odd_zebra(m["id"], zebra_lado, precos) if not MERCADO_VENCE0 else None
+        if MERCADO_VENCE0:  # 06/12 (Erik/Victor): FAVORITO VENCE A 0 = "<favorito> To Win To Nil" do jogo todo, só direto
+            zebra_lado = lado
+            zebra = t[0] if lado == "home" else t[1]
+            ml_zebra = ml
+            esp = next((x for x in (precos.get("_wtn") or {}).get(m["id"], []) if _par(x["time"], norm(zebra))), None)
+            od = _odd_nil(esp, precos) if esp else None
         if MERCADO_HT00:
             zebra_lado = None
             od = _odd_ht00(m["id"], precos)
@@ -510,7 +524,7 @@ def _publicar(estado, agora):
     estado["versao"] = agora.strftime("%Y-%m-%d %H:%M:%S")
     _gravar(ESTADO, estado)
     _gravar(SAIDA, {"versao": estado["versao"], "montada": estado["montagem"], "jogos": jogos,
-                    "cabecalho": ["Hora", "Jogo", "Zebra (não marca)", "Liga", "Fair", "Atualizada", "Odd Builder", "1/4 Kelly",
+                    "cabecalho": ["Hora", "Jogo", "Favorito vence a 0" if MERCADO_VENCE0 else "Zebra (não marca)", "Liga", "Fair", "Atualizada", "Odd Builder", "1/4 Kelly",
                                   "Pinnacle"]})
 
 
@@ -555,6 +569,27 @@ def ciclo(agora=None):
         estado.update({"jogos": linhas, "feitos": feitos, "liberados": lib})
         _publicar(estado, agora)
         log.info(f"Win To Nil: planilha refeita só com os jogos liberados da conta ({len(linhas)} jogos)")
+        return
+    if agora.hour in REVISOES and estado.get("revisao") != f"{agora:%Y-%m-%d %H}":
+        estado["revisao"] = f"{agora:%Y-%m-%d %H}"
+        try:
+            n = atualizar(estado, agora)
+            _publicar(estado, agora)
+            log.info(f"Win To Nil: conferência das {agora.hour}h ({n} jogos novos/atualizados)")
+        except Exception as ex:
+            _gravar(ESTADO, estado)
+            log.error(f"Win To Nil: conferência das {agora.hour}h falhou ({ex})")
+        return
+    if (time.time() - estado.get("fair5", 0) >= A_CADA and _liberados()[0]
+            and any(datetime.fromisoformat(x["ini"]) > agora for x in estado.get("jogos") or [])):
+        estado["fair5"] = time.time()
+        try:
+            n = atualizar(estado, agora)
+            _publicar(estado, agora)
+            log.info(f"Win To Nil: fair de 5 em 5 min ({n} jogos)")
+        except Exception as ex:
+            _gravar(ESTADO, estado)
+            log.error(f"Win To Nil: fair de 5 em 5 min falhou ({ex})")
         return
     feitos = set(estado.get("feitos") or [])
     hora = sorted({x["ini"] for x in estado.get("jogos") or []} - feitos)

@@ -133,7 +133,7 @@ def _num(t):
 # ---------------- entender a tip (qualquer mercado) ----------------
 
 CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudbet": "Cloudbet", "cldbt": "Cloudbet", "cloud": "Cloudbet",  # SolciaNBA: "Cloud / 1.5u / Min. @1.87 Stake @1.89"
-         "1win": "1win", "1wiksm": "1win",
+         "1win": "1win", "1wiksm": "1win", "bet25": "Bet25",
          "polymarket": "Polymarket", "kalshi": "Kalshi", "melbet": "Melbet", "fairpari": "Fairpari", "db-bet": "Dbbet",
          "shuffle": "Shuffle", "gurubets": "Gurubets", "copawn": "CopaWin", "copawin": "CopaWin", "wncopa": "CopaWin", "velvetspin": "Velvetspin", "betazo": "Betazo", "granawin": "Granawin",
          "betano": "Betano", "bet365": "Bet365", "auge.bet": "Augebet", "augebet": "Augebet", "pinnacle": "Pinnacle",
@@ -280,7 +280,12 @@ def _limpa_time(nome):
 def _casa_da_tip(texto):
     """Casa do 1º link/nome que aparece na mensagem (o principal); os seguintes são alternativas."""
     # o link da calculadora do Lucxs ("lucxstips.com.br/stake#f=...") não é a casa da aposta
-    t = re.sub(r"https?://(?:www\.)?lucxstips\S*", " ", (texto or "").lower())
+    # (05/12: o Chimpa Chasing escreve "luckstips.com/stake#..." e "Liquidez Pinnacle"; virava casa Stake/Pinnacle)
+    t = re.sub(r"https?://(?:www\.)?lu(?:cx|ck|kc|x)s?tips\S*", " ", (texto or "").lower())
+    t = re.sub(r"liquidez\s+pinnacle|fair[^|\n]{0,40}pinnacle|calculadora de stake", " ", t)
+    # 1win troca de domínio toda hora (1wiksm.life, 1wmsy.life...) e o link de bilhete é "/betting?sharebet=" (05/12, Erik:
+    # "esse link é sempre da 1win")
+    t = _LINK_1WIN.sub(" 1win ", t)
     achadas = [(t.find(chave), nome) for chave, nome in CASAS.items() if chave in t]
     if achadas:
         return min(achadas)[1]
@@ -289,7 +294,33 @@ def _casa_da_tip(texto):
         return "LuckVolt"
     if re.match(r"\s*poly\s*/", t):  # SolciaNBA: "Poly / 2u"
         return "Polymarket"
-    return _casa_do_layout(t)
+    return _casa_do_layout(t) or _casa_do_link(t)
+
+
+_LINK_1WIN = re.compile(r"(?:https?://)?(?:www\.)?1w[a-z0-9-]{0,15}\.[a-z]{2,10}(?:/\S*)?|https?://\S*?[?&]sharebet=\S*", re.I)
+
+# sites que aparecem nas tips e NÃO são casa de aposta (estatística, redes, encurtadores, calculadoras)
+_NAO_CASA = re.compile(r"(?:^|\.)(?:t\.me|telegram|lu(?:cx|ck)s?tips|autotracker|sharktrack|flashscore|sofascore|365scores|espn|"
+                       r"fotmob|fbref|transfermarkt|whoscored|footystats|oddsportal|youtube|youtu\.be|instagram|x\.com|"
+                       r"twitter|facebook|tiktok|bit\.ly|tinyurl|linktr|google|wa\.me|whatsapp|discord|imgur|sslip|"
+                       r"github|basketball-reference|nba\.com|statmuse|covers|actionnetwork|rotowire|pinnacle)", re.I)
+
+
+def _casa_do_link(t):
+    """Casa nova que o leitor ainda não conhece (05/12, Victor: "vai ter muita casa nova"): o nome do site do 1º link
+    ("https://www.novacasa.bet/sports/..." -> "Novacasa") em vez de "falta a casa". Depois é só pôr o apelido em CASAS."""
+    for m in re.finditer(r"https?://(?:www\.|m\.|br\.|sports?\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)", t or "", re.I):
+        dominio = m.group(1).lower()
+        if _NAO_CASA.search(dominio) or re.fullmatch(r"[\d.]+", dominio):
+            continue
+        partes = dominio.split(".")
+        if len(partes) >= 3 and partes[-2] in ("com", "bet", "net", "org") and len(partes[-1]) == 2:
+            nome = partes[-3]  # "casa.bet.br", "casa.com.br"
+        else:
+            nome = partes[-2]
+        if len(nome) >= 3:
+            return nome[:1].upper() + nome[1:]
+    return None
 
 
 def _casa_do_layout(t):
@@ -301,6 +332,10 @@ def _casa_do_layout(t):
         return "CopaWin"
     if re.search(r"ganhos? poss[ií]ve", t):
         return "99play"
+    # 1win, bilhete branco "Aberto • Simples | Quantia da aposta / Possível vitória | BRL 300,00 -> BRL 480,00" (05/12,
+    # Erik: "esse padrão de print" é sempre 1win; Torpedo Moscou x Chelyabinsk ficou "falta a casa" no Track)
+    if re.search(r"quantia da aposta|poss[ií]vel vit[oó]ria", t):
+        return "1win"
     return None
 
 
@@ -708,6 +743,44 @@ _ESPORTE_NO_NOME = re.compile(r"^\s*(?:Basquete|Futebol americano|Futebol|H[oó]
                               r"(?:\s*[·|:–-]\s*|\s{2,})", re.I)
 
 
+def _chimpa_chasing(texto):
+    """Chimpa Chasing / Chimpa Props (tópico da Cúpula, 05/12): "🇲🇽 Mexico - Liga TDP — Grupo Sherwood x Fuerza Mazahua |
+    🎯 Total de gols: Under 2.5 | 📈 Entrada: 1.9u @2.36 na Bet25 Margem Zero (odd já com a taxa de 5%) | link | 📊 Fair
+    atual: @2.1312 · 💧 Liquidez Pinnacle | Calculadora: luckstips.com/stake... | 🕙 Jogo: 04/12/2026 às 22:00 BRT".
+    Lia "Margem Zero" como jogador, a liga no nome do time e a casa "Pinnacle". Devolve (texto limpo, casa) ou None.
+    Casa = a do link (bet25.com -> Bet25; "Margem Zero" é só a margem da casa, Victor); sem link, a 1ª palavra depois do "na"."""
+    e = re.search(r"entrada:?\s*(\d+(?:[.,]\d+)?)\s*u\b\s*@\s*(\d+(?:[.,]\d+)?)\s+(?:na|no|em)\s+([^\n|(]+)", texto or "", re.I)
+    if not e:
+        return None
+    # o texto guardado vem numa linha só: os emojis do começo de cada linha separam os pedaços
+    sem_link = re.sub(r"https?://\S+|\b[\w.-]+\.(?:com|br|io|app)(?:\.br)?/\S*", " ", texto)
+    pedacos = re.split(r"\s*(?:\n|[\U0001F000-\U0001FAFF☀-➿⬀-⯿←-⇿⌀-⏿]+️?)\s*", sem_link)
+    pedacos = [x.strip(" |·-") for x in pedacos if x and x.strip(" |·-")]
+    jogo = next((x for x in pedacos if re.search(r"\s(?:x|vs\.?|@)\s", x, re.I) and not re.match(r"entrada", x, re.I)), None)
+    mercado = next((x for x in pedacos if x is not jogo and
+                    not re.match(r"entrada|fair|calculadora|jogo:|liquidez|alt\b|cobaia", x, re.I) and
+                    re.search(r"under|over|mais|menos|acima|abaixo|vencedor|handicap|ambas|\bml\b|:", x, re.I)), None)
+    if not (jogo and mercado):
+        return None
+    jogo = re.split(r"\s+[—–]\s+", jogo)[-1].strip()  # tira "Mexico - Liga TDP —"
+    if m := re.match(r"(.+?)\s+@\s+(.+)$", jogo):  # "Lakers @ Celtics" (fora @ casa) -> "Celtics x Lakers"
+        jogo = f"{m.group(2)} x {m.group(1)}"
+    mercado = re.sub(r"^tempo normal\s*·\s*", "", mercado, flags=re.I)
+    mercado = " ".join(re.sub(r"(\d),(\d)", r"\1.\2", mercado).replace(":", " ").split())  # "Under 2,75" (lia linha 2)
+    # "Total de gols Under 2.75" lia linha 0; "Under 2.75 gols" lê certo
+    mercado = re.sub(r"^total de gols\s+(under|over|mais de|menos de)\s+(\d+(?:\.\d+)?)$", r"\1 \2 gols", mercado, flags=re.I)
+    # "Handicap asiático: Deportivo Nacional 0" = empate anula (lia nada)
+    if h := re.match(r"handicap(?: asi[aá]tico)?\s+(.+?)\s+[+-]?0(?:\.0)?$", mercado, re.I):
+        mercado = f"Vencedor (sem empate) {h.group(1)}"
+    data = next((x for x in pedacos if re.match(r"jogo:", x, re.I)), "")
+    nome = " ".join(e.group(3).split()).strip(" .,-")
+    # casa = o link logo depois da Entrada (os da linha "Alt:" são outras casas); sem link, o nome depois do "na"
+    link = re.match(r"[^|\n]{0,120}\|\s*(https?://\S+)", texto[e.end():])
+    casa = (_casa_da_tip(link.group(1)) if link else None) or _casa_da_tip(nome) or (nome.split()[0] if nome else None)
+    limpo = f"{jogo}\n{mercado}\n{e.group(1).replace(',', '.')}u @{e.group(2).replace(',', '.')}\n{data}"
+    return limpo, casa
+
+
 def entender(texto, ocr=""):
     """Tip -> dict com o que é preciso para conferir. Tira o nome do esporte que grudou no time (26/11 Oca 20852: "Futebol
     americano · MIN Vikings v ATL Falcons" virou o time "Futebol americano  MIN Vikings")."""
@@ -716,7 +789,16 @@ def entender(texto, ocr=""):
     ocr = re.sub(r"\bTotal de odds\b", "Cotação", ocr or "", flags=re.I)
     # rodapé "+18 · Jogue com responsabilidade" não é linha de aposta (03/12 Envios 23292 virou "Over 18 gols")
     ocr = re.sub(r"\+\s*18\s*\W{0,3}\s*jogue com responsabilidade", " ", ocr, flags=re.I)
-    tip = _entender_bruto(texto, ocr)
+    if (chimpa := _chimpa_chasing(texto)) and (tip := _entender_bruto(chimpa[0], "")).get("tipo"):
+        tip.update(casa=chimpa[1] or tip.get("casa"), texto=" ".join((texto or "").split())[:600])
+        if esp := _esporte(texto):
+            tip["esporte"] = esp
+    else:
+        tip = _entender_bruto(texto, ocr)
+    # leitores especiais (combo, boosts...) não procuram a casa: tenta pelo link/nome/layout antes de deixar "falta a casa"
+    if isinstance(tip, dict) and tip and not tip.get("casa") and \
+            (casa := _casa_da_tip(f"{texto or ''}\n{ocr or ''}") or _casa_do_print(ocr)):
+        tip["casa"] = casa
     # BR365 "ODDS TURBINADAS | Primeiro gol | Santos" com legenda "Santos primeiro gol 3u ou limite 50" (02/12 Lemos
     # 23493/23259 e Santos x Botafogo): o "+15% APOSTA AUMENTADA" virava "Gols Over 15"
     leg = re.sub(r"https?://\S+", " ", texto or "")
