@@ -81,3 +81,6 @@ segura > 5 s (log "trava segurada X s"). Olhar esse arquivo para achar o culpado
 - 06/12: BANCO_TRACK = True (Cúpula Track também no SQLite, cupula_track.db; o JSON é exportação). Script que grava:
   chown também de cupula_track.db*. Rotina do PC "cupula-ensinar-mercados" (a cada 30 min, app aberto) acha não
   lidas/superodds/apostas do Track sem conferência, ensina o leitor, sobe e registra sozinha.
+
+## Leitura de prints pela API (07/12/2026)
+O Erik pôs créditos (US$ 20) na conta da chave ANTHROPIC_API_KEY (console.anthropic.com) para tirar os prints do Track do login dele. track_print._claude chama autolidas.api_json direto pelo SDK: Haiku 5.5 primeiro; se _duvida() (sem aposta, sem odd/valor/jogo, sem_suporte) reconfere com Sonnet 5.5 (effort medium). Esquema vai no texto (o JSON garantido da API recusa: "too many parameters"). Sem crédito/chave recusada: aviso no privado (1x/6 h) e volta ao login por 30 min. Teste em 30 prints: 30/30 certos, ~US$ 0,0015 por print (~US$ 5-10/mês). PELA_API=False em track_print desliga. Autolidas (tips não lidas) ainda pelo login.
