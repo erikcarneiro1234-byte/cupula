@@ -447,6 +447,15 @@ def _pend_candidatas(agora):
             continue
         if agora - datetime.fromisoformat(t["recebida"]) > timedelta(days=10):
             continue
+        # só depois do jogo acabar: 3 h depois do início (o mais tarde das pernas); sem horário, 12 h depois da tip
+        ini = privado._inicio_jogo(t)
+        for p in t.get("pernas") or []:
+            if p.get("inicio"):
+                x = datetime.fromisoformat(p["inicio"])
+                x = x if x.tzinfo else x.replace(tzinfo=r.BRT)
+                ini = max(ini, x) if ini else x
+        if (ini and agora - ini < timedelta(hours=3)) or                 (not ini and agora - datetime.fromisoformat(t["recebida"]) < timedelta(hours=12)):
+            continue
         n, ult = _pend_tent.get(chave, (0, 0.0))
         if n >= PEND_TENTATIVAS or time.time() - ult < PEND_INTERVALO:
             continue
