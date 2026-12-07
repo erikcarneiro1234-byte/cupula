@@ -353,8 +353,13 @@ def _fechamento(e, agora, fair_agora):
             v["clv"] = round(v["odd"] / fair_agora[k] - 1, 4)
 
 
+AVISAR_PRIVADO = False  # 06/12 (Erik): "pode tirar esses avisos, agora estamos usando o AutoTracker"
+
+
 def _mandar(novos):
     """Um aviso por varredura no privado do AUTOMAÇÃO (as 10 melhores; o resto fica no golazo_ev.json)."""
+    if not AVISAR_PRIVADO:
+        return
     import html
     import privado
     BRT = timezone(timedelta(hours=-3))

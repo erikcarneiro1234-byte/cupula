@@ -41,6 +41,34 @@ def exportar_todas(forcar=False):
             log.error(f"banco {c.db.name}: exportar JSON: {ex}")
 
 
+ARQ_TRAVA = Path(__file__).with_name("trava_lenta.log")
+TRAVA_LENTA_S = 5
+
+
+def _vigia_trava(armar, nome=""):
+    """06/12: a trava do banco ficava segurada até 27 s (o banco em si leva < 1 s): com a trava na mão, arma o relógio do
+    faulthandler (roda em C, funciona mesmo com o GIL preso) que, passados TRAVA_LENTA_S, grava em trava_lenta.log onde
+    TODAS as threads estavam — mostra quem prende. Só um dono da trava por processo por vez, então um relógio basta."""
+    import faulthandler
+    try:
+        if armar:
+            if getattr(_vigia_trava, "pid", None) != os.getpid():
+                _vigia_trava.f, _vigia_trava.pid = open(ARQ_TRAVA, "a", encoding="utf-8"), os.getpid()
+            _vigia_trava.inicio = (time.time(), nome, threading.get_ident())
+            faulthandler.dump_traceback_later(TRAVA_LENTA_S, repeat=False, file=_vigia_trava.f)
+        else:
+            faulthandler.cancel_dump_traceback_later()
+            ini, nm, th = getattr(_vigia_trava, "inicio", (None, "", None))
+            if ini and time.time() - ini > TRAVA_LENTA_S:  # cabeçalho só das lentas (a pilha já foi escrita acima)
+                _vigia_trava.f.write(f"=== {time.strftime('%d/%m %H:%M:%S')} pid {os.getpid()} segurou a trava de {nm} "
+                                     f"{time.time() - ini:.1f} s (thread dona {th}: a pilha dela é a com 'banco.py')\n\n")
+                _vigia_trava.f.flush()
+                log.warning(f"banco {nm}: trava segurada {time.time() - ini:.1f} s (pilhas em {ARQ_TRAVA.name})")
+            _vigia_trava.inicio = None
+    except Exception:
+        pass
+
+
 class _Dados(dict):
     """dict normal (json/pickle tratam igual) que lembra de qual leitura veio, para gravar só a diferença."""
 
@@ -90,7 +118,7 @@ class Colecao:
 
     def _conferir_json(self, con):
         """1x por processo: banco vazio ou JSON mudado por fora desde a última exportação -> (re)faz o banco do JSON."""
-        con.execute("BEGIN IMMEDIATE")
+        self._begin(con)
         try:
             ctl = con.execute("SELECT versao, json_sig FROM controle").fetchone()
             sig = self._sig_json()
@@ -106,9 +134,9 @@ class Colecao:
                 if ctl is not None:
                     log.warning(f"banco {self.db.name}: o JSON mudou por fora; banco refeito a partir dele "
                                 f"({antes} -> {len(d.get(self.linhas) or {})} {self.linhas})")
-            con.execute("COMMIT")
+            self._fim(con)
         except BaseException:
-            con.execute("ROLLBACK")
+            self._fim(con, ok=False)
             raise
         self._conferido = True
 
@@ -149,25 +177,49 @@ class Colecao:
         return d
 
     # ------------------------------------------------------------------ gravação
+    def _begin(self, con):
+        """BEGIN IMMEDIATE que não desiste fácil (06/12: 221 "database is locked" em 3 dias, 2 superodds não planilhadas):
+        até 3 tentativas de 30 s; e, com a trava na mão, arma o relógio que registra quem segura demais."""
+        for n in range(3):
+            try:
+                con.execute("BEGIN IMMEDIATE")
+                _vigia_trava(True, self.db.name)
+                return
+            except sqlite3.OperationalError as ex:
+                if "locked" not in str(ex) or n == 2:
+                    raise
+                log.warning(f"banco {self.db.name}: travado por outro, tentando de novo ({n + 1})")
+
+    def _fim(self, con, ok=True):
+        try:
+            con.execute("COMMIT" if ok else "ROLLBACK")
+        finally:
+            _vigia_trava(False)
+
     def gravar(self, d):
         con = self._con()
         novas = d.get(self.linhas) or {}
         base = getattr(d, "_base", None)
-        con.execute("BEGIN IMMEDIATE")
+        if base is not None:  # só o que ESTA leitura mudou — calculado FORA da trava (06/12)
+            b = pickle.loads(base)
+            bl = b.get(self.linhas) or {}
+            mudadas = [k for k, t in novas.items() if bl.get(k, _NADA) != t]
+            apagadas = [k for k in bl if k not in novas]
+            meta_mud = [k for k in d if k != self.linhas and b.get(k, _NADA) != d[k]]
+            meta_apag = [k for k in b if k != self.linhas and k not in d]
+            del b, bl
+            linhas_json = [(k, json.dumps(novas[k], ensure_ascii=False)) for k in mudadas]
+            meta_json = [(k, json.dumps(d[k], ensure_ascii=False)) for k in meta_mud]
+        self._begin(con)
         try:
-            if base is not None:  # só o que ESTA leitura mudou
-                b = pickle.loads(base)
-                bl = b.get(self.linhas) or {}
-                mudadas = [k for k, t in novas.items() if bl.get(k, _NADA) != t]
-                apagadas = [k for k in bl if k not in novas]
-                meta_mud = [k for k in d if k != self.linhas and b.get(k, _NADA) != d[k]]
-                meta_apag = [k for k in b if k != self.linhas and k not in d]
-            else:  # dict montado à mão: compara com o banco inteiro (como antes: vira o conteúdo todo)
+            if base is None:  # dict montado à mão: compara com o banco inteiro (como antes: vira o conteúdo todo)
                 atuais = dict(con.execute("SELECT chave, dados FROM linhas"))
-                mudadas = [k for k, t in novas.items() if atuais.get(k) != json.dumps(t, ensure_ascii=False)]
+                linhas_json = [(k, j) for k, t in novas.items() if atuais.get(k) != (j := json.dumps(t, ensure_ascii=False))]
+                mudadas = [k for k, _ in linhas_json]
                 apagadas = [k for k in atuais if k not in novas]
                 meta_at = dict(con.execute("SELECT chave, dados FROM meta"))
-                meta_mud = [k for k in d if k != self.linhas and meta_at.get(k) != json.dumps(d[k], ensure_ascii=False)]
+                meta_json = [(k, j) for k in d if k != self.linhas and meta_at.get(k) != (j := json.dumps(d[k], ensure_ascii=False))]
+                meta_mud = [k for k, _ in meta_json]
                 meta_apag = [k for k in meta_at if k not in d]
             total = con.execute("SELECT COUNT(*) FROM linhas").fetchone()[0]
             if total > 50 and len(apagadas) > total * self.encolher_max + 20:
@@ -176,14 +228,17 @@ class Colecao:
             v_antes = con.execute("SELECT versao FROM controle").fetchone()[0]
             v = v_antes
             if mudadas or apagadas or meta_mud or meta_apag:
-                self._inserir(con, d, mudadas, meta_mud)
+                con.executemany("INSERT INTO linhas (chave, dados) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET dados = excluded.dados",
+                                linhas_json)
+                con.executemany("INSERT INTO meta (chave, dados) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET dados = excluded.dados",
+                                meta_json)
                 con.executemany("DELETE FROM linhas WHERE chave = ?", [(k,) for k in apagadas])
                 con.executemany("DELETE FROM meta WHERE chave = ?", [(k,) for k in meta_apag])
                 v = v_antes + 1
                 con.execute("UPDATE controle SET versao = ?", (v,))
-            con.execute("COMMIT")
+            self._fim(con)
         except BaseException:
-            con.execute("ROLLBACK")
+            self._fim(con, ok=False)
             raise
         # a mesma leitura pode ser gravada de novo depois de mais mudanças: a base passa a ser o que acabou de gravar.
         # Ninguém gravou entre a leitura e esta gravação = o banco ficou igual ao d: vira o cache (não relê tudo).
@@ -207,14 +262,27 @@ class Colecao:
         if v == exp and not forcar:
             return False
         self._ult_export = time.time()
-        con.execute("BEGIN IMMEDIATE")  # ninguém grava nem confere o JSON enquanto ele é trocado
+        # 06/12: o texto do JSON é montado FORA da trava (leitura consistente); dentro, só confere que ninguém gravou
+        # nesse meio tempo, grava o arquivo e anota. Se alguém gravou, fica para a próxima volta.
+        v, d = self._carregar(con)
+        texto = json.dumps(d, ensure_ascii=False)
+        del d
+        self._begin(con)  # ninguém grava nem confere o JSON enquanto ele é trocado
         try:
-            v, d = self._carregar_sem_transacao(con)
-            __import__("seguro").gravar_json(self.json, d, ensure_ascii=False)
+            if con.execute("SELECT versao FROM controle").fetchone()[0] != v:
+                self._fim(con, ok=False)
+                self._ult_export = 0.0
+                return False
+            tmp = self.json.with_name(f"{self.json.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(texto)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.json)
             con.execute("UPDATE controle SET exportada = ?, json_sig = ?", (v, self._sig_json()))
-            con.execute("COMMIT")
+            self._fim(con)
         except BaseException:
-            con.execute("ROLLBACK")
+            self._fim(con, ok=False)
             raise
         return True
 

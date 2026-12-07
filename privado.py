@@ -301,8 +301,13 @@ def _motivo_pendente(t, agora):
     return None
 
 
+AVISAR_PENDENCIAS = False  # 06/12 (Erik): "retire esses avisos, não quero corrigir nada na mão" -> autolidas.vigiar_pendentes
+
+
 def pendencias():
     """A cada 10 min: tip que precisa de você -> uma mensagem por tip (de novo depois de 24 h, no máximo 3 vezes)."""
+    if not AVISAR_PENDENCIAS:
+        return
     agora = datetime.now(timezone.utc)
     d = r._ler()
     e = _ler()
