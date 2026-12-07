@@ -2364,13 +2364,19 @@ def _gols_time_luckvolt(texto, ocr):
     if not re.search(r"aposta\s+simples", ocr or "", re.I):
         return None
     # 06/12 (Envios 27153): "Total de gols do Anaheim Ducks - 3º período" (hóquei: período vira "quarto" 1-3)
-    sels = re.findall(r"(mais|menos)\s+de\s+(\d+(?:[.,]\d+)?)\s*\|?\s*(\d+[.,]\d{2})\s*\|\s*(?:total\s+de\s+)?gols\s+d[oa]\s+"
+    # 07/12 (Envios 27379): "Cartões do Sassuolo" (e "Escanteios do X") = cartões/escanteios do TIME; o leitor genérico
+    # pegava "Odd x Retorno possivel" como o jogo
+    sels = re.findall(r"(mais|menos)\s+de\s+(\d+(?:[.,]\d+)?)\s*\|?\s*(\d+[.,]\d{2})\s*\|\s*(?:total\s+de\s+)?"
+                      r"(gols|cart(?:õ|o)es|escanteios)\s+d[oa]\s+"
                       r"([^|]+?)(?:\s*[-–·]\s*(\d)\s*[º°o]?\s*(per[ií]odo|tempo))?\s*\|\s*"
                       r"([^|]+?\s+x\s+[^|]+?)\s*\|?\s*(?:hoje|amanh[ãa]|\d{2}/\d{2}(?:/\d{2,4})?),?\s*\d{1,2}:\d{2}", ocr, re.I)
-    if not sels or len({(s[0].lower(), s[1], s[2], _norm(s[3]), s[4], s[5].lower()) for s in sels}) != 1:
+    if not sels or len({(s[0].lower(), s[1], s[2], s[3].lower()[:4], _norm(s[4]), s[5], s[6].lower()) for s in sels}) != 1:
         return None  # nenhuma ou mais de uma aposta diferente (o OCR lê o mesmo cartão 2x: igual não conta)
-    lado, linha, odd, dono_txt, num_per, qual_per, jogo = sels[0]
+    lado, linha, odd, mercado, dono_txt, num_per, qual_per, jogo = sels[0]
+    mercado = mercado.lower()
     hoquei = bool(num_per) and qual_per.lower().startswith("per")
+    if hoquei and not mercado.startswith("gol"):
+        return None
     if num_per and (not 1 <= int(num_per) <= 3 or not hoquei and num_per != "1"):
         return None  # período fora de 1-3 / 2º tempo do futebol: sem conferência
     limpa = lambda x: re.sub(r"^[^\wÀ-ú]*(?:(?!FC\b|SC\b|AC\b|CD\b|CF\b|SV\b|FK\b|NK\b|AS\b|US\b|SL\b)(?:[A-Za-z]{1,2}|\d{1,3})[^\w\s]*\s+)?",
@@ -2385,6 +2391,8 @@ def _gols_time_luckvolt(texto, ocr):
     tip = {"tipo": "time_total", "time": times[i], "times": times, "lado": "over" if lado.lower() == "mais" else "under",
            "linha": _num(linha), "odd": _num(odd), "periodo": "ft", "esporte": "soccer", "casa": "LuckVolt", "alternativas": [],
            "texto": " ".join(f"{texto or ''} {ocr}".split())[:600]}
+    if not mercado.startswith("gol"):
+        tip["tipo"] = "escanteios" if mercado.startswith("esc") else "cartoes"
     if hoquei:
         tip.update(esporte="hockey", quarto=int(num_per))
     elif num_per:
