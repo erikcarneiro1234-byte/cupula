@@ -5669,6 +5669,9 @@ def _zero_se_jogou_nfl(stats):
 
 def _valor_stat(stats, stat):
     if "SH" in stats and "SOT" in stats:  # futebol (já vem com as chaves certas)
+        if stat == "GA":  # gol OU assistência (07/12): soma os dois
+            g, a = stats.get("G"), stats.get("AST")
+            return float(g) + float(a) if g is not None and a is not None else None
         x = stats.get(stat)
         return float(x) if x is not None else None
 
@@ -6750,6 +6753,13 @@ def _jogador_365(tip):
             if len({_liquidar(tip["lado"], tip["linha"], valor + k) for k in range(len(na_linha) + 1)}) > 1:
                 return "conferir", f"chute de {nome} em cima da linha da área (mapa do 365scores)"
         valor += sum(1 for e in na_linha if dentro(e) == (stat == "SH_DENTRO"))
+    elif stat == "GA":  # gol OU assistência (07/12): o 365 só lista o que aconteceu -> sem nenhum dos dois, a ESPN decide
+        nums = [re.match(r"\s*(\d+(?:\.\d+)?)", str(st.get(STATS_365[s]))) if st.get(STATS_365[s]) is not None else None for s in ("G", "AST")]
+        if not any(nums):
+            if g["statusGroup"] == 3 and minutos not in ("", "0"):
+                tip["_valor365"] = 0.0
+            return None
+        valor = sum(float(n.group(1)) for n in nums if n)
     else:
         if STATS_365.get(stat) is not None and st.get(STATS_365[stat]) is None and minutos not in ("", "0"):
             tip["_valor365"] = 0.0  # em campo e sem a estatística: o 365scores só lista o que já aconteceu (aba ao vivo)
@@ -7560,7 +7570,7 @@ def _resultado_bruto(tip):
 
 NOME_STAT = {"PF": "Faltas", "PTS": "Pontos", "REB": "Rebotes", "AST": "Assistências", "3PM": "Cestas de 3", "SOG": "Chutes ao gol",
              "SH": "Finalizações (remates)", "SOT": "Chutes no gol",
-             "G": "Gols", "PRA": "Pontos + Rebotes + Assistências", "PR": "Pontos + Rebotes", "PA": "Pontos + Assistências",
+             "G": "Gols", "GA": "Gols + Assistências", "PRA": "Pontos + Rebotes + Assistências", "PR": "Pontos + Rebotes", "PA": "Pontos + Assistências",
              "RA": "Rebotes + Assistências", "STL": "Roubos de bola", "BLK": "Tocos", "SB": "Roubos + Tocos", "REC": "Recepções", "SV": "Defesas",
              "DD": "Duplo-duplo", "TD": "Triplo-duplo",
              "SH_FORA": "Chutes de fora da área", "SH_DENTRO": "Chutes de dentro da área", "SH_OFF": "Chutes para fora",

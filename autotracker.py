@@ -335,6 +335,8 @@ _STAT_N = [
     (r"3\s*pt|3\s*pontos|cestas? de 3|arremessos? de 3|bolas? de 3|three|3-point|triplos?|3pm", "3PM"),
     (r"chutes? (?:a|ao|no|em) gol|finaliza\w* (?:a|ao|no) gol|shots? on (?:goal|target)|remates? (?:a|à) baliza", "SOG"),
     (r"total de chutes|chutes|finaliza\w*|remates?|\bshots?\b", "SH"),
+    # 07/12 Dembélé 99play "Jogador marcar ou dar assistência": gols + assistências (antes de "assist" e "marcar")
+    (r"marcar ou dar assist|gols? ou assist|goals? or assist", "GA"),
     (r"assist\w*", "AST"), (r"rebot\w*|rebounds?", "REB"), (r"roub\w*|steals?", "STL"),
     (r"tocos?|bloqueios?|blocks?", "BLK"), (r"defesas?|saves?", "SV"),
     (r"pontos?\b|points?\b|\bpts\b", "PTS"), (r"\bgols?\b|goals?|marcar", "G"),
@@ -410,9 +412,8 @@ def _tip_99play(texto, jogo, esporte):
         nome_j = m_.group(2)
     if nome_j and lado_v and linha is not None:
         resto = t.replace(nome_j, " ")
-        if re.search(r"marcar ou dar assist|gol ou assist|goal or assist", resto):
-            return None  # gol OU assistência: o liquidador não tem esse stat
-        stat = _stat_n(resto)
+        # gol OU assistência = stat "GA" (gols + assistências; o liquidador soma, 07/12)
+        stat = "GA" if re.search(r"marcar ou dar assist|gols? ou assist|goals? or assist", resto) else _stat_n(resto)
         if stat:
             nome = " ".join(w.capitalize() if w.islower() else w for w in nome_j.split())
             orig = re.search(re.escape(nome_j), _sem_acento(bruto), re.I)  # mantém a grafia original do nome
