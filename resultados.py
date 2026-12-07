@@ -2363,11 +2363,16 @@ def _gols_time_luckvolt(texto, ocr):
     genérico achava que "Apostado Odd"/"Luck Veslt Aberta" era um JOGADOR marcando gol. Sem certeza do time -> None."""
     if not re.search(r"aposta\s+simples", ocr or "", re.I):
         return None
-    sels = re.findall(r"(mais|menos)\s+de\s+(\d+(?:[.,]\d+)?)\s*\|?\s*(\d+[.,]\d{2})\s*\|\s*gols\s+d[oa]\s+([^|]+?)\s*\|\s*"
+    # 06/12 (Envios 27153): "Total de gols do Anaheim Ducks - 3º período" (hóquei: período vira "quarto" 1-3)
+    sels = re.findall(r"(mais|menos)\s+de\s+(\d+(?:[.,]\d+)?)\s*\|?\s*(\d+[.,]\d{2})\s*\|\s*(?:total\s+de\s+)?gols\s+d[oa]\s+"
+                      r"([^|]+?)(?:\s*[-–·]\s*(\d)\s*[º°o]?\s*(per[ií]odo|tempo))?\s*\|\s*"
                       r"([^|]+?\s+x\s+[^|]+?)\s*\|?\s*(?:hoje|amanh[ãa]|\d{2}/\d{2}(?:/\d{2,4})?),?\s*\d{1,2}:\d{2}", ocr, re.I)
-    if not sels or len({(s[0].lower(), s[1], s[2], _norm(s[3])) for s in sels}) != 1:
+    if not sels or len({(s[0].lower(), s[1], s[2], _norm(s[3]), s[4], s[5].lower()) for s in sels}) != 1:
         return None  # nenhuma ou mais de uma aposta diferente (o OCR lê o mesmo cartão 2x: igual não conta)
-    lado, linha, odd, dono_txt, jogo = sels[0]
+    lado, linha, odd, dono_txt, num_per, qual_per, jogo = sels[0]
+    hoquei = bool(num_per) and qual_per.lower().startswith("per")
+    if num_per and (not 1 <= int(num_per) <= 3 or not hoquei and num_per != "1"):
+        return None  # período fora de 1-3 / 2º tempo do futebol: sem conferência
     limpa = lambda x: re.sub(r"^[^\wÀ-ú]*(?:(?!FC\b|SC\b|AC\b|CD\b|CF\b|SV\b|FK\b|NK\b|AS\b|US\b|SL\b)(?:[A-Za-z]{1,2}|\d{1,3})[^\w\s]*\s+)?",
                              "", x.strip()).strip()
     times = [limpa(x) for x in re.split(r"\s+x\s+", jogo, maxsplit=1)]
@@ -2380,6 +2385,10 @@ def _gols_time_luckvolt(texto, ocr):
     tip = {"tipo": "time_total", "time": times[i], "times": times, "lado": "over" if lado.lower() == "mais" else "under",
            "linha": _num(linha), "odd": _num(odd), "periodo": "ft", "esporte": "soccer", "casa": "LuckVolt", "alternativas": [],
            "texto": " ".join(f"{texto or ''} {ocr}".split())[:600]}
+    if hoquei:
+        tip.update(esporte="hockey", quarto=int(num_per))
+    elif num_per:
+        tip["periodo"] = "1t"
     if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", re.sub(r"https?://\S+", " ", texto or "")):
         tip["unidades"] = _num(m.group(1))
     return tip
@@ -7235,7 +7244,7 @@ def _resultado_bruto(tip):
         return (1 if all(p[i] > p[1 - i] for p in (t1, t2)) else -1), txt
     # (27/11: quarto também no futebol americano — "Total do 1º quarto", "1º quarto 1x2: Empate")
     # (29/11: total do TIME num quarto do basquete — "Total de pontos do time da casa - 1º quarto")
-    quarto = tip.get("quarto") if tip.get("esporte") in ("basketball", "football") and \
+    quarto = tip.get("quarto") if tip.get("esporte") in ("basketball", "football", "hockey") and \
         tip.get("tipo") in ("handicap", "total", "vencedor", "empate", "time_total") else None
     # futebol americano: quarto (também total do TIME no quarto) e total do time no 1º tempo (1º + 2º quartos), 27/11
     q_nfl = [tip["quarto"]] if tip.get("esporte") == "football" and tip.get("quarto") and \
@@ -7272,7 +7281,7 @@ def _resultado_bruto(tip):
                 # universitário masculino (NCAA) é em 2 TEMPOS: a 1ª parte seria o 1º tempo, não o 1º quarto (29/11)
                 return ("conferir", "jogo sem placar por quarto (2 tempos?)") if jogo["fim"] else None
             h, a = partes[quarto - 1]
-            txt = f"{quarto}º quarto: {jogo['casa']} {h:g} x {a:g} {jogo['fora']}"
+            txt = f"{quarto}º {'período' if tip.get('esporte') == 'hockey' else 'quarto'}: {jogo['casa']} {h:g} x {a:g} {jogo['fora']}"
         else:
             if not jogo["fim"]:
                 return None
@@ -7560,7 +7569,7 @@ def descricao(t):
     linha = f" {lado} {t['linha']:g}" if t.get("linha") is not None and lado else ""
     per = " (1º tempo)" if t.get("periodo") == "1t" else " (innings 1 a 5)" if t.get("periodo") == "5inn" else \
         f" ({t['set']}º set)" if t.get("set") else \
-        f" ({t['quarto']}º quarto)" if t.get("quarto") and t.get("tipo") != "jogador" else ""
+        f" ({t['quarto']}º {'período' if t.get('esporte') == 'hockey' else 'quarto'})" if t.get("quarto") and t.get("tipo") != "jogador" else ""
     tipo = t.get("tipo")
     # futebol: linha inteira (3.0) ou de quarto (2.25/2.75) é ASIÁTICA (no número exato devolve/meio) — tem que ficar claro
     asiatica = lambda x: x is not None and (x % 0.5 != 0 or x % 1 == 0)
