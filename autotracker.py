@@ -506,10 +506,18 @@ def _tip_99play(texto, jogo, esporte):
     return None
 
 
+LIMITE_SUPERODD_BRL = 50.0  # o quanto a casa deixa apostar na superodd (aposta = o limite)
+
+
+def _u_limite():
+    """07/12: unidade virou R$100 -> superodd de limite R$50 = 0,5u (era 1u com a unidade de R$50)."""
+    return round(LIMITE_SUPERODD_BRL / cupula.UNIDADE_BRL, 2)
+
+
 def _planilhar(o, mid, recebida):
     """Grava a superodd que acabou de ser postada como tip do 'Envios Cúpula' (aparece no Cúpula Track e liquida igual às
     outras). Usa a fonte estruturada do AutoTracker (odd/linha exatas) + parser próprio da 99play. Se não tem CERTEZA do
-    mercado, NÃO grava (regra: não registrar no escuro — fica pra conferir à mão). 1u = limite R$50."""
+    mercado, NÃO grava (regra: não registrar no escuro — fica pra conferir à mão). Aposta = o limite (LIMITE_SUPERODD_BRL)."""
     if not mid:
         return
     import resultados as R
@@ -535,13 +543,13 @@ def _planilhar(o, mid, recebida):
     # texto descritivo (o registrar exige texto não-vazio; NÃO pode conter "super odd" nem "limite R$", que disparam travas)
     desc = f"{jogo} · " + " + ".join((p.get("texto") or "") for p in pernas_src)
     if len(tips) == 1:
-        tip = dict(tips[0], odd=o.get("odd"), unidades=1.0, casa=o.get("casa") or "99play", periodo=tips[0].get("periodo", "ft"), texto=desc)
+        tip = dict(tips[0], odd=o.get("odd"), unidades=_u_limite(), casa=o.get("casa") or "99play", periodo=tips[0].get("periodo", "ft"), texto=desc)
         R.registrar("Envios Cúpula", mid, desc, "", recebida, tip_pronta=tip)
     else:
         for t, p in zip(tips, pernas_src):
             t["odd"] = p.get("odd")
             t.setdefault("periodo", "ft")
-        R._registrar_combo("Envios Cúpula", str(mid), tips, 1.0, o.get("odd"), desc, recebida)
+        R._registrar_combo("Envios Cúpula", str(mid), tips, _u_limite(), o.get("odd"), desc, recebida)
     log.info(f"AutoTracker: superodd {o.get('id')} planilhada em Envios Cúpula:{mid} @{o.get('odd')}")
 
 
@@ -563,7 +571,7 @@ def _vale(o):
     justa = (f"📌 Justa {j:.3f}".replace(".", ",") + (" (FanDuel)" if o.get("fonte_justa") == "FanDuel" else "")
              + (" (estimada por progressão de linha)" if o.get("justa_prog") else "")) if j \
         else f"⚠️ Justa: não achei ({motivo})"
-    return "\n".join([vale, f"🔒 Limite R$ {int(cupula.UNIDADE_BRL)}", justa])
+    return "\n".join([vale, f"🔒 Limite R$ {int(LIMITE_SUPERODD_BRL)}", justa])
 
 
 def _texto(o, quem=None):

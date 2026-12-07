@@ -4553,6 +4553,14 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
         maximo = round(_num(m.group(1) or m.group(2) or m.group(3)) / cupula.UNIDADE_BRL, 2)
         if 0 < maximo < tip["unidades"]:
             tip.update(unidades_tip=tip["unidades"], unidades=maximo)
+    # 07/12 Envios 27379 "vale 1.5u, mas só passa 100 reais nesse mercado" = R$100 = 1u (unidade R$100)
+    if tip.get("unidades") and not tip.get("unidades_tip") and (m := re.search(
+            r"(?:s[oó]|somente|apenas)\s+(?:passa|aceita|entra|deixa)\s+(?:at[eé]\s+)?(?:R\$\s*)?(\d+(?:[.,]\d+)?)\s*(?:reais|r\$|conto)"
+            r"|(?:passa|aceita|entra|deixa)\s+(?:s[oó]|somente|apenas)\s+(?:at[eé]\s+)?(?:R\$\s*)?(\d+(?:[.,]\d+)?)\s*(?:reais|r\$|conto)",
+            " ".join((texto or "").split()), re.I)):
+        maximo = round(_num(m.group(1) or m.group(2)) / cupula.UNIDADE_BRL, 2)
+        if 0 < maximo < tip["unidades"]:
+            tip.update(unidades_tip=tip["unidades"], unidades=maximo)
     # TP Props "10% @1.91 Limite 59.93" (01/12 Bayern ficou 10u): a aposta é o limite em R$ (regra do usuário de 02/11)
     if tip.get("unidades") and not tip.get("unidades_tip") and re.search(r"filtro de apostas", texto or "", re.I) and \
             (m := re.search(r"@\s*\d+(?:[.,]\d+)?\s+limite:?\s*(\d+(?:[.,]\d+)?)(?!\s*(?:dol|usd|\$))", " ".join((texto or "").split()), re.I)):
