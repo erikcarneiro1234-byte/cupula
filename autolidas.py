@@ -142,6 +142,88 @@ def chave_falhou(msg):
     return False
 
 
+# 07/12 (pedido do dono: "tirar esse fardo do meu Claude"): leituras de imagem pela API direto (SDK), com a chave de API
+# (créditos pré-pagos no console.anthropic.com), sem passar pelo login dele nem pelo Claude Code (que manda muito texto
+# interno a cada chamada). Haiku primeiro (barato); quem chama decide se reconfere com o Sonnet. Sem crédito / chave
+# ruim: avisa no privado (1x a cada 6 h) e quem chamou cai no caminho antigo (login).
+API_HAIKU = "claude-haiku-5-5"
+API_SONNET = "claude-sonnet-5-5"
+_api = {"cliente": None, "aviso": 0.0, "dia": None, "custo": 0.0, "n": 0}
+_API_PRECO = {API_HAIKU: (0.10, 0.50), API_SONNET: (2.00, 10.00)}  # US$ por milhão de tokens (entrada, saída)
+
+
+def _cliente_api():
+    if _api["cliente"] is None:
+        import anthropic
+        import cupula
+        chave = cupula._env("ANTHROPIC_API_KEY")
+        if not chave:
+            return None
+        _api["cliente"] = anthropic.Anthropic(api_key=chave, timeout=120, max_retries=2)
+    return _api["cliente"]
+
+
+def api_json(modelo, instrucoes, conteudo, esquema, esforco=None):
+    """JSON do esquema lido pela API direto, ou None (erro, recusa, sem crédito)."""
+    if time.time() < _chave_ruim[0]:
+        return None
+    try:
+        import anthropic
+        cli = _cliente_api()
+        if cli is None:
+            return None
+        # o esquema é grande demais para o "JSON garantido" da API (400 "too many parameters"): vai no texto e confiro na volta
+        extra = {"output_config": {"effort": esforco}} if esforco else {}
+        sistema = (instrucoes + "\n\nResponda SOMENTE com um objeto JSON (sem texto antes/depois, sem ```) que siga este JSON "
+                   "Schema (todos os campos de required presentes; o que não se aplica = null):\n"
+                   + json.dumps(esquema, ensure_ascii=False, separators=(",", ":")))
+        resp = cli.messages.create(model=modelo, max_tokens=16000,
+                                   system=[{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}],
+                                   messages=[{"role": "user", "content": conteudo}], **extra)
+    except anthropic.APIStatusError as ex:
+        msg = str(getattr(ex, "message", ex))
+        if ex.status_code in (401, 403) or re.search(r"credit|balance|billing", msg, re.I):
+            _chave_ruim[0] = time.time() + 1800
+            r.log.error(f"Auto: API sem crédito / chave recusada ({msg[:120]}): 30 min pelo login")
+            if time.time() - _api["aviso"] > 6 * 3600:
+                _api["aviso"] = time.time()
+                try:
+                    privado.enviar("💳 <b>Créditos da API do Claude acabaram</b> (ou a chave foi recusada). A leitura dos prints "
+                                   "voltou para o seu login até recarregar em console.anthropic.com → Billing.")
+                except Exception:
+                    pass
+        else:
+            r.log.error(f"Auto: API {modelo} erro {ex.status_code} ({msg[:120]})")
+        return None
+    except Exception as ex:
+        r.log.error(f"Auto: API {modelo} falhou ({type(ex).__name__}: {str(ex)[:120]})")
+        return None
+    u = resp.usage
+    pe, ps = _API_PRECO.get(modelo, (2.0, 10.0))
+    entrada = (u.input_tokens or 0) + 1.25 * (getattr(u, "cache_creation_input_tokens", 0) or 0)         + 0.1 * (getattr(u, "cache_read_input_tokens", 0) or 0)
+    custo = (entrada * pe + (u.output_tokens or 0) * ps) / 1e6
+    hoje = time.strftime("%Y-%m-%d")
+    if _api["dia"] != hoje:
+        if _api["dia"]:
+            r.log.info(f"Auto: API em {_api['dia']}: {_api['n']} leituras, ~US$ {_api['custo']:.3f}")
+        _api.update(dia=hoje, custo=0.0, n=0)
+    _api["custo"] += custo
+    _api["n"] += 1
+    if resp.stop_reason != "end_turn":
+        r.log.error(f"Auto: API {modelo} parou por {resp.stop_reason}")
+        return None
+    try:
+        txt = "".join(b.text for b in resp.content if b.type == "text").strip()
+        txt = txt[txt.index("{"):txt.rindex("}") + 1]
+        x = json.loads(txt)
+        if not isinstance(x, dict) or any(k not in x for k in esquema.get("required", [])):
+            raise ValueError(f"faltam campos: {[k for k in esquema.get('required', []) if k not in x]}")
+        return x
+    except ValueError as ex:
+        r.log.error(f"Auto: API {modelo} JSON ruim ({ex})")
+        return None
+
+
 def usando_chave():
     return "ANTHROPIC_API_KEY" in _env()
 

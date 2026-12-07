@@ -71,13 +71,41 @@ INSTRUCOES = ("Você lê o PRINT de um bilhete de aposta esportiva e devolve JSO
 
 
 def _claude(imagem, texto):
-    if time.time() < A._pausa_ate:
-        return None
     conteudo = [{"type": "text", "text": texto}]
     if imagem:  # (sem imagem: releitura pelo texto da aposta já planilhada, 27/11)
         tipo = "image/png" if imagem[1:4] == b"PNG" else "image/webp" if imagem[8:12] == b"WEBP" else "image/jpeg"
         conteudo.insert(0, {"type": "image", "source": {"type": "base64", "media_type": tipo,
                                                         "data": base64.standard_b64encode(imagem).decode()}})
+    if PELA_API:  # 07/12: API direto pela chave (créditos pré-pagos), sem gastar o login do dono
+        resp = A.api_json(A.API_HAIKU, INSTRUCOES, conteudo, ESQUEMA)
+        if resp is not None and _duvida(resp):
+            T.log.info(f"Track print: Haiku em dúvida ({_duvida(resp)}): reconfiro com o Sonnet")
+            resp = A.api_json(A.API_SONNET, INSTRUCOES, conteudo, ESQUEMA, esforco="medium") or resp
+        if resp is not None:
+            return resp
+    return _claude_login(conteudo)
+
+
+PELA_API = True
+
+
+def _duvida(resp):
+    """Leitura do Haiku que vale reconferir com o Sonnet: não achou aposta, faltou odd/valor/jogo ou mercado fora dos tipos."""
+    if not resp.get("e_aposta") or not resp.get("apostas"):
+        return "não achou aposta"
+    for a in resp["apostas"]:
+        if a.get("odd") is None or a.get("valor") is None:
+            return "sem odd/valor"
+        if not a.get("jogo"):
+            return "sem jogo"
+        if not a.get("selecoes") or any((s or {}).get("tipo") == "sem_suporte" for s in a["selecoes"]):
+            return "mercado sem tipo"
+    return None
+
+
+def _claude_login(conteudo):
+    if time.time() < A._pausa_ate:
+        return None
     os.makedirs(A.PASTA_VAZIA, exist_ok=True)
     try:
         p = subprocess.run([A.CLAUDE, "-p", "--model", A.MODELO, "--tools", "", "--strict-mcp-config", "--setting-sources", "",
@@ -97,9 +125,9 @@ def _claude(imagem, texto):
             if x.get("is_error"):
                 T.log.error(f"Track print: Claude com erro ({str(x.get('result'))[:100]})")
                 if A.chave_falhou(str(x.get("result"))):
-                    return _claude(imagem, texto)  # chave de API sem crédito/inválida: tenta já pelo login
+                    return _claude_login(conteudo)  # chave de API sem crédito/inválida: tenta já pelo login
                 if A.login_estourou(str(x.get("result"))):
-                    return _claude(imagem, texto)  # login no limite: tenta já pela chave de API
+                    return _claude_login(conteudo)  # login no limite: tenta já pela chave de API
                 A.anotar_limite(str(x.get("result")))
                 return None
             return x.get("structured_output")
