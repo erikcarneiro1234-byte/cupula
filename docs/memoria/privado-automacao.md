@@ -19,3 +19,5 @@ com WebSearch/WebFetch procura o resultado; liquida (privado.aplicar) só se DUA
 Até 6 tentativas por tip (30 min entre elas), 160 buscas/dia, mais recentes primeiro, reserva 60 chamadas/dia p/ não lidas.
 Grava `conferido_web` (placar, dados, fontes) na tip. Não lidas: espera 20 s (era 60) e volta de 15 s (era 60).
 Golazo EV+ no privado DESLIGADO (`golazo_ev.AVISAR_PRIVADO = False`): "agora estamos usando o AutoTracker".
+- 07/12: AUTO_PENDENTES = False (Erik: "PARE de conferir manualmente, tá gastando todos os meus tokens"; ~260 buscas
+  web/24 h, 99 liquidadas). Avisos de pendente continuam desligados. Ligar de novo só com OK dele (gasta o login dele).
