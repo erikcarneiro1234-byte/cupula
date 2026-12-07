@@ -262,3 +262,6 @@ Stake "Acima 0.5 Duplo-Duplo" = DD Over 1.5 (DD conta estatísticas com 10+).
 - **Backoff de rede** (`_get_rede`): host que responde 403/429 fica em pausa (10 min; 60 s para 365scores/429). A ESPN dá 403 para o IP do servidor e o bot martelava ela (82% da CPU). CPU do bot caiu de 360% para 66%.
 - **Trava de plausibilidade** (`_linha_impossivel`, `LINHAS_POSSIVEIS`): linha fora da faixa possível do esporte (ex.: total de gols 18), odd > 200 em simples ou odd de múltipla que não bate com o produto das pernas → não registra, vai para não lidas.
 - Auditoria achou 16 leituras impossíveis; 9 já liquidadas. Corrigidas à mão (nota `corrigida_a_mao`, resultados reais da ESPN pelo PC): Oca 15058 (green→red), 19566 (red→green), 21069 (green→red), 22146 (red→green); 18958 e 22147 estavam certas no resultado. 3740 e 2% 6869 (handebol) certas. Envios 13027 (Colts x Dolphins 15/11, "BEST OVER 2.25") ficou para o Erik dizer qual era a aposta.
+- 06/12 (Envios 27153, LuckVolt "Total de gols do Anaheim Ducks - 3º período"): período do HÓQUEI = campo `quarto` (1-3)
+  com esporte hockey; liquida pelo placar de cada parte do Flashscore (mesmo caminho do quarto do basquete). Vale no
+  leitor da LuckVolt (`_gols_time_luckvolt`), no Claude das não lidas e no Track print (`autolidas._valida`).
