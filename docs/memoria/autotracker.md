@@ -115,3 +115,14 @@ só aviso. `autotracker.postar_99play()` captura o `message_id` do post e chama 
 - O token venceu 12:06 e ninguém viu até 20h (superodds paradas). Não há rota de refresh no AutoTracker (só /auth/login com senha) e a extensão do Chrome bloqueia o Claude de ler o JWT: NÃO contornar.
 - Agora: favorito "Token AutoTracker" (bookmarklet; texto em `favorito_autotracker.txt` no PC, fora do git) abre `/track/autotracker-token.html#<senha>.<token>` (fragmento não vai a servidor); a página manda para `track_web` `/track/api/autotracker-token`, que confere a senha (`/opt/cupula/autotracker_chave.txt`), testa o token e grava em `/opt/cupula/autotracker_token.txt` (600). `autotracker._token()` lê esse arquivo antes do .env.
 - Avisos no privado: 1 h antes de vencer (pelo exp do JWT) e, vencido, a cada 1 h.
+
+## 06/12: PROGRESSÃO DE LINHA na justa (regra do Erik)
+"Quando a odd não tem a linha exata, faça progressão de linha e deduza a fair, com a linha que achar na FanDuel e/ou na
+Pinna" (caso: Velvet, Jokic Assistências Mais 7.5 saiu "Justa: não achei"). `_progressao(pontos, linha, contagem, dp)`:
+- pontos = P(Over) justa (sem margem) de cada linha que a casa TEM; entre duas linhas: interpola em logit; fora: estende
+  1 degrau pela inclinação das 2 mais próximas; 1 linha só: Poisson (contagem) ou Normal (basquete jogo, `PROG_DP`
+  total 13 / handicap 12). Longe demais = None (continua "não achei").
+- FanDuel props: além da principal e das ALT, usa a **escada "8+ Assists"/"20+ Points"** (`TO_RECORD_N+_ASSISTS`,
+  `TO_SCORE_N+_POINTS`: N+ = Over N-0,5), margem tirada com o k da principal. Jokic 7.5 -> 8+ = justa 1,419.
+- Pinnacle: total, handicap, escanteios e total de time usam todas as linhas do jogo (só .5; inteira/quarto não entra).
+- Justa estimada aparece "(estimada por progressão de linha)" no post (`o["justa_prog"]`).
