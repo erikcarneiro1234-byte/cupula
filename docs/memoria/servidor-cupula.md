@@ -78,3 +78,6 @@ antiga foi desligado e tirado do crontab (ficou ~/LEIA-MAQUINA-ANTIGA.txt).
 banco em si leva < 1 s. banco.py agora: diferença calculada FORA da trava, JSON montado fora da trava, BEGIN IMMEDIATE
 com 3 tentativas, e `faulthandler` grava em /opt/cupula/trava_lenta.log as pilhas de TODAS as threads quando alguém
 segura > 5 s (log "trava segurada X s"). Olhar esse arquivo para achar o culpado.
+- 06/12: BANCO_TRACK = True (Cúpula Track também no SQLite, cupula_track.db; o JSON é exportação). Script que grava:
+  chown também de cupula_track.db*. Rotina do PC "cupula-ensinar-mercados" (a cada 30 min, app aberto) acha não
+  lidas/superodds/apostas do Track sem conferência, ensina o leitor, sobe e registra sozinha.
