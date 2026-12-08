@@ -1277,7 +1277,10 @@ def _estat_do_time(t, tip):
     # 99play: "Total (mais/menos) Chutes Inter | Mais de 13,5" (do time) / "Totais chutes | Mais de 26,5" (do jogo)
     for nome in tip["times"]:
         nn = re.escape(unicodedata.normalize("NFKD", nome.lower()).encode("ascii", "ignore").decode())
-        if m := re.search(r"\btotal \(mais/menos\) (" + padroes + r") " + nn + r"\b", n):
+        # (08/12 Padovan 28164 "Total (mais/menos) Chutes RB Leipzig" com o time "Leipzig" virou jogador "Manchester RB Ee":
+        # até 2 palavras antes do nome; e o texto "Mais de 14,5 chutes RB Leipzig")
+        if m := (re.search(r"\btotal \(mais/menos\) (" + padroes + r") (?:[\w.'-]+ ){0,2}?" + nn + r"\b", n) or
+                 re.search(r"\b(?:mais|menos) de \d+(?:[.,]\d+)? (" + padroes + r") (?:[\w.'-]+ ){0,2}?" + nn + r"\b", n)):
             sid = next(i for p, i, _ in STATS_TIME if re.fullmatch(p, m.group(1)))
             return {"tipo": "estat_time", "estat": sid, "time": nome, "lado": lado, "linha": linha}
     if (m := re.search(r"\btotais (" + padroes + r")\s*(?:\||$|\n)", n)) and not re.search(r"jogador", n):
