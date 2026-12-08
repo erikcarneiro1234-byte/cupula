@@ -2360,6 +2360,43 @@ def _tripla_copawin(texto, ocr):
             "unidades": _num(unid[0]), "texto": " ".join(f"{texto or ''} {ocr}".split())[:600]}
 
 
+def _vencedor_luckvolt(texto, ocr):
+    """Simples da LuckVolt de VENCEDOR (08/12 Envios 28320 "Brondby Sub-21 2.08 | Resultado final | Fulham Sub-21 x Brondby
+    Sub-21 Hoje, 16:00" virou Fulham; 28301 "Frederikshavn 2.35 | Vencedor (com prorrogação) | Herlev x Frederikshavn" virou
+    o jogo "Odd x Retorno possível"). A seleção vem ANTES da odd; o mercado logo depois; o jogo depois do mercado."""
+    sels = re.findall(r"(?:^|\|)\s*([^|]{2,60}?)\s+(\d+[.,]\d{2})\s*\|\s*(resultado final|vencedor(?:\s*\(com prorroga\w*\))?)"
+                      r"\s*\|\s*([^|]+?\s+x\s+[^|]+?)\s*\|?\s*(?:hoje|amanh[ãa]|\d{2}/\d{2}(?:/\d{2,4})?),?\s*\d{1,2}:\d{2}",
+                      ocr or "", re.I)
+    limpa = lambda x: re.sub(r"^[^\wÀ-ú]*(?:(?!FC\b|SC\b|AC\b|CD\b|CF\b|SV\b|FK\b|NK\b|AS\b|US\b|SL\b)(?:[A-Za-z]{1,2}|\d{1,3})[^\w\s]+\s*)?",
+                             "", x.strip()).strip()
+    achadas = set()
+    for sel, odd, mercado, jogo in sels:
+        times = [limpa(x) for x in re.split(r"\s+x\s+", jogo, maxsplit=1)]
+        if len(times) != 2 or not all(len(_norm(x)) >= 3 for x in times):
+            continue
+        sel = limpa(sel)
+        if re.fullmatch(r"empate|x|draw", _norm(sel)):
+            achadas.add(("empate", None, _num(odd), mercado.lower()[:3], tuple(times)))
+            continue
+        notas = [_parecido(sel, x) for x in times]
+        i = max(range(2), key=lambda k: notas[k])
+        if notas[i] < 0.75 or notas[1 - i] >= notas[i] - 0.15:
+            continue
+        achadas.add(("vencedor", times[i], _num(odd), mercado.lower()[:3], tuple(times)))
+    if len({(a[0], a[1], a[2]) for a in achadas}) != 1:
+        return None  # nenhuma ou mais de uma aposta diferente (o OCR lê o mesmo cartão 2x)
+    tipo, dono, odd, mercado, times = sorted(achadas)[0]
+    tip = {"tipo": tipo, "times": list(times), "odd": odd, "periodo": "ft", "casa": "LuckVolt", "alternativas": [],
+           "texto": " ".join(f"{texto or ''} {ocr}".split())[:600]}
+    if dono:
+        tip["time"] = dono
+    if mercado == "res":  # "Resultado final" (com empate) = futebol; "Vencedor (com prorrogação)" fica para o vínculo achar
+        tip["esporte"] = "soccer"
+    elif tipo == "empate":
+        return None
+    return tip
+
+
 def _gols_time_luckvolt(texto, ocr):
     """Simples da LuckVolt com total de gols de UM time (03/12 Envios 23926/23901: "Aposta simples | ... | o Mais de 0.5 |
     2.00 | Gols do AnkaragucU | (RO Ankaragiicii x Gençlerbirligi S.K. | Hoje, 12:00 | Apostado Odd ..."). O leitor
@@ -2607,6 +2644,27 @@ def _entender(texto, ocr=""):
         return mv
     if re.search(r"luckvolt|luck\s*v\w{1,3}t\b", bruto, re.I) and ocr and (gt := _gols_time_luckvolt(texto, ocr)):
         return gt
+    if re.search(r"luckvolt|luck\s*v\w{1,3}t\b", bruto, re.I) and ocr and (vl := _vencedor_luckvolt(texto, ocr)):
+        # o leitor geral acha bem os nomes dos times (o OCR põe lixo antes: "TERY Ceske Budejovice"), mas não o time
+        # apostado: daqui só sai QUAL time; o jogo do bilhete só vale se o geral pegou um jogo sem pé nem cabeça
+        geral = _entender_geral(texto, ocr)
+        ts = geral.get("times") or []
+        if geral.get("tipo") in ("vencedor", "empate") and len(ts) == 2 and \
+                not re.search(r"\b(?:odd|retorno|apostado|possivel)\b", _norm(" ".join(ts))):
+            if vl["tipo"] == "empate":
+                return dict(geral, tipo="empate", time=None, odd=geral.get("odd") or vl["odd"])
+            notas = [_parecido(vl["time"], x) for x in ts]
+            k = max(range(2), key=lambda j: notas[j])
+            if notas[k] >= 0.6 and notas[1 - k] < notas[k] - 0.15:
+                return dict(geral, tipo="vencedor", time=ts[k])
+            return geral
+        return vl
+    return _entender_geral(texto, ocr)
+
+
+def _entender_geral(texto, ocr=""):
+    texto = re.sub(r"\b2\s*%\s*-\s*Alts\b|👤\s*\S+", " ", texto or "", flags=re.I)
+    bruto = f"{texto or ''}\n{ocr or ''}"
     if re.search(r"copawn|copawin", bruto, re.I) and ocr and (lista := _multipla_copawin_lista(texto, ocr)):
         return lista
     if re.search(r"copawn|copawin", bruto, re.I) and ocr and (cartao := _cartao_copawin(texto, ocr)):
