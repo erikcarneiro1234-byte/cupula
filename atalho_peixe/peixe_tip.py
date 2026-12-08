@@ -47,7 +47,8 @@ def janela():
 
 def retangulo(h):
     r = w.RECT()
-    if ctypes.windll.dwmapi.DwmGetWindowExtendedFrameBounds(h, 9, ctypes.byref(r), ctypes.sizeof(r)) != 0:
+    # 9 = DWMWA_EXTENDED_FRAME_BOUNDS (a borda de verdade da janela, sem a sombra)
+    if ctypes.windll.dwmapi.DwmGetWindowAttribute(h, 9, ctypes.byref(r), ctypes.sizeof(r)) != 0:
         u32.GetWindowRect(h, ctypes.byref(r))
     return r.left, r.top, r.right, r.bottom
 
@@ -94,3 +95,4 @@ if __name__ == "__main__":
         main()
     except Exception as ex:
         log(f"erro: {type(ex).__name__}: {ex}")
+        winsound.MessageBeep(0x10)
