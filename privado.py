@@ -416,7 +416,7 @@ def aplicar(chave, c):
     if isinstance(t.get("msg_resultado"), int):
         try:
             cupula._api("editMessageText", chat_id=cupula.GRUPO, message_id=t["msg_resultado"], parse_mode="HTML",
-                        text=r._texto_resultado(t), disable_web_page_preview=True)
+                        text=r._texto_resultado(t), disable_web_page_preview=True, **r.botao_tip(t))
         except Exception as ex:
             if "not modified" not in str(ex):
                 r.log.error(f"Privado: não editei o resultado de {chave}: {ex}")

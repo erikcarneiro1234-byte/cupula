@@ -7812,6 +7812,16 @@ def _pl(t, frac):
     return round(u * frac, 2)
 
 
+def botao_tip(t):
+    """Botão "📌 Ver a tip" na mensagem do resultado (08/12, pedido do dono): leva à mensagem da tip no grupo.
+    Vai em todo envio E edição (editMessageText sem reply_markup apaga o botão)."""
+    m = str((t or {}).get("msg_id") or "").split("#")[0]
+    if not m.isdigit() or int(m) <= 0:
+        return {}
+    return {"reply_markup": {"inline_keyboard": [[{"text": "📌 Ver a tip",
+                                                   "url": f"https://t.me/c/{str(abs(cupula.GRUPO))[3:]}/{m}"}]]}}
+
+
 RESULTADO_NA_TIP = False  # 30/10 noite: o grupo preferiu o tópico 📊 Resultados separado (não responder a tip)
 
 
@@ -7827,7 +7837,7 @@ def _postar(t):
         if not d.get("topico"):
             return False
         r = cupula._api("sendMessage", chat_id=cupula.GRUPO, message_thread_id=d["topico"], text=_texto_resultado(t),
-                        parse_mode="HTML", disable_web_page_preview=True)
+                        parse_mode="HTML", disable_web_page_preview=True, **botao_tip(t))
         return r.get("message_id")
     dados = {"chat_id": cupula.GRUPO, "text": _texto_resultado(t), "parse_mode": "HTML", "disable_web_page_preview": True,
              "reply_parameters": {"message_id": msg, "allow_sending_without_reply": True}}
@@ -8096,7 +8106,7 @@ def reconferir_ao_vivo():
         if mudou and t2.get("msg_resultado") not in (None, True):
             try:
                 cupula._api("editMessageText", chat_id=cupula.GRUPO, message_id=t2["msg_resultado"], parse_mode="HTML",
-                            text=_texto_resultado(t2), disable_web_page_preview=True)
+                            text=_texto_resultado(t2), disable_web_page_preview=True, **botao_tip(t2))
             except Exception as ex:
                 log.error(f"Resultados: não consegui editar o resultado corrigido de {chave} -> {ex}")
 
