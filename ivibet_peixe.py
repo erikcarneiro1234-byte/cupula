@@ -104,18 +104,24 @@ def _brl(v):
     return f"R$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-UNIDADE = {"Peixe Girino": 10.0}  # R$ de 1u em cada canal (dono, 08/12): Girino 10, os outros 100
+UNIDADE = {"Peixe Girino": 10.0}  # R$ de 1u NO POST de cada canal: o Girino escreve com 1u = R$10, os outros R$100
+UNIDADE_DONO = 100.0  # a do dono é sempre R$100 (08/12: "MANTEM 100"): Girino R$10,80 = 1,08u = R$108
 
 
-def _valor(texto, odd_stake, un=100.0):
-    """Quanto a aposta vale na odd do post (o 💰 em R$), em unidades."""
+def _unidades(texto, nome):
+    """Quanto a aposta vale na odd do post, em u (o 💰 em R$ dividido pela unidade do canal) ou None."""
     rs = re.search(r"\(R\$\s*([\d.]*\d,\d{2})\)", texto or "")
     if not rs:
+        return None
+    return round(float(rs.group(1).replace(".", "").replace(",", ".")) / UNIDADE.get(nome, 100.0), 2)
+
+
+def _valor(u, odd_stake):
+    """Linha do aviso: só o valor na odd do post (sem estimativa para a odd da Ivibet: pedido do dono, 08/12)."""
+    if u is None:
         return ""
-    v = float(rs.group(1).replace(".", "").replace(",", "."))
-    # só o valor do post, em u (sem estimativa para a odd da Ivibet: pedido do dono, 08/12)
-    u = f"{v / un:.2f}".rstrip("0").rstrip(".").replace(".", ",")
-    return f"💰 Vale <b>{u}u</b> ({_brl(v)}) @{odd_stake:g}\n"
+    us = f"{u:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+    return f"💰 Vale <b>{us}u</b> ({_brl(u * UNIDADE_DONO)}) @{odd_stake:g}\n"
 
 
 def _ler_avisadas():
@@ -163,12 +169,68 @@ def checar(canal, msg_id, texto, data=None):
     texto_aviso = (f"{'📈 <b>Odd maior na Ivibet</b>' if maior else '🟰 <b>Mesma odd na Ivibet</b>'} · {html.escape(nome)}\n"
                    f"<b>{html.escape(resultados.descricao(tip))}</b>\n"
                    f"Ivibet <b>@{achado['odd']:g}</b> · Stake @{tip['odd']:g}{ganho}\n"
-                   + _valor(texto, tip["odd"], UNIDADE.get(nome, 100.0))
+                   + _valor(_unidades(texto, nome), tip["odd"])
                    + (f"📋 Na Ivibet: <b>{html.escape(achado['mercado'])}</b>\n" if achado.get("mercado") else "")
-                   + f"🔗 <a href=\"{html.escape(achado['link'])}\">{html.escape(achado['jogo'])}</a>")
+                   + f"🔗 <a href=\"{html.escape(achado['link'])}\">{html.escape(achado['jogo'])}</a>\n"
+                   + "👍 aqui = planilhar no Track")
     try:  # com som (o recibo do Track vai em silêncio; este não)
-        T._api("sendMessage", chat_id=int(DONO), text=texto_aviso, parse_mode="HTML",
-               link_preview_options={"is_disabled": True})
+        msg = T._api("sendMessage", chat_id=int(DONO), text=texto_aviso, parse_mode="HTML",
+                     link_preview_options={"is_disabled": True})
         ivibet._log(f"Ivibet {chave}: avisado no Track @{achado['odd']}")
     except Exception as ex:
         ivibet._log(f"Ivibet {chave}: aviso falhou ({ex})")
+        return
+    # guarda o que precisa para o 👍 no aviso virar aposta no Track (curtir())
+    with _trava:
+        av = _ler_avisadas()
+        if chave in av:
+            av[chave].update(aviso=msg["message_id"], tip=tip, u=_unidades(texto, nome), canal=nome,
+                             odd_ivi=achado["odd"], jogo=achado["jogo"], inicio=achado.get("inicio"))
+            _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
+
+
+def curtir(x):
+    """Reação do dono no chat do Track. 👍 num aviso Ivibet do Peixe -> aposta no Track dele (casa Ivibet, odd da Ivibet,
+    stake = u do post x R$100); tirar o 👍 -> exclui (se ainda pendente). True = era um aviso nosso."""
+    if str((x.get("user") or {}).get("id")) != DONO or x["chat"]["id"] != int(DONO):
+        return False
+    with _trava:
+        av = _ler_avisadas()
+    chave, a = next(((k, v) for k, v in av.items() if v.get("aviso") == x["message_id"]), (None, None))
+    if not a or not a.get("tip"):
+        return False
+    import resultados
+    import track as T
+    antes = any(e.get("emoji") == "👍" for e in x.get("old_reaction") or [])
+    agora = any(e.get("emoji") == "👍" for e in x.get("new_reaction") or [])
+    with T._trava:
+        d = T._ler()
+        minha = next((i for i, b in d["apostas"].items() if b.get("peixe_ivibet") == chave and not b.get("excluida")), None)
+        if agora and not antes and not minha:
+            tip, odd = a["tip"], a["odd_ivi"]
+            inicio = None
+            if a.get("inicio"):
+                inicio = datetime.fromisoformat(a["inicio"].replace("Z", "+00:00")).replace(tzinfo=timezone.utc) \
+                    .astimezone(T.BRT).replace(tzinfo=None).isoformat(timespec="seconds")
+            desc = resultados.descricao(tip)
+            mercado, aposta = T.mercado_aposta(desc)
+            b = {"usuario": DONO, "tip": None, "origem": "peixe", "peixe_ivibet": chave, "criada": T._agora(), "mao": [],
+                 "unidade": UNIDADE_DONO, "jogo": " x ".join(tip["times"]), "mercado": mercado, "aposta": aposta,
+                 "descricao": desc, "tipster": "Peixe", "casa": "Ivibet", "odd": odd,
+                 "valor": round(a["u"] * UNIDADE_DONO, 2) if a.get("u") else None, "inicio": inicio,
+                 "esporte": tip.get("esporte"), "status": "pendente",
+                 "leitura": dict(tip, odd=odd, casa="Ivibet", status="aberta", inicio=inicio, tipster="peixe", msg_id=0,
+                                 recebida=T._agora(), unidades=a.get("u") or 1)}
+            d["seq"] += 1
+            i = str(d["seq"])
+            d["apostas"][i] = b
+            T._gravar(d)
+            T._recibo(d, i)
+            T._gravar(d)
+            ivibet._log(f"Ivibet {chave}: 👍 do dono -> aposta {i} no Track")
+        elif antes and not agora and minha and d["apostas"][minha]["status"] == "pendente":
+            d["apostas"][minha]["excluida"] = T._agora()
+            T._recibo(d, minha)
+            T._gravar(d)
+            ivibet._log(f"Ivibet {chave}: 👍 tirado -> aposta {minha} excluída")
+    return True

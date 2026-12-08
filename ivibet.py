@@ -267,7 +267,7 @@ def procurar(tip):
         odd, m = _procurar_time(tip, e, d)
         if not odd:
             return None, m
-        return {"odd": odd, "jogo": " x ".join(e["_times"]), "link": _link(tip, e), "mercado": _nome_mercado(m, e)}, None
+        return {"odd": odd, "jogo": " x ".join(e["_times"]), "link": _link(tip, e), "mercado": _nome_mercado(m, e), "inicio": e.get("time")}, None
     if tip.get("lado") not in ("over", "under") or tip.get("linha") is None:
         return None, "prop sem linha"
     stat, lado, linha = tip.get("stat"), tip["lado"], float(tip["linha"])
@@ -298,7 +298,7 @@ def procurar(tip):
                     odd, achou = o["odds"], m
     if not odd:
         return None, "Ivibet não tem essa linha"
-    return {"odd": odd, "jogo": " x ".join(e["_times"]), "link": _link(tip, e), "mercado": _nome_mercado(achou, e)}, None
+    return {"odd": odd, "jogo": " x ".join(e["_times"]), "link": _link(tip, e), "mercado": _nome_mercado(achou, e), "inicio": e.get("time")}, None
 
 
 def _link(tip, e):

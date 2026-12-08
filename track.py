@@ -541,6 +541,12 @@ def _tentar(d, u, msg_id, tips):
 
 
 def _reacao(x):
+    if x["chat"].get("type") == "private":  # 👍 do dono num aviso Ivibet do Peixe (08/12) vira aposta
+        try:
+            __import__("ivibet_peixe").curtir(x)
+        except Exception as ex:
+            log.error(f"Track: 👍 no aviso Ivibet falhou ({type(ex).__name__}: {ex})")
+        return
     if x["chat"]["id"] != cupula.GRUPO or not x.get("user"):
         return
     u = str(x["user"]["id"])
