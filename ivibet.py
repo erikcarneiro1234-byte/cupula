@@ -1,7 +1,7 @@
 """
 Ivibet (08/12, pedido do dono): toda tip da Cúpula (prop de jogador e, desde a 2ª versão, qualquer mercado: resultado, dupla,
-empate anula, ambas, totais, handicap, escanteios, cartões) que a Ivibet também tem vira um aviso
-no privado (AUTOMAÇÃO) com a odd de lá ao lado da odd da tip. Só LEITURA do feed público de odds do site
+empate anula, ambas, totais, handicap, escanteios, cartões) que a Ivibet também tem vira uma RESPOSTA à tip
+no grupo, no mesmo tópico, como a da Cloudbet (até 08/12 à tarde ia para o privado AUTOMAÇÃO). Só LEITURA do feed público de odds do site
 (platform.ivi-betwins.com/api/event/list, o mesmo que a página usa, sem login): o bot nunca aposta.
 Só avisa quando a Ivibet paga IGUAL ou MAIS que a odd da tip (no teste de 08/12, 40 tips achadas, todas pagando menos).
 Mercados: "{jogador} total X" (Mais/Menos) e, só para Mais, "Jogador X" com degraus "N+" (= Mais de N-0,5).
