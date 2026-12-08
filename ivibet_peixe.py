@@ -105,24 +105,19 @@ def _brl(v):
 
 
 def _valor(texto, odd_stake, odd_ivi):
-    """Quanto a aposta vale: o 💰 do post (R$) e a mesma conta na odd da Ivibet. O Peixe usa 1/4 de Kelly com a odd
-    justa (Aston Villa 08/12: justa 1.483, @1.53 -> 1,49%), então o valor cresce na proporção do Kelly."""
+    """Quanto a aposta vale na odd do post (o 💰 em R$), em unidades."""
     rs = re.search(r"\(R\$\s*([\d.]*\d,\d{2})\)", texto or "")
-    pct = re.search(r"🛑\s*(\d+(?:,\d+)?)\s*%", texto or "")
-    justa = re.search(r"odd justa:\s*(\d+(?:[.,]\d+)?)", texto or "", re.I)
     if not rs:
         return ""
     v = float(rs.group(1).replace(".", "").replace(",", "."))
-    linha = f"💰 Vale <b>{_brl(v)}</b>" + (f" ({pct.group(1)}%)" if pct else "") + f" @{odd_stake:g}"
-    if justa and odd_ivi > odd_stake + 1e-9:
-        j = _num(justa.group(1))
-        k = lambda o: (o / j - 1) / (o - 1)
-        if k(odd_stake) > 0:
-            f = k(odd_ivi) / k(odd_stake)
-            linha += f" · na Ivibet @{odd_ivi:g} ≈ <b>{_brl(v * f)}</b>"
-            if pct:
-                linha += f" ({_num(pct.group(1)) * f:.2f}%)".replace(".", ",")
-    return linha + "\n"
+    # só o valor do post, em unidades do dono (sem estimativa para a odd da Ivibet: pedido dele, 08/12)
+    try:
+        import track as T
+        un = float(T._ler()["usuarios"][DONO].get("unidade") or 100)
+    except Exception:
+        un = 100.0
+    u = f"{v / un:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+    return f"💰 Vale <b>{u}u</b> ({_brl(v)}) @{odd_stake:g}\n"
 
 
 def _ler_avisadas():
