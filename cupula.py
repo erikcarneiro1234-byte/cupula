@@ -1594,6 +1594,18 @@ async def _escutar_async():
     cliente.add_event_handler(tip_editada, events.MessageEdited(chats=[grupo]))
     if chat_aguas is not None:
         cliente.add_event_handler(lambda ev: tratar_aguas(ev.message), events.NewMessage(chats=[chat_aguas]))
+    # 08/12: posts da Stake nos canais do Peixe (Girino, Águas) que a Ivibet paga igual ou mais -> aviso no Track do dono
+    try:
+        import ivibet_peixe
+        chats_peixe = [await cliente.get_entity(c) for c in ivibet_peixe.CANAIS]
+
+        async def tratar_peixe_ivibet(ev):
+            m = ev.message
+            if m.message:
+                await laco.run_in_executor(_exec_tips, ivibet_peixe.checar, ev.chat_id, m.id, m.message, m.date)
+        cliente.add_event_handler(tratar_peixe_ivibet, events.NewMessage(chats=chats_peixe))
+    except Exception as ex:
+        log.error(f"Ivibet x Peixe: não liguei ({type(ex).__name__}: {ex})")
     log.info("Cúpula: escutando as tips em tempo real + conferindo o grupo a cada 2 s")
     # ...então confere o grupo a cada 2 s: pega o que chegou e também o que estava atrasado (até JANELA_MIN)
     volta = 0

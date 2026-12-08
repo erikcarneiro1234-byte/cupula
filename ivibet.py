@@ -64,8 +64,16 @@ def _norm(s):
     return " ".join(re.findall(r"[a-z0-9]+", s))
 
 
+def _time_n(s):
+    """"Barcelona (F)" = "FC Barcelona Women"; "Coreia do Sul Sub-20" = "... U20" (nomes do Peixe/Cúpula x Ivibet)."""
+    s = _norm(s)
+    s = re.sub(r"\bsub (\d+)\b", r"u\1", s)
+    s = re.sub(r"\b(?:f|w|women|feminino|fem)\b", " ", s)
+    return " ".join(s.split())
+
+
 def _parecido(a, b):
-    a, b = _norm(a), _norm(b)
+    a, b = _time_n(a), _time_n(b)
     if not a or not b:
         return 0
     if a == b or (len(a) >= 4 and (a in b or b in a)):
@@ -158,12 +166,12 @@ def _mercados_time(tip, lado_casa):
     if precisa_time and lado_casa is None:
         return []
     if t == "vencedor":
-        if esp == "soccer":
+        if esp == "soccer" or tip.get("tres_vias"):  # (hóquei "Resultado final (1X2)" do Peixe = 3 vias, tempo normal)
             return [(60 if um else 1, None, casa_fora("1", "3"))]
         if um:
             return []
         return [({"basketball": 219, "hockey": 406}.get(esp), None, casa_fora("4", "5"))]
-    if t == "empate" and esp == "soccer":
+    if t == "empate" and (esp == "soccer" or tip.get("tres_vias")):
         return [(60 if um else 1, None, "2")]
     if t == "dnb":
         return [(64 if um else 11, None, casa_fora("4", "5"))]
