@@ -128,6 +128,8 @@ def _mexer(b, mud, us=None):
         raise Invalido("Falta: valor do cashout")
     if novo.get("casa"):
         novo["casa"] = T.casa_padrao(novo["casa"])
+    if novo.get("tipster"):  # 08/12: "caçador" = "Caçador" (mesma grafia, 1ª letra maiúscula)
+        novo["tipster"] = T.nome_tipster(us, novo["tipster"])
     for c, v in novo.items():
         if c == "valor":
             if v is None or not T.por_valor(b, v):

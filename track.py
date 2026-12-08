@@ -362,6 +362,12 @@ def nome_tipster(us, nome):
     if us is not None and nome and isinstance(nome, str):
         g = us.setdefault("grafia", {})
         nome = g.setdefault(nome.strip().lower(), nome.strip())
+    # 08/12 (dono: "Caçador" e "caçador" viraram 2 tipsters): um nome só, sempre com a 1ª letra maiúscula
+    if nome and isinstance(nome, str):
+        nome = " ".join(nome.split())
+        nome = nome[:1].upper() + nome[1:]
+        if us is not None:
+            us["grafia"][nome.lower()] = nome
     return nome
 
 
@@ -777,7 +783,7 @@ def _texto_recebido(m):
                         [[{"text": f"R${v}", "callback_data": f"u:{v}"} for v in (10, 25, 50, 100)]])
         else:
             i, campo = _digitando[u]
-            v = (casa_padrao(txt[:30]) if campo == "casa" else txt[:30]) if campo in ("casa", "tipster") else txt if campo == "valor" and dinheiro(txt) else None if campo == "valor" else _num(txt)
+            v = (casa_padrao(txt[:30]) if campo == "casa" else nome_tipster(us, txt[:30])) if campo in ("casa", "tipster") else txt if campo == "valor" and dinheiro(txt) else None if campo == "valor" else _num(txt)
             if not v or (campo == "odd" and v <= 1):
                 _mandar(u, "Não entendi. Mande só o número, ex.: " + ("2,10" if campo == "odd" else "85,00 (ou US$ 10 para dólar)"))
                 return
