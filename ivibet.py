@@ -1,0 +1,244 @@
+"""
+Ivibet (08/12, pedido do dono): toda tip de JOGADOR da Cúpula (over/under com linha) que a Ivibet também tem vira um aviso
+no privado (AUTOMAÇÃO) com a odd de lá ao lado da odd da tip. Só LEITURA do feed público de odds do site
+(platform.ivi-betwins.com/api/event/list, o mesmo que a página usa, sem login): o bot nunca aposta.
+Só avisa quando a Ivibet paga IGUAL ou MAIS que a odd da tip (no teste de 08/12, 40 tips achadas, todas pagando menos).
+Mercados: "{jogador} total X" (Mais/Menos) e, só para Mais, "Jogador X" com degraus "N+" (= Mais de N-0,5).
+"""
+import json
+import re
+import threading
+import time
+import unicodedata
+from datetime import datetime, timedelta, timezone
+from difflib import SequenceMatcher
+from pathlib import Path
+
+import requests
+
+API = "https://platform.ivi-betwins.com/api"
+SITE = "https://ivibet4.com/br/prematch/{esporte}/{liga}/{id}-{slug}"
+ESPORTE = {"soccer": (1, "football"), "basketball": (2, "basketball"), "hockey": (4, "ice-hockey")}
+# id do mercado (market-descriptions da Ivibet) -> stats do bot. Total = Mais/Menos com "total=" no specifier.
+TOTAL = {1119: ("SH",), 1122: ("SOT", "SOG"), 1120: ("TKL",), 1249: ("SV",), 3449: ("G",), 981: ("PTS",), 2596: ("PTS",),
+         2599: ("3PM",), 751: ("3PM",), 2600: ("AST",), 1014: ("AST",), 2602: ("PRA",), 2607: ("REB",), 217: ("REB",),
+         3232: ("STL",), 3233: ("BLK",), 3235: ("PA",), 3236: ("PR",), 3237: ("RA",)}
+# degraus "N+" (variant=pre:playerprops:...): só servem para Mais
+DEGRAU = {287: ("SH",), 714: ("SOT", "SOG"), 437: ("G",), 743: ("AST",), 812: ("TKL",), 398: ("PTS",), 1057: ("REB",),
+          94: ("3PM",), 250: ("STL",), 1065: ("BLK",)}
+NOME = {"SH": "Chutes", "SOT": "Chutes no gol", "SOG": "Chutes no gol", "TKL": "Desarmes", "SV": "Defesas", "G": "Gols",
+        "PTS": "Pontos", "3PM": "Cestas de 3", "AST": "Assistências", "PRA": "Pts+Reb+Ast", "REB": "Rebotes",
+        "STL": "Roubos", "BLK": "Tocos", "PA": "Pts+Ast", "PR": "Pts+Reb", "RA": "Reb+Ast"}
+_AVISADAS = Path(__file__).with_name("ivibet_avisadas.json")
+_trava = threading.Lock()
+_cache = {}  # chave -> (quando, dados)
+log = None
+
+
+def _log(txt):
+    global log
+    if log is None:
+        import logging
+        log = logging.getLogger("cupula")
+    log.info(txt)
+
+
+def _get(caminho, params, validade=120):
+    chave = caminho + json.dumps(params, sort_keys=True)
+    if (c := _cache.get(chave)) and time.time() - c[0] < validade:
+        return c[1]
+    r = requests.get(API + caminho, params=params, headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
+    r.raise_for_status()
+    d = r.json()
+    if d.get("status") != "ok":
+        raise RuntimeError(f"Ivibet: {d.get('error') or d.get('code')}")
+    if len(_cache) > 300:
+        _cache.clear()
+    _cache[chave] = (time.time(), d["data"])
+    return d["data"]
+
+
+def _norm(s):
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return " ".join(re.findall(r"[a-z0-9]+", s))
+
+
+def _parecido(a, b):
+    a, b = _norm(a), _norm(b)
+    if not a or not b:
+        return 0
+    if a == b or (len(a) >= 4 and (a in b or b in a)):
+        return 1.0
+    return SequenceMatcher(None, a, b).ratio()
+
+
+def _jogos(sport_id):
+    """Jogos que ainda não começaram (todas as páginas), com o nome dos times."""
+    jogos, pagina = [], 1
+    while pagina <= 6:
+        d = _get("/event/list", {"period": 0, "status_in": 0, "limit": 150, "main": 1, "relations": ["competitors", "league"],
+                                 "sportId_eq": sport_id, "oddsExists_eq": 1, "lang": "pt", "page": pagina}, validade=300)
+        comp = {c["id"]: c["name"] for c in d["relations"].get("competitors") or []}
+        ligas = {l["id"]: l for l in d["relations"].get("league") or []}
+        for e in d["items"]:
+            jogos.append(dict(e, _times=[comp.get(e["competitor1Id"], ""), comp.get(e["competitor2Id"], "")],
+                              _liga=ligas.get(e["leagueId"]) or {}))
+        if pagina >= (d.get("lastPage") or 1):
+            break
+        pagina += 1
+    return jogos
+
+
+def _achar_jogo(tip):
+    esp = ESPORTE.get(tip.get("esporte"))
+    times = [t for t in (tip.get("times") or []) if t]
+    if not esp or len(times) != 2:
+        return None
+    ini = (tip.get("vinculo") or {}).get("inicio") or tip.get("inicio")
+    try:
+        ini = datetime.fromisoformat(ini) if ini else None
+        if ini and not ini.tzinfo:
+            ini = ini.replace(tzinfo=timezone(timedelta(hours=-3)))
+    except ValueError:
+        ini = None
+    melhor, nota_m = None, 0
+    for e in _jogos(esp[0]):
+        a, b = e["_times"]
+        nota = max(min(_parecido(times[0], a), _parecido(times[1], b)), min(_parecido(times[0], b), _parecido(times[1], a)))
+        if nota < 0.75:
+            continue
+        if ini:
+            quando = datetime.fromisoformat(e["time"]).replace(tzinfo=timezone.utc)
+            if abs(quando - ini) > timedelta(hours=3):
+                continue
+        if nota > nota_m:
+            melhor, nota_m = e, nota
+    return melhor
+
+
+def _jogador(jogadores, nome):
+    """id do jogador ("Rakell, Rickard" = "Rickard Rakell"): nome completo; senão sobrenome único."""
+    def cheio(n):
+        if "," in n:
+            sob, pre = n.split(",", 1)
+            n = f"{pre} {sob}"
+        return _norm(n.replace(".", ","))
+    alvo = _norm(nome)
+    for j in jogadores:
+        if cheio(j["name"]) == alvo or _norm(j["name"].replace(",", " ")) == alvo:
+            return j["id"]
+    sob = alvo.split()[-1] if alvo else ""
+    achados = [j["id"] for j in jogadores if sob and sob in cheio(j["name"]).split()]
+    if len(achados) == 1:
+        return achados[0]
+    bons = [(SequenceMatcher(None, cheio(j["name"]), alvo).ratio(), j["id"]) for j in jogadores]
+    bons.sort(reverse=True)
+    return bons[0][1] if bons and bons[0][0] >= 0.85 else None
+
+
+def procurar(tip):
+    """Odd da Ivibet para a tip de jogador -> dict(odd, linha, jogo, link) ou (None, motivo)."""
+    if tip.get("tipo") != "jogador" or tip.get("lado") not in ("over", "under") or tip.get("linha") is None:
+        return None, "não é prop de jogador com linha"
+    stat, lado, linha = tip.get("stat"), tip["lado"], float(tip["linha"])
+    if not any(stat in v for v in list(TOTAL.values()) + list(DEGRAU.values())):
+        return None, f"mercado {stat} não mapeado"
+    e = _achar_jogo(tip)
+    if not e:
+        return None, "jogo não está na Ivibet"
+    d = _get("/event/list", {"eventId_eq": e["id"], "main": 0, "relations": ["odds", "players"], "lang": "pt"}, validade=60)
+    pid = _jogador(d["relations"].get("players") or [], tip.get("jogador") or "")
+    if not pid:
+        return None, "jogador não está na Ivibet"
+    odd = None
+    for m in (d["relations"].get("odds") or {}).get(str(e["id"])) or []:
+        if m.get("status") != 1:
+            continue
+        spec = m.get("specifiers") or ""
+        if stat in TOTAL.get(m["id"], ()) and f"player={pid}|" in spec + "|":
+            t = re.search(r"total=([\d.]+)", spec)
+            if t and abs(float(t.group(1)) - linha) < 0.01:
+                for o in m["outcomes"]:
+                    if o.get("active") and o["vendorOutcomeId"] == ("12" if lado == "over" else "13"):
+                        odd = max(odd or 0, o["odds"])
+        elif lado == "over" and stat in DEGRAU.get(m["id"], ()) and spec.endswith(f":{pid}"):
+            for o in m["outcomes"]:
+                n = o["vendorOutcomeId"].rsplit(":", 1)[-1]
+                if o.get("active") and n.isdigit() and abs(int(n) - 0.5 - linha) < 0.01:
+                    odd = max(odd or 0, o["odds"])
+    if not odd:
+        return None, "Ivibet não tem essa linha"
+    esp = ESPORTE[tip["esporte"]][1]
+    liga = e["_liga"]
+    link = SITE.format(esporte=esp, liga=f"{liga.get('id', e['leagueId'])}-{liga.get('translationSlug') or liga.get('defaultSlug') or 'liga'}",
+                       id=e["id"], slug=e.get("translationSlug") or e.get("defaultSlug") or "")
+    return {"odd": odd, "jogo": " x ".join(e["_times"]), "link": link}, None
+
+
+def _ler_avisadas():
+    try:
+        return json.loads(_AVISADAS.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def checar(tipster, msg_id):
+    """Chamado depois de registrar a tip: avisa uma vez por tip se a Ivibet tem a mesma aposta."""
+    try:
+        import resultados
+        base = str(msg_id).split("#")[0]
+        tips = {k: t for k, t in resultados._ler()["tips"].items()
+                if k == f"{tipster}:{base}" or k.startswith(f"{tipster}:{base}#")}
+    except Exception as ex:
+        _log(f"Ivibet {tipster} {msg_id}: {ex}")
+        return
+    for chave, t in tips.items():
+        with _trava:
+            if chave in _ler_avisadas():
+                continue
+        try:
+            achado, motivo = procurar(t)
+        except Exception as ex:
+            _log(f"Ivibet {chave}: erro {type(ex).__name__}: {ex}")
+            continue
+        if not achado:
+            _log(f"Ivibet {chave}: {motivo}")
+            continue
+        if not t.get("odd") or achado["odd"] < t["odd"] - 1e-9:  # só vale o aviso se pagar igual ou mais que a tip
+            _log(f"Ivibet {chave}: tem, mas paga menos (@{achado['odd']} x tip @{t.get('odd')})")
+            continue
+        _avisar(chave, t, achado)
+
+
+def _avisar(chave, t, a):
+    import html
+    odd_tip = t.get("odd")
+    if odd_tip:
+        if a["odd"] > odd_tip + 1e-9:
+            comp = f"✅ <b>maior</b> que a da tip (@{odd_tip:g})"
+        elif abs(a["odd"] - odd_tip) < 1e-9:
+            comp = f"🟰 igual à da tip (@{odd_tip:g})"
+        else:
+            comp = f"🔻 menor que a da tip (@{odd_tip:g})"
+    else:
+        comp = "(tip sem odd)"
+    lado = "Mais" if t["lado"] == "over" else "Menos"
+    texto = (f"🟢 <b>Também na Ivibet</b> — {html.escape(chave.split(':')[0])}\n"
+             f"🆚 {html.escape(a['jogo'])}\n"
+             f"📌 {html.escape(t.get('jogador') or '')} — {NOME.get(t.get('stat'), t.get('stat'))} {lado} de {t['linha']:g}\n"
+             f"💸 Ivibet @{a['odd']:g} {comp}\n"
+             f"🔗 <a href=\"{html.escape(a['link'])}\">abrir na Ivibet</a>")
+    with _trava:
+        av = _ler_avisadas()
+        if chave in av:
+            return
+        av[chave] = {"odd": a["odd"], "quando": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        for k in [k for k, v in av.items() if v["quando"] < (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()]:
+            av.pop(k)
+        _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
+    try:
+        import privado
+        privado.enviar(texto)
+        _log(f"Ivibet {chave}: avisado @{a['odd']}")
+    except Exception as ex:
+        _log(f"Ivibet {chave}: aviso falhou ({ex})")
