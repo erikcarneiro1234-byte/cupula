@@ -4165,7 +4165,8 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                     s += " | Método vencedor"
                 if mma and re.fullmatch(r"(?:menos|mais) de \d+(?:[.,]\d+)?|(?:under|over) \d+(?:[.,]\d+)?", s, re.I):
                     s += " Total"
-                vr = re.fullmatch(r"(.+?)\s+e\s+([1-5])", s) if mma else None  # "Marcos Degli e 2" = vence no round 2
+                # "Marcos Degli e 2" = vence no round 2 ("Damian Pinas E 1": 08/12 Padovan All Sports 27962 não registrava)
+                vr = re.fullmatch(r"(.+?)\s+e\s+([1-5])", s, re.I) if mma else None
                 if vr and (quem := _time_citado(vr.group(1), times)):
                     pernas.append({"tipo": "vence_round", "time": quem, "round": int(vr.group(2)), "periodo": "ft",
                                    "times": times, "esporte": "mma"})
