@@ -6974,14 +6974,31 @@ def _estat365(tip):
     val = {}
     for s in st:
         if s.get("id") == tip["estat"] and s.get("competitorId") in (casa["id"], fora["id"]):
-            try:
-                val[s["competitorId"]] = float(re.sub(r"[^\d.]", "", str(s.get("value"))) or "x")
-            except ValueError:
-                pass
+            if (par := _num365(s.get("value"))) is not None:
+                val[s["competitorId"]] = par
     nome = NOME_ESTAT.get(tip["estat"], "estatística")
     if len(val) != 2:
         return ("conferir", f"{nome.lower()} por time não disponíveis no 365scores") if fim else None
-    return _liquidar_estat(tip, casa["name"], fora["name"], val[casa["id"]], val[fora["id"]], fim)
+    (h1, h2), (a1, a2) = val[casa["id"]], val[fora["id"]]
+    r1 = _liquidar_estat(tip, casa["name"], fora["name"], h1, a1, fim)
+    if (h1, a1) == (h2, a2) or not fim:
+        return r1  # ao vivo vale o menor (certos): Over que já passou / Under que já estourou estão decididos de qualquer jeito
+    # "5/8 (62%)" = certos/tentados (08/12 Padovan 28459, desarmes PSG: lia "7/7 (100%)" como 77100 e deu RED ao vivo)
+    r2 = _liquidar_estat(tip, casa["name"], fora["name"], h2, a2, fim)
+    if r1 and r2 and r1[0] == r2[0]:
+        return r1[0], f"{r1[1]} certos ({h2:g} x {a2:g} tentados)"
+    return "conferir", f"{nome.lower()}: {h1:g} x {a1:g} certos, {h2:g} x {a2:g} tentados (a casa pode contar um ou outro)"
+
+
+def _num365(v):
+    """Valor de estatística do 365scores -> (certos, tentados); número simples -> (n, n); None se não entende.
+    "5/8 (62%)" -> (5, 8) (antes virava 5862: tirava tudo que não era dígito)."""
+    v = str(v if v is not None else "")
+    if m := re.match(r"\s*(\d+)\s*/\s*(\d+)", v):
+        return float(m.group(1)), float(m.group(2))
+    if m := re.match(r"\s*(\d+(?:\.\d+)?)", v):
+        return float(m.group(1)), float(m.group(1))
+    return None
 
 
 # mesma estatística no Flashscore (feed df_st_1_<jogo>: "SD" = id da estatística; SH = casa, SI = fora)
@@ -8251,11 +8268,9 @@ def _estat_ao_vivo(t, g):
     achou = False
     for s in _get(f"{S365}/game/stats/?{P365}&games={g['id']}", None, validade=30).get("statistics", []):
         if s.get("competitorId") in val and (s.get("name") in nomes if nomes else s.get("id") == t.get("estat")):
-            try:
-                val[s["competitorId"]] += float(re.sub(r"[^\d.]", "", str(s.get("value"))) or "x")
+            if (par := _num365(s.get("value"))) is not None:
+                val[s["competitorId"]] += par[0]
                 achou = True
-            except ValueError:
-                pass
     if not achou:
         return None
     h, a = val[casa["id"]], val[fora["id"]]
