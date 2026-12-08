@@ -8,13 +8,19 @@ $PERFIS = @("Default", "Profile 1", "Profile 3", "Profile 5")  # Profile 2 (mart
 # Sem link = chamado pela tecla Ctrl+Alt+9 (08/12: o Chrome não deixou o favorito chamar o cupula5:): copia o endereço
 # da aba aberta no Chrome (Ctrl+L, Ctrl+C, Esc) e usa ele.
 if (-not $link) {
-    Add-Type -AssemblyName System.Windows.Forms
-    Start-Sleep -Milliseconds 300  # espera soltar Ctrl+Alt+9
-    $w = New-Object -ComObject WScript.Shell
-    $w.SendKeys("^l"); Start-Sleep -Milliseconds 150
-    $w.SendKeys("^c"); Start-Sleep -Milliseconds 200
-    $w.SendKeys("{ESC}")
-    $link = [System.Windows.Forms.Clipboard]::GetText()
+    # lê a barra de endereço da janela do Chrome que está na frente (acessibilidade do Windows; o Ctrl+L/Ctrl+C por
+    # SendKeys não chegava no Chrome com o Ctrl+Alt ainda apertado)
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();'
+    try {
+        $jan = [System.Windows.Automation.AutomationElement]::FromHandle([W.U]::GetForegroundWindow())
+        $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+        foreach ($ed in $jan.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)) {
+            $v = $ed.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+            if ($v -match '99play\.io') { $link = $v; break }
+        }
+    } catch { Add-Content -Path "$PSScriptRoot\abrir5.log" -Value "$(Get-Date -Format s) erro: $_" }
+    if ($link -and $link -notmatch '^https?://') { $link = "https://$link" }
 }
 Add-Content -Path "$PSScriptRoot\abrir5.log" -Value "$(Get-Date -Format s) chamado: $link"
 $url = [uri]::UnescapeDataString(($link -replace '^cupula5:', '').Trim('/', ' ', '"'))
