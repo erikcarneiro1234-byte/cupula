@@ -58,7 +58,7 @@ INSTRUCOES = ("Você lê o PRINT de um bilhete de aposta esportiva e devolve JSO
               "Cada bilhete INTEIRO do print é um item (bilhete cortado na borda não conta). Uma múltipla/criar aposta = UM item com "
               "várias selecoes.\n"
               "jogo: 'A x B' (múltipla de vários jogos: junte com ' / '). mercado e aposta: em português, curtos (mercado 'Total de "
-              "gols', aposta 'Mais de 2.5'; jogador: aposta 'Fulano - Mais de 1.5'). odd: a da aposta (nunca a riscada; turbinada = "
+              "gols', aposta 'Mais de 2.5'; jogador: aposta 'Fulano - Mais de 1.5'; mercado de UM time, como 'TOTAL DE CARTÕES — QPR' ou 'Escanteios do Flamengo': o time vai no mercado ('Total de cartões — QPR') e em time na seleção, nunca some). odd: a da aposta (nunca a riscada; turbinada = "
               "a nova); se só houver valor e retorno, odd = retorno ÷ valor. valor: quanto foi apostado; moeda: 'BRL', 'USD', 'USDT'... "
               "inicio: início do jogo em AAAA-MM-DDTHH:MM no horário do print, só se a data E a hora aparecerem ('Hoje'/'Amanhã' "
               "contam a partir da data informada). situacao: 'ganha'/'perdida'/'devolvida' só se o print mostrar isso claramente (escrito Ganhou/Perdeu/Won/Lost/Green/Red, "
