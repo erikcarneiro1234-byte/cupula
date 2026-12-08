@@ -268,3 +268,7 @@ Stake "Acima 0.5 Duplo-Duplo" = DD Over 1.5 (DD conta estatísticas com 10+).
 - 07/12: UNIDADE = R$100 (Erik: "1u = 100 agora"; cupula.UNIDADE_BRL). "vale 1.5u, mas só passa 100 reais" = 1u (frase
   "só passa/aceita X reais" é limite). Superodd do AutoTracker: aposta = limite R$50 = 0,5u (autotracker.LIMITE_SUPERODD_BRL).
   LuckVolt "Cartões do <Time>"/"Escanteios do <Time>" = cartões/escanteios do time (_gols_time_luckvolt).
+- 08/12 (rotina): Stake MMA "X Por KO | Método vencedor | X E 1 | Vencedor e rondas exatas" = vence_round (KO E round 1);
+  antes virava só "metodo" (green errado se KO em outro round; Oca 8249/16542 corrigidas na leitura). Na "🥊 MÚLTIPLA
+  (mesmo jogo)" a perna "X E 1" (E maiúsculo) não casava e a tip ficava nas não lidas. Teste: script de registro NÃO pode
+  ficar na mesma pasta de uma cópia de teste do resultados.py (o Python importa a da pasta do script).
