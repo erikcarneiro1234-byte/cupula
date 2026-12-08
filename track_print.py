@@ -138,6 +138,7 @@ def _legenda(texto, unidade):
     """(tipster, casa, valor: número em R$ ou o texto "US$ 10") das linhas da legenda: 1ª casa, 2ª tipster, 3ª valor."""
     ls = [" ".join(x.split())[:60] for x in (texto or "").splitlines() if x.strip()]
     casa, tipster, valor = (ls + [None] * 3)[:3]
+    casa = None if casa in ("?", "-") else casa  # (08/12 atalho do PC sem a casa lida: vem do print)
     if valor:
         u = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*(?:u|un|unidades?|%)", valor, re.I)
         valor = round(T._num(u.group(1)) * unidade, 2) if u and unidade and T._num(u.group(1)) else None if u else valor if T.dinheiro(valor) else None
@@ -790,3 +791,48 @@ def ligar():
     for _ in range(6):
         threading.Thread(target=_laco_fila, daemon=True).start()
     threading.Thread(target=_laco_resultados, daemon=True).start()
+    threading.Thread(target=_laco_atalho, daemon=True).start()
+
+
+ATALHO = T.PASTA / "track_atalho"  # <usuário>_<n>.png + .txt (legenda), postos pelo atalho do PC do dono (scp)
+
+
+def _laco_atalho():
+    """08/12 (dono): atalho Ctrl+Alt+8 no PC tira o print da janela "Peixe Caçador Tips" do Telegram Desktop e põe aqui;
+    o print vai para o privado dele no Track (com a legenda casa/tipster/unidades) e é lido como se ele tivesse mandado.
+    A legenda do atalho NÃO vira a "última legenda" dele (os prints que ele manda depois continuam com a dele)."""
+    while True:
+        time.sleep(2)
+        try:
+            for png in sorted(ATALHO.glob("*.png")) if ATALHO.exists() else []:
+                txt = png.with_suffix(".txt")
+                if time.time() - png.stat().st_mtime < 1 or not txt.exists():
+                    continue  # ainda chegando
+                u = png.stem.split("_")[0]
+                legenda = txt.read_text(encoding="utf-8").strip()
+                imagem = png.read_bytes()
+                png.unlink()
+                txt.unlink()
+                if not T.liberado(u):
+                    continue
+                resp = requests.post(f"https://api.telegram.org/bot{T.CHAVE.read_text().strip()}/sendPhoto", timeout=60,
+                                     data={"chat_id": u, "caption": f"⌨️ Atalho\n{legenda}", "disable_notification": "true"},
+                                     files={"photo": ("tip.png", imagem, "image/png")}).json()
+                if not resp.get("ok"):
+                    T.log.error(f"Track atalho: sendPhoto ({resp.get('description')})")
+                    continue
+                with T._trava:
+                    d = T._ler()
+                    antes = (d["usuarios"].get(u) or {}).get("legenda")
+                ultima = _ultima.pop(u, None)
+                recebido({"from": {"id": int(u)}, "photo": resp["result"]["photo"], "caption": legenda})
+                with T._trava:  # devolve a legenda dele
+                    d = T._ler()
+                    if u in d["usuarios"]:
+                        d["usuarios"][u]["legenda"] = antes
+                        T._gravar(d)
+                _ultima.pop(u, None)
+                if ultima:
+                    _ultima[u] = ultima
+        except Exception as ex:
+            T.log.error(f"Track atalho: {type(ex).__name__}: {ex}")
