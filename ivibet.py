@@ -18,7 +18,7 @@ from pathlib import Path
 import requests
 
 API = "https://platform.ivi-betwins.com/api"
-SITE = "https://ivibet4.com/br/prematch/{esporte}/{liga}/{id}-{slug}"
+SITE = "https://ivi-betwins.com/pt/prematch/{esporte}/{liga}/{id}-{slug}"  # ivibet4.com/br perdia o caminho e caía na lista do futebol (08/12)
 ESPORTE = {"soccer": (1, "football"), "basketball": (2, "basketball"), "hockey": (4, "ice-hockey")}
 # id do mercado (market-descriptions da Ivibet) -> stats do bot. Total = Mais/Menos com "total=" no specifier.
 TOTAL = {1119: ("SH",), 1122: ("SOT", "SOG"), 1120: ("TKL",), 1249: ("SV",), 3449: ("G",), 981: ("PTS",), 2596: ("PTS",),
@@ -211,6 +211,22 @@ def _mercados_time(tip, lado_casa):
     return []
 
 
+def _nome_mercado(m, e):
+    """Nome do mercado como a Ivibet mostra na página do jogo (para achar com Ctrl+F; o endereço não leva ao mercado)."""
+    try:
+        nomes = {x["id"]: x["name"] for x in _get("/market-descriptions/get-all-markets/pt", {}, validade=6 * 3600)["items"]}
+    except Exception:
+        return None
+    n = nomes.get(m.get("id"))
+    if not n:
+        return None
+    a, b = e["_times"]
+    n = n.replace("{$competitor1}", a).replace("{$competitor2}", b)
+    for k, v in re.findall(r"(\w+)=([^|]+)", m.get("specifiers") or ""):
+        n = re.sub(r"\{[+-]?" + k + r"\}", v, n)
+    return re.sub(r"\s*\{[^}]*\}", "", n).strip() or None
+
+
 def _procurar_time(tip, e, d):
     a, b = e["_times"]
     lado_casa = None
@@ -234,9 +250,9 @@ def _procurar_time(tip, e, d):
                 if v is None or abs(v - float(spec[1])) > 0.01:
                     continue
             for o in m["outcomes"]:
-                if o.get("active") and o["vendorOutcomeId"] == res:
-                    odd = max(odd or 0, o["odds"])
-    return (odd, None) if odd else (None, "Ivibet não tem essa linha")
+                if o.get("active") and o["vendorOutcomeId"] == res and o["odds"] > (odd or 0):
+                    odd, achou = o["odds"], m
+    return (odd, achou) if odd else (None, "Ivibet não tem essa linha")
 
 
 def procurar(tip):
@@ -248,8 +264,10 @@ def procurar(tip):
         if not e:
             return None, "jogo não está na Ivibet"
         d = _get("/event/list", {"eventId_eq": e["id"], "main": 0, "relations": ["odds"], "lang": "pt"}, validade=60)
-        odd, motivo = _procurar_time(tip, e, d)
-        return ({"odd": odd, "jogo": " x ".join(e["_times"]), "link": _link(tip, e)}, None) if odd else (None, motivo)
+        odd, m = _procurar_time(tip, e, d)
+        if not odd:
+            return None, m
+        return {"odd": odd, "jogo": " x ".join(e["_times"]), "link": _link(tip, e), "mercado": _nome_mercado(m, e)}, None
     if tip.get("lado") not in ("over", "under") or tip.get("linha") is None:
         return None, "prop sem linha"
     stat, lado, linha = tip.get("stat"), tip["lado"], float(tip["linha"])
@@ -271,23 +289,24 @@ def procurar(tip):
             t = re.search(r"total=([\d.]+)", spec)
             if t and abs(float(t.group(1)) - linha) < 0.01:
                 for o in m["outcomes"]:
-                    if o.get("active") and o["vendorOutcomeId"] == ("12" if lado == "over" else "13"):
-                        odd = max(odd or 0, o["odds"])
+                    if o.get("active") and o["vendorOutcomeId"] == ("12" if lado == "over" else "13") and o["odds"] > (odd or 0):
+                        odd, achou = o["odds"], m
         elif lado == "over" and stat in DEGRAU.get(m["id"], ()) and spec.endswith(f":{pid}"):
             for o in m["outcomes"]:
                 n = o["vendorOutcomeId"].rsplit(":", 1)[-1]
-                if o.get("active") and n.isdigit() and abs(int(n) - 0.5 - linha) < 0.01:
-                    odd = max(odd or 0, o["odds"])
+                if o.get("active") and n.isdigit() and abs(int(n) - 0.5 - linha) < 0.01 and o["odds"] > (odd or 0):
+                    odd, achou = o["odds"], m
     if not odd:
         return None, "Ivibet não tem essa linha"
-    return {"odd": odd, "jogo": " x ".join(e["_times"]), "link": _link(tip, e)}, None
+    return {"odd": odd, "jogo": " x ".join(e["_times"]), "link": _link(tip, e), "mercado": _nome_mercado(achou, e)}, None
 
 
 def _link(tip, e):
     liga = e["_liga"]
     return SITE.format(esporte=ESPORTE[tip["esporte"]][1],
-                       liga=f"{liga.get('id', e['leagueId'])}-{liga.get('translationSlug') or liga.get('defaultSlug') or 'liga'}",
-                       id=e["id"], slug=e.get("translationSlug") or e.get("defaultSlug") or "")
+                       # o slug traduzido com acento ("campeoes") não abre: o site usa o padrão em inglês (08/12)
+                       liga=f"{liga.get('id', e['leagueId'])}-{liga.get('defaultSlug') or liga.get('translationSlug') or 'liga'}",
+                       id=e["id"], slug=e.get("defaultSlug") or e.get("translationSlug") or "")
 
 
 def _ler_avisadas():
@@ -341,7 +360,8 @@ def _avisar(chave, t, a):
     texto = (f"{titulo}\n"
              f"<b>{html.escape(aposta)}</b>\n"
              f"Ivibet <b>@{a['odd']:g}</b> · tip @{odd_tip:g}{ganho}\n"
-             f"🔗 <a href=\"{html.escape(a['link'])}\">{html.escape(a['jogo'])}</a>")
+             + (f"📋 Na Ivibet: <b>{html.escape(a['mercado'])}</b>\n" if a.get("mercado") else "")
+             + f"🔗 <a href=\"{html.escape(a['link'])}\">{html.escape(a['jogo'])}</a>")
     with _trava:
         av = _ler_avisadas()
         if chave in av:

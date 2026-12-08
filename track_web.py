@@ -166,7 +166,8 @@ def _recibos(ids):
 
 
 def _linha(i, b):
-    return dict({c: b.get(c) for c in CAMPOS}, id=i, link=T.link_tip(b.get("tip")), origem="cupula" if b.get("tip") else b.get("origem") or "manual", daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"])
+    return dict({c: b.get(c) for c in CAMPOS}, id=i, link=T.link_tip(b.get("tip")), origem="cupula" if b.get("tip") else b.get("origem") or "manual", daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"],
+                **({"contas": b.get("contas"), "contasMax": T._contas(b)[0]} if T._contas(b) else {}))
 
 
 _hlin = {}  # usuário -> (apostas do histórico, linhas prontas, hash): o histórico é grande, monta uma vez por mudança
@@ -304,6 +305,15 @@ def _acao(u, nome, p):
                     b["mao"] = [m for m in b["mao"] if m not in ("status", "recebido")]
                     b["status"] = "pendente"
                     b.pop("conferir", None)
+        elif nome == "contas":  # 99play em várias contas (08/12): stake = contas x valor por conta, igual ao botão do recibo
+            for i in ids:
+                b, c = d["apostas"][i], T._contas(d["apostas"][i])
+                if not c:
+                    raise Invalido("Só para apostas da 99play")
+                n = max(1, min(int(_numero(p.get("n"), "Contas", 1, True)), c[0]))
+                b["contas"], b["valor"] = n, round(n * c[1], 2)
+                if "valor" not in b["mao"]:
+                    b["mao"].append("valor")
         elif nome == "excluir":
             for i in ids:
                 d["apostas"][i]["excluida"] = T._agora()
@@ -345,7 +355,7 @@ def _acao(u, nome, p):
         if H is not None:
             T.gravar_historico(u, {i: d["apostas"].pop(i) for i in list(d["apostas"]) if i.startswith("h")})
         T._gravar(d)
-        if nome in ("editar", "desfazer_edicao", "seguir", "excluir", "desfazer"):
+        if nome in ("editar", "desfazer_edicao", "seguir", "excluir", "desfazer", "contas"):
             _recibos(ids)
         return _planilha(d, u, p.get("hh"))
 
