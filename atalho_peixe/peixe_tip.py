@@ -1,6 +1,6 @@
 """Atalho Ctrl+Alt+8 (08/12, pedido do dono): com a janela "Peixe Caçador Tips" do Telegram Desktop aberta, tira o print
-só dela, lê a casa e as unidades (OCR do Windows) e manda para o servidor, que põe no Cúpula Track do dono como se ele
-tivesse mandado o print com a legenda "casa / Peixe Caçador / Nu". Só lê a tela que o próprio dono abriu.
+só dela e manda para o servidor, que põe no Cúpula Track do dono como se ele tivesse mandado o print com o tipster
+"Peixe Caçador" (casa, odd, mercado e unidades a leitura do Track tira do print). Só lê a tela que o próprio dono abriu.
 Log: atalho_peixe/peixe_tip.log."""
 import ctypes
 import ctypes.wintypes as w
@@ -69,20 +69,8 @@ def main():
     nome = f"{USUARIO}_{int(time.time() * 1000)}"
     png = PASTA / f"{nome}.png"
     img.save(png)
-    casa, unidades = "?", None
-    try:
-        import ocr_windows
-        linhas, _, _ = ocr_windows.ler_imagem(png)
-        texto = "\n".join(l["texto"] for l in sorted(linhas, key=lambda l: (l["y"], l["x"])))
-        if m := re.search(r"\bCASA\s+([A-Za-z0-9][\w.\- ]{1,20}?)\s*$", texto, re.I | re.M):
-            casa = m.group(1).strip()
-        if m := re.search(r"(?m)^\W{0,3}(\d+(?:[.,]\d+)?)\s*u\s*$", texto):
-            unidades = m.group(1).replace(",", ".")
-        elif m := re.search(r"STAKE.{0,40}?(\d+(?:[.,]\d+)?)\s*u\b", texto, re.I | re.S):
-            unidades = m.group(1).replace(",", ".")
-    except Exception as ex:
-        log(f"OCR falhou: {type(ex).__name__}: {ex}")
-    legenda = "\n".join([casa, TIPSTER] + ([f"{unidades}u"] if unidades else []))
+    # casa e unidades: a leitura do Track tira do próprio print ("CASA 1win", "STAKE 2u"); o OCR do Windows errava ("Iwin")
+    legenda = f"?\n{TIPSTER}"
     txt = PASTA / f"{nome}.txt"
     txt.write_text(legenda, encoding="utf-8")
     base = ["-i", str(CHAVE), "-o", "BatchMode=yes", "-o", "ConnectTimeout=15"]

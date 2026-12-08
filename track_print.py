@@ -60,6 +60,7 @@ INSTRUCOES = ("Você lê o PRINT de um bilhete de aposta esportiva e devolve JSO
               "jogo: 'A x B' (múltipla de vários jogos: junte com ' / '). mercado e aposta: em português, curtos (mercado 'Total de "
               "gols', aposta 'Mais de 2.5'; jogador: aposta 'Fulano - Mais de 1.5'; mercado de UM time, como 'TOTAL DE CARTÕES — QPR' ou 'Escanteios do Flamengo': o time vai no mercado ('Total de cartões — QPR') e em time na seleção, nunca some). odd: a da aposta (nunca a riscada; turbinada = "
               "a nova); se só houver valor e retorno, odd = retorno ÷ valor. valor: quanto foi apostado; moeda: 'BRL', 'USD', 'USDT'... "
+              "(stake só em UNIDADES, como 'STAKE 2u' ou '💰 1,5u': valor = o número de unidades e moeda 'UN'). "
               "inicio: início do jogo em AAAA-MM-DDTHH:MM no horário do print, só se a data E a hora aparecerem ('Hoje'/'Amanhã' "
               "contam a partir da data informada). situacao: 'ganha'/'perdida'/'devolvida' só se o print mostrar isso claramente (escrito Ganhou/Perdeu/Won/Lost/Green/Red, "
               "valor pago); o ✓/check ao lado da seleção é só a marca da escolha, NÃO é ganha.\n"
@@ -368,6 +369,8 @@ def _rascunho(a, legenda, unidade):
     if valor is None and a.get("valor") and 0 < a["valor"] < 1e7:
         if moeda in ("BRL", "R$", "REAL", "REAIS"):
             valor = round(float(a["valor"]), 2)
+        elif moeda in ("UN", "U", "UNIDADES") and unidade:  # (08/12 atalho Peixe Caçador: "STAKE 2u")
+            valor = round(float(a["valor"]) * unidade, 2)
         elif moeda in ("USD", "US$", "$", "USDT", "USDC", "U$", "DOLAR", "DÓLAR"):
             texto_valor = f"US$ {a['valor']:.2f}".replace(".", ",")
     if texto_valor:
