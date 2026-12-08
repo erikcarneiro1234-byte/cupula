@@ -104,18 +104,16 @@ def _brl(v):
     return f"R$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def _valor(texto, odd_stake, odd_ivi):
+UNIDADE = {"Peixe Girino": 10.0}  # R$ de 1u em cada canal (dono, 08/12): Girino 10, os outros 100
+
+
+def _valor(texto, odd_stake, un=100.0):
     """Quanto a aposta vale na odd do post (o 💰 em R$), em unidades."""
     rs = re.search(r"\(R\$\s*([\d.]*\d,\d{2})\)", texto or "")
     if not rs:
         return ""
     v = float(rs.group(1).replace(".", "").replace(",", "."))
-    # só o valor do post, em unidades do dono (sem estimativa para a odd da Ivibet: pedido dele, 08/12)
-    try:
-        import track as T
-        un = float(T._ler()["usuarios"][DONO].get("unidade") or 100)
-    except Exception:
-        un = 100.0
+    # só o valor do post, em u (sem estimativa para a odd da Ivibet: pedido do dono, 08/12)
     u = f"{v / un:.2f}".rstrip("0").rstrip(".").replace(".", ",")
     return f"💰 Vale <b>{u}u</b> ({_brl(v)}) @{odd_stake:g}\n"
 
@@ -165,7 +163,7 @@ def checar(canal, msg_id, texto, data=None):
     texto_aviso = (f"{'📈 <b>Odd maior na Ivibet</b>' if maior else '🟰 <b>Mesma odd na Ivibet</b>'} · {html.escape(nome)}\n"
                    f"<b>{html.escape(resultados.descricao(tip))}</b>\n"
                    f"Ivibet <b>@{achado['odd']:g}</b> · Stake @{tip['odd']:g}{ganho}\n"
-                   + _valor(texto, tip["odd"], achado["odd"])
+                   + _valor(texto, tip["odd"], UNIDADE.get(nome, 100.0))
                    + (f"📋 Na Ivibet: <b>{html.escape(achado['mercado'])}</b>\n" if achado.get("mercado") else "")
                    + f"🔗 <a href=\"{html.escape(achado['link'])}\">{html.escape(achado['jogo'])}</a>")
     try:  # com som (o recibo do Track vai em silêncio; este não)
