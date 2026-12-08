@@ -3154,7 +3154,16 @@ def _entender(texto, ocr=""):
         tip["esporte"] = "mma"
         if not tip.get("times") and (v := re.search(r"([A-Z][\w.'-]+(?: [A-Z][\w.'-]+){1,3}) v ([A-Z][\w.'-]+(?: [A-Z][\w.'-]+){1,3})", t)):
             tip["times"] = [v.group(1), v.group(2)]  # Cloudbet: "Renato Moicano v Tom Nolan"
-        tip["tipo"], tip["time"], tip["metodo"] = "metodo", (_time_citado(nome, tip["times"]) if tip.get("times") else None) or nome, metodo
+        lutador = (_time_citado(nome, tip["times"]) if tip.get("times") else None) or nome
+        # Stake múltipla "Damian Pinas Por KO | Método vencedor | Damian Pinas E 1 | Vencedor e rondas exatas" (08/12 Padovan
+        # All Sports 27962): vence por KO E no round 1 -> vence_round; round de outro lutador ou ilegível -> não registra
+        if re.search(r"vencedor e rondas? exatas?|winner (?:and|&) exact rounds?", n):
+            r_ = re.search(r"([A-Za-zÀ-ú.' -]{3,40}?)\s+[Ee&]\s+(?:round\s*)?([1-5])\s*\|\s*vencedor e rondas? exatas?", t, re.I)
+            if not r_ or _norm(r_.group(1).strip(" |")) != _norm(nome):
+                return tip
+            tip.update(tipo="vence_round", time=lutador, round=int(r_.group(2)), metodo=[metodo], periodo="ft")
+            return tip
+        tip["tipo"], tip["time"], tip["metodo"] = "metodo", lutador, metodo
         return tip
     # Stake "Jose Delano KO ou Pontos | Forma da Vitória (Hipótese Dupla)" (05/11 Oca 8381 virou "Total"): vence por um
     # dos dois métodos
