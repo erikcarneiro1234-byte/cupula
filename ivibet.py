@@ -318,27 +318,22 @@ def checar(tipster, msg_id):
 
 
 def _avisar(chave, t, a):
+    """08/12 (dono): RESPONDE a tip no grupo, no mesmo tópico, como a "📈 Odd maior na Cloudbet" (pela conta que lê a
+    Cúpula). Sem conexão com o grupo: vai para o privado (AUTOMAÇÃO)."""
     import html
     odd_tip = t.get("odd")
-    if odd_tip:
-        if a["odd"] > odd_tip + 1e-9:
-            comp = f"✅ <b>maior</b> que a da tip (@{odd_tip:g})"
-        elif abs(a["odd"] - odd_tip) < 1e-9:
-            comp = f"🟰 igual à da tip (@{odd_tip:g})"
-        else:
-            comp = f"🔻 menor que a da tip (@{odd_tip:g})"
-    else:
-        comp = "(tip sem odd)"
     try:
         import resultados
         aposta = resultados.descricao(t)
     except Exception:
         aposta = f"{t.get('jogador') or ''} {NOME.get(t.get('stat'), t.get('stat'))} {t.get('lado')} {t.get('linha')}"
-    texto = (f"🟢 <b>Também na Ivibet</b> — {html.escape(chave.split(':')[0])}\n"
-             f"🆚 {html.escape(a['jogo'])}\n"
-             f"📌 {html.escape(aposta)}\n"
-             f"💸 Ivibet @{a['odd']:g} {comp}\n"
-             f"🔗 <a href=\"{html.escape(a['link'])}\">abrir na Ivibet</a>")
+    maior = odd_tip and a["odd"] > odd_tip + 1e-9
+    ganho = f" (+{(a['odd'] / odd_tip - 1) * 100:.1f}%)" if maior else ""
+    titulo = "📈 <b>Odd maior na Ivibet</b>" if maior else "🟰 <b>Mesma odd na Ivibet</b>"
+    texto = (f"{titulo}\n"
+             f"<b>{html.escape(aposta)}</b>\n"
+             f"Ivibet <b>@{a['odd']:g}</b> · tip @{odd_tip:g}{ganho}\n"
+             f"🔗 <a href=\"{html.escape(a['link'])}\">{html.escape(a['jogo'])}</a>")
     with _trava:
         av = _ler_avisadas()
         if chave in av:
@@ -348,8 +343,14 @@ def _avisar(chave, t, a):
             av.pop(k)
         _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
     try:
+        import cupula
+        msg = int(str(t.get("msg_id") or chave.split(":")[-1]).split("#")[0])
+        resp = cupula.responder_no_grupo(msg, texto)
+        if resp:
+            _log(f"Ivibet {chave}: respondido no grupo @{a['odd']} (msg {resp})")
+            return
         import privado
-        privado.enviar(texto)
-        _log(f"Ivibet {chave}: avisado @{a['odd']}")
+        privado.enviar("(não consegui responder no grupo)\n" + texto)
+        _log(f"Ivibet {chave}: avisado no privado @{a['odd']}")
     except Exception as ex:
         _log(f"Ivibet {chave}: aviso falhou ({ex})")
