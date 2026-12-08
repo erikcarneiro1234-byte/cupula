@@ -1,10 +1,11 @@
-# Abre a mesma página da 99play nos perfis do Chrome (08/12/2026). Só ABRE a página: a aposta é sempre manual.
+﻿# Abre a mesma página da 99play nos perfis do Chrome (08/12/2026). Só ABRE a página: a aposta é sempre manual.
 # Tecla Ctrl+Alt+9 (atalho "99play 4 contas" no Menu Iniciar) -> sem argumento: pega o endereço da janela do Chrome
 # mais recente que está na 99play. Com argumento (cupula5:<endereço>): usa ele.
 param([string]$link = "")
 
 # perfis do Chrome com conta na 99play (nome da pasta do perfil). Tire/ponha aqui se mudar.
-$PERFIS = @("Default", "Profile 1", "Profile 3", "Profile 5")  # Profile 2 (martinsdequadros) fora, 08/12
+# Default = seu Chrome principal: é de onde você aperta a tecla, já está na aba (08/12). Profile 2 (martinsdequadros) fora.
+$PERFIS = @("Profile 1", "Profile 3", "Profile 5")
 $LOG = "$PSScriptRoot\abrir5.log"
 $chrome = "C:\Program Files\Google\Chrome\Application\chrome.exe"
 if (-not (Test-Path $chrome)) { $chrome = "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe" }
@@ -19,6 +20,9 @@ if (-not $link) {
 [DllImport("user32.dll")] public static extern System.IntPtr GetWindow(System.IntPtr h, uint cmd);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint pid);
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);
 [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(System.IntPtr h, System.Text.StringBuilder s, int n);
 '@
     $pids = @{}
@@ -37,7 +41,7 @@ if (-not $link) {
                 $jan = [System.Windows.Automation.AutomationElement]::FromHandle($h)
                 foreach ($ed in $jan.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)) {
                     $v = $ed.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
-                    if ($v -match '99play\.io') { $link = $v; break }
+                    if ($v -match '99play\.io') { $link = $v; $orig = $h; break }
                 }
             } catch {}
         }
@@ -50,7 +54,18 @@ $url = [uri]::UnescapeDataString(($link -replace '^cupula5:', '').Trim('/', ' ',
 # segurança: só endereço da 99play
 if ($url -notmatch '^https://(www\.)?99play\.io(/|$|#|\?)') { exit 1 }
 
+# abre sem ficar na frente: cada janela que o Chrome trouxer para a frente é minimizada na hora e, no fim, a sua
+# janela principal volta para a frente
 foreach ($p in $PERFIS) {
     Start-Process -FilePath $chrome -ArgumentList "--profile-directory=`"$p`"", "`"$url`""
-    Start-Sleep -Milliseconds 400
+    for ($i = 0; $orig -and $i -lt 15; $i++) {
+        Start-Sleep -Milliseconds 100
+        $fg = [W.U]::GetForegroundWindow()
+        if ($fg -ne $orig -and $fg -ne [IntPtr]::Zero) {
+            $procId = [uint32]0
+            [void][W.U]::GetWindowThreadProcessId($fg, [ref]$procId)
+            if ($pids.ContainsKey($procId)) { [void][W.U]::ShowWindow($fg, 7); break }  # 7 = minimizar sem ativar
+        }
+    }
 }
+if ($orig) { [void][W.U]::SetForegroundWindow($orig) }
