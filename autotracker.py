@@ -465,6 +465,13 @@ def _tip_99play(texto, jogo, esporte):
         if sim is None or re.search(r"\d\+", mer):
             return None
         return dict(base, tipo="ambas", sim=sim)
+    # ---------- 1x2 DE ESCANTEIOS/CARTÕES (08/12 99play "1º tempo - escanteios1x2: Villarreal"; Flashscore liquida, 1º tempo também)
+    if m_ := re.fullmatch(r"(escanteios|cantos|cart(?:oes|ao))\s*1\s*x\s*2|1\s*x\s*2\s*(?:de\s+)?(escanteios|cantos|cart(?:oes|ao))", mer):
+        tipo_ = "escanteios_1x2" if (m_.group(1) or m_.group(2)).startswith(("esc", "can")) else "cartoes_1x2"
+        if sel in ("empate", "draw", "x"):
+            return dict(base, tipo=tipo_, time=None, empate=True)
+        dono = _time_n(sel, times)
+        return dict(base, tipo=tipo_, time=dono, empate=False) if dono else None
     # ---------- PRIMEIRO ESCANTEIO (08/12 br365 "1º escanteio: Sevilla"; liquida pela narração da ESPN)
     if re.fullmatch(r"(?:1|primeiro)\s*[oº°]?\s*escanteio|first corner|1st corner", mer):
         dono = _time_n(sel, times)
@@ -616,7 +623,7 @@ def _vale(o):
     u = _stake_u(o)
     j, ev, motivo = o.get("pinna") or (None, None, "sem justa")
     vale = f"💰 Vale <b>{u:.2f}%</b>".replace(".", ",") if u is not None else "💰 Vale <b>1%</b> (padrão, sem justa)"
-    justa = (f"📌 Justa {j:.3f}".replace(".", ",") + (" (FanDuel)" if o.get("fonte_justa") == "FanDuel" else "")
+    justa = (f"📌 Justa {j:.3f}".replace(".", ",") + (f" ({o['fonte_justa']})" if o.get("fonte_justa") in ("FanDuel", "Pinnacle") else "")
              + (" (estimada por progressão de linha)" if o.get("justa_prog") else "")) if j \
         else f"⚠️ Justa: não achei ({motivo})"
     return "\n".join([vale, f"🔒 Limite R$ {int(LIMITE_SUPERODD_BRL)}", justa])
@@ -1462,9 +1469,11 @@ def _justa(o, casa):
 def _justa_sem_marca(o, casa):
     if casa in ("99play", "Velvet Spin"):
         j = _justa_tracker(o)
-        if not j[0] and casa != "99play":
+        if not j[0]:  # 08/12 (dono): na 99play também — sem justa no AutoTracker, procura na Pinnacle
             jp = _justa_pinnacle(o)
             j = jp if jp[0] else (None, None, f"{j[2]}; {jp[2]}")
+            if jp[0]:
+                o["fonte_justa"] = "Pinnacle"
     else:
         j = _justa_pinnacle(o)
     if not j[0] and (_ESP.get(o.get("esporte")) or "soccer") == "basketball":
