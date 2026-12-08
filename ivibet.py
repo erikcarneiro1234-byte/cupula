@@ -1,5 +1,6 @@
 """
-Ivibet (08/12, pedido do dono): toda tip de JOGADOR da Cúpula (over/under com linha) que a Ivibet também tem vira um aviso
+Ivibet (08/12, pedido do dono): toda tip da Cúpula (prop de jogador e, desde a 2ª versão, qualquer mercado: resultado, dupla,
+empate anula, ambas, totais, handicap, escanteios, cartões) que a Ivibet também tem vira um aviso
 no privado (AUTOMAÇÃO) com a odd de lá ao lado da odd da tip. Só LEITURA do feed público de odds do site
 (platform.ivi-betwins.com/api/event/list, o mesmo que a página usa, sem login): o bot nunca aposta.
 Só avisa quando a Ivibet paga IGUAL ou MAIS que a odd da tip (no teste de 08/12, 40 tips achadas, todas pagando menos).
@@ -136,10 +137,113 @@ def _jogador(jogadores, nome):
     return bons[0][1] if bons and bons[0][0] >= 0.85 else None
 
 
+def _num_spec(spec, nome):
+    m = re.search(nome + r"=(-?[\d.]+)(?:\||$)", spec or "")
+    return float(m.group(1)) if m else None
+
+
+def _mercados_time(tip, lado_casa):
+    """Tip que NÃO é prop (08/12, pedido do dono: "qualquer mercado") -> [(id do mercado Sportradar, specifier exigido,
+    resultado)]. lado_casa: o time da tip é o 1º time da Ivibet (True), o 2º (False) ou não tem time (None).
+    Ids: futebol jogo todo / 1º tempo; basquete e hóquei contam a prorrogação (como a conferência)."""
+    t, per, esp = tip.get("tipo"), tip.get("periodo") or "ft", tip.get("esporte")
+    if tip.get("quarto"):
+        return []
+    um = per == "1t"
+    lado = {"over": "12", "under": "13"}.get(tip.get("lado"))
+    linha = tip.get("linha")
+    casa_fora = lambda a, b: a if lado_casa else b
+    precisa_time = t in ("vencedor", "dnb", "handicap", "time_total") or (t == "chance_dupla" and tip.get("com_empate")) \
+        or (t in ("escanteios_1x2", "cartoes_1x2") and not tip.get("empate"))
+    if precisa_time and lado_casa is None:
+        return []
+    if t == "vencedor":
+        if esp == "soccer":
+            return [(60 if um else 1, None, casa_fora("1", "3"))]
+        if um:
+            return []
+        return [({"basketball": 219, "hockey": 406}.get(esp), None, casa_fora("4", "5"))]
+    if t == "empate" and esp == "soccer":
+        return [(60 if um else 1, None, "2")]
+    if t == "dnb":
+        return [(64 if um else 11, None, casa_fora("4", "5"))]
+    if t == "chance_dupla":
+        res = casa_fora("9", "11") if tip.get("com_empate") else "10"
+        return [(63 if um else 10, None, res)]
+    if t == "ambas" and tip.get("sim") is not None and esp == "soccer":
+        return [(75 if um else 29, None, "74" if tip["sim"] else "76")]
+    if t == "total" and lado and linha is not None:
+        mid = (68 if um else 18) if esp == "soccer" or um else {"basketball": 225, "hockey": 412}.get(esp)
+        return [(mid, ("total", linha), lado)]
+    if t == "time_total" and lado and linha is not None:
+        if um:
+            mid = casa_fora(69, 70)
+        else:
+            mid = {"soccer": casa_fora(19, 20), "basketball": casa_fora(227, 228), "hockey": casa_fora(414, 415)}.get(esp)
+        return [(mid, ("total", linha), lado)]
+    if t == "handicap" and tip.get("handicap") is not None:
+        h = float(tip["handicap"])
+        hcp_casa = h if lado_casa else -h  # a linha da Ivibet é sempre a do 1º time
+        mid = 66 if um else {"soccer": 16, "basketball": 223, "hockey": 410}.get(esp)
+        return [(mid, ("hcp", hcp_casa), casa_fora("1714", "1715"))]
+    if esp != "soccer":
+        return []
+    if t == "escanteios" and lado and linha is not None:
+        if tip.get("time"):
+            return [] if um or lado_casa is None else [(casa_fora(167, 168), ("total", linha), lado)]
+        return [(177 if um else 166, ("total", linha), lado)]
+    if t == "handicap_escanteios" and tip.get("handicap") is not None and lado_casa is not None:
+        h = float(tip["handicap"])
+        return [(176 if um else 165, ("hcp", h if lado_casa else -h), casa_fora("1714", "1715"))]
+    if t in ("escanteios_1x2", "cartoes_1x2"):
+        mid = {"escanteios_1x2": (162, 173), "cartoes_1x2": (136, 149)}[t][um]
+        return [(mid, None, "2" if tip.get("empate") else casa_fora("1", "3"))]
+    if t == "cartoes" and lado and linha is not None and not tip.get("time") and not tip.get("amarelos"):
+        return [(152 if um else 139, ("total", linha), lado)]
+    return []
+
+
+def _procurar_time(tip, e, d):
+    a, b = e["_times"]
+    lado_casa = None
+    if tip.get("time"):
+        na, nb = _parecido(tip["time"], a), _parecido(tip["time"], b)
+        if max(na, nb) < 0.75 or abs(na - nb) < 0.05:
+            return None, "não sei de qual time é a tip"
+        lado_casa = na > nb
+    alvos = [x for x in _mercados_time(tip, lado_casa) if x[0]]
+    if not alvos:
+        return None, f"mercado {tip.get('tipo')} não mapeado"
+    odd = None
+    for m in (d["relations"].get("odds") or {}).get(str(e["id"])) or []:
+        if m.get("status") != 1:
+            continue
+        for mid, spec, res in alvos:
+            if m.get("vendorMarketId") != mid:
+                continue
+            if spec:
+                v = _num_spec(m.get("specifiers"), spec[0])
+                if v is None or abs(v - float(spec[1])) > 0.01:
+                    continue
+            for o in m["outcomes"]:
+                if o.get("active") and o["vendorOutcomeId"] == res:
+                    odd = max(odd or 0, o["odds"])
+    return (odd, None) if odd else (None, "Ivibet não tem essa linha")
+
+
 def procurar(tip):
-    """Odd da Ivibet para a tip de jogador -> dict(odd, linha, jogo, link) ou (None, motivo)."""
-    if tip.get("tipo") != "jogador" or tip.get("lado") not in ("over", "under") or tip.get("linha") is None:
-        return None, "não é prop de jogador com linha"
+    """Odd da Ivibet para a tip -> (dict(odd, jogo, link), None) ou (None, motivo)."""
+    if tip.get("tipo") in (None, "combo"):
+        return None, "múltipla/sem tipo"
+    if tip.get("tipo") != "jogador":
+        e = _achar_jogo(tip)
+        if not e:
+            return None, "jogo não está na Ivibet"
+        d = _get("/event/list", {"eventId_eq": e["id"], "main": 0, "relations": ["odds"], "lang": "pt"}, validade=60)
+        odd, motivo = _procurar_time(tip, e, d)
+        return ({"odd": odd, "jogo": " x ".join(e["_times"]), "link": _link(tip, e)}, None) if odd else (None, motivo)
+    if tip.get("lado") not in ("over", "under") or tip.get("linha") is None:
+        return None, "prop sem linha"
     stat, lado, linha = tip.get("stat"), tip["lado"], float(tip["linha"])
     if not any(stat in v for v in list(TOTAL.values()) + list(DEGRAU.values())):
         return None, f"mercado {stat} não mapeado"
@@ -168,11 +272,14 @@ def procurar(tip):
                     odd = max(odd or 0, o["odds"])
     if not odd:
         return None, "Ivibet não tem essa linha"
-    esp = ESPORTE[tip["esporte"]][1]
+    return {"odd": odd, "jogo": " x ".join(e["_times"]), "link": _link(tip, e)}, None
+
+
+def _link(tip, e):
     liga = e["_liga"]
-    link = SITE.format(esporte=esp, liga=f"{liga.get('id', e['leagueId'])}-{liga.get('translationSlug') or liga.get('defaultSlug') or 'liga'}",
+    return SITE.format(esporte=ESPORTE[tip["esporte"]][1],
+                       liga=f"{liga.get('id', e['leagueId'])}-{liga.get('translationSlug') or liga.get('defaultSlug') or 'liga'}",
                        id=e["id"], slug=e.get("translationSlug") or e.get("defaultSlug") or "")
-    return {"odd": odd, "jogo": " x ".join(e["_times"]), "link": link}, None
 
 
 def _ler_avisadas():
@@ -222,10 +329,14 @@ def _avisar(chave, t, a):
             comp = f"🔻 menor que a da tip (@{odd_tip:g})"
     else:
         comp = "(tip sem odd)"
-    lado = "Mais" if t["lado"] == "over" else "Menos"
+    try:
+        import resultados
+        aposta = resultados.descricao(t)
+    except Exception:
+        aposta = f"{t.get('jogador') or ''} {NOME.get(t.get('stat'), t.get('stat'))} {t.get('lado')} {t.get('linha')}"
     texto = (f"🟢 <b>Também na Ivibet</b> — {html.escape(chave.split(':')[0])}\n"
              f"🆚 {html.escape(a['jogo'])}\n"
-             f"📌 {html.escape(t.get('jogador') or '')} — {NOME.get(t.get('stat'), t.get('stat'))} {lado} de {t['linha']:g}\n"
+             f"📌 {html.escape(aposta)}\n"
              f"💸 Ivibet @{a['odd']:g} {comp}\n"
              f"🔗 <a href=\"{html.escape(a['link'])}\">abrir na Ivibet</a>")
     with _trava:
