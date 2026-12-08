@@ -3304,8 +3304,13 @@ def _entender(texto, ocr=""):
             notas = {x: max(_parecido(x, trecho), _parecido(trecho, x)) for x in tip["times"]}
             melhor = max(notas, key=notas.get)
             return melhor if notas[melhor] >= 0.6 and list(notas.values()).count(notas[melhor]) == 1 else None
+        # LuckVolt (08/12 Envios 28074): "Sporting CP Sub-19 O 2.08 x | Handicap asiático" = time, linha (o "O" é o zero) e
+        # odd colados, antes do mercado. Lia "Roma Sub-19 +0" (o outro time)
+        if tip.get("times") and (m := re.search(r"([A-Za-zÀ-ú][\w .'-]{2,40}?)\s+([+-]?\d+(?:[.,]\d+)?|O)\s+\d+[.,]\d+\s*x?\s*\|\s*handicap asi",
+                                                sem_link, re.I)) and (alvo := perto(m.group(1))):
+            tip["tipo"], tip["handicap"], tip["time"] = "handicap", 0.0 if m.group(2) == "O" else _num(m.group(2)), alvo
         # 1win: "Handicap, FC Zhenys 0" (o OCR lê o zero como "O"); handicap 0 = empate devolve
-        if tip.get("times") and (m := re.search(r"handicap,\s*([^|]{2,40}?)\s+([+-]?\d+(?:[.,]\d+)?|O)\s*(?:\||$)", sem_link, re.I)) \
+        elif tip.get("times") and (m := re.search(r"handicap,\s*([^|]{2,40}?)\s+([+-]?\d+(?:[.,]\d+)?|O)\s*(?:\||$)", sem_link, re.I)) \
                 and (alvo := perto(m.group(1))):
             tip["tipo"], tip["handicap"], tip["time"] = "handicap", 0.0 if m.group(2) == "O" else _num(m.group(2)), alvo
         elif tip.get("times") and (m := re.search(r"([A-Za-zÀ-ú][\w .,'-]{2,40}?)\s*\(\s*([+-]?\d+(?:[.,]\d+)?)\s*\)", sem_link)) \
