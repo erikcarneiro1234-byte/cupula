@@ -553,6 +553,7 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
             if n == 0:
                 b["msg"] = aviso
             T.moeda_da_casa(b, d["usuarios"].get(u))  # casa cadastrada em dólar: a stake vai em dólar
+            T._contas_padrao(b)  # 08/12: 99play do dono = 5 contas x R$ 50
             d["apostas"][i] = b
             T._recibo(d, i, None if b.get("casa") else "casa")
             T._gravar(d)

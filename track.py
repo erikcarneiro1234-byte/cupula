@@ -426,6 +426,26 @@ def _texto(b):
     return "\n".join(linhas)
 
 
+# 08/12 (dono): 5 contas na 99play, cada uma passa R$ 50. Aposta da 99play entra com as 5 (R$ 250) e o recibo tem os
+# botões "5 contas · 4 · 3 · 2 · 1" para ele acertar o valor com 1 toque quando alguma conta não passou.
+CONTAS_99 = {"1358662817": (5, 50.0)}  # usuário -> (contas, limite por conta em R$)
+DESDE_CONTAS = "2026-12-08T16:50"  # apostas de antes ficam como estavam
+
+
+def _contas(b):
+    """(contas, limite) se a aposta é da 99play de quem tem várias contas; senão None."""
+    c = CONTAS_99.get(str(b.get("usuario")))
+    return c if c and str(b.get("casa") or "").lower() == "99play" and b.get("criada", "") >= DESDE_CONTAS else None
+
+
+def _contas_padrao(b):
+    """Aposta nova da 99play: valor = todas as contas x limite (só uma vez; depois vale o toque nos botões ou o valor digitado)."""
+    c = _contas(b)
+    if c and "contas" not in b and "valor" not in b["mao"] and b["status"] == "pendente":
+        b["contas"], b["valor"] = c[0], round(c[0] * c[1], 2)
+        b["mao"].append("valor")
+
+
 def _botoes(i, b, parte=None, t=None):
     def bt(txt, *acao):
         return {"text": txt, "callback_data": ":".join(map(str, acao))}
@@ -442,7 +462,11 @@ def _botoes(i, b, parte=None, t=None):
     if parte == "status":
         bs = [bt(NOME_STATUS[s], "s", i, s) for s in ("green", "red", "meio_green", "meio_red", "devolvida", "pendente")]
         return [bs[0:2], bs[2:4], bs[4:6], [bt("🔄 Seguir a Cúpula", "s", i, "auto"), bt("⬅️ Voltar", "menu", i)]]
-    return [[bt("✏️ Odd", "dig", i, "odd"), bt("💰 Valor", "dig", i, "valor"), bt("🏠 Casa", "casa", i)],
+    contas = []
+    if c := _contas(b):
+        contas = [[bt(("✅ " if b.get("contas") == n else "") + (f"{n} contas" if n == c[0] else str(n)), "ct", i, n)
+                   for n in range(c[0], 0, -1)]]
+    return contas + [[bt("✏️ Odd", "dig", i, "odd"), bt("💰 Valor", "dig", i, "valor"), bt("🏠 Casa", "casa", i)],
             [bt("📊 Resultado", "res", i)] + ([] if b.get("tip") else [bt("🗣 Tipster", "dig", i, "tipster")]) + [bt("🗑 Excluir", "del", i)]] + \
         ([[{"text": "↗ Abrir a tip", "url": link_tip(b["tip"])}]] if link_tip(b.get("tip")) else [])
 
@@ -458,6 +482,7 @@ def _mandar(u, texto, botoes=None):
 def _recibo(d, i, parte=None):
     """Manda o recibo ou atualiza o que já foi mandado."""
     b = d["apostas"][i]
+    _contas_padrao(b)
     t = r._ler()["tips"].get(b["tip"]) if parte == "casa" else None
     teclado = _botoes(i, b, parte, t)
     u = str(b["usuario"])
@@ -487,6 +512,7 @@ def _criar(d, u, chave, t):
     b = d["apostas"][i] = {"usuario": u, "tip": chave, "criada": _agora(), "mao": [], "status": "pendente",
                            "unidade": d["usuarios"][u]["unidade"]}
     _da_tip(b, t, d["usuarios"][u])
+    _contas_padrao(b)
     return i
 
 
@@ -878,6 +904,13 @@ def _clique(c):
                         _recibo(d, i)
                     elif partes[2] in NOME_STATUS:
                         _mudar(d, i, "status", partes[2])
+                elif acao == "ct" and (c_ := _contas(b)):  # 08/12: quantas contas da 99play pegaram
+                    n = max(1, min(int(partes[2]), c_[0]))
+                    b["contas"], b["valor"] = n, round(n * c_[1], 2)
+                    if "valor" not in b["mao"]:
+                        b["mao"].append("valor")
+                    aviso = f"{n} conta{'s' if n > 1 else ''}: {_rs(b['valor'])}"
+                    _recibo(d, i)
                 elif acao in ("casa", "res", "menu"):
                     _recibo(d, i, {"casa": "casa", "res": "status"}.get(acao))
                 elif acao == "del":
