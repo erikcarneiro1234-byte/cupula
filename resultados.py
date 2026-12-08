@@ -7277,6 +7277,8 @@ def _resultado_bruto(tip):
         if tip["tipo"] == "marca_tempos":
             marcou = all(p[i] >= 1 for p in (t1, t2))
             return (1 if marcou == (tip.get("sim") is not False) else -1), txt
+        if tip.get("um"):  # 08/12 "vencer UM dos tempos": vence pelo menos um
+            return (1 if any(p[i] > p[1 - i] for p in (t1, t2)) else -1), txt
         return (1 if all(p[i] > p[1 - i] for p in (t1, t2)) else -1), txt
     # (27/11: quarto também no futebol americano — "Total do 1º quarto", "1º quarto 1x2: Empate")
     # (29/11: total do TIME num quarto do basquete — "Total de pontos do time da casa - 1º quarto")
@@ -7636,7 +7638,7 @@ def descricao(t):
         "primeiro_gol": f"{t.get('time') or ''} marca o 1º gol",
         "primeiro_cartao": f"Primeiro cartão: {t.get('time') or ''}",
         "gol_contra": f"Gol contra no jogo: {'Sim' if t.get('sim') else 'Não'}",
-        "vence_tempos": f"{t.get('time') or ''} vence os dois tempos",
+        "vence_tempos": f"{t.get('time') or ''} vence " + ("um dos tempos" if t.get("um") else "os dois tempos"),
         "marca_tempos": f"{t.get('time') or ''} marca nos dois tempos: {'Não' if t.get('sim') is False else 'Sim'}",
         "metade_produtiva": "Parte mais produtiva: " + {"1": "1º tempo", "2": "2º tempo"}.get(t.get("escolha"), "empate"),
         "metodo": f"{t.get('time') or ''} vence por " + (" / ".join(t["metodo"]) if isinstance(t.get("metodo"), list)

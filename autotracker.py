@@ -328,10 +328,10 @@ _SIM = ("sim", "yes", "s")
 _NAO = ("nao", "no", "n")
 # stats de jogador (normalizado, sem acento). Combos ANTES dos simples; futebol: chutes a gol antes de gol
 _STAT_N = [
-    (r"pts\s*[-+/]\s*reb\s*[-+/]\s*ast|pontos\s*\+\s*rebotes\s*\+\s*assist|points\s*\+\s*rebounds\s*\+\s*assists|\bpra\b", "PRA"),
-    (r"pts\s*[-+/]\s*reb|pontos\s*\+\s*rebotes|points\s*\+\s*rebounds", "PR"),
-    (r"pts\s*[-+/]\s*ast|pontos\s*\+\s*assist|points\s*\+\s*assists", "PA"),
-    (r"reb\s*[-+/]\s*ast|rebotes\s*\+\s*assist|assist\w*\s*\+\s*rebotes|rebounds\s*\+\s*assists", "RA"),
+    (r"pts\.?\s*[-+/]\s*reb\.?\s*[-+/]\s*ast|pontos\s*\+\s*rebotes\s*\+\s*assist|points\s*\+\s*rebounds\s*\+\s*assists|\bpra\b", "PRA"),
+    (r"pts\.?\s*[-+/]\s*reb|pontos\s*\+\s*rebotes|points\s*\+\s*rebounds", "PR"),
+    (r"pts\.?\s*[-+/]\s*ast|pontos\s*\+\s*assist|points\s*\+\s*assists", "PA"),
+    (r"reb\.?\s*[-+/]\s*ast|rebotes\s*\+\s*assist|assist\w*\s*\+\s*rebotes|rebounds\s*\+\s*assists", "RA"),
     (r"3\s*pt|3\s*pontos|cestas? de 3|arremessos? de 3|bolas? de 3|three|3-point|triplos?|3pm", "3PM"),
     (r"chutes? (?:a|ao|no|em) gol|finaliza\w* (?:a|ao|no) gol|shots? on (?:goal|target)|remates? (?:a|à) baliza", "SOG"),
     (r"total de chutes|chutes|finaliza\w*|remates?|\bshots?\b", "SH"),
@@ -401,6 +401,11 @@ def _tip_99play(texto, jogo, esporte):
     linha = _num_n(lado.group(2)) if lado else None
     sim = sel in _SIM if sel in _SIM + _NAO else None
 
+    # 08/12 Velvet "Total de Defesas do Goleiro (Stas Pokatilov): Mais de 3,5" = defesas DO GOLEIRO citado
+    if (m_ := re.fullmatch(r"(?:total de )?defesas do goleiro \(([a-z][a-z .'\-]+)\)", mer)) and lado_v and linha is not None:
+        orig = re.search(re.escape(m_.group(1)), _sem_acento(bruto), re.I)
+        nome = bruto[orig.start():orig.end()] if orig else m_.group(1).title()
+        return dict(base, tipo="jogador", jogador=nome, stat="SV", lado=lado_v, linha=linha)
     # ---------- JOGADOR: "Nome (ABB)" no texto, ou "jogador - nome", "jogador marcar ... nome"
     abb = re.search(r"([a-z][a-z .'\-]+?)\s*\(([a-z]{2,4})\)", t)
     nome_j = None
@@ -471,6 +476,10 @@ def _tip_99play(texto, jogo, esporte):
     if m_ := re.fullmatch(r"(.+?) (?:para )?vencer (?:em )?ambos (?:os )?tempos", mer):
         dono = _time_n(m_.group(1), times)
         return dict(base, tipo="vence_tempos", time=dono, sim=sim) if dono and sim is True else None
+    # 08/12 br365 "Napoli para vencer um dos tempos: Sim" (vence pelo menos um dos tempos)
+    if m_ := re.fullmatch(r"(.+?) (?:para )?vencer (?:pelo menos )?um dos tempos", mer):
+        dono = _time_n(m_.group(1), times)
+        return dict(base, tipo="vence_tempos", um=True, time=dono, sim=sim) if dono and sim is True else None
     if m_ := re.fullmatch(r"(.+?) (?:sem sofrer gols?|clean sheet|nao sofre gols?)", mer):
         dono = _time_n(m_.group(1), times)
         return dict(base, tipo="sem_sofrer", time=dono) if dono and sim is True else None
@@ -516,6 +525,35 @@ def _u_limite():
     return round(LIMITE_SUPERODD_BRL / cupula.UNIDADE_BRL, 2)
 
 
+def _tip_geral(texto, jogo, esporte):
+    """08/12 (Málaga/Schalke/Palmeiras chutes, impedimentos, 1x2 de chutes): estatística de TIME pelo leitor geral
+    (resultados.entender), que já conhece esses mercados. Só aceita quando o time da tip está escrito no mercado (ou
+    nenhum time, = do jogo) e o lado/linha batem com o texto."""
+    import resultados as R
+    bruto = " ".join((texto or "").split())
+    times = [x.strip() for x in re.split(r"\s+[xX]\s+|\s+vs\.?\s+|\s+@\s+", jogo or "") if x.strip()]
+    t = _nl(bruto)
+    if len(times) != 2 or re.search(r"tempo|half|quarto|periodo|jogador|goleiro|escanteio", t):
+        return None
+    # "1X2 Totais chutes: Venezia" -> "1x2 chutes: Venezia"; "Total de Impedimentos: Mais de 1,5" -> "Totais impedimentos | ..."
+    txt = re.sub(r"(?i)\b1\s*x\s*2\s+totais\s+", "1x2 ", bruto)
+    txt = re.sub(r"(?i)^(?:total de|totais)\s+([^:|]+?)\s*:\s*(?=mais|menos|acima|abaixo|over|under)", r"Totais \1 | ", txt)
+    r = R.entender(jogo + "\n" + txt, "")
+    if r.get("tipo") not in ("estat_time", "estat_1x2") or not r.get("estat"):
+        return None
+    citados = [x for x in times if _sem_acento(x).lower() in t]
+    if r.get("time"):
+        if citados != [x for x in times if _sem_acento(r["time"]).lower() == _sem_acento(x).lower()]:
+            return None
+    elif citados or r["tipo"] == "estat_1x2":
+        return None
+    if r["tipo"] == "estat_time":
+        lado = re.search(_LADO_RX, t)
+        if not lado or _lado_n(lado.group(1)) != r.get("lado") or _num_n(lado.group(2)) != r.get("linha"):
+            return None
+    return dict(r, times=times, esporte=_ESP.get(esporte) or "soccer", periodo="ft")
+
+
 def _planilhar(o, mid, recebida):
     """Grava a superodd que acabou de ser postada como tip do 'Envios Cúpula' (aparece no Cúpula Track e liquida igual às
     outras). Usa a fonte estruturada do AutoTracker (odd/linha exatas) + parser próprio da 99play. Se não tem CERTEZA do
@@ -529,7 +567,7 @@ def _planilhar(o, mid, recebida):
         return
     tips = []
     for p in pernas_src:
-        t = _tip_99play(p.get("texto", ""), jogo, esp)
+        t = _tip_99play(p.get("texto", ""), jogo, esp) or _tip_geral(p.get("texto", ""), jogo, esp)
         if not t or (t["tipo"] in ("total", "time_total") and (t.get("linha") is None or t.get("lado") is None)) \
                 or (t["tipo"] == "jogador" and not (t.get("stat") and t.get("lado") and t.get("linha") is not None)):
             log.info(f"AutoTracker: superodd {o.get('id')} não entendida ('{(p.get('texto') or '')[:60]}'): não planilha")
