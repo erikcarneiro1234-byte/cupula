@@ -15,7 +15,7 @@ from pathlib import Path
 PASTA = Path(__file__).resolve().parent
 sys.path.insert(0, str(PASTA.parent))
 USUARIO = "1358662817"  # o dono no Cúpula Track
-TIPSTER = "Peixe Caçador"
+TIPSTER = "Cac fut"  # (08/12: o dono sempre usa "Cac fut" para o Peixe Caçador)
 SERVIDOR = "ubuntu@163.176.75.30"
 CHAVE = Path.home() / ".ssh" / "vps_bot"
 DESTINO = "/opt/cupula/track_atalho"
