@@ -3,7 +3,7 @@
 param([string]$link = "")
 
 # perfis do Chrome com conta na 99play (nome da pasta do perfil). Tire/ponha aqui se mudar.
-$PERFIS = @("Default", "Profile 1", "Profile 2", "Profile 3", "Profile 5")
+$PERFIS = @("Default", "Profile 1", "Profile 3", "Profile 5")  # Profile 2 (martinsdequadros) fora, 08/12
 
 $url = [uri]::UnescapeDataString(($link -replace '^cupula5:', '').Trim('/', ' ', '"'))
 # segurança: só endereço da 99play (qualquer site poderia chamar cupula5:)
