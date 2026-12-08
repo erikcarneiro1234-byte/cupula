@@ -1320,7 +1320,7 @@ def _perna_completa(p):
         return True
     if tipo == "gol_contra":
         return p.get("sim") is not None
-    if tipo in ("primeiro_gol", "primeiro_cartao", "vence_tempos", "marca_tempos"):
+    if tipo in ("primeiro_gol", "primeiro_cartao", "vence_tempos", "marca_tempos", "primeiro_escanteio"):
         return bool(p.get("time"))
     if tipo == "jogador":
         return bool(p.get("stat")) and p.get("lado") is not None and p.get("linha") is not None
@@ -6092,6 +6092,35 @@ def _primeiro_cartao(tip, g, fim=True):
     return (1 if quem["id"] == alvo["id"] else -1), f"1º cartão: {quem['name']} aos {e.get('gameTimeDisplay')}"
 
 
+def _primeiro_escanteio(tip):
+    """08/12 (superodd br365 "1º escanteio: Sevilla"): pela narração da ESPN ("Corner, Malaga. Conceded by ..."),
+    em ordem. O 365scores não tem escanteio nos lances. Saiu o 1º = decidido; acabou sem escanteio = conferir."""
+    caminho, e, resumo = _achar_jogo(tip)
+    if not e or "soccer" not in (caminho or ""):
+        return None
+    estado = e["status"]["type"].get("state")
+    if estado == "pre":
+        return None
+    resumo = resumo or _get(f"{ESPN}/{caminho}/summary", {"event": e["id"]}, validade=60)
+    narr = sorted(resumo.get("commentary") or [], key=lambda c: c.get("sequence") or 0)
+    esc = [(m.group(1), (c.get("time") or {}).get("displayValue") or "")
+           for c in narr if (m := re.match(r"\s*Corner,\s*(.+?)\.\s*Conceded", c.get("text") or ""))]
+    if not esc:
+        if estado == "post":
+            return ("conferir", "sem escanteio na narração da ESPN") if narr else ("conferir", "ESPN sem narração do jogo")
+        return None
+    quem, minuto = esc[0]
+    comps = e["competitions"][0].get("competitors") or []
+    nomes = [c["team"].get("displayName", "") for c in comps]
+    if len(nomes) != 2:
+        return "conferir", "não achei os times na ESPN"
+    alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n))
+    dono = max(nomes, key=lambda n: _parecido(quem, n))
+    if _parecido(quem, dono) < 0.6 or _parecido(tip.get("time") or "", alvo) < 0.6:
+        return "conferir", f"1º escanteio: '{quem}' aos {minuto} (não sei de qual time)"
+    return (1 if dono == alvo else -1), f"1º escanteio: {dono} aos {minuto}"
+
+
 def _gol_contra(tip, g, fim=True):
     """"Gol contra: Sim/Não" pelos eventos do 365scores (gol com subtipo "Gol Contra")."""
     contra = [e for e in g.get("events") or [] if (e.get("eventType") or {}).get("id") == 1
@@ -7369,6 +7398,9 @@ def _resultado_bruto(tip):
     if tip.get("tipo") == "metade_produtiva":  # pontos de cada quarto: ESPN
         tip["_fonte"] = "ESPN"
         return _metade_produtiva(tip)
+    if tip.get("tipo") == "primeiro_escanteio":  # 08/12: narração da ESPN
+        tip["_fonte"] = "ESPN"
+        return _primeiro_escanteio(tip)
     if tip.get("tipo") in ("primeiro_gol", "primeiro_cartao", "gol_contra"):  # ordem/tipo dos lances: só o 365scores
         tip["_fonte"] = "365scores"
         r = _resultado365(tip)
@@ -7637,6 +7669,7 @@ def descricao(t):
         "empate": f"Empate{per}", "vencedor": f"Vencedor{' do mapa ' + str(t['mapa']) if t.get('mapa') else ''}: {t.get('time') or ''}{per}",
         "primeiro_gol": f"{t.get('time') or ''} marca o 1º gol",
         "primeiro_cartao": f"Primeiro cartão: {t.get('time') or ''}",
+        "primeiro_escanteio": f"Primeiro escanteio: {t.get('time') or ''}",
         "gol_contra": f"Gol contra no jogo: {'Sim' if t.get('sim') else 'Não'}",
         "vence_tempos": f"{t.get('time') or ''} vence " + ("um dos tempos" if t.get("um") else "os dois tempos"),
         "marca_tempos": f"{t.get('time') or ''} marca nos dois tempos: {'Não' if t.get('sim') is False else 'Sim'}",

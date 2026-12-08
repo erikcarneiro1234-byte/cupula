@@ -465,6 +465,10 @@ def _tip_99play(texto, jogo, esporte):
         if sim is None or re.search(r"\d\+", mer):
             return None
         return dict(base, tipo="ambas", sim=sim)
+    # ---------- PRIMEIRO ESCANTEIO (08/12 br365 "1º escanteio: Sevilla"; liquida pela narração da ESPN)
+    if re.fullmatch(r"(?:1|primeiro)\s*[oº°]?\s*escanteio|first corner|1st corner", mer):
+        dono = _time_n(sel, times)
+        return dict(base, tipo="primeiro_escanteio", time=dono) if dono and periodo == "ft" else None
     # ---------- PRIMEIRO GOL (time)
     if re.fullmatch(r"primeiro (?:gol|time a marcar|a marcar)|(?:time|equipe) a marcar primeiro|first (?:goal|team to score)", mer):
         dono = _time_n(sel, times)
@@ -537,6 +541,10 @@ def _tip_geral(texto, jogo, esporte):
         return None
     # "1X2 Totais chutes: Venezia" -> "1x2 chutes: Venezia"; "Total de Impedimentos: Mais de 1,5" -> "Totais impedimentos | ..."
     txt = re.sub(r"(?i)\b1\s*x\s*2\s+totais\s+", "1x2 ", bruto)
+    # 08/12 Velvet "Total (mais/menos) Chutes a Gol 2: Mais de 1,5" = do time 2 (o de fora; o dono confirmou: Málaga)
+    if m_ := re.search(r"(?i)\b(chutes(?: a gol| no gol)?|finaliza\w*|escanteios|cart\w+)\s+([12])\s*:", txt):
+        txt = txt[:m_.start(2)] + times[int(m_.group(2)) - 1] + txt[m_.end(2):]
+        t = _nl(txt)
     txt = re.sub(r"(?i)^(?:total de|totais)\s+([^:|]+?)\s*:\s*(?=mais|menos|acima|abaixo|over|under)", r"Totais \1 | ", txt)
     r = R.entender(jogo + "\n" + txt, "")
     if r.get("tipo") not in ("estat_time", "estat_1x2") or not r.get("estat"):
