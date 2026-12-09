@@ -16,6 +16,10 @@ from pathlib import Path
 import ivibet
 
 CANAIS = {-1003939908146: "Peixe Girino", -1002455542600: "Peixe Águas"}
+# 09/12 (dono): no Caçador o mercado fica atrás do botão ABRIR TIP; o bot abre o mini-app pela conta do dono (como um
+# clique dele, igual ao leitor_tips.abrir_detalhes) só nas tips da Stake e checa o texto da tip do mesmo jeito.
+CACADOR = {-1003680547854: "Caçador Futebol", -1003859161625: "Caçador American Dream"}
+_DEVICE = Path(__file__).with_name("tips_device_id.txt")  # o mesmo "aparelho" do leitor_tips do PC
 DONO = "1358662817"  # o dono no Cúpula Track
 ESPORTES = {"futebol": "soccer", "basquete": "basketball", "hoquei": "hockey", "hoquei no gelo": "hockey"}
 _AVISADAS = Path(__file__).with_name("ivibet_peixe_avisadas.json")
@@ -112,8 +116,61 @@ def _unidades(texto, nome):
     """Quanto a aposta vale na odd do post, em u (o 💰 em R$ dividido pela unidade do canal) ou None."""
     rs = re.search(r"\(R\$\s*([\d.]*\d,\d{2})\)", texto or "")
     if not rs:
-        return None
+        un = re.search(r"💰\s*(\d+(?:[.,]\d+)?)\s*u\b", texto or "")  # Caçador: "💰 2,75u" (u de R$100)
+        return round(_num(un.group(1)), 2) if un else None
     return round(float(rs.group(1).replace(".", "").replace(",", ".")) / UNIDADE.get(nome, 100.0), 2)
+
+
+def _assinatura(tip):
+    """Mesma aposta em canais diferentes (Girino e Caçador postam a mesma tip da Stake): avisa uma vez só."""
+    return "|".join(str(x) for x in (_n(" x ".join(tip["times"])), tip.get("tipo"), _n(tip.get("time") or ""),
+                                       tip.get("lado"), tip.get("linha"), tip.get("handicap"), tip.get("periodo"),
+                                       tip.get("empate"), tip.get("com_empate")))
+
+
+async def abrir_tip(cliente, m):
+    """Post do Caçador -> texto da tip de dentro do ABRIR TIP (mini-app, pela conta do dono) ou None.
+    Só abre tip da Stake (a 1ª linha do post é a casa)."""
+    import asyncio
+    import random
+    from urllib.parse import parse_qs, urlparse
+
+    import requests
+    from telethon import functions, types, utils
+    linhas = [re.sub(r"^[^\wÀ-ú]+", "", l).strip() for l in (m.message or "").splitlines()]
+    linhas = [l for l in linhas if l and not _n(l).startswith("peixe")]
+    if not linhas or not re.match(r"stake", linhas[0], re.I) or "ADM" not in (m.message or ""):
+        return None
+    url = None
+    for linha in getattr(m.reply_markup, "rows", None) or []:
+        for b in linha.buttons:
+            u = getattr(b, "url", None) or getattr(getattr(b, "type", None), "url", None)
+            if u and "startapp=" in u:
+                url = u
+    if not url:
+        return None
+    u = urlparse(url)
+    bot, app = u.path.strip("/").split("/")[:2]
+    alvo = await cliente.get_input_entity(bot)
+    r = await cliente(functions.messages.RequestAppWebViewRequest(
+        peer=alvo, app=types.InputBotAppShortName(bot_id=utils.get_input_user(alvo), short_name=app),
+        platform="tdesktop", write_allowed=True, start_param=parse_qs(u.query)["startapp"][0]))
+    web = urlparse(r.url)
+    init = (parse_qs(web.fragment).get("tgWebAppData") or parse_qs(web.query).get("tgWebAppData"))[0]
+    site = f"{web.scheme}://{web.netloc}"
+    dev = _DEVICE.read_text(encoding="utf-8").strip()
+
+    def post():
+        return requests.post(f"{site}/api/tip", timeout=20, json={
+            "initData": init, "deviceId": dev, "tgVersion": "8.0", "tgPlatform": "tdesktop",
+            "perf": f"h0b{random.randint(125, 195)}"}, headers={
+            "Origin": site, "Referer": site + "/", "Accept": "application/json",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                          "Chrome/128.0 Safari/537.36"}).json()
+    j = await asyncio.get_running_loop().run_in_executor(None, post)
+    if not j.get("ok"):
+        return None
+    return html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", j.get("html") or "", flags=re.I)))
 
 
 def _valor(u, odd_stake):
@@ -133,10 +190,12 @@ def _ler_avisadas():
 
 def checar(canal, msg_id, texto, data=None):
     """Post novo num canal do Peixe: se for da Stake e a Ivibet pagar igual ou mais, avisa o dono no Cúpula Track."""
-    nome = CANAIS.get(canal, "Peixe")
+    nome = CANAIS.get(canal) or CACADOR.get(canal) or "Peixe"
     chave = f"{nome}:{msg_id}"
     tip = ler(texto)
     if not tip:
+        if canal in CACADOR:
+            ivibet._log(f"Ivibet {chave}: tip aberta, mercado não entendido")
         return
     if data and data < datetime.now(timezone.utc) - timedelta(minutes=30):
         return  # post antigo (reinício): não avisa
@@ -154,11 +213,18 @@ def checar(canal, msg_id, texto, data=None):
     if achado["odd"] < tip["odd"] - 1e-9:
         ivibet._log(f"Ivibet {chave}: tem, mas paga menos (@{achado['odd']} x Stake @{tip['odd']})")
         return
+    assin = _assinatura(tip)
     with _trava:
         av = _ler_avisadas()
         if chave in av:
             return
-        av[chave] = {"odd": achado["odd"], "quando": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        recente = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
+        outro = next((k for k, v in av.items() if v.get("assin") == assin and v["quando"] >= recente), None)
+        if outro:
+            ivibet._log(f"Ivibet {chave}: mesma aposta já avisada ({outro})")
+            return
+        av[chave] = {"odd": achado["odd"], "quando": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                     "assin": assin}
         limite = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
         av = {k: v for k, v in av.items() if v["quando"] >= limite}
         _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
@@ -216,7 +282,8 @@ def curtir(x):
             mercado, aposta = T.mercado_aposta(desc)
             b = {"usuario": DONO, "tip": None, "origem": "peixe", "peixe_ivibet": chave, "criada": T._agora(), "mao": [],
                  "unidade": UNIDADE_DONO, "jogo": " x ".join(tip["times"]), "mercado": mercado, "aposta": aposta,
-                 "descricao": desc, "tipster": "Peixe", "casa": "Ivibet", "odd": odd,
+                 "descricao": desc, "tipster": "Caçador" if str(a.get("canal", "")).startswith("Caçador") else "Peixe",
+                 "casa": "Ivibet", "odd": odd,
                  "valor": round(a["u"] * UNIDADE_DONO, 2) if a.get("u") else None, "inicio": inicio,
                  "esporte": tip.get("esporte"), "status": "pendente",
                  "leitura": dict(tip, odd=odd, casa="Ivibet", status="aberta", inicio=inicio, tipster="peixe", msg_id=0,

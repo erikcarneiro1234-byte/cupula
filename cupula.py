@@ -1606,6 +1606,25 @@ async def _escutar_async():
         cliente.add_event_handler(tratar_peixe_ivibet, events.NewMessage(chats=chats_peixe))
     except Exception as ex:
         log.error(f"Ivibet x Peixe: não liguei ({type(ex).__name__}: {ex})")
+    # 09/12 (dono): Caçador esconde o mercado no ABRIR TIP -> abre a tip da Stake pela conta do dono e checa na Ivibet
+    try:
+        import ivibet_peixe
+        chats_cacador = [await cliente.get_entity(c) for c in ivibet_peixe.CACADOR]
+
+        async def tratar_cacador_ivibet(ev):
+            m = ev.message
+            try:
+                if m.date < datetime.now(timezone.utc) - timedelta(minutes=30):
+                    return
+                texto = await ivibet_peixe.abrir_tip(cliente, m)
+            except Exception as ex:
+                log.error(f"Ivibet Caçador msg {m.id}: não abri a tip ({type(ex).__name__}: {ex})")
+                return
+            if texto:
+                await laco.run_in_executor(_exec_tips, ivibet_peixe.checar, ev.chat_id, m.id, texto, m.date)
+        cliente.add_event_handler(tratar_cacador_ivibet, events.NewMessage(chats=chats_cacador))
+    except Exception as ex:
+        log.error(f"Ivibet x Caçador: não liguei ({type(ex).__name__}: {ex})")
     log.info("Cúpula: escutando as tips em tempo real + conferindo o grupo a cada 2 s")
     # ...então confere o grupo a cada 2 s: pega o que chegou e também o que estava atrasado (até JANELA_MIN)
     volta = 0
