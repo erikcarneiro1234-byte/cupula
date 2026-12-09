@@ -100,6 +100,7 @@ def _criar(post_id, texto, link_post, tipster=TIPSTER):
         d = T._ler()
         us = d["usuarios"].get(DONO) or {}
         unidade = float(us.get("unidade") or 100)
+        tipster = T.nome_tipster(us, tipster)  # nome no padrão do dono ("Caçador Futebol" -> "Cac fut")
         b = {"usuario": DONO, "tip": None, "origem": "peixe", "criada": T._agora(), "mao": ["valor"], "status": "pendente",
              "unidade": unidade, "jogo": p["jogo"], "mercado": p["mercado"], "aposta": p["aposta"],
              "descricao": f"{p['mercado']}: {p['aposta']}", "tipster": tipster, "casa": _casa_do_track(d, p["casa"]),
@@ -111,7 +112,7 @@ def _criar(post_id, texto, link_post, tipster=TIPSTER):
         T._gravar(d)
         T._recibo(d, i)
         T._gravar(d)
-    log.info(f"Águas 👍 post {post_id} -> aposta {i}: {b['descricao']} @{b['odd']} {p['unidades']:g}u ({b['casa']})")
+    log.info(f"{tipster} 👍 post {post_id} -> aposta {i}: {b['descricao']} @{b['odd']} {p['unidades']:g}u ({b['casa']})")
     try:  # conferência automática: leitura pelo texto (Claude)
         import track_print as P
         lt = P.leitura_pelo_texto(b)
