@@ -36,8 +36,9 @@ def _num(s):
 
 
 def ler(texto):
-    """Post do Águas -> {casa, jogo, esporte, aposta, mercado, odd, unidades, inicio, link} ou None (não é tip)."""
-    if not texto or not re.search(r"limite da aposta", texto, re.I):
+    """Post do Águas (ou tip aberta do Caçador + o post) -> {casa, jogo, esporte, aposta, mercado, odd, unidades, inicio,
+    link} ou None (não é tip)."""
+    if not texto or not (re.search(r"limite da aposta", texto, re.I) or re.search(r"^\W*\d+(?:[.,]\d+)?\s*u\s*$", texto, re.M)):
         return None
     linhas = [re.sub(r"^[^\wÀ-ú(]+", "", l).strip() for l in texto.splitlines()]
     linhas = [l for l in linhas if l]
@@ -47,7 +48,11 @@ def ler(texto):
     if not re.search(r"\s(?:x|vs\.?)\s", jogo, re.I):
         return None
     odd = next((_num(l) for l in linhas[4:8] if re.fullmatch(r"\d+(?:[.,]\d+)?", l)), None)
-    pct = next((_num(m.group(1)) for l in linhas if (m := re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*%", l))), None)
+    # stake: "🛑 2,17%" (Águas) ou "💰 1,25u" (Caçador: vale o u do post)
+    pct = next((_num(m.group(1)) for l in linhas if (m := re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*u", l, re.I))), None) or \
+        next((_num(m.group(1)) for l in linhas if (m := re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*%", l))), None)
+    if " - " not in pick:
+        return None
     if not odd or not pct:
         return None
     sel, _, merc = pick.partition(" - ")
@@ -85,7 +90,7 @@ def _gravar_arq(x):
     tmp.replace(ARQ)
 
 
-def _criar(post_id, texto, link_post):
+def _criar(post_id, texto, link_post, tipster=TIPSTER):
     import track as T
     p = ler(texto)
     if not p:
@@ -97,7 +102,7 @@ def _criar(post_id, texto, link_post):
         unidade = float(us.get("unidade") or 100)
         b = {"usuario": DONO, "tip": None, "origem": "peixe", "criada": T._agora(), "mao": ["valor"], "status": "pendente",
              "unidade": unidade, "jogo": p["jogo"], "mercado": p["mercado"], "aposta": p["aposta"],
-             "descricao": f"{p['mercado']}: {p['aposta']}", "tipster": TIPSTER, "casa": _casa_do_track(d, p["casa"]),
+             "descricao": f"{p['mercado']}: {p['aposta']}", "tipster": tipster, "casa": _casa_do_track(d, p["casa"]),
              "odd": p["odd"], "valor": round(p["unidades"] * unidade, 2), "inicio": p["inicio"], "esporte": p["esporte"],
              "link_post": link_post, "aguas_post": post_id}
         d["seq"] += 1
@@ -139,19 +144,34 @@ def _excluir(i):
     log.info(f"Águas 👍 tirado -> aposta {i} excluída")
 
 
-def curtidas(posts, link_de):
+def chave(pid, prefixo=""):
+    return f"{prefixo}{pid}"  # Águas: só o nº (como desde o começo); Caçador: "<canal>:<nº>"
+
+
+def falta(pid, prefixo=""):
+    """Post curtido que ainda não virou aposta (o Caçador só abre a tip nesse caso)."""
+    feitas = _ler_arq()
+    return f"_inicio{prefixo}" in feitas and chave(pid, prefixo) not in feitas
+
+
+def curtidas(posts, link_de, tipster=TIPSTER, prefixo=""):
     """posts = {nº do post: (texto, curtido pelo dono?)} dos últimos posts do canal. Cria/exclui as apostas."""
     with _trava:
-        if not ARQ.exists():  # 1ª vez: os 👍 que já existiam não viram aposta (podem já estar planilhados)
-            _gravar_arq({str(p): "" for p, (_, c) in posts.items() if c})
-            log.info(f"Águas 👍: começando; {sum(1 for _, c in posts.values() if c)} curtidas antigas ignoradas")
-            return
         feitas = _ler_arq()
+        if feitas and not prefixo:
+            feitas.setdefault("_inicio", True)  # (Águas já ligado antes do marcador existir)
+        if f"_inicio{prefixo}" not in feitas:  # 1ª vez: os 👍 que já existiam não viram aposta (podem já estar planilhados)
+            feitas.update({chave(p, prefixo): "" for p, (_, c) in posts.items() if c}, **{f"_inicio{prefixo}": True})
+            _gravar_arq(feitas)
+            log.info(f"{tipster} 👍: começando; {sum(1 for _, c in posts.values() if c)} curtidas antigas ignoradas")
+            return
         mudou = False
         for pid, (texto, curtido) in sorted(posts.items()):
-            k = str(pid)
+            k = chave(pid, prefixo)
             if curtido and k not in feitas:
-                i = _criar(pid, texto, link_de(pid))
+                if not texto:  # (Caçador: a tip não abriu agora; tenta no próximo minuto)
+                    continue
+                i = _criar(pid, texto, link_de(pid), tipster)
                 feitas[k] = i or "nao_entendi"
                 mudou = True
             elif not curtido and k in feitas:

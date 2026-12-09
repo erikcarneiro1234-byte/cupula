@@ -154,7 +154,7 @@ def _assinatura(tip):
                                        tip.get("empate"), tip.get("com_empate")))
 
 
-async def abrir_tip(cliente, m):
+async def abrir_tip(cliente, m, so_stake=True):
     """Post do Caçador -> texto da tip de dentro do ABRIR TIP (mini-app, pela conta do dono) ou None.
     Só abre tip da Stake (a 1ª linha do post é a casa)."""
     import asyncio
@@ -165,7 +165,7 @@ async def abrir_tip(cliente, m):
     from telethon import functions, types, utils
     linhas = [re.sub(r"^[^\wÀ-ú]+", "", l).strip() for l in (m.message or "").splitlines()]
     linhas = [l for l in linhas if l and not _n(l).startswith("peixe")]
-    if not linhas or not re.match(r"stake", linhas[0], re.I) or "ADM" not in (m.message or ""):
+    if not linhas or (so_stake and not re.match(r"stake", linhas[0], re.I)) or "ADM" not in (m.message or ""):
         return None
     url = None
     for linha in getattr(m.reply_markup, "rows", None) or []:

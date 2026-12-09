@@ -1615,6 +1615,7 @@ async def _escutar_async():
         # O Telegram não avisa reação em canal: olha os últimos posts a cada minuto (chosen_order = reação da conta)
         async def vigiar_curtidas_aguas():
             import aguas_like
+            falhas = {}  # (canal, post) -> tentativas de abrir a tip do Caçador
             while True:
                 try:
                     posts = {}
@@ -1629,6 +1630,31 @@ async def _escutar_async():
                                                lambda pid: f"https://t.me/c/{str(aguas.CANAL_ID)[4:]}/{pid}")
                 except Exception as ex:
                     log.error(f"Águas 👍: {type(ex).__name__}: {ex}")
+                # 09/12 (dono): o mesmo nos canais do Caçador; o mercado fica dentro do ABRIR TIP -> abre (pela conta do
+                # dono, igual ao bot já faz com as da Stake) só o post curtido que ainda não virou aposta
+                import ivibet_peixe
+                for canal, nome_c in ivibet_peixe.CACADOR.items():
+                    try:
+                        pref = f"{canal}:"
+                        posts = {}
+                        for m in await cliente.get_messages(canal, limit=30):
+                            if not m.message:
+                                continue
+                            res = (m.reactions.results if m.reactions else None) or []
+                            meu = any(getattr(rc, "chosen_order", None) is not None and
+                                      getattr(rc.reaction, "emoticon", None) == "👍" for rc in res)
+                            texto = None
+                            if meu and aguas_like.falta(m.id, pref) and falhas.get((canal, m.id), 0) < 3:
+                                aberta = await ivibet_peixe.abrir_tip(cliente, m, so_stake=False)
+                                texto = f"{aberta}\n{m.message}" if aberta else None
+                                if not aberta:
+                                    falhas[(canal, m.id)] = falhas.get((canal, m.id), 0) + 1
+                                    log.info(f"{nome_c} 👍 post {m.id}: não consegui abrir a tip")
+                            posts[m.id] = (texto, meu)
+                        await laco.run_in_executor(_exec_tips, lambda: aguas_like.curtidas(
+                            posts, lambda pid, c=canal: f"https://t.me/c/{str(c)[4:]}/{pid}", nome_c, pref))
+                    except Exception as ex:
+                        log.error(f"{nome_c} 👍: {type(ex).__name__}: {ex}")
                 await asyncio.sleep(60)
         _tarefa(vigiar_curtidas_aguas())
     # 08/12: posts da Stake nos canais do Peixe (Girino, Águas) que a Ivibet paga igual ou mais -> aviso no Track do dono
