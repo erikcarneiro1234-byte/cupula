@@ -167,7 +167,8 @@ def _recibos(ids):
 
 def _linha(i, b):
     return dict({c: b.get(c) for c in CAMPOS}, id=i, link=T.link_tip(b.get("tip")), origem="cupula" if b.get("tip") else b.get("origem") or "manual", daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"],
-                **({"contas": b.get("contas"), "contasMax": T._contas(b)[0]} if T._contas(b) else {}))
+                **({"contas": b.get("contas"), "contasMax": T._contas(b)[0]} if T._contas(b) else {}),
+                **({"outras": b["outras"]} if b.get("outras") else {}))
 
 
 _hlin = {}  # usuário -> (apostas do histórico, linhas prontas, hash): o histórico é grande, monta uma vez por mudança
@@ -314,6 +315,12 @@ def _acao(u, nome, p):
                 b["contas"], b["valor"] = n, round(n * c[1], 2)
                 if "valor" not in b["mao"]:
                     b["mao"].append("valor")
+        elif nome == "outra":  # 09/12: casa do aviso "Mesma aposta em outras casas" (igual aos botões do recibo)
+            for i in ids:
+                b = d["apostas"][i]
+                if not b.get("outras"):
+                    raise Invalido("Essa aposta não veio do aviso de outras casas")
+                T._outra_casa(d, i, max(0, min(int(_numero(p.get("n"), "Casa", 0, True)), len(b["outras"]) - 1)))
         elif nome == "excluir":
             for i in ids:
                 d["apostas"][i]["excluida"] = T._agora()
@@ -355,7 +362,7 @@ def _acao(u, nome, p):
         if H is not None:
             T.gravar_historico(u, {i: d["apostas"].pop(i) for i in list(d["apostas"]) if i.startswith("h")})
         T._gravar(d)
-        if nome in ("editar", "desfazer_edicao", "seguir", "excluir", "desfazer", "contas"):
+        if nome in ("editar", "desfazer_edicao", "seguir", "excluir", "desfazer", "contas", "outra"):
             _recibos(ids)
         return _planilha(d, u, p.get("hh"))
 

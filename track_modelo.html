@@ -553,10 +553,19 @@ function tabela(l) {
       else { const x = c.v ? c.v(b) : b[c.k] || ""; td.textContent = x; if (c.k === "valor" && b.usd) { td.textContent = "💵 " + x; } td.title = c.k === "valor" && b.usd ? cambio(b) : c.k === "lucro" && b.liquidada ? "Liquidada em " + quando(b.liquidada) : x; if (!x && ["quando", "casa", "valor", "odd"].includes(c.k)) { td.textContent = "falta"; td.classList.add("falta"); } }
       if (c.ed) td.ondblclick = td.onclick = e => { if (!td.querySelector("input")) editarCelula(td, b, c); };
       tr.append(td); });
-    const tf = el("td", "d fim"), bt = el("button", "btn", "⋯"); bt.setAttribute("aria-label", "Abrir aposta"); bt.style.padding = "2px 9px"; bt.onclick = () => abrir(b); const it = abrirTip(b), ct = contas(b); if (ct) tf.append(ct); if (it) tf.append(it); tf.append(bt); tr.append(tf);
+    const tf = el("td", "d fim"), bt = el("button", "btn", "⋯"); bt.setAttribute("aria-label", "Abrir aposta"); bt.style.padding = "2px 9px"; bt.onclick = () => abrir(b); const it = abrirTip(b), ct = contas(b), oc = outras(b); if (oc) tf.append(oc); if (ct) tf.append(ct); if (it) tf.append(it); tf.append(bt); tr.append(tf);
     return tr; }));
 }
 /* 99play em várias contas (08/12): 5 · 4 · 3 · 2 · 1 contas -> stake = contas x valor por conta, igual ao recibo do Telegram */
+/* aviso "Mesma aposta em outras casas" (09/12): a casa que a pessoa pegou -> casa, odd e stake daquela casa */
+function outras(b) {
+  if (!b.outras || !b.outras.length) return null;
+  const s = el("select", "cel"); s.title = "Em qual casa você pegou"; s.setAttribute("aria-label", "Casa do aviso"); s.style.width = "auto"; s.style.marginRight = "6px";
+  b.outras.forEach((o, n) => { const x = el("option", "", `${o.casa} @${odd(o.odd)}` + (o.u ? ` ${String(o.u).replace(".", ",")}u` : "")); x.value = n; if (o.casa === b.casa && Math.abs(o.odd - b.odd) < 1e-9) x.selected = true; s.append(x); });
+  s.onclick = e => e.stopPropagation();
+  s.onchange = () => faz("outra", {ids:[b.id], n:+s.value}, b.outras[+s.value].casa);
+  return s;
+}
 function contas(b) {
   if (!b.contasMax) return null;
   const s = el("select", "cel"); s.title = "Em quantas contas da 99play"; s.setAttribute("aria-label", "Contas da 99play"); s.style.width = "auto"; s.style.marginRight = "6px";
@@ -574,7 +583,7 @@ function celular(l) {
     p.append(seletor(b), el("span", "", (b.valor ? rs(b.valor) : "⚠️ sem stake") + " @ " + (odd(b.odd) || "?")));
     if (b.usd) m.append(el("small", "", "💵 " + cambio(b)));
     if (b.lucro != null) f.append(el("b", cor(b.lucro), sn(b.lucro)));
-    const bt = el("button", "btn", "✏️"); bt.setAttribute("aria-label", "Editar"); bt.style.padding = "4px 9px"; bt.onclick = () => abrir(b); const lk = abrirTip(b), ct = contas(b); if (ct) f.append(ct); if (lk) f.append(lk); f.append(bt); p.append(f);
+    const bt = el("button", "btn", "✏️"); bt.setAttribute("aria-label", "Editar"); bt.style.padding = "4px 9px"; bt.onclick = () => abrir(b); const lk = abrirTip(b), ct = contas(b), oc = outras(b); if (oc) f.append(oc); if (ct) f.append(ct); if (lk) f.append(lk); f.append(bt); p.append(f);
     it.append(a, p); return it; }));
 }
 function barra() {
