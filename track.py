@@ -620,8 +620,10 @@ def _curtir_ivibet(d, u, msg, antes, agora, x):
         b = d["apostas"][i]
         b["casa"], b["odd"], b["ivibet_aviso"] = "Ivibet", a.get("odd_agora") or a["odd"], msg
         b.pop("contas", None)
-        if t.get("unidades"):
-            b["valor"] = round(float(t["unidades"]) * float(b.get("unidade") or d["usuarios"][u]["unidade"]), 2)
+        # stake: a da tip; com a calculadora do Lucxs no post, a dela na odd da Ivibet (09/12)
+        un = __import__("ivibet").unidades(t, b["odd"]) or t.get("unidades")
+        if un:
+            b["valor"] = round(float(un) * float(b.get("unidade") or d["usuarios"][u]["unidade"]), 2)
         b["mao"] = sorted(set((b.get("mao") or []) + ["casa", "odd", "valor"]))
         _gravar(d)
         _recibo(d, i)

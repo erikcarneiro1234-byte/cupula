@@ -88,7 +88,16 @@ def _parecido(a, b):
         return 0
     if a == b or (len(a) >= 4 and (a in b or b in a)):
         return 1.0
+    # 09/12 "Club Atletico Quilmes" = "Quilmes Mar del Plata": sem as palavras genéricas, um nome contido no outro
+    # (o jogo só casa com os DOIS times e o horário, então "Madrid" sozinho não troca de jogo)
+    a2, b2 = (" ".join(w_ for w_ in x.split() if w_ not in _GENERICAS) for x in (a, b))
+    if len(a2) >= 5 and len(b2) >= 5 and (re.search(rf"\b{re.escape(a2)}\b", b2) or re.search(rf"\b{re.escape(b2)}\b", a2)):
+        return 0.9
     return SequenceMatcher(None, a, b).ratio()
+
+
+_GENERICAS = {"club", "clube", "atletico", "athletic", "basket", "basketball", "bc", "bk", "kk", "cd", "ca", "sc", "fc", "ac",
+              "cf", "sd", "ud", "de", "del", "la", "el", "sporting", "deportivo", "asociacion", "sociedad", "the"}
 
 
 def _jogos(sport_id):
@@ -348,7 +357,9 @@ def checar(tipster, msg_id):
         if not achado:
             _log(f"Ivibet {chave}: {motivo}")
             continue
-        if not t.get("odd") or achado["odd"] < t["odd"] - 1e-9:  # só vale o aviso se pagar igual ou mais que a tip
+        # só vale se pagar igual ou mais que a tip; 09/12 (dono): com a calculadora do Lucxs no post, odd menor mas ainda
+        # acima da fair também vale (a stake sai da calculadora nessa odd, igual à Cloudbet)
+        if not t.get("odd") or (achado["odd"] < t["odd"] - 1e-9 and not (unidades(t, achado["odd"]) or 0) > 0):
             _log(f"Ivibet {chave}: tem, mas paga menos (@{achado['odd']} x tip @{t.get('odd')})")
             continue
         if achado["odd"] > t["odd"] * DIF_MAX:  # 09/12: @12 x tip @4,66 era outro mercado (leitura errada da tip)
@@ -357,13 +368,35 @@ def checar(tipster, msg_id):
         _avisar(chave, t, achado)
 
 
-def _stake(t):
-    """09/12 (dono): quanto apostar = a stake da tip original no grupo (em u)."""
-    u = t.get("unidades")
+def _calc(t):
+    try:
+        import cupula
+        return cupula._calculadora(t.get("texto") or "")
+    except Exception:
+        return None
+
+
+def unidades(t, odd):
+    """Stake nessa odd: com a calculadora do Lucxs no post (lucxstips.com.br/stake#f=..&k=..), a conta dela nessa odd
+    (0 = abaixo da fair); sem calculadora, a stake da tip."""
+    c = _calc(t)
+    if c and odd:
+        import cupula
+        return cupula.kelly(c["f"], odd, c["k"], c.get("p"))
+    return t.get("unidades")
+
+
+def _fmt_u(u):
+    return f"{float(u):.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def _stake(t, odd=None):
+    """09/12 (dono): quanto apostar = a stake da tip original no grupo (em u); com a calculadora do Lucxs no post, a
+    stake dela na odd da Ivibet (igual à Cloudbet)."""
+    u = unidades(t, odd)
     if not u:
         return ""
-    us = f"{float(u):.2f}".rstrip("0").rstrip(".").replace(".", ",")
-    return f"💰 Apostar <b>{us}u</b>\n"
+    return f"💰 Apostar <b>{_fmt_u(u)}u</b>" + (" (calculadora do Lucxs nessa odd)" if _calc(t) else "") + "\n"
 
 
 def _avisar(chave, t, a):
@@ -378,11 +411,15 @@ def _avisar(chave, t, a):
         aposta = f"{t.get('jogador') or ''} {NOME.get(t.get('stat'), t.get('stat'))} {t.get('lado')} {t.get('linha')}"
     maior = odd_tip and a["odd"] > odd_tip + 1e-9
     ganho = f" (+{(a['odd'] / odd_tip - 1) * 100:.1f}%)" if maior else ""
-    titulo = "📈 <b>Odd maior na Ivibet</b>" if maior else "🟰 <b>Mesma odd na Ivibet</b>"
+    menor = odd_tip and a["odd"] < odd_tip - 1e-9
+    if menor:
+        ganho = f" ({(a['odd'] / odd_tip - 1) * 100:.1f}%, ainda acima da fair @{_calc(t)['f']:g})"
+    titulo = "📈 <b>Odd maior na Ivibet</b>" if maior else \
+        "🟡 <b>Mesma linha na Ivibet</b> (odd menor, ainda com valor)" if menor else "🟰 <b>Mesma odd na Ivibet</b>"
     texto = (f"{titulo}\n"
              f"<b>{html.escape(aposta)}</b>\n"
              f"Ivibet <b>@{a['odd']:g}</b> · tip @{odd_tip:g}{ganho}\n"
-             + _stake(t)
+             + _stake(t, a["odd"])
              + (f"📋 Na Ivibet: <b>{html.escape(a['mercado'])}</b>\n" if a.get("mercado") else "")
              + f"🔗 <a href=\"{html.escape(a['link'])}\">{html.escape(a['jogo'])}</a>")
     with _trava:
@@ -419,9 +456,17 @@ def _avisar(chave, t, a):
 VIGIA_SEG = 300
 
 
-def _cabeca(odd_agora, odd_tip):
+def _cabeca(odd_agora, odd_tip, tip=None, odd_aviso=None):
     if odd_agora is None:
         return "⚠️ <b>A Ivibet tirou essa linha</b> (o aviso abaixo não vale mais)\n\n"
+    if tip and _calc(tip):  # com a calculadora: vale enquanto estiver acima da fair; a stake muda com a odd
+        u = unidades(tip, odd_agora) or 0
+        if u <= 0:
+            return (f"⚠️ <b>ODD CAIU: Ivibet agora @{odd_agora:g}</b> (abaixo da fair @{_calc(tip)['f']:g}, "
+                    "não compensa mais)\n\n")
+        if odd_aviso and abs(odd_agora - odd_aviso) > 1e-9:
+            return f"ℹ️ <b>Ivibet agora @{odd_agora:g}</b> → apostar <b>{_fmt_u(u)}u</b>\n\n"
+        return ""
     if odd_agora < odd_tip - 1e-9:
         return f"⚠️ <b>ODD CAIU: Ivibet agora @{odd_agora:g}</b> (menor que @{odd_tip:g}, não compensa mais)\n\n"
     return ""
@@ -445,7 +490,7 @@ def _conferir_um(a, editar):
         _log(f"Ivibet vigia: erro {type(ex).__name__}")
         return None
     agora = achado["odd"] if achado else None
-    cab = _cabeca(agora, odd_tip)
+    cab = _cabeca(agora, odd_tip, tip, a.get("odd"))
     if cab == a.get("cabeca", ""):
         return None
     if not editar(cab + a["texto"]):

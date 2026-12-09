@@ -1797,24 +1797,34 @@ def outras_casas(tipster, msg_id, tentativa=0):
             else:
                 log.info(f"Outras casas {chave}: aposta não achada no feed do AutoTracker")
             continue
+        import ivibet
         nossas = _casas_nossas({i["casa"] for i in itens})
         casa_tip = _nosso_slug(t.get("casa"))
         achadas, vistas = [], set()
         for i in sorted((i for i in itens if i.get("grupo") == x.get("grupo") and i["casa"] in nossas
-                         and i["casa"] not in (casa_tip, _APELIDO_SLUG.get(casa_tip)) and i["odd"] >= t["odd"] - 1e-9),
+                         and i["casa"] not in (casa_tip, _APELIDO_SLUG.get(casa_tip))
+                         # 09/12 (dono): igual/maior; com a calculadora do Lucxs no post, menor mas acima da fair também
+                         and (i["odd"] >= t["odd"] - 1e-9 or (ivibet.unidades(t, i["odd"]) or 0) > 0 and ivibet._calc(t))),
                         key=lambda i: -i["odd"]):
             if i["casa"] not in vistas:
                 vistas.add(i["casa"])
                 achadas.append(i)
+        com_calc = bool(ivibet._calc(t))
+        u_casa = lambda i: f" → <b>{ivibet._fmt_u(ivibet.unidades(t, i['odd']))}u</b>" if com_calc else ""
+        pct = lambda i: (f" (+{(i['odd'] / t['odd'] - 1) * 100:.1f}%)" if i["odd"] > t["odd"] + 1e-9 else
+                         f" ({(i['odd'] / t['odd'] - 1) * 100:.1f}%)" if i["odd"] < t["odd"] - 1e-9 else " (igual)")
         if not achadas:
             log.info(f"Outras casas {chave}: nenhuma casa nossa com odd parecida")
             av[chave] = {"quando": datetime.now(timezone.utc).isoformat(timespec="seconds"), "casas": []}
         else:
             linhas = "\n".join(
                 f"• <a href=\"{html.escape(i.get('url') or '')}\">{html.escape(nossas[i['casa']])}</a> <b>@{i['odd']:g}</b>"
-                + (f" (+{(i['odd'] / t['odd'] - 1) * 100:.1f}%)" if i["odd"] > t["odd"] + 1e-9 else " (igual)") for i in achadas[:8])
+                + pct(i) + u_casa(i) for i in achadas[:8])
+            fair = f" · fair do Lucxs @{ivibet._calc(t)['f']:g}" if com_calc else \
+                (f" · justa @{x['justa']:g}" if x.get("justa") else "")
             texto = (f"🔎 <b>Mesma aposta em outras casas</b>\n<b>{html.escape(x.get('mercado') or '')}</b>\n{linhas}\n"
-                     f"{html.escape(str(t.get('casa') or 'Tip'))} @{t['odd']:g}" + (f" · justa @{x['justa']:g}" if x.get("justa") else ""))
+                     f"{html.escape(str(t.get('casa') or 'Tip'))} @{t['odd']:g}{fair}"
+                     + ("\n<i>(stake pela calculadora do Lucxs em cada odd)</i>" if com_calc else ""))
             resp = cupula.responder_no_grupo(int(str(t.get("msg_id") or base).split("#")[0]), texto)
             log.info(f"Outras casas {chave}: {len(achadas)} casas -> {'respondido no grupo' if resp else 'NÃO respondi'}")
             if not resp:
