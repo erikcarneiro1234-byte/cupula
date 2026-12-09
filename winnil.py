@@ -56,7 +56,7 @@ def _get(url, pinnacle=True):
 # ---- mesmas regras do conferir_nil.py ----
 def norm(s):
     s = unicodedata.normalize("NFKD", (s or "").replace("ı", "i").replace("İ", "I").replace("ø", "o").replace("æ", "ae")).encode("ascii", "ignore").decode().lower()
-    for lixo in (".", "-", "'", "’", "fc ", " fc", "sc ", " sc", "ac ", "cf ", " sk", "fk ", " fk"):
+    for lixo in (".", "-", "/", "'", "’", "fc ", " fc", "sc ", " sc", "ac ", "cf ", " sk", "fk ", " fk"):
         s = s.replace(lixo, " ")
     s = " ".join(s.split())
     return APELIDOS.get(s, s)
