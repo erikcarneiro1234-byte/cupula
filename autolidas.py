@@ -46,7 +46,8 @@ def em_limite():
 
 TIPOS = ("jogador", "total", "time_total", "vencedor", "dnb", "chance_dupla", "handicap", "ambas", "empate", "escanteios",
          "handicap_escanteios", "escanteios_1x2", "cartoes", "handicap_cartoes", "cartoes_1x2", "estat_time", "estat_1x2",
-         "estat_handicap", "primeiro_gol", "total_sets", "total_games", "handicap_games", "placar_exato", "gol_contra", "vence_tempos")
+         "estat_handicap", "primeiro_gol", "total_sets", "total_games", "handicap_games", "placar_exato", "gol_contra", "vence_tempos",
+         "pag_antecipado")  # 09/12 Betaro "Pagamento Antecipado com 1 Gol"
 STATS = ("REB", "AST", "PTS", "3PM", "RA", "PRA", "PR", "PA", "STL", "BLK", "DD", "TD", "PF", "TOV", "FTA", "FTM",
          "REC", "REC_YDS", "RUSH_YDS", "RUSH_ATT", "PASS_YDS", "PASS_TD", "PASS_ATT", "PASS_CMP", "INT", "FGM", "ANY_TD", "TGT",
          "REC_LONG", "RUSH_LONG",
@@ -304,7 +305,8 @@ def _valida(s):
         if not time_:
             return None  # o time não é nenhum dos dois do jogo
     if t in ("vencedor", "dnb", "chance_dupla", "handicap", "time_total", "handicap_escanteios", "escanteios_1x2",
-             "handicap_cartoes", "cartoes_1x2", "estat_1x2", "estat_handicap", "primeiro_gol", "handicap_games", "vence_tempos"):
+             "handicap_cartoes", "cartoes_1x2", "estat_1x2", "estat_handicap", "primeiro_gol", "handicap_games", "vence_tempos",
+             "pag_antecipado"):
         if not time_:
             return None
         p["time"] = time_

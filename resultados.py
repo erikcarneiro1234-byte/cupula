@@ -6313,6 +6313,9 @@ def _cedo365(tip, g):
     if tipo == "primeiro_gol":  # saiu o 1º gol: já está decidido
         r = _primeiro_gol(tip, g, fim=False)
         return r if r and isinstance(r[0], (int, float)) else None
+    if tipo == "pag_antecipado":  # o time fez o 1º gol: pago na hora (senão espera o fim)
+        r = _primeiro_gol(tip, g, fim=False)
+        return (1, f"pagamento antecipado: {r[1]}") if r and isinstance(r[0], (int, float)) and r[0] > 0 else None
     if tipo == "primeiro_cartao":  # saiu o 1º cartão: já está decidido
         r = _primeiro_cartao(tip, g, fim=False)
         return r if r and isinstance(r[0], (int, float)) else None
@@ -7373,6 +7376,18 @@ SO_UMA_ESPERA = 1200
 def _resultado_bruto(tip):
     if tip.get("tipo") == "rebaixamento":
         return _res_rebaixamento(tip)
+    if tip.get("tipo") == "pag_antecipado":
+        # 09/12 Betaro "Pagamento Antecipado com 1 Gol" (dono): o time faz o 1º gol do jogo -> paga na hora (green);
+        # senão vale o resultado final do time (1x2)
+        r1 = _resultado_bruto(dict(tip, tipo="primeiro_gol"))
+        if isinstance(r1, tuple) and len(r1) == 2 and isinstance(r1[0], (int, float)) and r1[0] > 0:
+            return 1, f"pagamento antecipado: {r1[1]}"
+        r2 = _resultado_bruto(dict(tip, tipo="vencedor", tres_vias=True))
+        if isinstance(r2, tuple) and len(r2) == 2 and isinstance(r2[0], (int, float)):
+            if r2[0] <= 0 and isinstance(r1, tuple) and r1[0] == "conferir" and "sem gols" not in str(r1[1]):
+                return r1  # 1º gol contra / sem saber quem marcou: pode ter sido do time
+            return r2[0], (f"{r2[1]} · {r1[1]}" if isinstance(r1, tuple) and len(r1) == 2 and r1[0] != "conferir" else r2[1])
+        return r2
     # duplo/triplo-duplo: o valor conferido é QUANTAS estatísticas chegaram a 10, então "Acima 0.5" (= fazer) é Over 1.5 /
     # Over 2.5 (25/11 Solcia 19947: Jokic 18/11/5 = 2 deu GREEN com a linha 0.5 gravada)
     if tip.get("stat") in ("DD", "TD") and tip.get("linha") is not None and tip["linha"] < 1:
@@ -7773,6 +7788,7 @@ def descricao(t):
         "ambas": f"Ambas marcam: {'Sim' if t.get('sim', True) else 'Não'}{per}",
         "empate": f"Empate{per}", "vencedor": f"Vencedor{' do mapa ' + str(t['mapa']) if t.get('mapa') else ''}: {t.get('time') or ''}{per}",
         "primeiro_gol": f"{t.get('time') or ''} marca o 1º gol",
+        "pag_antecipado": f"{t.get('time') or ''} vence (pagamento antecipado com 1 gol)",
         "primeiro_cartao": f"Primeiro cartão: {t.get('time') or ''}",
         "primeiro_escanteio": f"Primeiro escanteio: {t.get('time') or ''}",
         "gol_contra": f"Gol contra no jogo: {'Sim' if t.get('sim') else 'Não'}",

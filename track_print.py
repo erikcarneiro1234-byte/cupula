@@ -148,6 +148,11 @@ def _legenda(texto, unidade):
 
 def _leitura(a, casa, odd):
     """Selecoes -> a aposta no formato que resultados._resultado confere; None se algum mercado não tem suporte."""
+    # 09/12 Betaro "Pagamento Antecipado com 1 Gol: <time>" (dono): green se o time fizer o 1º gol; senão vale o 1x2
+    if re.search(r"pagamento antecipado", str(a.get("mercado") or ""), re.I):
+        for s_ in a.get("selecoes") or []:
+            if s_.get("tipo") in (None, "sem_suporte", "vencedor") and s_.get("time"):
+                s_["tipo"] = "pag_antecipado"
     pernas = [A._valida(s) for s in a.get("selecoes") or []]
     if not pernas or None in pernas:
         return None
