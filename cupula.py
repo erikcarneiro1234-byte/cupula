@@ -1616,16 +1616,42 @@ async def _escutar_async():
         async def vigiar_curtidas_aguas():
             import aguas_like
             falhas = {}  # (canal, post) -> tentativas de abrir a tip do Caçador
+            sem = {}  # (canal, post) -> vezes seguidas sem o 👍 (só exclui na 2ª: o Telegram às vezes manda resumido)
+            from telethon import functions as tl_f, types as tl_t
+
+            async def meus(canal, msgs):
+                """{post: True/False/None} — None = o Telegram não disse qual é a reação da conta (resumida): não mexe."""
+                ok = {}
+                try:  # reações completas (com a da conta); a lista do get_messages às vezes vem "min" (sem chosen_order)
+                    r = await cliente(tl_f.messages.GetMessagesReactionsRequest(peer=canal, id=[m.id for m in msgs]))
+                    for up in getattr(r, "updates", []) or []:
+                        if isinstance(up, tl_t.UpdateMessageReactions):
+                            ok[up.msg_id] = up.reactions
+                except Exception as ex:
+                    log.info(f"👍 reações completas falharam ({type(ex).__name__})")
+                out = {}
+                for m in msgs:
+                    re_ = ok.get(m.id, m.reactions)
+                    if re_ is None:
+                        v = False
+                    elif getattr(re_, "min", False):
+                        v = None
+                    else:
+                        v = any(getattr(rc, "chosen_order", None) is not None and
+                                getattr(rc.reaction, "emoticon", None) == "👍" for rc in re_.results or [])
+                    k = (canal, m.id)
+                    if v is False:
+                        sem[k] = sem.get(k, 0) + 1
+                        v = False if sem[k] >= 2 else None
+                    elif v:
+                        sem.pop(k, None)
+                    out[m.id] = v
+                return out
             while True:
                 try:
-                    posts = {}
-                    for m in await cliente.get_messages(chat_aguas, limit=40):
-                        if not m.message:
-                            continue
-                        res = (m.reactions.results if m.reactions else None) or []
-                        meu = any(getattr(rc, "chosen_order", None) is not None and
-                                  getattr(rc.reaction, "emoticon", None) == "👍" for rc in res)
-                        posts[m.id] = (m.message, meu)
+                    msgs = [m for m in await cliente.get_messages(chat_aguas, limit=40) if m.message]
+                    eu = await meus(chat_aguas, msgs)
+                    posts = {m.id: (m.message, eu[m.id]) for m in msgs if eu[m.id] is not None}
                     await laco.run_in_executor(_exec_tips, aguas_like.curtidas, posts,
                                                lambda pid: f"https://t.me/c/{str(aguas.CANAL_ID)[4:]}/{pid}")
                 except Exception as ex:
@@ -1637,12 +1663,12 @@ async def _escutar_async():
                     try:
                         pref = f"{canal}:"
                         posts = {}
-                        for m in await cliente.get_messages(canal, limit=30):
-                            if not m.message:
+                        msgs = [m for m in await cliente.get_messages(canal, limit=30) if m.message]
+                        eu = await meus(canal, msgs)
+                        for m in msgs:
+                            meu = eu[m.id]
+                            if meu is None:
                                 continue
-                            res = (m.reactions.results if m.reactions else None) or []
-                            meu = any(getattr(rc, "chosen_order", None) is not None and
-                                      getattr(rc.reaction, "emoticon", None) == "👍" for rc in res)
                             texto = None
                             if meu and aguas_like.falta(m.id, pref) and falhas.get((canal, m.id), 0) < 3:
                                 aberta = await ivibet_peixe.abrir_tip(cliente, m, so_stake=False)
