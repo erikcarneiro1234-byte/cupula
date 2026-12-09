@@ -21,6 +21,7 @@ if (-not $link) {
 [DllImport("user32.dll")] public static extern System.IntPtr GetTopWindow(System.IntPtr h);
 [DllImport("user32.dll")] public static extern System.IntPtr GetWindow(System.IntPtr h, uint cmd);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
+[DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr h);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint pid);
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);
@@ -38,7 +39,9 @@ if (-not $link) {
         [void][W.U]::GetClassName($h, $sb, 64)
         $procId = [uint32]0
         [void][W.U]::GetWindowThreadProcessId($h, [ref]$procId)
-        if ($sb.ToString() -eq "Chrome_WidgetWin_1" -and [W.U]::IsWindowVisible($h) -and $pids.ContainsKey($procId)) {
+        # 09/12: janela MINIMIZADA fica de fora (as da br365/99play que a própria tecla abriu e minimizou nos outros perfis
+        # vinham antes da sua aba e abriam a casa errada)
+        if ($sb.ToString() -eq "Chrome_WidgetWin_1" -and [W.U]::IsWindowVisible($h) -and -not [W.U]::IsIconic($h) -and $pids.ContainsKey($procId)) {
             try {
                 $jan = [System.Windows.Automation.AutomationElement]::FromHandle($h)
                 foreach ($ed in $jan.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)) {
