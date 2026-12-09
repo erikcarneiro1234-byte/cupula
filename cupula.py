@@ -1610,6 +1610,27 @@ async def _escutar_async():
     cliente.add_event_handler(tip_editada, events.MessageEdited(chats=[grupo]))
     if chat_aguas is not None:
         cliente.add_event_handler(lambda ev: tratar_aguas(ev.message), events.NewMessage(chats=[chat_aguas]))
+
+        # 09/12 (dono): 👍 dele num post do Águas -> aposta no Cúpula Track com a stake do post (aguas_like.py).
+        # O Telegram não avisa reação em canal: olha os últimos posts a cada minuto (chosen_order = reação da conta)
+        async def vigiar_curtidas_aguas():
+            import aguas_like
+            while True:
+                try:
+                    posts = {}
+                    for m in await cliente.get_messages(chat_aguas, limit=40):
+                        if not m.message:
+                            continue
+                        res = (m.reactions.results if m.reactions else None) or []
+                        meu = any(getattr(rc, "chosen_order", None) is not None and
+                                  getattr(rc.reaction, "emoticon", None) == "👍" for rc in res)
+                        posts[m.id] = (m.message, meu)
+                    await laco.run_in_executor(_exec_tips, aguas_like.curtidas, posts,
+                                               lambda pid: f"https://t.me/c/{str(aguas.CANAL_ID)[4:]}/{pid}")
+                except Exception as ex:
+                    log.error(f"Águas 👍: {type(ex).__name__}: {ex}")
+                await asyncio.sleep(60)
+        _tarefa(vigiar_curtidas_aguas())
     # 08/12: posts da Stake nos canais do Peixe (Girino, Águas) que a Ivibet paga igual ou mais -> aviso no Track do dono
     try:
         import ivibet_peixe

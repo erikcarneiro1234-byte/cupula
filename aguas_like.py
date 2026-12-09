@@ -1,0 +1,163 @@
+"""👍 do dono num post do canal Peixe Esperto - Águas Profundas -> aposta no Cúpula Track (pedido 09/12/2026).
+
+O cupula.py (conta do dono) olha a cada minuto os últimos posts do canal e passa para cá os que têm a reação 👍 DELE
+(curtidas()). Post curtido = aposta pendente no Track do dono com a casa, o jogo, o mercado, a odd e a stake do post
+("🛑 2,17%" = 2,17u; unidade do dono = R$100). A conferência automática vem da leitura do texto (track_print, igual às
+apostas planilhadas antes de o mercado ser ensinado). Tirou o 👍 e a aposta ainda está pendente -> exclui.
+"""
+import json
+import logging
+import re
+import threading
+import unicodedata
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+PASTA = Path(__file__).resolve().parent
+ARQ = PASTA / "aguas_curtidas.json"  # {nº do post: nº da aposta no Track}
+DONO = "1358662817"
+TIPSTER = "Peixe Águas"
+BRT = timezone(timedelta(hours=-3))
+log = logging.getLogger("aguas_like")
+_trava = threading.Lock()
+
+ESPORTES = {"futebol": "soccer", "basquete": "basketball", "volei": "volleyball", "tenis": "tennis",
+            "hoquei no gelo": "hockey", "hoquei": "hockey", "futebol americano": "football", "beisebol": "baseball",
+            "handebol": "handball", "tenis de mesa": "table_tennis", "esports": "esports", "e-sports": "esports",
+            "mma": "mma", "boxe": "boxing", "dardos": "darts", "snooker": "snooker", "futsal": "futsal"}
+
+
+def _sem_acento(s):
+    return unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower().strip()
+
+
+def _num(s):
+    return float(str(s).replace(",", "."))
+
+
+def ler(texto):
+    """Post do Águas -> {casa, jogo, esporte, aposta, mercado, odd, unidades, inicio, link} ou None (não é tip)."""
+    if not texto or not re.search(r"limite da aposta", texto, re.I):
+        return None
+    linhas = [re.sub(r"^[^\wÀ-ú(]+", "", l).strip() for l in texto.splitlines()]
+    linhas = [l for l in linhas if l]
+    if len(linhas) < 5:
+        return None
+    casa, jogo, esporte, pick = linhas[0], linhas[1], linhas[2], linhas[3]
+    if not re.search(r"\s(?:x|vs\.?)\s", jogo, re.I):
+        return None
+    odd = next((_num(l) for l in linhas[4:8] if re.fullmatch(r"\d+(?:[.,]\d+)?", l)), None)
+    pct = next((_num(m.group(1)) for l in linhas if (m := re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*%", l))), None)
+    if not odd or not pct:
+        return None
+    sel, _, merc = pick.partition(" - ")
+    inicio = None
+    if m := re.search(r"(\d{2})/(\d{2})/(\d{4})\s+(\d{1,2})h(\d{2})", texto):
+        inicio = datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)), int(m.group(4)), int(m.group(5)),
+                          tzinfo=BRT).isoformat()
+    link = next((l for l in linhas if l.startswith("http")), None)
+    return {"casa": re.sub(r"\.(?:com|io|bet|net)$", "", casa, flags=re.I).strip(), "jogo": re.sub(r"\s+vs\.?\s+", " x ", jogo),
+            "esporte": ESPORTES.get(_sem_acento(esporte), "soccer" if "futebol" in _sem_acento(esporte) else None),
+            "aposta": sel.strip(), "mercado": merc.strip() or sel.strip(), "odd": odd, "unidades": pct,
+            "inicio": inicio, "link": link}
+
+
+def _casa_do_track(d, nome):
+    """"Stake" -> como a casa está escrita no Track do dono ("Stake", "BR365"...)."""
+    s = re.sub(r"[^a-z0-9]", "", nome.lower())
+    for b in d["apostas"].values():
+        c = b.get("casa") or ""
+        if b.get("usuario") == DONO and re.sub(r"[^a-z0-9]", "", c.lower()) == s:
+            return c
+    return nome
+
+
+def _ler_arq():
+    try:
+        return json.loads(ARQ.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _gravar_arq(x):
+    tmp = ARQ.with_suffix(".tmp")
+    tmp.write_text(json.dumps(x, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(ARQ)
+
+
+def _criar(post_id, texto, link_post):
+    import track as T
+    p = ler(texto)
+    if not p:
+        log.info(f"Águas 👍 post {post_id}: não entendi o post, não planilhei")
+        return None
+    with T._trava:
+        d = T._ler()
+        us = d["usuarios"].get(DONO) or {}
+        unidade = float(us.get("unidade") or 100)
+        b = {"usuario": DONO, "tip": None, "origem": "peixe", "criada": T._agora(), "mao": ["valor"], "status": "pendente",
+             "unidade": unidade, "jogo": p["jogo"], "mercado": p["mercado"], "aposta": p["aposta"],
+             "descricao": f"{p['mercado']}: {p['aposta']}", "tipster": TIPSTER, "casa": _casa_do_track(d, p["casa"]),
+             "odd": p["odd"], "valor": round(p["unidades"] * unidade, 2), "inicio": p["inicio"], "esporte": p["esporte"],
+             "link_post": link_post, "aguas_post": post_id}
+        d["seq"] += 1
+        i = str(d["seq"])
+        d["apostas"][i] = b
+        T._gravar(d)
+        T._recibo(d, i)
+        T._gravar(d)
+    log.info(f"Águas 👍 post {post_id} -> aposta {i}: {b['descricao']} @{b['odd']} {p['unidades']:g}u ({b['casa']})")
+    try:  # conferência automática: leitura pelo texto (Claude)
+        import track_print as P
+        lt = P.leitura_pelo_texto(b)
+        if lt:
+            if p["inicio"]:
+                lt["inicio"] = p["inicio"]
+            with T._trava:
+                d = T._ler()
+                if i in d["apostas"]:
+                    d["apostas"][i]["leitura"] = lt
+                    T._gravar(d)
+        else:
+            log.info(f"Águas 👍 aposta {i}: mercado sem conferência automática ({b['mercado']})")
+    except Exception as ex:
+        log.error(f"Águas 👍 aposta {i}: leitura falhou ({type(ex).__name__}: {ex})")
+    return i
+
+
+def _excluir(i):
+    import track as T
+    with T._trava:
+        d = T._ler()
+        b = d["apostas"].get(i)
+        if not b or b.get("excluida") or b["status"] != "pendente":
+            return
+        b["excluida"] = T._agora()
+        if b.get("msg"):
+            T._recibo(d, i)
+        T._gravar(d)
+    log.info(f"Águas 👍 tirado -> aposta {i} excluída")
+
+
+def curtidas(posts, link_de):
+    """posts = {nº do post: (texto, curtido pelo dono?)} dos últimos posts do canal. Cria/exclui as apostas."""
+    with _trava:
+        if not ARQ.exists():  # 1ª vez: os 👍 que já existiam não viram aposta (podem já estar planilhados)
+            _gravar_arq({str(p): "" for p, (_, c) in posts.items() if c})
+            log.info(f"Águas 👍: começando; {sum(1 for _, c in posts.values() if c)} curtidas antigas ignoradas")
+            return
+        feitas = _ler_arq()
+        mudou = False
+        for pid, (texto, curtido) in sorted(posts.items()):
+            k = str(pid)
+            if curtido and k not in feitas:
+                i = _criar(pid, texto, link_de(pid))
+                feitas[k] = i or "nao_entendi"
+                mudou = True
+            elif not curtido and k in feitas:
+                if feitas[k] and feitas[k] != "nao_entendi":
+                    _excluir(feitas[k])
+                feitas.pop(k)
+                mudou = True
+        if mudou:
+            _gravar_arq(feitas)
