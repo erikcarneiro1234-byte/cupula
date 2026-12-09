@@ -1333,62 +1333,109 @@ def _fd_evento(times, ini):
     return None, d
 
 
+# 08/12 (sim no servidor com os nomes REAIS da FanDuel): o "pedaço do marketType" do FD_STAT errava 3 coisas —
+# (1) a linha principal de bolas de 3 é PLAYER_X_TOTAL_MADE_3_POINT_FIELD_GOALS (não tem "MADE_THREES") e a escada é
+# "3+_MADE_THREES" (sem TO_): bola de 3 NUNCA tinha justa da FanDuel; (2) "PTS_+_REB" e "REB_+_AST" também casam com a
+# escada de Pts+Reb+Ast (ALT_TOTAL_PTS_+_REB_+_AST): Pts+Reb e Reb+Ast pegavam a odd do PRA e a justa saía MUITO baixa
+# (ex.: Pts+Reb 9,5 = 1,295 em vez de 1,956 -> "Vale" inflado); (3) a principal dos combos chama TOTAL_POINTS_+_ASSISTS
+# etc. e não era achada. Agora cada marketType vira (forma, stat) exata: principal / alt / mais ("N+" = Over N-0,5).
+_FD_TOK = {"POINTS": "P", "POINT": "P", "PTS": "P", "REBOUNDS": "R", "REBOUND": "R", "REB": "R", "REBS": "R",
+           "ASSISTS": "A", "ASSIST": "A", "AST": "A", "ASTS": "A"}
+_FD_SOMA = {"P": "PTS", "R": "REB", "A": "AST", "PR": "PR", "PA": "PA", "RA": "RA", "PRA": "PRA"}
+
+
+def _fd_stat_n(s):
+    """Pedaço da stat no marketType da FanDuel -> stat do leitor ("POINTS_+_ASSISTS" e "PTS_+_AST" = PA). Dúvida = None."""
+    s = (s or "").upper().strip("_ ")
+    if re.search(r"THREE|3_POINT|3PT|3_PT|3PM", s):
+        return "3PM"
+    letras = set()
+    for parte in re.split(r"_?\+_?|_AND_|_&_", s):
+        for x in [x for x in parte.split("_") if x]:
+            if x not in _FD_TOK:
+                return None
+            letras.add(_FD_TOK[x])
+    return _FD_SOMA.get("".join(c for c in "PRA" if c in letras))
+
+
+def _fd_forma(mt):
+    """marketType -> (forma, stat, N): "principal" (PLAYER_A_TOTAL_ASSISTS: Over/Under), "alt" (PLAYER_A_ALT_TOTAL_...: escada,
+    só Over) ou "mais" (TO_RECORD_8+_ASSISTS, 3+_MADE_THREES: um runner por jogador = Over N-0,5). Quarto/tempo/duplo-duplo: None."""
+    mt = (mt or "").upper()
+    if re.search(r"QUARTER|HALF|1ST|2ND|3RD|4TH|FIRST|DOUBLE|TRIPLE|TEAM|PERIOD|MOST|ODD|EVEN|_Q[1-4](?:_|$)", mt):
+        return None
+    m = re.search(r"(\d+)\+_(.+)$", mt)
+    if m:
+        st = _fd_stat_n(m.group(2))
+        return ("mais", st, int(m.group(1))) if st else None
+    m = re.match(r"PLAYER_[A-Z]+_(ALT_)?(?:TOTAL_)?(.+)$", mt)
+    if m:
+        st = _fd_stat_n(m.group(2))
+        return ("alt" if m.group(1) else "principal", st, None) if st else None
+    return None
+
+
+def _fd_e(m, forma, stat):
+    f = _fd_forma(m.get("marketType"))
+    return bool(f) and f[0] == forma and f[1] == stat
+
+
 def _fd_justa_perna(t, times, ini):
     """Justa FanDuel de UMA perna de basquete: prop de jogador (linha principal ou alternativa) ou ML/spread/total."""
     eid, pag = _fd_evento(times, ini)
     if not eid:
         return None
     if t["tipo"] == "jogador":
-        aba, chave = FD_STAT.get(t["stat"], (None, None))
+        aba = FD_STAT.get(t["stat"], (None, None))[0]
         if not aba:
             return None
-        def mercados(aba_, chave_):
+        def mercados(aba_, stat_):  # 08/12: principal e ALT do jogador, pela forma EXATA do marketType (_fd_forma)
             mk_ = ((_fd_get("event-page", 120, eventId=eid, tab=aba_).get("attachments") or {}).get("markets") or {}).values()
-            return [m for m in mk_ if str(m.get("eventId")) == str(eid) and chave_ in (m.get("marketType") or "")
-                    and "QUARTER" not in (m.get("marketType") or "") and "HALF" not in (m.get("marketType") or "")
+            return [m for m in mk_ if str(m.get("eventId")) == str(eid)
+                    and (_fd_e(m, "principal", stat_) or _fd_e(m, "alt", stat_))
                     and _fd_nome(m.get("marketName"), t["jogador"])]
 
         def principal_de(ms):
-            p_ = next((m for m in ms if "_ALT_" not in m["marketType"] and len(m.get("runners") or []) == 2), None)
+            p_ = next((m for m in ms if (_fd_forma(m.get("marketType")) or ("",))[0] == "principal"
+                       and len(m.get("runners") or []) == 2), None)
             par_ = {(r.get("result") or {}).get("type"): r for r in (p_ or {}).get("runners") or []}
             return par_ if "OVER" in par_ and "UNDER" in par_ else None
-        meus = mercados(aba, chave)
+        meus = mercados(aba, t["stat"])
         par = principal_de(meus)
+        tem_principal = par is not None
         if par is None and t["stat"] in ("PR", "PA", "RA", "PRA"):
-            # 04/12: combo (Pts+Reb etc.) só tem a escada ALT (só Over) -> margem tirada da linha principal de
+            # 04/12: combo (Pts+Reb etc.) sem a linha principal -> margem tirada da linha principal de
             # PONTOS do mesmo jogador (mesmo jogo, mesma casa)
-            par = principal_de(mercados("player-points", "TOTAL_POINTS"))
+            par = principal_de(mercados("player-points", "PTS"))
         if par is None:
             return None
         k = _fd_k([_fd_dec(par["OVER"]), _fd_dec(par["UNDER"])])
         if not k:
             return None
         lado = "OVER" if t["lado"] == "over" else "UNDER"
-        if any(chave in (m.get("marketType") or "") and "_ALT_" not in m["marketType"] for m in meus) \
-                and abs(float(par[lado].get("handicap") or 0) - t["linha"]) < 1e-9:
+        if tem_principal and abs(float(par[lado].get("handicap") or 0) - t["linha"]) < 1e-9:
             return round(_fd_dec(par[lado]) ** k, 3)
         # 06/12: linha alternativa -> P(Over) justa de TODAS as linhas do jogador (principal, ALT e a escada "8+ Assists",
         # que a FanDuel tem em vez da ALT em assistências/rebotes/pontos), margem tirada com o k da principal.
         pts = []
-        if any(chave in (m.get("marketType") or "") and "_ALT_" not in m["marketType"] for m in meus):
+        if tem_principal:
             pts.append((float(par["OVER"].get("handicap") or 0), (1 / _fd_dec(par["OVER"])) ** k))
         for m in meus:
-            if "_ALT_" not in m["marketType"]:
+            if not _fd_e(m, "alt", t["stat"]):
                 continue
             for r in m.get("runners") or []:
                 mm = re.search(r"\b(over)\s+(\d+(?:\.\d+)?)", _nl(r.get("runnerName")))
                 if mm and _fd_dec(r):
                     pts.append((float(mm.group(2)), (1 / _fd_dec(r)) ** k))
-        palavra = {"PTS": "POINTS", "REB": "REBOUNDS", "AST": "ASSISTS", "3PM": "MADE_THREES"}.get(t["stat"])
-        if palavra:
-            mk_ = ((_fd_get("event-page", 120, eventId=eid, tab=aba).get("attachments") or {}).get("markets") or {}).values()
-            for m in mk_:
-                mm = re.fullmatch(r"TO_(?:RECORD|SCORE)_(\d+)\+_" + palavra, m.get("marketType") or "")
-                if not mm or str(m.get("eventId")) != str(eid):
-                    continue
-                for r in m.get("runners") or []:
-                    if _fd_nome(r.get("runnerName") or "", t["jogador"]) and _fd_dec(r):
-                        pts.append((int(mm.group(1)) - 0.5, (1 / _fd_dec(r)) ** k))
+        # escada "N+" (TO_RECORD_8+_ASSISTS, 3+_MADE_THREES, TO_RECORD_25+_PTS_+_AST...): runner = jogador, Over N-0,5
+        mk_ = ((_fd_get("event-page", 120, eventId=eid, tab=aba).get("attachments") or {}).get("markets") or {}).values()
+        for m in mk_:
+            f_ = _fd_forma(m.get("marketType"))
+            if not f_ or f_[0] != "mais" or f_[1] != t["stat"] or str(m.get("eventId")) != str(eid):
+                continue
+            for r in m.get("runners") or []:
+                if _fd_nome(r.get("runnerName") or "", t["jogador"]) and _fd_dec(r):
+                    pts.append((f_[2] - 0.5, (1 / _fd_dec(r)) ** k))
         po = _progressao(pts, t["linha"], contagem=True)
         if po is None:
             return None

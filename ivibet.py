@@ -72,7 +72,16 @@ def _time_n(s):
     return " ".join(s.split())
 
 
+def _marcas(s):
+    """Categoria do time: idade (Sub-19 = U19), feminino, reserva (B/II). Sub-19 nunca casa com o time principal."""
+    s = re.sub(r"\bsub (\d+)\b", r"u\1", _norm(s))
+    return (frozenset(re.findall(r"\bu\d+\b", s)), bool(re.search(r"\b(?:f|w|women|feminino|fem)\b", s)),
+            bool(re.search(r"\b(?:b|ii)\b", s)))
+
+
 def _parecido(a, b):
+    if _marcas(a) != _marcas(b):
+        return 0
     a, b = _time_n(a), _time_n(b)
     if not a or not b:
         return 0
