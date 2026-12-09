@@ -984,6 +984,8 @@ def _registrar_resultado(tipster, msg_id, texto, arquivo=None, ocr=None, recebid
             threading.Thread(target=__import__("aguas").checar_novas, args=(tipster, msg_id), daemon=True).start()
             # 08/12: a mesma prop na Ivibet pagando igual ou mais -> aviso no privado
             threading.Thread(target=__import__("ivibet").checar, args=(tipster, msg_id), daemon=True).start()
+            # 09/12: tip da Bet25 -> as casas que a gente usa com odd igual/parecida (feed do AutoTracker)
+            threading.Thread(target=__import__("autotracker").outras_casas, args=(tipster, msg_id), daemon=True).start()
     except Exception as ex:
         log.error(f"Resultados {tipster} msg {msg_id}: ERRO -> {ex}")
     if final:  # última tentativa: parece aposta e não virou tip -> pergunta no seu privado (AUTOMAÇÃO)

@@ -1652,3 +1652,122 @@ def postar_99play():
                                                  for p in o.get("pernas") or []))]
         _postar(ofs, nome, e, chave)
     _salvar(e)
+
+
+# =====================================================================================================================
+# 09/12 (dono): tip da Bet25 (Margem Zero, Chimpa) -> varre as casas que a gente usa no feed do AutoTracker e responde a
+# tip no grupo com as que pagam IGUAL ou PARECIDO (até 4% abaixo). Achar a aposta: no feed, o item da Bet25 do mesmo
+# evento (id no fim do link da tip) com a mesma odd (o feed já desconta a taxa de 5%, igual à tip); o "grupo" desse item
+# é a mesma aposta em todas as casas.
+OUTRAS_PARECIDA = 0.96  # odd >= 96% da odd da tip (1,96 -> a partir de 1,89)
+OUTRAS_MIN_APOSTAS = 5  # "casas que a gente usa" = casas com >= 5 apostas no Track nos últimos 30 dias
+_OUTRAS_ARQ = cupula.PASTA / "outras_casas_avisadas.json"
+
+
+def _nosso_slug(nome):
+    return re.sub(r"[^a-z0-9]", "", (nome or "").lower())
+
+
+_APELIDO_SLUG = {"augebet": "auge", "golazo": "golazo44", "fintabet": "finta"}  # nome no Track -> slug do feed
+
+
+def _casas_nossas(slugs):
+    """slug do feed -> nome da casa como está no Track (só as casas usadas nos últimos 30 dias)."""
+    import collections
+
+    import track as T
+    lim = (datetime.now() - timedelta(days=30)).isoformat()
+    cont = collections.Counter(b.get("casa") for b in T._ler()["apostas"].values()
+                               if (b.get("criada") or "") >= lim and not b.get("excluida") and b.get("casa"))
+    out = {}
+    for nome, n in cont.most_common():
+        if n < OUTRAS_MIN_APOSTAS:
+            break
+        s = _nosso_slug(nome)
+        for sl in slugs:
+            if sl not in out and (sl == s or _APELIDO_SLUG.get(s) == sl):
+                out[sl] = nome
+    return out
+
+
+def _item_da_tip(itens, t):
+    m = re.search(r"bet25\.com/\S*?-(\d{12,})", t.get("texto") or "")
+    if not m or not t.get("odd"):
+        return None
+    ev = m.group(1)
+    linha = t.get("linha") if t.get("linha") is not None else t.get("handicap")
+    lado = {"over": "Mais de", "under": "Menos de"}.get(t.get("lado"))
+    melhor = None
+    for x in itens:
+        if x.get("casa") != "bet25" or ev not in (x.get("url") or ""):
+            continue
+        dif = abs(x["odd"] - t["odd"])
+        if dif > 0.03:
+            continue
+        merc = x.get("mercado") or ""
+        if linha is not None and not re.search(rf"(?<![\d.]){re.escape(f'{abs(float(linha)):g}')}(?![\d])", merc):
+            continue
+        if lado and lado not in merc:
+            continue
+        if t.get("periodo") == "1t" and "1º" not in merc:
+            continue
+        if t.get("periodo", "ft") == "ft" and re.search(r"1º|2º|set|período|quarto", merc):
+            continue
+        if melhor is None or dif < melhor[0]:
+            melhor = (dif, x)
+    return melhor[1] if melhor else None
+
+
+def outras_casas(tipster, msg_id, tentativa=0):
+    """Chamado depois de registrar a tip (cupula.py). Só tips da Bet25."""
+    try:
+        import resultados
+        base = str(msg_id).split("#")[0]
+        tips = {k: t for k, t in resultados._ler()["tips"].items()
+                if (k == f"{tipster}:{base}" or k.startswith(f"{tipster}:{base}#")) and str(t.get("casa")).lower() == "bet25"}
+        if not tips:
+            return
+        itens = oportunidades().get("itens") or []
+    except Exception as ex:
+        log.error(f"Outras casas {tipster}:{msg_id}: {type(ex).__name__}")
+        return
+    for chave, t in tips.items():
+        try:
+            av = json.loads(_OUTRAS_ARQ.read_text(encoding="utf-8"))
+        except Exception:
+            av = {}
+        if chave in av:
+            continue
+        x = _item_da_tip(itens, t)
+        if not x:
+            if tentativa < 2:  # o feed pode ainda não ter a aposta: tenta de novo em 1 min
+                import threading
+                threading.Timer(60, outras_casas, args=(tipster, msg_id, tentativa + 1)).start()
+            else:
+                log.info(f"Outras casas {chave}: aposta da Bet25 não achada no feed do AutoTracker")
+            continue
+        nossas = _casas_nossas({i["casa"] for i in itens})
+        achadas, vistas = [], set()
+        for i in sorted((i for i in itens if i.get("grupo") == x.get("grupo") and i["casa"] in nossas
+                         and i["casa"] != "bet25" and i["odd"] >= t["odd"] * OUTRAS_PARECIDA), key=lambda i: -i["odd"]):
+            if i["casa"] not in vistas:
+                vistas.add(i["casa"])
+                achadas.append(i)
+        if not achadas:
+            log.info(f"Outras casas {chave}: nenhuma casa nossa com odd parecida")
+            av[chave] = {"quando": datetime.now(timezone.utc).isoformat(timespec="seconds"), "casas": []}
+        else:
+            linhas = "\n".join(
+                f"• <a href=\"{html.escape(i.get('url') or '')}\">{html.escape(nossas[i['casa']])}</a> <b>@{i['odd']:g}</b>"
+                + (" ✅" if i["odd"] >= t["odd"] - 1e-9 else "") for i in achadas[:8])
+            texto = (f"🔎 <b>Mesma aposta em outras casas</b>\n<b>{html.escape(x.get('mercado') or '')}</b>\n{linhas}\n"
+                     f"Bet25 @{t['odd']:g}" + (f" · justa @{x['justa']:g}" if x.get("justa") else ""))
+            resp = cupula.responder_no_grupo(int(str(t.get("msg_id") or base).split("#")[0]), texto)
+            log.info(f"Outras casas {chave}: {len(achadas)} casas -> {'respondido no grupo' if resp else 'NÃO respondi'}")
+            if not resp:
+                continue
+            av[chave] = {"quando": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                         "casas": [[i["casa"], i["odd"]] for i in achadas], "msg": resp}
+        lim = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
+        av = {k: v for k, v in av.items() if v["quando"] >= lim}
+        _OUTRAS_ARQ.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
