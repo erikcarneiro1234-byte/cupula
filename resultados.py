@@ -888,6 +888,42 @@ def entender(texto, ocr=""):
                        lado="over" if m.group(2).lower() in ("over", "mais de", "acima de") else "under")
             for k in ("jogador", "candidatos", "stat"):
                 tip.pop(k, None)
+    tudo = f"{texto or ''} | {ocr or ''}"
+    tudo_ = " ".join(tudo.split())
+    # 09/12 (Lemos 29175, 99play) "Ambas equipes 4+ escanteios cada uma: Sim" = CADA time com 4+ escanteios (virava total
+    # do jogo Over 3.5) -> combo: escanteios do time A Over 3.5 + do time B Over 3.5
+    if isinstance(tip, dict) and re.search(r"ambas (?:as )?equipes\s+\d+\s*\+", tudo_, re.I) and \
+            (not tip.get("times") or any(re.search(r"cada uma|ambas|^sim$|^n[aã]o$", x or "", re.I) for x in tip["times"])) and \
+            (j := re.search(r"([A-ZÀ-Ú][^|\n⏰🎯💰]{1,40}?)\s+(?:x|vs\.?)\s+([A-ZÀ-Ú][^|\n⏰🎯💰]{1,40}?)\s*(?:[⏰🎯💰|\n]|$)", texto or "")):
+        tip["times"] = [j.group(1).strip(), j.group(2).strip()]  # os times vinham da linha do mercado
+    if isinstance(tip, dict) and len(tip.get("times") or []) == 2 and (m := re.search(
+            r"ambas (?:as )?equipes\s+(\d+)\s*\+\s*(escanteios|cantos|cart[õo]es|gols)\s+cada\s+uma\W{0,3}\s*(sim|n[aã]o)?", tudo_, re.I)):
+        # "Não" (Oca 11580/14298: a seleção vem solta, "Cartões: Não", "- Não") = pelo menos um NÃO chega: não sei conferir
+        nao = (m.group(3) or "").lower().startswith("n") or re.search(r"(?:[:\-–]\s*|^|\s)n[aã]o\b", texto or "", re.I | re.M)
+        if not nao:
+            n = int(m.group(1))
+            st = {"escanteios": "escanteios", "cantos": "escanteios", "gols": "time_total"}.get(m.group(2).lower(), "cartoes")
+            base = {"esporte": "soccer", "times": tip["times"], "periodo": tip.get("periodo") or "ft"}
+            pernas = [dict(base, tipo=st, time=x, lado="over", linha=n - 0.5) for x in tip["times"]]
+            for k in ("time", "lado", "linha", "jogador", "candidatos", "stat", "sim"):
+                tip.pop(k, None)
+            tip.update(tipo="combo", pernas=pernas, esporte="soccer", periodo="ft")
+        else:
+            tip.update(tipo=None)  # "Não": não sei conferir com certeza -> não lida
+    # 09/12 Betaro/Velvetspin "Pagamento Antecipado com 1 Gol" (dono): o time faz o 1º gol = paga; senão vale o 1x2.
+    # Time: o citado antes do mercado ("Liverpool Pagamento Antecipado...") ou a seleção "1"/"2" do bilhete
+    if isinstance(tip, dict) and len(tip.get("times") or []) != 2 and re.search(r"pagamento antecipado com 1 gol", tudo_, re.I) and \
+            (j := re.search(r"([A-ZÀ-Ú][^|]{1,40}?)\s+vs\.?\s+([A-ZÀ-Ú][^|]{1,40}?)\s*(?:x\s*)?\|", ocr or "")):
+        tip["times"] = [j.group(1).strip(), j.group(2).strip()]
+    if isinstance(tip, dict) and len(tip.get("times") or []) == 2 and re.search(r"pagamento antecipado com 1 gol", tudo_, re.I):
+        dono = None
+        if m := re.search(r"(?:^|[^\wÀ-ú])([A-ZÀ-Ú][\wÀ-ú.' -]{1,40}?)\s+pagamento antecipado", texto or "", re.I):
+            dono = _time_citado(m.group(1).strip(), tip["times"])
+        if not dono and (m := re.search(r"pagamento antecipado com 1 gol[^|]{0,15}\|\s*([12X])\b", ocr or "", re.I)):
+            dono = {"1": tip["times"][0], "2": tip["times"][1]}.get(m.group(1).upper())
+        for k in ("lado", "linha", "jogador", "candidatos", "stat", "sim", "pernas", "handicap"):
+            tip.pop(k, None)
+        tip.update(tipo="pag_antecipado" if dono else None, time=dono, esporte="soccer", periodo="ft")
     return tip
 
 
