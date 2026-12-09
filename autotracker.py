@@ -1692,57 +1692,90 @@ def _casas_nossas(slugs):
     return out
 
 
-def _item_da_tip(itens, t):
-    m = re.search(r"bet25\.com/\S*?-(\d{12,})", t.get("texto") or "")
-    if not m or not t.get("odd"):
-        return None
-    ev = m.group(1)
+_GENERICOS_TIME = {"united", "city", "women", "club", "sporting", "real", "athletic", "atletico", "sport", "town", "rovers",
+                   "deportivo", "olympic", "dynamo", "basket", "basketball", "volley", "esports", "team", "under", "reserves"}
+
+
+def _fichas_time(nome):
+    return {w_ for w_ in re.findall(r"[a-z0-9]{4,}", _nl(nome or "")) if w_ not in _GENERICOS_TIME}
+
+
+def _mesmo_mercado(x, t, toks):
+    """O item do feed é a aposta da tip (linha/lado/time/período)? O texto do mercado é o mesmo em todas as casas."""
     tipo = t.get("tipo")
     lado = {"over": "Mais de", "under": "Menos de"}.get(t.get("lado"))
-    # 09/12: a odd da Bet25 mexe depois da tip (3,71 -> 3,51): casa pela linha/lado/time; a odd só desempata
-    toks = [w_ for w_ in re.findall(r"[a-z0-9]{4,}", _nl(t.get("time") or ""))]
-    melhor = None
-    for x in itens:
-        if x.get("casa") != "bet25" or ev not in (x.get("url") or ""):
-            continue
-        dif = abs(x["odd"] - t["odd"])
-        merc = x.get("mercado") or ""
-        sel = _nl(merc.split(":", 1)[-1])
-        if tipo in ("total", "time_total") and t.get("linha") is not None and lado:
-            ln = f"{float(t['linha']):g}"
-            if not merc.endswith(f"{lado} {ln}"):
-                continue
-            if (tipo == "total") == merc.startswith("Total de "):
-                continue
-            if tipo == "time_total" and not any(w_ in _nl(merc) for w_ in toks):
-                continue
-        elif tipo == "handicap" and t.get("handicap") is not None and toks:
-            if not merc.startswith("Handicap") or not sel.endswith(f"{float(t['handicap']):+g}") or not any(w_ in sel for w_ in toks):
-                continue
-        elif tipo == "empate":
-            if not merc.startswith("Resultado (1X2)") or sel != "empate":
-                continue
-        elif tipo in ("vencedor", "dnb") and toks:
-            if not re.match(r"Vencedor|Resultado \(1X2\)|Empate anula", merc) or not any(w_ in sel for w_ in toks):
-                continue
-        else:
-            continue
-        if t.get("periodo") == "1t" and "1º" not in merc:
-            continue
-        if t.get("periodo", "ft") == "ft" and re.search(r"1º|2º|set|período|quarto", merc):
-            continue
-        if melhor is None or dif < melhor[0]:
-            melhor = (dif, x)
-    return melhor[1] if melhor else None
+    merc = x.get("mercado") or ""
+    sel = _nl(merc.split(":", 1)[-1])
+    if tipo in ("total", "time_total") and t.get("linha") is not None and lado:
+        if not merc.endswith(f"{lado} {float(t['linha']):g}"):
+            return False
+        if (tipo == "total") == merc.startswith("Total de "):
+            return False
+        if tipo == "time_total" and not any(w_ in _nl(merc.split(":", 1)[0]) for w_ in toks):
+            return False
+    elif tipo == "handicap" and t.get("handicap") is not None and toks:
+        if not merc.startswith("Handicap asi") or not sel.endswith(f"{float(t['handicap']):+g}") or not any(w_ in sel for w_ in toks):
+            return False
+    elif tipo == "empate":
+        if not merc.startswith("Resultado (1X2)") or sel != "empate":
+            return False
+    elif tipo in ("vencedor", "dnb") and toks:
+        if not re.match(r"Vencedor|Resultado \(1X2\)|Empate anula", merc) or not any(w_ in sel for w_ in toks):
+            return False
+    else:
+        return False
+    if t.get("periodo") == "1t" and "1º" not in merc:
+        return False
+    if t.get("periodo", "ft") == "ft" and re.search(r"1º|2º|set|período|quarto|mapa", merc):
+        return False
+    return True
+
+
+def _item_da_tip(itens, t):
+    """O item do feed com a aposta da tip (o "grupo" dele = a mesma aposta em todas as casas). Jogo: pelo id do evento no
+    link da Bet25 ou pelos dois times; mercado: linha/lado/time (a odd mexe depois da tip). Mais de um grupo possível
+    (ex.: hóquei tempo normal x com prorrogação) = não sei qual é -> None."""
+    if not t.get("odd"):
+        return None
+    m = re.search(r"bet25\.com/\S*?-(\d{12,})", t.get("texto") or "")
+    ev = m.group(1) if m else None
+    times = t.get("times") or []
+    f_times = [_fichas_time(x) for x in times]
+    if not ev and (len(f_times) != 2 or not all(f_times)):
+        return None
+
+    def do_jogo(x):
+        if ev and x.get("casa") == "bet25":
+            return ev in (x.get("url") or "")
+        if len(f_times) != 2 or not all(f_times):
+            return False
+        lados = [_fichas_time(y) for y in re.split(r"\s+x\s+", x.get("jogo") or "", maxsplit=1)]
+        return len(lados) == 2 and ((f_times[0] & lados[0] and f_times[1] & lados[1]) or (f_times[0] & lados[1] and f_times[1] & lados[0]))
+
+    toks = sorted(_fichas_time(t.get("time")) or {w_ for w_ in re.findall(r"[a-z0-9]{4,}", _nl(t.get("time") or ""))})
+    ok = [x for x in itens if x.get("grupo") and do_jogo(x) and _mesmo_mercado(x, t, toks)]
+    # Bet25 com link: o evento certo vem pelo id; os outros itens do mesmo grupo entram pelo grupo
+    if ev:
+        gs = {x["grupo"].split("|")[1] for x in ok if x.get("casa") == "bet25"}
+        ok = [x for x in ok if x["grupo"].split("|")[1] in gs] if gs else ok
+    grupos = {x["grupo"] for x in ok}
+    if len(grupos) != 1:
+        if len(grupos) > 1:
+            log.info(f"Outras casas: {len(grupos)} apostas possíveis no feed, não sei qual ({sorted(grupos)[:3]})")
+        return None
+    casa_tip = _nosso_slug(t.get("casa"))
+    return min(ok, key=lambda x: (x.get("casa") not in (casa_tip, _APELIDO_SLUG.get(casa_tip)), abs(x["odd"] - t["odd"])))
 
 
 def outras_casas(tipster, msg_id, tentativa=0):
-    """Chamado depois de registrar a tip (cupula.py). Só tips da Bet25."""
+    """Chamado depois de registrar a tip (cupula.py). Tips da Bet25 (qualquer tópico) e, desde 09/12 (dono: "QUALQUER aposta
+    que for enviada nesse tópico, independente da casa"), todas as do Chimpa Chasing."""
     try:
         import resultados
         base = str(msg_id).split("#")[0]
         tips = {k: t for k, t in resultados._ler()["tips"].items()
-                if (k == f"{tipster}:{base}" or k.startswith(f"{tipster}:{base}#")) and str(t.get("casa")).lower() == "bet25"}
+                if (k == f"{tipster}:{base}" or k.startswith(f"{tipster}:{base}#"))
+                and (str(t.get("casa")).lower() == "bet25" or str(tipster).lower().startswith("chimpa"))}
         if not tips:
             return
         itens = oportunidades().get("itens") or []
@@ -1762,12 +1795,13 @@ def outras_casas(tipster, msg_id, tentativa=0):
                 import threading
                 threading.Timer(60, outras_casas, args=(tipster, msg_id, tentativa + 1)).start()
             else:
-                log.info(f"Outras casas {chave}: aposta da Bet25 não achada no feed do AutoTracker")
+                log.info(f"Outras casas {chave}: aposta não achada no feed do AutoTracker")
             continue
         nossas = _casas_nossas({i["casa"] for i in itens})
+        casa_tip = _nosso_slug(t.get("casa"))
         achadas, vistas = [], set()
         for i in sorted((i for i in itens if i.get("grupo") == x.get("grupo") and i["casa"] in nossas
-                         and i["casa"] != "bet25" and i["odd"] >= t["odd"] - 1e-9),
+                         and i["casa"] not in (casa_tip, _APELIDO_SLUG.get(casa_tip)) and i["odd"] >= t["odd"] - 1e-9),
                         key=lambda i: -i["odd"]):
             if i["casa"] not in vistas:
                 vistas.add(i["casa"])
@@ -1780,7 +1814,7 @@ def outras_casas(tipster, msg_id, tentativa=0):
                 f"• <a href=\"{html.escape(i.get('url') or '')}\">{html.escape(nossas[i['casa']])}</a> <b>@{i['odd']:g}</b>"
                 + (f" (+{(i['odd'] / t['odd'] - 1) * 100:.1f}%)" if i["odd"] > t["odd"] + 1e-9 else " (igual)") for i in achadas[:8])
             texto = (f"🔎 <b>Mesma aposta em outras casas</b>\n<b>{html.escape(x.get('mercado') or '')}</b>\n{linhas}\n"
-                     f"Bet25 @{t['odd']:g}" + (f" · justa @{x['justa']:g}" if x.get("justa") else ""))
+                     f"{html.escape(str(t.get('casa') or 'Tip'))} @{t['odd']:g}" + (f" · justa @{x['justa']:g}" if x.get("justa") else ""))
             resp = cupula.responder_no_grupo(int(str(t.get("msg_id") or base).split("#")[0]), texto)
             log.info(f"Outras casas {chave}: {len(achadas)} casas -> {'respondido no grupo' if resp else 'NÃO respondi'}")
             if not resp:
