@@ -34,6 +34,25 @@ def _num(s):
     return float(str(s).replace(",", "."))
 
 
+# mercado de prop (sem acento, sem espaço em volta do "+", sem "total de") -> estatística do ivibet.TOTAL/DEGRAU
+STATS = {"pontos": "PTS", "rebotes": "REB", "ressaltos": "REB", "assistencias": "AST",
+         "cestas de 3": "3PM", "cestas de 3 pontos": "3PM", "cestas de tres": "3PM", "tres convertidos": "3PM",
+         "3 point fg": "3PM", "bolas de 3": "3PM", "arremessos de 3": "3PM",
+         "roubos": "STL", "roubos de bola": "STL", "roubadas de bola": "STL", "tocos": "BLK", "bloqueios": "BLK",
+         "pontos+rebotes+assistencias": "PRA", "pontos+rebotes": "PR", "pontos+ressaltos": "PR",
+         "pontos+assistencias": "PA", "rebotes+assistencias": "RA", "assistencias+rebotes": "RA",
+         "chutes": "SH", "finalizacoes": "SH", "desarmes": "TKL", "defesas": "SV", "saves": "SV", "gols": "G"}
+
+
+def _stat(mercado, esporte):
+    m = re.sub(r"\s*\+\s*", "+", re.sub(r"^total de ", "", _n(mercado)))
+    if m in ("chutes a gol", "chutes ao gol", "chutes no gol", "finalizacoes no gol", "chutes no alvo"):
+        return "SOG" if esporte == "hockey" else "SOT"
+    if esporte == "hockey" and m in ("pontos", "gols"):  # NHL: "pontos" do jogador não está no mapa da Ivibet
+        return "G" if m == "gols" else None
+    return STATS.get(m)
+
+
 def ler(texto):
     """Post do Peixe -> tip no formato do bot (só Stake; futebol, basquete e hóquei) ou None."""
     linhas = [re.sub(r"^[^\wÀ-ú(+-]+", "", l).strip() for l in (texto or "").splitlines()]
@@ -57,6 +76,13 @@ def ler(texto):
         sel, m, tip["periodo"] = sel.strip(), _n(mercado), "1t"
     m = re.sub(r"\s*\(c/ prorrog\.?\)", "", m).strip()
     time_de = lambda s: next((t for t in times if _n(t) == _n(s)), None)
+    # 09/12 props de jogador (Caçador American Dream): "J. Murray mais de 10.5 - Rebotes+Assistências"
+    prop = re.fullmatch(r"(.+?)\s+(mais de|acima de|over|menos de|abaixo de|under)\s+(\d+(?:[.,]\d+)?)", sel, re.I)
+    stat = _stat(m, esporte)
+    if prop and stat and not time_de(prop.group(1)):
+        lado = "over" if _n(prop.group(2)) in ("mais de", "acima de", "over") else "under"
+        jog = prop.group(1).strip()
+        return dict(tip, tipo="jogador", jogador=jog, candidatos=[jog], stat=stat, lado=lado, linha=_num(prop.group(3)))
     lado_linha = re.fullmatch(r"(mais|menos) de (\d+(?:[.,]\d+)?)", _n(sel))
     com_time = re.fullmatch(r"(.+?) (mais|menos) de (\d+(?:[.,]\d+)?)", sel, re.I)
     hcp = re.fullmatch(r"(.+?)\s*\(([+-]?\d+(?:[.,]\d+)?)\)", sel)

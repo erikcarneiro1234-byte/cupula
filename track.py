@@ -217,14 +217,27 @@ def liberado(u):
     antes = _membros.get(u)
     if antes and time.time() - antes[1] < 600:
         return antes[0]
-    try:
-        m = _api("getChatMember", chat_id=cupula.GRUPO, user_id=int(u))
-        ok = m.get("status") in ("creator", "administrator", "member") or (m.get("status") == "restricted" and bool(m.get("is_member")))
-    except RuntimeError as ex:
-        if "not found" in str(ex).lower() or "participant" in str(ex).lower() or "invalid" in str(ex).lower():
-            ok = False
-        else:
-            return antes[0] if antes else False
+    ok = None
+    for tentativa in range(2):
+        try:
+            m = _api("getChatMember", chat_id=cupula.GRUPO, user_id=int(u))
+            ok = m.get("status") in ("creator", "administrator", "member") or (m.get("status") == "restricted" and bool(m.get("is_member")))
+            break
+        except RuntimeError as ex:
+            if "not found" in str(ex).lower() or "participant" in str(ex).lower() or "invalid" in str(ex).lower():
+                ok = False
+                break
+            log.warning(f"Track: getChatMember {u} falhou ({ex})")
+        except Exception as ex:  # rede (09/12: logo depois de reiniciar, o dono levou "só para membros" no print)
+            log.warning(f"Track: getChatMember {u} falhou ({type(ex).__name__}: {ex})")
+        time.sleep(1)
+    if ok is None:  # não deu para conferir: vale a última resposta; sem ela, quem já usa o Track continua liberado
+        if antes:
+            return antes[0]
+        try:
+            return u in _ler()["usuarios"]
+        except Exception:
+            return False
     _membros[u] = (ok, time.time())
     return ok
 
