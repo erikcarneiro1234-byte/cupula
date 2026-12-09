@@ -1618,6 +1618,7 @@ async def _escutar_async():
         async def tratar_peixe_ivibet(ev):
             m = ev.message
             if m.message:
+                await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, ev.chat_id, m.id, m.message, m.date)
                 await laco.run_in_executor(_exec_tips, ivibet_peixe.checar, ev.chat_id, m.id, m.message, m.date)
         cliente.add_event_handler(tratar_peixe_ivibet, events.NewMessage(chats=chats_peixe))
     except Exception as ex:
@@ -1629,6 +1630,8 @@ async def _escutar_async():
 
         async def tratar_cacador_ivibet(ev):
             m = ev.message
+            if m.message:
+                await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, ev.chat_id, m.id, m.message, m.date)
             try:
                 if m.date < datetime.now(timezone.utc) - timedelta(minutes=30):
                     return
@@ -1637,10 +1640,23 @@ async def _escutar_async():
                 log.error(f"Ivibet Caçador msg {m.id}: não abri a tip ({type(ex).__name__}: {ex})")
                 return
             if texto:
+                await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, ev.chat_id, m.id, texto, m.date)
                 await laco.run_in_executor(_exec_tips, ivibet_peixe.checar, ev.chat_id, m.id, texto, m.date)
         cliente.add_event_handler(tratar_cacador_ivibet, events.NewMessage(chats=chats_cacador))
     except Exception as ex:
         log.error(f"Ivibet x Caçador: não liguei ({type(ex).__name__}: {ex})")
+    # 09/12: posts dos últimos 2 dias dos canais do Peixe/Caçador (para o "Abrir a tip" das apostas de print)
+    try:
+        import ivibet_peixe
+        desde = datetime.now(timezone.utc) - timedelta(days=2)
+        for c in list(ivibet_peixe.CANAIS) + list(ivibet_peixe.CACADOR):
+            async for m in cliente.iter_messages(await cliente.get_entity(c), limit=400):
+                if m.date < desde:
+                    break
+                if m.message:
+                    await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, c, m.id, m.message, m.date)
+    except Exception as ex:
+        log.error(f"Peixe/Caçador: não li os posts antigos ({type(ex).__name__}: {ex})")
     # 09/12 (dono): "edita o aviso quando a odd cair" -> vigia das odds dos avisos Ivibet (grupo e Track)
     try:
         import ivibet

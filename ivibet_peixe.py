@@ -213,6 +213,63 @@ def _link_post(canal, msg_id):
     return f"https://t.me/c/{c[4:] if c.startswith('-100') else c.lstrip('-')}/{msg_id}"
 
 
+_POSTS = Path(__file__).with_name("peixe_posts.json")
+_GENERICAS = {"club", "clube", "united", "city", "sporting", "athletic", "atletico", "deportivo", "real", "women", "feminino",
+              "basket", "basketball", "volley", "volleyball", "hockey", "esporte", "sport", "sports", "town", "rovers"}
+
+
+def guardar_post(canal, msg_id, texto, data=None):
+    """09/12 (dono: "abrir a tip" em TODAS as apostas): guarda os posts do Peixe/Caçador (4 dias) para ligar a aposta de
+    print ao post de onde ela veio. No Caçador guarda também o texto de dentro do ABRIR TIP, quando o bot abre."""
+    if not texto:
+        return
+    with _trava:
+        try:
+            ps = json.loads(_POSTS.read_text(encoding="utf-8"))
+        except Exception:
+            ps = {}
+        k = f"{canal}:{msg_id}"
+        velho = (ps.get(k) or {}).get("texto") or ""
+        ps[k] = {"canal": canal, "id": msg_id, "data": (data or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
+                 "texto": texto if texto in velho else (velho + "\n" + texto).strip()}
+        lim = (datetime.now(timezone.utc) - timedelta(days=4)).isoformat()
+        ps = {k: v for k, v in ps.items() if v["data"] >= lim}
+        _POSTS.write_text(json.dumps(ps, ensure_ascii=False), encoding="utf-8")
+
+
+def _fichas(time_):
+    return {w for w in re.findall(r"[a-z0-9]{4,}", _n(time_)) if w not in _GENERICAS}
+
+
+def achar_post(jogo, criada, tipster=""):
+    """Aposta de print -> link do post do Peixe/Caçador do mesmo jogo (o mais recente até a hora da aposta) ou None."""
+    times = re.split(r"\s+x\s+", jogo or "", maxsplit=1)
+    if len(times) != 2:
+        return None
+    fa, fb = _fichas(times[0]), _fichas(times[1])
+    if not fa or not fb:
+        return None
+    try:
+        ps = json.loads(_POSTS.read_text(encoding="utf-8"))
+        quando = datetime.fromisoformat(criada)
+        quando = quando if quando.tzinfo else quando.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+    t = _n(tipster)
+    canais = list(CACADOR) if t.startswith("ca") else list(CANAIS) if "peixe" in t else list(CANAIS) + list(CACADOR)
+    melhor = None
+    for p in ps.values():
+        if p["canal"] not in canais:
+            continue
+        d = datetime.fromisoformat(p["data"])
+        if not (quando - timedelta(hours=24) <= d <= quando + timedelta(minutes=5)):
+            continue
+        txt = set(re.findall(r"[a-z0-9]{4,}", _n(p["texto"])))
+        if fa & txt and fb & txt and (melhor is None or d > melhor[0]):
+            melhor = (d, p)
+    return _link_post(melhor[1]["canal"], melhor[1]["id"]) if melhor else None
+
+
 def _teclado(url):
     return {"reply_markup": {"inline_keyboard": [[{"text": "📌 Ver a tip", "url": url}]]}} if url else {}
 

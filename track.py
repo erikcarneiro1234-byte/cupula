@@ -481,7 +481,43 @@ def _botoes(i, b, parte=None, t=None):
                    for n in range(c[0], 0, -1)]]
     return contas + [[bt("✏️ Odd", "dig", i, "odd"), bt("💰 Valor", "dig", i, "valor"), bt("🏠 Casa", "casa", i)],
             [bt("📊 Resultado", "res", i)] + ([] if b.get("tip") else [bt("🗣 Tipster", "dig", i, "tipster")]) + [bt("🗑 Excluir", "del", i)]] + \
-        ([[{"text": "↗ Abrir a tip", "url": link_tip(b["tip"])}]] if link_tip(b.get("tip")) else [])
+        ([[{"text": "↗ Abrir a tip", "url": _link_aposta(b)}]] if _link_aposta(b) else [])
+
+
+def _horas_antes(iso, h):
+    try:
+        return (datetime.fromisoformat(iso) - timedelta(hours=h)).isoformat()[:19]
+    except Exception:
+        return "9999"
+
+
+def _link_aposta(b):
+    """Link da tip de origem: a do grupo; aposta de print -> o post do Peixe/Caçador do mesmo jogo (09/12: em TODAS)."""
+    if link_tip(b.get("tip")):
+        return link_tip(b["tip"])
+    if b.get("link_post"):
+        return b["link_post"]
+    P = __import__("ivibet_peixe")
+    tp = P._n(b.get("tipster") or "")
+    url = None
+    try:
+        if tp.startswith("ca") or "peixe" in tp:
+            url = P.achar_post(b.get("jogo"), b.get("criada"), tp)
+        elif "cupula" in tp or tp in ("envios", "cupula"):  # print de tip do grupo: a tip do mesmo jogo
+            times = re.split(r"\s+x\s+", b.get("jogo") or "", maxsplit=1)
+            if len(times) == 2:
+                fa, fb = P._fichas(times[0]), P._fichas(times[1])
+                ok = [(t.get("recebida") or "", k) for k, t in r._ler()["tips"].items()
+                      if t.get("recebida") and (b.get("criada") or "") >= t["recebida"][:19] >= _horas_antes(b.get("criada"), 24)
+                      and fa & set(re.findall(r"[a-z0-9]{4,}", P._n(" ".join(t.get("times") or []))))
+                      and fb & set(re.findall(r"[a-z0-9]{4,}", P._n(" ".join(t.get("times") or []))))]
+                if fa and fb and ok:
+                    url = link_tip(max(ok)[1])
+    except Exception:
+        url = None
+    if url:
+        b["link_post"] = url  # fica guardado (quem chama grava a planilha)
+    return url
 
 
 def _mandar(u, texto, botoes=None):
