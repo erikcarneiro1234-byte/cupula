@@ -849,6 +849,20 @@ def responder_no_grupo(msg_id, texto_html):
         return None
 
 
+def editar_no_grupo(msg_id, texto_html):
+    """Edita uma mensagem que a conta do usuário mandou no grupo (aviso da Ivibet quando a odd cai). True = editou."""
+    if not (_CONEXAO.get("cliente") and _CONEXAO.get("laco")):
+        return False
+    async def editar():
+        return await _CONEXAO["cliente"].edit_message(GRUPO, msg_id, texto_html, parse_mode="html", link_preview=False)
+    try:
+        asyncio.run_coroutine_threadsafe(editar(), _CONEXAO["laco"]).result(timeout=30)
+        return True
+    except Exception as ex:
+        log.error(f"Cúpula: não consegui editar a msg {msg_id} pela conta -> {type(ex).__name__}")
+        return False
+
+
 _reagir_depois = {}  # msg_id -> (tópico, emoji, quando): reação pela conta esperando o usuário ler a mensagem
 # guardada em arquivo: o serviço reinicia a cada atualização e a fila sumia (04/11: 👾 do Chimpa Sniper nunca saiu)
 _ARQ_REACOES = PASTA / "cupula_reacoes.json"
@@ -1625,6 +1639,12 @@ async def _escutar_async():
         cliente.add_event_handler(tratar_cacador_ivibet, events.NewMessage(chats=chats_cacador))
     except Exception as ex:
         log.error(f"Ivibet x Caçador: não liguei ({type(ex).__name__}: {ex})")
+    # 09/12 (dono): "edita o aviso quando a odd cair" -> vigia das odds dos avisos Ivibet (grupo e Track)
+    try:
+        import ivibet
+        ivibet.ligar_vigia()
+    except Exception as ex:
+        log.error(f"Ivibet vigia: não liguei ({type(ex).__name__}: {ex})")
     log.info("Cúpula: escutando as tips em tempo real + conferindo o grupo a cada 2 s")
     # ...então confere o grupo a cada 2 s: pega o que chegou e também o que estava atrasado (até JANELA_MIN)
     volta = 0

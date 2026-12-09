@@ -207,6 +207,16 @@ def _valor(u, odd_stake):
     return f"💰 Vale <b>{us}u</b> ({_brl(u * UNIDADE_DONO)}) @{odd_stake:g}\n"
 
 
+def _link_post(canal, msg_id):
+    """09/12 (dono): botão "📌 Ver a tip" que abre o post original no canal (Girino, Águas, Caçador)."""
+    c = str(canal)
+    return f"https://t.me/c/{c[4:] if c.startswith('-100') else c.lstrip('-')}/{msg_id}"
+
+
+def _teclado(url):
+    return {"reply_markup": {"inline_keyboard": [[{"text": "📌 Ver a tip", "url": url}]]}} if url else {}
+
+
 def _ler_avisadas():
     try:
         return json.loads(_AVISADAS.read_text(encoding="utf-8"))
@@ -266,8 +276,9 @@ def checar(canal, msg_id, texto, data=None):
                    + f"🔗 <a href=\"{html.escape(achado['link'])}\">{html.escape(achado['jogo'])}</a>\n"
                    + "👍 aqui = planilhar no Track")
     try:  # com som (o recibo do Track vai em silêncio; este não)
+        botao = _link_post(canal, msg_id)
         msg = T._api("sendMessage", chat_id=int(DONO), text=texto_aviso, parse_mode="HTML",
-                     link_preview_options={"is_disabled": True})
+                     link_preview_options={"is_disabled": True}, **_teclado(botao))
         ivibet._log(f"Ivibet {chave}: avisado no Track @{achado['odd']}")
     except Exception as ex:
         ivibet._log(f"Ivibet {chave}: aviso falhou ({ex})")
@@ -277,7 +288,8 @@ def checar(canal, msg_id, texto, data=None):
         av = _ler_avisadas()
         if chave in av:
             av[chave].update(aviso=msg["message_id"], tip=tip, u=_unidades(texto, nome), canal=nome,
-                             odd_ivi=achado["odd"], jogo=achado["jogo"], inicio=achado.get("inicio"))
+                             odd_ivi=achado["odd"], jogo=achado["jogo"], inicio=achado.get("inicio"),
+                             texto=texto_aviso, botao=botao)
             _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
 
 

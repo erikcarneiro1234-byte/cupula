@@ -385,9 +385,118 @@ def _avisar(chave, t, a):
         resp = cupula.responder_no_grupo(msg, texto)
         if resp:
             _log(f"Ivibet {chave}: respondido no grupo @{a['odd']} (msg {resp})")
+            with _trava:  # para a vigia editar o aviso se a odd cair
+                av = _ler_avisadas()
+                if chave in av:
+                    av[chave].update(msg=resp, texto=texto, tip=t, inicio=a.get("inicio"))
+                    _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
             return
         import privado
         privado.enviar("(não consegui responder no grupo)\n" + texto)
         _log(f"Ivibet {chave}: avisado no privado @{a['odd']}")
     except Exception as ex:
         _log(f"Ivibet {chave}: aviso falhou ({ex})")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 09/12 (dono): "edita o aviso quando a odd cair". A cada 5 min, até o jogo começar, relê a odd da Ivibet de cada aviso
+# (grupo da Cúpula e Track do dono). Ficou ABAIXO da odd da tip (ou a linha sumiu) -> o aviso ganha um ⚠️ no topo;
+# voltou a pagar igual/mais -> o ⚠️ sai. Só edita quando a situação muda (ou a odd mostrada no ⚠️ muda).
+VIGIA_SEG = 300
+
+
+def _cabeca(odd_agora, odd_tip):
+    if odd_agora is None:
+        return "⚠️ <b>A Ivibet tirou essa linha</b> (o aviso abaixo não vale mais)\n\n"
+    if odd_agora < odd_tip - 1e-9:
+        return f"⚠️ <b>ODD CAIU: Ivibet agora @{odd_agora:g}</b> (menor que @{odd_tip:g}, não compensa mais)\n\n"
+    return ""
+
+
+def _conferir_um(a, editar):
+    """a = entrada das avisadas (com texto e tip). Devolve as mudanças para gravar ou None."""
+    tip = a.get("tip") or {}
+    odd_tip = tip.get("odd")
+    if not odd_tip or not a.get("texto"):
+        return None
+    if a.get("inicio"):
+        ini = datetime.fromisoformat(a["inicio"].replace("Z", "+00:00"))
+        if not ini.tzinfo:
+            ini = ini.replace(tzinfo=timezone.utc)
+        if ini <= datetime.now(timezone.utc):
+            return {"vigia_fim": True}
+    try:
+        achado, _ = procurar(tip)
+    except Exception as ex:
+        _log(f"Ivibet vigia: erro {type(ex).__name__}")
+        return None
+    agora = achado["odd"] if achado else None
+    cab = _cabeca(agora, odd_tip)
+    if cab == a.get("cabeca", ""):
+        return None
+    if not editar(cab + a["texto"]):
+        return None
+    return {"cabeca": cab, "odd_agora": agora}
+
+
+def _vigiar_uma_vez():
+    import ivibet_peixe as P
+    import track as T
+
+    def no_grupo(msg):
+        import cupula
+        return lambda txt: cupula.editar_no_grupo(msg, txt)
+
+    def no_track(msg, botao):
+        def f(txt):
+            try:
+                T._api("editMessageText", chat_id=int(P.DONO), message_id=msg, text=txt, parse_mode="HTML",
+                       link_preview_options={"is_disabled": True}, **P._teclado(botao))
+                return True
+            except Exception as ex:
+                _log(f"Ivibet vigia: não editei o aviso {msg} ({type(ex).__name__})")
+                return False
+        return f
+
+    for arq, trava, msg_de, editor in ((_AVISADAS, _trava, "msg", lambda a: no_grupo(a["msg"])),
+                                       (P._AVISADAS, P._trava, "aviso", lambda a: no_track(a["aviso"], a.get("botao")))):
+        with trava:
+            try:
+                av = json.loads(arq.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+        for k, a in av.items():
+            if not a.get(msg_de) or a.get("vigia_fim") or not a.get("texto"):
+                continue
+            mud = _conferir_um(a, editor(a))
+            if not mud:
+                continue
+            if "cabeca" in mud:
+                _log(f"Ivibet vigia {k}: aviso editado (Ivibet agora @{mud['odd_agora']})")
+            with trava:
+                try:
+                    atual = json.loads(arq.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+                if k in atual:
+                    atual[k].update(mud)
+                    arq.write_text(json.dumps(atual, ensure_ascii=False), encoding="utf-8")
+
+
+_vigia_ligada = []
+
+
+def ligar_vigia():
+    if _vigia_ligada:
+        return
+    _vigia_ligada.append(True)
+
+    def laco():
+        import time
+        while True:
+            time.sleep(VIGIA_SEG)
+            try:
+                _vigiar_uma_vez()
+            except Exception as ex:
+                _log(f"Ivibet vigia: erro {type(ex).__name__}: {ex}")
+    threading.Thread(target=laco, name="ivibet-vigia", daemon=True).start()
