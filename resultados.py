@@ -8358,16 +8358,20 @@ def _estat_ao_vivo(t, g):
     if not achou:
         return None
     h, a = val[casa["id"]], val[fora["id"]]
-    _marcar_barra(t, casa["name"], fora["name"], h, a)
-    no_jogo = " no jogo" if t.get("periodo") == "1t" else ""
+    # 09/12 (dono: "cadê a contagem dos cantos?" num Under 3.5 do 1º tempo aos 21'): enquanto o 2º tempo não começou, o
+    # número do jogo É o do 1º tempo -> barra e contagem normais
+    ainda_1t = t.get("periodo") == "1t" and (g.get("gameTime") if isinstance(g.get("gameTime"), (int, float)) else 99) <= 45 \
+        and not re.search(r"2|segundo|second", g.get("statusText") or "", re.I)
+    _marcar_barra(t, casa["name"], fora["name"], h, a, ainda_1t)
+    no_jogo = " no 1º tempo" if ainda_1t else " no jogo" if t.get("periodo") == "1t" else ""
     return f"{rotulo}{no_jogo}: {casa['name']} {h:g} x {a:g} {fora['name']} (total {h + a:g})"
 
 
-def _marcar_barra(t, casa, fora, h, a):
+def _marcar_barra(t, casa, fora, h, a, ainda_1t=False):
     """Valor da barra do painel. Over/Under: o total (ou o do time). Handicap (05/11, pedido do usuário): os do time
     contra o que ele precisa passar = os do adversário menos o handicap ("Copenhagen -2.5": 3 x 0 -> precisa de mais de 2,5)."""
-    if t.get("periodo") == "1t":
-        return  # o 365 só tem o jogo inteiro
+    if t.get("periodo") == "1t" and not ainda_1t:
+        return  # o 365 só tem o jogo inteiro (no 1º tempo ainda vale: ver _estat_ao_vivo)
     tipo = t.get("tipo")
     do_casa = lambda: _parecido(t.get("time") or "", casa) >= _parecido(t.get("time") or "", fora)
     if tipo in ("escanteios", "cartoes", "estat_time"):
@@ -8469,6 +8473,13 @@ def _situacao_ao_vivo(t):
                 # tênis/vôlei: o placar de cada set ("sets 6-4, 2-3 · 2º set")
                 sets = [f"{s['homeCompetitorScore']:g}-{s['awayCompetitorScore']:g}" for s in g.get("stages") or []
                         if re.match(r"\d+º set", s.get("name") or "") and (s.get("homeCompetitorScore") or -1) >= 0]
+                if sets and t.get("tipo") == "handicap" and t.get("time") and t.get("esporte") == "volleyball" and \
+                        t.get("handicap") is not None and abs(t["handicap"]) <= 2.5:
+                    # 09/12 (dono: "cadê a contagem dos sets?"): handicap de sets do vôlei = barra sets x sets
+                    casa_n, fora_n = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+                    t["_vs"] = {"casa": casa_n, "fora": fora_n, "h": h, "a": a, "handicap": t["handicap"], "europeu": False,
+                                "alvo": "casa" if _parecido(t["time"], casa_n) >= _parecido(t["time"], fora_n) else "fora",
+                                "rotulo": "Sets"}
                 if sets:
                     agora = agora.rstrip(" ·") + f" · sets {', '.join(sets)}" + (f" · {g['statusText']}" if g.get("statusText") else "")
                 if est := _estat_ao_vivo(t, g):
