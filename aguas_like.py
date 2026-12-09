@@ -124,6 +124,7 @@ def _criar(post_id, texto, link_post, tipster=TIPSTER):
                 if i in d["apostas"]:
                     d["apostas"][i]["leitura"] = lt
                     T._gravar(d)
+            P._data_depois(i)  # liga ao jogo nas fontes (vinculo): aparece no ao vivo do painel
         else:
             log.info(f"Águas 👍 aposta {i}: mercado sem conferência automática ({b['mercado']})")
     except Exception as ex:

@@ -1639,7 +1639,7 @@ async def _escutar_async():
                     else:
                         v = any(getattr(rc, "chosen_order", None) is not None and
                                 getattr(rc.reaction, "emoticon", None) == "👍" for rc in re_.results or [])
-                    k = (canal, m.id)
+                    k = (getattr(canal, "id", canal), m.id)
                     if v is False:
                         sem[k] = sem.get(k, 0) + 1
                         v = False if sem[k] >= 2 else None

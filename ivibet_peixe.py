@@ -407,6 +407,8 @@ def curtir(x):
             T._recibo(d, i)
             T._gravar(d)
             ivibet._log(f"Ivibet {chave}: 👍 do dono -> aposta {i} no Track")
+            # 09/12: liga ao jogo nas fontes (vinculo) -> aparece no ao vivo do painel, igual aos prints
+            threading.Thread(target=__import__("track_print")._data_depois, args=(i,), daemon=True).start()
         elif antes and not agora and minha and d["apostas"][minha]["status"] == "pendente":
             d["apostas"][minha]["excluida"] = T._agora()
             T._recibo(d, minha)
