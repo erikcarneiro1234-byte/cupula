@@ -241,9 +241,21 @@ def _fichas(time_):
     return {w for w in re.findall(r"[a-z0-9]{4,}", _n(time_)) if w not in _GENERICAS}
 
 
+def dois_times(jogo):
+    """"A x B", "A - B", "A / B"; múltipla ("A x B / C x D") -> o 1º jogo."""
+    j = jogo or ""
+    if re.search(r"\s+x\s+", j):
+        return re.split(r"\s+x\s+", re.split(r"\s+/\s+", j)[0], maxsplit=1)
+    for sep in (r"\s+-\s+", r"\s+/\s+"):
+        p = re.split(sep, j)
+        if len(p) >= 2:
+            return p[:2]
+    return [j]
+
+
 def achar_post(jogo, criada, tipster=""):
     """Aposta de print -> link do post do Peixe/Caçador do mesmo jogo (o mais recente até a hora da aposta) ou None."""
-    times = re.split(r"\s+x\s+", jogo or "", maxsplit=1)
+    times = dois_times(jogo)
     if len(times) != 2:
         return None
     fa, fb = _fichas(times[0]), _fichas(times[1])

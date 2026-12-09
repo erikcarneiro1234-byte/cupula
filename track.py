@@ -504,7 +504,7 @@ def _link_aposta(b):
         if tp.startswith("ca") or "peixe" in tp:
             url = P.achar_post(b.get("jogo"), b.get("criada"), tp)
         elif "cupula" in tp or tp in ("envios", "cupula"):  # print de tip do grupo: a tip do mesmo jogo
-            times = re.split(r"\s+x\s+", b.get("jogo") or "", maxsplit=1)
+            times = P.dois_times(b.get("jogo"))
             if len(times) == 2:
                 fa, fb = P._fichas(times[0]), P._fichas(times[1])
                 ok = [(t.get("recebida") or "", k) for k, t in r._ler()["tips"].items()
