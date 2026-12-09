@@ -464,9 +464,21 @@ def recebido(m):
     _uso["p"][u] = _uso["p"].get(u, 0) + 1
     # posição na fila (05/12, Victor: com muitos prints de outra pessoa na frente, "o povo fica em choque" sem resposta)
     na_frente = max(0, len(_pend) - 6)  # 6 leitores ao mesmo tempo (ligar): só conta quem está esperando vaga
-    aviso = T._mandar(u, "🔎 Lendo o print…" if not na_frente else
-                      f"⏳ Você é o {na_frente + 1}º na fila ({na_frente} print{'s' if na_frente > 1 else ''} na frente). "
-                      "Já já leio o seu…")["message_id"]
+    txt_aviso = ("🔎 Lendo o print…" if not na_frente else
+                 f"⏳ Você é o {na_frente + 1}º na fila ({na_frente} print{'s' if na_frente > 1 else ''} na frente). "
+                 "Já já leio o seu…")
+    # 09/12: o Telegram demorou (ReadTimeout) nesse aviso e o 4º print de um álbum se perdeu: tenta de novo; se não der,
+    # segue sem o aviso (nº próprio negativo) — o print é lido do mesmo jeito
+    aviso = None
+    for tentativa in range(3):
+        try:
+            aviso = T._mandar(u, txt_aviso)["message_id"]
+            break
+        except Exception as ex:
+            T.log.error(f"Track print: aviso 'lendo' falhou ({type(ex).__name__}), tentativa {tentativa + 1}")
+            time.sleep(2)
+    if aviso is None:
+        aviso = -(int(time.time() * 1000) % 10 ** 9)
     item = (u, arq["file_id"], legenda, grupo, n_foto, unidade, aviso)
     with T._trava:
         _andando[u] = _andando.get(u, 0) + 1
@@ -506,6 +518,8 @@ def _guardar_print(u, aviso, n_foto, imagem):
 def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
     def dizer(txt, botoes=None):
         k = {"reply_markup": botoes} if botoes else {}
+        if aviso < 0:  # o "Lendo o print…" não saiu (Telegram lento): manda mensagem nova
+            return T._api("sendMessage", chat_id=int(u), text=txt, parse_mode="HTML", disable_notification=True, **k)
         return T._api("editMessageText", chat_id=int(u), message_id=aviso, text=txt, parse_mode="HTML", **k)
     if grupo:  # a legenda pode estar em outra foto do álbum, que chega junto
         time.sleep(1.5)
@@ -555,7 +569,7 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
                 rs.pop(k)
             d["seq"] += 1
             i = str(d["seq"])
-            if n == 0:
+            if n == 0 and aviso > 0:
                 b["msg"] = aviso
             T.moeda_da_casa(b, d["usuarios"].get(u))  # casa cadastrada em dólar: a stake vai em dólar
             if b.get("valor") and "valor" not in b["mao"]:
