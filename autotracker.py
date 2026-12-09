@@ -1661,7 +1661,7 @@ def postar_99play():
 # tip no grupo com as que pagam IGUAL ou PARECIDO (até 4% abaixo). Achar a aposta: no feed, o item da Bet25 do mesmo
 # evento (id no fim do link da tip) com a mesma odd (o feed já desconta a taxa de 5%, igual à tip); o "grupo" desse item
 # é a mesma aposta em todas as casas.
-OUTRAS_PARECIDA = 0.96  # odd >= 96% da odd da tip (1,96 -> a partir de 1,89)
+OUTRAS_PARECIDA = 0.96  # (não usado desde 09/12: dono "nunca menor, sempre igual ou MAIOR, igual é na ivibet")
 OUTRAS_MIN_APOSTAS = 5  # "casas que a gente usa" = casas com >= 5 apostas no Track nos últimos 30 dias
 _OUTRAS_ARQ = cupula.PASTA / "outras_casas_avisadas.json"
 
@@ -1767,7 +1767,8 @@ def outras_casas(tipster, msg_id, tentativa=0):
         nossas = _casas_nossas({i["casa"] for i in itens})
         achadas, vistas = [], set()
         for i in sorted((i for i in itens if i.get("grupo") == x.get("grupo") and i["casa"] in nossas
-                         and i["casa"] != "bet25" and i["odd"] >= t["odd"] * OUTRAS_PARECIDA), key=lambda i: -i["odd"]):
+                         and i["casa"] != "bet25" and (i["odd"] > t["odd"] + 1e-9 or (i["casa"] == "ivibet" and i["odd"] >= t["odd"] - 1e-9))),
+                        key=lambda i: -i["odd"]):
             if i["casa"] not in vistas:
                 vistas.add(i["casa"])
                 achadas.append(i)
@@ -1777,7 +1778,7 @@ def outras_casas(tipster, msg_id, tentativa=0):
         else:
             linhas = "\n".join(
                 f"• <a href=\"{html.escape(i.get('url') or '')}\">{html.escape(nossas[i['casa']])}</a> <b>@{i['odd']:g}</b>"
-                + (" ✅" if i["odd"] >= t["odd"] - 1e-9 else "") for i in achadas[:8])
+                + (f" (+{(i['odd'] / t['odd'] - 1) * 100:.1f}%)" if i["odd"] > t["odd"] + 1e-9 else " (igual)") for i in achadas[:8])
             texto = (f"🔎 <b>Mesma aposta em outras casas</b>\n<b>{html.escape(x.get('mercado') or '')}</b>\n{linhas}\n"
                      f"Bet25 @{t['odd']:g}" + (f" · justa @{x['justa']:g}" if x.get("justa") else ""))
             resp = cupula.responder_no_grupo(int(str(t.get("msg_id") or base).split("#")[0]), texto)
