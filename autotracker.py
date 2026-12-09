@@ -1695,19 +1695,35 @@ def _item_da_tip(itens, t):
     if not m or not t.get("odd"):
         return None
     ev = m.group(1)
-    linha = t.get("linha") if t.get("linha") is not None else t.get("handicap")
+    tipo = t.get("tipo")
     lado = {"over": "Mais de", "under": "Menos de"}.get(t.get("lado"))
+    # 09/12: a odd da Bet25 mexe depois da tip (3,71 -> 3,51): casa pela linha/lado/time; a odd só desempata
+    toks = [w_ for w_ in re.findall(r"[a-z0-9]{4,}", _nl(t.get("time") or ""))]
     melhor = None
     for x in itens:
         if x.get("casa") != "bet25" or ev not in (x.get("url") or ""):
             continue
         dif = abs(x["odd"] - t["odd"])
-        if dif > 0.03:
-            continue
         merc = x.get("mercado") or ""
-        if linha is not None and not re.search(rf"(?<![\d.]){re.escape(f'{abs(float(linha)):g}')}(?![\d])", merc):
-            continue
-        if lado and lado not in merc:
+        sel = _nl(merc.split(":", 1)[-1])
+        if tipo in ("total", "time_total") and t.get("linha") is not None and lado:
+            ln = f"{float(t['linha']):g}"
+            if not merc.endswith(f"{lado} {ln}"):
+                continue
+            if (tipo == "total") == merc.startswith("Total de "):
+                continue
+            if tipo == "time_total" and not any(w_ in _nl(merc) for w_ in toks):
+                continue
+        elif tipo == "handicap" and t.get("handicap") is not None and toks:
+            if not merc.startswith("Handicap") or not sel.endswith(f"{float(t['handicap']):+g}") or not any(w_ in sel for w_ in toks):
+                continue
+        elif tipo == "empate":
+            if not merc.startswith("Resultado (1X2)") or sel != "empate":
+                continue
+        elif tipo in ("vencedor", "dnb") and toks:
+            if not re.match(r"Vencedor|Resultado \(1X2\)|Empate anula", merc) or not any(w_ in sel for w_ in toks):
+                continue
+        else:
             continue
         if t.get("periodo") == "1t" and "1º" not in merc:
             continue
