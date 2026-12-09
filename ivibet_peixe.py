@@ -320,6 +320,9 @@ def checar(canal, msg_id, texto, data=None):
     if achado["odd"] < tip["odd"] - 1e-9:
         ivibet._log(f"Ivibet {chave}: tem, mas paga menos (@{achado['odd']} x Stake @{tip['odd']})")
         return
+    if achado["odd"] > tip["odd"] * ivibet.DIF_MAX:
+        ivibet._log(f"Ivibet {chave}: diferença grande demais (@{achado['odd']} x Stake @{tip['odd']}): não aviso")
+        return
     assin = _assinatura(tip)
     with _trava:
         av = _ler_avisadas()

@@ -877,6 +877,17 @@ def entender(texto, ocr=""):
         if isinstance(x, dict) and isinstance(x.get("times"), list):
             x["times"] = [_ESPORTE_NO_NOME.sub("", n).strip() if isinstance(n, str) and _ESPORTE_NO_NOME.sub("", n).strip() else n
                           for n in x["times"]]
+    # Chimpa "👌 Total de gols do Real Madrid: Under 0,5" = gols DO TIME (09/12 Chimpa 29062 virou total do jogo e o aviso da
+    # Ivibet pegou o total do jogo @12)
+    if isinstance(tip, dict) and tip.get("tipo") in ("total", "jogador") and len(tip.get("times") or []) == 2 and (m := re.search(
+            r"Total de (?:gols|pontos|golos)\s+d[oae]s?\s+([^:\n|]{2,60}?)\s*:\s*(Over|Under|Mais de|Menos de|Acima de|Abaixo de)\s*(\d+(?:[.,]\d+)?)",
+            texto or "", re.I)):
+        donos = [x for x in tip["times"] if _time_citado(m.group(1), [x])]
+        if len(donos) == 1:
+            tip.update(tipo="time_total", time=donos[0], linha=_num(m.group(3)),
+                       lado="over" if m.group(2).lower() in ("over", "mais de", "acima de") else "under")
+            for k in ("jogador", "candidatos", "stat"):
+                tip.pop(k, None)
     return tip
 
 

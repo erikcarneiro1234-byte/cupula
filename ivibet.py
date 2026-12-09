@@ -18,6 +18,7 @@ from pathlib import Path
 import requests
 
 API = "https://platform.ivi-betwins.com/api"
+DIF_MAX = 1.35  # Ivibet pagando mais de 35% acima da tip = mercado errado (09/12 @12 x @4,66)
 SITE = "https://ivi-betwins.com/pt/prematch/{esporte}/{liga}/{id}-{slug}"  # ivibet4.com/br perdia o caminho e caía na lista do futebol (08/12)
 ESPORTE = {"soccer": (1, "football"), "basketball": (2, "basketball"), "hockey": (4, "ice-hockey")}
 # id do mercado (market-descriptions da Ivibet) -> stats do bot. Total = Mais/Menos com "total=" no specifier.
@@ -349,6 +350,9 @@ def checar(tipster, msg_id):
             continue
         if not t.get("odd") or achado["odd"] < t["odd"] - 1e-9:  # só vale o aviso se pagar igual ou mais que a tip
             _log(f"Ivibet {chave}: tem, mas paga menos (@{achado['odd']} x tip @{t.get('odd')})")
+            continue
+        if achado["odd"] > t["odd"] * DIF_MAX:  # 09/12: @12 x tip @4,66 era outro mercado (leitura errada da tip)
+            _log(f"Ivibet {chave}: diferença grande demais (@{achado['odd']} x tip @{t['odd']}): mercado deve ser outro, não aviso")
             continue
         _avisar(chave, t, achado)
 
