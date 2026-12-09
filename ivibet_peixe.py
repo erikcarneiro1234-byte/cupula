@@ -234,7 +234,9 @@ def guardar_post(canal, msg_id, texto, data=None):
                  "texto": texto if texto in velho else (velho + "\n" + texto).strip()}
         lim = (datetime.now(timezone.utc) - timedelta(days=4)).isoformat()
         ps = {k: v for k, v in ps.items() if v["data"] >= lim}
-        _POSTS.write_text(json.dumps(ps, ensure_ascii=False), encoding="utf-8")
+        tmp = _POSTS.with_suffix(".tmp")  # troca de uma vez: quem lê nunca pega o arquivo pela metade
+        tmp.write_text(json.dumps(ps, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(_POSTS)
 
 
 def _fichas(time_):

@@ -451,10 +451,21 @@ def _contas(b):
     return c if c and str(b.get("casa") or "").lower() == "99play" and b.get("criada", "") >= DESDE_CONTAS else None
 
 
+def _e_superodd(b):
+    """09/12 (dono): 5 contas só nas superodds (Golden Boost) da 99play que o bot puxa do AutoTracker e posta no Envios
+    Cúpula. Tip normal da 99play = valor do tipster ou do print."""
+    chave = b.get("tip")
+    if not chave:
+        return False
+    tips = r._ler()["tips"]
+    base = chave.split("#")[0]
+    return any(t.get("superodd") for k, t in tips.items() if k == chave or k.split("#")[0] == base)
+
+
 def _contas_padrao(b):
     """Aposta nova da 99play: valor = todas as contas x limite (só uma vez; depois vale o toque nos botões ou o valor digitado)."""
     c = _contas(b)
-    if c and "contas" not in b and "valor" not in b["mao"] and b["status"] == "pendente":
+    if c and "contas" not in b and "valor" not in b["mao"] and b["status"] == "pendente" and _e_superodd(b):
         b["contas"], b["valor"] = c[0], round(c[0] * c[1], 2)
         b["mao"].append("valor")
 

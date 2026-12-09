@@ -1015,6 +1015,12 @@ def _entender_bruto(texto, ocr=""):
         tip["esporte"] = "esports"
         if mapa := re.search(r"\bmapa\s*(\d)|\bmap\s*(\d)", f"{texto or ''} {ocr or ''}", re.I):
             tip["mapa"] = int(mapa.group(1) or mapa.group(2))
+    # 09/12 Padovan 29008 "Castellón receber mais cartões" + print "Cartões 1×2 | Castellon": o "Adicione mais 1 evento" do
+    # print virava "Over 1". Mercado de quem leva MAIS, sem linha escrita na tip -> é o 1x2
+    if tip.get("tipo") in ("cartoes", "escanteios") and tip.get("linha") is not None and \
+            re.search(r"receber?\s+mais\s+(?:cart|escanteio)|(?:cart[aãoõ]+e?s?|escanteios?)\s*1\s*[x×]\s*2", f"{texto or ''} {ocr or ''}", re.I) and \
+            not re.search(r"\b(?:mais|menos|over|under|acima|abaixo)\s+(?:de\s+)?\d", texto or "", re.I):
+        tip.update(linha=None, lado=None)
     if tip.get("times") and (tip.get("tipo") in ("cartoes", "escanteios") and tip.get("linha") is None or
                              tip.get("tipo") in (None, "chance_dupla") and re.search(r"cart[aãoõ]|escanteio", f"{texto or ''} {ocr or ''}", re.I)):
         tip = _um_x_dois(tip, texto, ocr)
@@ -1216,7 +1222,12 @@ def _um_x_dois(tip, texto, ocr):
             len(quem := [x for x in tip["times"] if _time_citado(oc.group(1), [x])]) == 1:
         return dict(tip, tipo="escanteios_1x2" if oc.group(2).lower().startswith("esc") else "cartoes_1x2", time=quem[0],
                     empate=False, linha=None, lado=None)
-    m = re.search(r"(cart[aãoõ]+e?s?|escanteios?)\s*1\s*x\s*2|1\s*x\s*2\s*(?:de\s+)?(cart[aãoõ]+e?s?|escanteios?)", bruto, re.I)
+    # Padovan "⚽ Castellón receber mais cartões" (09/12)
+    if (rm := re.search(r"([A-ZÀ-Ú][^\n·|\d]{1,40}?)\s+receber?\s+mais\s+(cart[õo]es|escanteios)", texto or "")) and \
+            len(quem := [x for x in tip["times"] if _time_citado(rm.group(1), [x])]) == 1:
+        return dict(tip, tipo="escanteios_1x2" if rm.group(2).lower().startswith("esc") else "cartoes_1x2", time=quem[0],
+                    empate=False, linha=None, lado=None)
+    m = re.search(r"(cart[aãoõ]+e?s?|escanteios?)\s*1\s*[x×]\s*2|1\s*[x×]\s*2\s*(?:de\s+)?(cart[aãoõ]+e?s?|escanteios?)", bruto, re.I)
     if not m:
         return tip
     segs = [x.strip() for x in bruto.split("|")]

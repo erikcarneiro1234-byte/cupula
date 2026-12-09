@@ -598,12 +598,14 @@ def _planilhar(o, mid, recebida):
     # texto descritivo (o registrar exige texto não-vazio; NÃO pode conter "super odd" nem "limite R$", que disparam travas)
     desc = f"{jogo} · " + " + ".join((p.get("texto") or "") for p in pernas_src)
     if len(tips) == 1:
-        tip = dict(tips[0], odd=o.get("odd"), unidades=_u_limite(), casa=o.get("casa") or "99play", periodo=tips[0].get("periodo", "ft"), texto=desc)
+        tip = dict(tips[0], odd=o.get("odd"), unidades=_u_limite(), casa=o.get("casa") or "99play", periodo=tips[0].get("periodo", "ft"), texto=desc,
+                   superodd=True)  # 09/12: só a superodd (Golden Boost) da 99play vai no padrão de 5 contas
         R.registrar("Envios Cúpula", mid, desc, "", recebida, tip_pronta=tip)
     else:
         for t, p in zip(tips, pernas_src):
             t["odd"] = p.get("odd")
             t.setdefault("periodo", "ft")
+            t["superodd"] = True
         R._registrar_combo("Envios Cúpula", str(mid), tips, _u_limite(), o.get("odd"), desc, recebida)
     log.info(f"AutoTracker: superodd {o.get('id')} planilhada em Envios Cúpula:{mid} @{o.get('odd')}")
 
