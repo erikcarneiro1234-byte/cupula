@@ -553,6 +553,45 @@ def _tentar(d, u, msg_id, tips):
     return bool(achei)
 
 
+def _curtir_ivibet(d, u, msg, antes, agora, x):
+    """09/12 (dono): 👍 no aviso "Odd maior na Ivibet" do grupo -> aposta da tip na Ivibet (odd da Ivibet, stake da tip);
+    tirar o 👍 -> exclui (se pendente). True = a mensagem era um aviso da Ivibet (já tratado). Chamado com _trava."""
+    import ivibet
+    chave, a = next(((k, v) for k, v in ivibet._ler_avisadas().items() if v.get("msg") == msg), (None, None))
+    if not chave:
+        return False
+    t = r._ler()["tips"].get(chave)
+    if not t:
+        return True
+    if agora and not antes:
+        i = next((i for i, b in d["apostas"].items() if b["usuario"] == u and b["tip"] == chave and not b.get("excluida")), None)
+        if i and d["apostas"][i]["status"] != "pendente":
+            return True
+        i = i or _criar(d, u, chave, t)
+        if not i:
+            return True
+        b = d["apostas"][i]
+        b["casa"], b["odd"], b["ivibet_aviso"] = "Ivibet", a.get("odd_agora") or a["odd"], msg
+        b.pop("contas", None)
+        if t.get("unidades"):
+            b["valor"] = round(float(t["unidades"]) * float(b.get("unidade") or d["usuarios"][u]["unidade"]), 2)
+        b["mao"] = sorted(set((b.get("mao") or []) + ["casa", "odd", "valor"]))
+        _gravar(d)
+        _recibo(d, i)
+        _gravar(d)
+        log.info(f"Track: 👍 de {u} no aviso Ivibet {msg} -> aposta {i} ({chave} @{b['odd']})")
+    elif antes and not agora:
+        if any(e.get("emoji") == "👾" for e in x["new_reaction"]):
+            return True
+        for i, b in d["apostas"].items():
+            if b["usuario"] == u and b.get("ivibet_aviso") == msg and not b.get("excluida") and b["status"] == "pendente":
+                b["excluida"] = _agora()
+                if b.get("msg"):
+                    _recibo(d, i)
+        _gravar(d)
+    return True
+
+
 def _reacao(x):
     if x["chat"].get("type") == "private":  # 👍 do dono num aviso Ivibet do Peixe (08/12) vira aposta
         try:
@@ -574,6 +613,8 @@ def _reacao(x):
         d = _ler()
         if not (d["usuarios"].get(u) or {}).get("unidade"):
             return  # ainda não usa o Track: o 👍 é só um 👍
+        if _curtir_ivibet(d, u, msg, antes, agora, x):
+            return
         if agora and not antes:
             if not _tentar(d, u, msg, r._ler()["tips"]):
                 d["espera"][f"{u}:{msg}"] = time.time()

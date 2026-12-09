@@ -353,6 +353,15 @@ def checar(tipster, msg_id):
         _avisar(chave, t, achado)
 
 
+def _stake(t):
+    """09/12 (dono): quanto apostar = a stake da tip original no grupo (em u)."""
+    u = t.get("unidades")
+    if not u:
+        return ""
+    us = f"{float(u):.2f}".rstrip("0").rstrip(".").replace(".", ",")
+    return f"💰 Apostar <b>{us}u</b>\n"
+
+
 def _avisar(chave, t, a):
     """08/12 (dono): RESPONDE a tip no grupo, no mesmo tópico, como a "📈 Odd maior na Cloudbet" (pela conta que lê a
     Cúpula). Sem conexão com o grupo: vai para o privado (AUTOMAÇÃO)."""
@@ -369,6 +378,7 @@ def _avisar(chave, t, a):
     texto = (f"{titulo}\n"
              f"<b>{html.escape(aposta)}</b>\n"
              f"Ivibet <b>@{a['odd']:g}</b> · tip @{odd_tip:g}{ganho}\n"
+             + _stake(t)
              + (f"📋 Na Ivibet: <b>{html.escape(a['mercado'])}</b>\n" if a.get("mercado") else "")
              + f"🔗 <a href=\"{html.escape(a['link'])}\">{html.escape(a['jogo'])}</a>")
     with _trava:
@@ -388,7 +398,7 @@ def _avisar(chave, t, a):
             with _trava:  # para a vigia editar o aviso se a odd cair
                 av = _ler_avisadas()
                 if chave in av:
-                    av[chave].update(msg=resp, texto=texto, tip=t, inicio=a.get("inicio"))
+                    av[chave].update(msg=resp, texto=texto, tip=t, inicio=a.get("inicio"), mercado=a.get("mercado"))
                     _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
             return
         import privado
