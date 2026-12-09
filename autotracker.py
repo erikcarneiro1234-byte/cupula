@@ -1830,7 +1830,11 @@ def outras_casas(tipster, msg_id, tentativa=0):
             if not resp:
                 continue
             av[chave] = {"quando": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                         "casas": [[i["casa"], i["odd"]] for i in achadas], "msg": resp}
+                         "casas": [[i["casa"], i["odd"]] for i in achadas], "msg": resp,
+                         # 09/12: 👍 no aviso -> aposta na 1ª casa; o recibo traz um botão por casa (track._curtir_outras)
+                         "linhas": [{"casa": nossas[i["casa"]], "odd": i["odd"],
+                                     "u": (ivibet.unidades(t, i["odd"]) if com_calc else t.get("unidades"))}
+                                    for i in achadas[:8]]}
         lim = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
         av = {k: v for k, v in av.items() if v["quando"] >= lim}
         _OUTRAS_ARQ.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")

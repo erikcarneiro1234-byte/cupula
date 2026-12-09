@@ -490,6 +490,12 @@ def _botoes(i, b, parte=None, t=None):
     if c := _contas(b):
         contas = [[bt(("✅ " if b.get("contas") == n else "") + (f"{n} contas" if n == c[0] else str(n)), "ct", i, n)
                    for n in range(c[0], 0, -1)]]
+    if b.get("outras"):  # 09/12: aposta do aviso "Mesma aposta em outras casas": um botão por casa
+        fu = lambda v: f"{float(v):.2f}".rstrip("0").rstrip(".").replace(".", ",")
+        bs = [bt(("✅ " if o["casa"] == b.get("casa") and abs(o["odd"] - (b.get("odd") or 0)) < 1e-9 else "")
+                 + f"{o['casa']} @{fu(o['odd'])}" + (f" {fu(o['u'])}u" if o.get("u") else ""), "oc", i, n)
+              for n, o in enumerate(b["outras"][:8])]
+        contas = [bs[k:k + 2] for k in range(0, len(bs), 2)] + contas
     return contas + [[bt("✏️ Odd", "dig", i, "odd"), bt("💰 Valor", "dig", i, "valor"), bt("🏠 Casa", "casa", i)],
             [bt("📊 Resultado", "res", i)] + ([] if b.get("tip") else [bt("🗣 Tipster", "dig", i, "tipster")]) + [bt("🗑 Excluir", "del", i)]] + \
         ([[{"text": "↗ Abrir a tip", "url": _link_aposta(b)}]] if _link_aposta(b) else [])
@@ -641,6 +647,59 @@ def _curtir_ivibet(d, u, msg, antes, agora, x):
     return True
 
 
+def _outra_casa(d, i, n):
+    """Põe a aposta na casa nº n do aviso "Mesma aposta em outras casas" (casa, odd e stake daquela casa)."""
+    b = d["apostas"][i]
+    o = (b.get("outras") or [])[n]
+    b["casa"], b["odd"] = o["casa"], o["odd"]
+    if o.get("u"):
+        b["valor"] = round(float(o["u"]) * float(b["unidade"]), 2)
+    b.pop("contas", None)
+    b["mao"] = sorted(set((b.get("mao") or []) + ["casa", "odd", "valor"]))
+
+
+def _curtir_outras(d, u, msg, antes, agora, x):
+    """09/12 (dono): 👍 no aviso "🔎 Mesma aposta em outras casas" -> aposta da tip na casa de maior odd do aviso; o recibo
+    traz um botão por casa do aviso para trocar (casa, odd e stake dela). Tirar o 👍 -> exclui (se pendente)."""
+    import autotracker
+    try:
+        av = json.loads(autotracker._OUTRAS_ARQ.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    chave, a = next(((k, v) for k, v in av.items() if v.get("msg") == msg), (None, None))
+    if not chave:
+        return False
+    t = r._ler()["tips"].get(chave)
+    if not t or not a.get("linhas"):
+        return True
+    if agora and not antes:
+        i = next((i for i, b in d["apostas"].items() if b["usuario"] == u and b.get("outras_aviso") == msg
+                  and not b.get("excluida")), None)
+        if i:
+            return True
+        d["seq"] += 1
+        i = str(d["seq"])
+        b = d["apostas"][i] = {"usuario": u, "tip": chave, "criada": _agora(), "mao": [], "status": "pendente",
+                               "unidade": d["usuarios"][u]["unidade"]}
+        _da_tip(b, t, d["usuarios"][u])
+        b["outras"], b["outras_aviso"] = a["linhas"], msg
+        _outra_casa(d, i, 0)
+        _gravar(d)
+        _recibo(d, i)
+        _gravar(d)
+        log.info(f"Track: 👍 de {u} no aviso outras casas {msg} -> aposta {i} ({chave} {b['casa']} @{b['odd']})")
+    elif antes and not agora:
+        if any(e.get("emoji") == "👾" for e in x["new_reaction"]):
+            return True
+        for i, b in d["apostas"].items():
+            if b["usuario"] == u and b.get("outras_aviso") == msg and not b.get("excluida") and b["status"] == "pendente":
+                b["excluida"] = _agora()
+                if b.get("msg"):
+                    _recibo(d, i)
+        _gravar(d)
+    return True
+
+
 def _reacao(x):
     if x["chat"].get("type") == "private":  # 👍 do dono num aviso Ivibet do Peixe (08/12) vira aposta
         try:
@@ -662,7 +721,7 @@ def _reacao(x):
         d = _ler()
         if not (d["usuarios"].get(u) or {}).get("unidade"):
             return  # ainda não usa o Track: o 👍 é só um 👍
-        if _curtir_ivibet(d, u, msg, antes, agora, x):
+        if _curtir_ivibet(d, u, msg, antes, agora, x) or _curtir_outras(d, u, msg, antes, agora, x):
             return
         if agora and not antes:
             if not _tentar(d, u, msg, r._ler()["tips"]):
@@ -1013,6 +1072,10 @@ def _clique(c):
                         _recibo(d, i)
                     elif partes[2] in NOME_STATUS:
                         _mudar(d, i, "status", partes[2])
+                elif acao == "oc" and b.get("outras"):  # 09/12: casa do aviso "Mesma aposta em outras casas"
+                    _outra_casa(d, i, max(0, min(int(partes[2]), len(b["outras"]) - 1)))
+                    aviso = f"{b['casa']} @{b['odd']:g}: {_rs(b['valor'])}"
+                    _recibo(d, i)
                 elif acao == "ct" and (c_ := _contas(b)):  # 08/12: quantas contas da 99play pegaram
                     n = max(1, min(int(partes[2]), c_[0]))
                     b["contas"], b["valor"] = n, round(n * c_[1], 2)
