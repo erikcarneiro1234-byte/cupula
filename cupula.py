@@ -1646,7 +1646,14 @@ async def _escutar_async():
                     elif v:
                         sem.pop(k, None)
                     out[m.id] = v
+                resumo = (len(ok), sum(1 for m in msgs if getattr(ok.get(m.id, m.reactions), "min", False)),
+                          sorted(i for i, v in out.items() if v))
+                if _ultimo_resumo.get(str(canal)[-12:]) != resumo:  # log só quando muda
+                    _ultimo_resumo[str(canal)[-12:]] = resumo
+                    log.info(f"👍 {str(getattr(canal, 'title', canal))[:30]}: {len(msgs)} posts, completas {resumo[0]}, "
+                             f"resumidas {resumo[1]}, com o seu 👍: {resumo[2]}")
                 return out
+            _ultimo_resumo = {}
             while True:
                 try:
                     msgs = [m for m in await cliente.get_messages(chat_aguas, limit=40) if m.message]
