@@ -19,3 +19,4 @@
 - [Scanner EV+ Golazo](golazo-ev.md) — Golazo/4casters x fair Pinnacle, EV≥2,5%, ≥US$30, avisos no privado, CLV
 - [OddsCup](oddscup.md) — FOCO desde 30/11: painel EV+ de várias casas no estilo OddsRadar; props só com FanDuel
 - [AutoTracker / superodds 99play](autotracker.md) — JÁ FUNCIONA desde 02/12: servidor puxa as superodds da 99play pela API do AutoTracker (não da 99play direto), posta no Envios e planilha; token pelo favorito do Erik
+- [Melhorias 09-10/12](infra-melhorias-dez.md) — 2ª leitura pelo Claude, alarme de erro repetido, cartão único por tip, aba Hoje
