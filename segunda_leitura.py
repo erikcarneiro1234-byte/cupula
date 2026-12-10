@@ -7,6 +7,10 @@ sem ver a leitura das regras:
 - os dois discordam -> a tip ganha "divergente" (o que o Claude leu) e os avisos que dependem da leitura (Ivibet, outras
   casas) NÃO saem; a lista (divergencias.json, testes/divergencias.py) é o que o Claude Code corrige no leitor em lote.
 O Claude não decidindo (dúvida, não é aposta, sem resposta) não trava nada: só fica anotado.
+10/12 (dono: "sim, só em últimos casos iguais a esse"): quando o Haiku E o Sonnet leram a MESMA coisa, diferente das regras
+(uma tip só na mensagem, uma aposta só lida, jogo ainda não começou), a tip passa a ser a leitura do Claude (o mercado; odd,
+unidade, casa e jogo continuam os das regras, menos múltipla nova, que leva a odd do Claude). Fica "trocada_2a" na tip e
+na lista (divergencias.json) para o Claude Code conferir e ensinar o leitor. No dia 10/12 o Claude acertou 13 de 14.
 """
 import base64
 import json
@@ -97,11 +101,74 @@ def conferir(tipster, msg_id):
     for k in suspeitas:
         if _bate(tips[k], lidas_s):
             continue
-        ruins.add(k)
         claude = " | ".join(r.descricao(x) for x in lidas_s)
+        if len(tips) == 1 and len(lidas_s) == 1 and len(lidas_h) == 1 and \
+                _chaves(lidas_h[0], tips[k].get("times") or []) == _chaves(lidas_s[0], tips[k].get("times") or []):
+            try:
+                if _trocar(k, lidas_s[0]):
+                    continue
+            except Exception as ex:
+                log.error(f"2ª leitura {k}: troca falhou ({type(ex).__name__}: {ex})")
+        ruins.add(k)
         log.info(f"2ª leitura {k}: DIVERGENTE — regras: {r.descricao(tips[k])} · Claude: {claude}")
         _marcar(k, claude)
     return ruins
+
+
+MERCADO = ("tipo", "time", "lado", "linha", "handicap", "jogador", "candidatos", "stat", "estat", "sim", "periodo", "quarto",
+           "pernas", "amarelos", "europeu", "com_empate", "metodo", "gols_time", "gols_outro", "set", "asiatico")
+
+
+def _trocar(k, nova):
+    """A tip k passa a ser a leitura do Claude (só o mercado). False = não deu para trocar com segurança (fica divergente)."""
+    d = r._ler()
+    t = d["tips"].get(k)
+    if not t or t.get("status") != "aberta":
+        return False
+    if t.get("inicio"):
+        try:
+            ini = datetime.fromisoformat(t["inicio"])
+            ini = ini if ini.tzinfo else ini.replace(tzinfo=r.BRT)
+            if ini <= datetime.now(timezone.utc):
+                return False  # jogo já começou: não mexe sozinho
+        except (ValueError, TypeError, AttributeError):
+            pass
+    times = t.get("times") or []
+    nova = json.loads(json.dumps(nova))
+    if nova.get("tipo") != "combo":
+        if nova.get("time"):
+            if not times or not (dono := r._time_citado(nova["time"], times)):
+                return False  # o time do Claude não é nenhum dos dois do jogo
+            nova["time"] = dono
+    antes = r.descricao(t)
+    for c in MERCADO:
+        t.pop(c, None)
+    for c in MERCADO:
+        if c in nova:
+            t[c] = nova[c]
+    if nova.get("tipo") == "combo":
+        if len({tuple(p.get("times") or []) for p in nova.get("pernas") or []}) > 1:
+            for c in ("times", "vinculo", "vinculo_tentado"):  # vários jogos: cada perna acha o seu
+                t.pop(c, None)
+        if nova.get("odd"):
+            t["odd"] = nova["odd"]
+    agora = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    t.pop("divergente", None)
+    t["trocada_2a"] = {"regras": antes, "quando": agora}
+    r._gravar(d)
+    depois = r.descricao(t)
+    log.info(f"2ª leitura {k}: TROCADA pela leitura do Claude — regras: {antes} · agora: {depois}")
+    with _trava:
+        try:
+            lista = json.loads(ARQ.read_text(encoding="utf-8"))
+        except Exception:
+            lista = {}
+        lista[k] = {"regras": antes, "claude": depois, "trocada": True, "quando": agora,
+                    "texto": (t.get("texto") or "")[:600], "ocr": (t.get("ocr") or "")[:600]}
+        tmp = ARQ.with_suffix(".tmp")
+        tmp.write_text(json.dumps(lista, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(ARQ)
+    return True
 
 
 def _marcar(k, claude):
