@@ -224,6 +224,10 @@ def ao_vivo(intervalo=1):  # (16/11: pausa de 3 s -> 1 s entre rodadas; uma roda
                     for k in extras if k in situacao}
             if extras:
                 __import__("track_print").VIVO = meus
+            # 10/12: o painel do Track roda em outro serviço (cupula-track): passa por arquivo (fora da pasta pública site/)
+            tmp = PASTA.parent / "track_vivo.json.tmp"
+            tmp.write_text(json.dumps(meus, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(PASTA.parent / "track_vivo.json")
             dados = {"situacao": situacao, "barras": barras, "partidas": partidas,
                      "atualizado": datetime.now(BRT).strftime("%H:%M:%S")}
             PASTA.mkdir(exist_ok=True)

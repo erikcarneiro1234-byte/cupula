@@ -166,7 +166,8 @@ def _recibos(ids):
 
 
 def _linha(i, b):
-    return dict({c: b.get(c) for c in CAMPOS}, id=i, link=T.link_tip(b.get("tip")), origem="cupula" if b.get("tip") else b.get("origem") or "manual", daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"],
+    return dict({c: b.get(c) for c in CAMPOS}, id=i, link=T.link_tip(b.get("tip")) or T.link_tip(b.get("tip_origem")) or b.get("link_post"),  # 10/12: post do Peixe/Caçador
+ origem="cupula" if b.get("tip") else b.get("origem") or "manual", daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"],
                 **({"contas": b.get("contas"), "contasMax": T._contas(b)[0]} if T._contas(b) else {}),
                 **({"outras": b["outras"]} if b.get("outras") else {}))
 
@@ -214,6 +215,16 @@ def _ao_vivo(u):
     except Exception:
         pass  # (trocando o arquivo: fica com o anterior)
     j, dos_prints = _vivo["dados"], __import__("track_print").VIVO
+    try:  # 10/12: o ao vivo das apostas de print vem do serviço cupula (arquivo), não mais da memória deste processo
+        arq2 = T.PASTA / "track_vivo.json"
+        if time.time() - arq2.stat().st_mtime < 90:
+            if arq2.stat().st_mtime != _vivo.get("q2"):
+                _vivo.update(prints=json.loads(arq2.read_text(encoding="utf-8")), q2=arq2.stat().st_mtime)
+            dos_prints = _vivo.get("prints") or {}
+        else:
+            dos_prints = {}
+    except Exception:
+        dos_prints = _vivo.get("prints") or dos_prints
     if time.time() - (_vivo["quando"] or 0) > 90:
         j = {}  # parado: melhor nada do que placar velho
     saida = {}

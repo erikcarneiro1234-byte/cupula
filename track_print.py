@@ -196,6 +196,44 @@ def _achar_parecido(t):
     return next(iter(achados.values())) if len(achados) == 1 else None
 
 
+def _achar_um_time(t):
+    """10/12 (dono/Bika: "jogos não aparecem no ao vivo", "demora MUITO pra liquidar"): o print traduz o nome ("Maiorca" =
+    Mallorca, "Bodo/Brilho" = Bodø/Glimt) e nenhuma fonte achava o jogo. Aceita o jogo do 365scores em que UM dos times
+    bate forte (≥0,9) e, com o horário conhecido, começa na mesma hora (±20 min); sem horário, um jogo só desse time
+    entre 4 h antes da aposta e 2 dias depois. -> (jogo, mesma_ordem) ou None."""
+    ts = t.get("times") or []
+    if len(ts) != 2 or t.get("esporte") not in r.SPORT365:
+        return None
+    ini = None
+    if t.get("inicio"):
+        x = datetime.fromisoformat(t["inicio"])
+        ini = x.astimezone(T.BRT) if x.tzinfo else x.replace(tzinfo=T.BRT)
+    rec = datetime.fromisoformat(t["recebida"]).astimezone(T.BRT) if t.get("recebida") else datetime.now(T.BRT)
+    dias = [ini + timedelta(days=n) for n in (-1, 0)] if ini else [rec + timedelta(days=n) for n in (-1, 0, 1, 2)]
+    achados = {}
+    for dia in dias:
+        for g in r._jogos365(t["esporte"], dia):
+            try:
+                comeca = datetime.fromisoformat(g["startTime"])
+            except Exception:
+                continue
+            if ini and abs((comeca - ini).total_seconds()) > 1200:
+                continue
+            if not ini and not (rec - timedelta(hours=4) <= comeca <= rec + timedelta(days=2)):
+                continue
+            h, f = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+            if re.search(r.BASE_RE, f"{h} {f}", re.I) and not re.search(r.BASE_RE, " ".join(ts), re.I):
+                continue  # sub-23/feminino/reservas só se a aposta também é
+            # palavras principais ("FC Andorra" = "Andorra CF", "Racing Club de Lens" = "Lens"): as de um dentro do outro
+            sub = lambda x, y: bool(_palavras(x) and _palavras(y)) and (_palavras(x) <= _palavras(y) or _palavras(y) <= _palavras(x))
+            nota = lambda x, y: 1.0 if ini and sub(x, y) else r._parecido(x, y)  # sem horário: nome quase igual
+            direta = max(nota(ts[0], h), nota(ts[1], f))
+            trocada = max(nota(ts[0], f), nota(ts[1], h))
+            if max(direta, trocada) >= 0.9:
+                achados[g["id"]] = (g, direta >= trocada)
+    return next(iter(achados.values())) if len(achados) == 1 else None
+
+
 def vivas():
     """Apostas de print pendentes com jogo ligado, para a rodada do ao vivo."""
     with T._trava:
@@ -215,7 +253,19 @@ def _achar_inicio(t):
             return brt(datetime.fromisoformat(g["startTime"]))
         jogo, ini = r._acharFS(copy.deepcopy(t)) if t.get("times") else (None, None)
         if jogo and ini:
+            if t.get("tipo") != "combo":  # 10/12: com o vínculo do Flashscore a aposta aparece no ao vivo
+                t["vinculo"] = {"fs": jogo["id"], "inicio": ini.isoformat()}
             return brt(ini)
+        if t.get("tipo") != "combo" and (achado := _achar_um_time(t)):
+            g, mesma_ordem = achado
+            nomes = [g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]]
+            if not mesma_ordem:
+                nomes.reverse()
+            if t.get("time") in t["times"]:
+                t["time"] = nomes[t["times"].index(t["time"])]
+            t["times"] = nomes
+            t["vinculo"] = {"365": g["id"], "inicio": g["startTime"]}
+            return brt(datetime.fromisoformat(g["startTime"]))
         if not t.get("inicio") and t.get("tipo") != "combo" and (achado := _achar_parecido(t)):
             g, mesma_ordem = achado
             nomes = [g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]]
@@ -226,8 +276,10 @@ def _achar_inicio(t):
             t["times"] = nomes
             t["vinculo"] = {"365": g["id"], "inicio": g["startTime"]}
             return brt(datetime.fromisoformat(g["startTime"]))
-        _, e, _ = r._achar_jogo_busca(copy.deepcopy(t))
+        caminho, e, _ = r._achar_jogo_busca(copy.deepcopy(t))
         if e:
+            if t.get("tipo") != "combo":  # 10/12: NBA/NFL pela ESPN também entram no ao vivo
+                t["vinculo"] = {"espn": [caminho, e["id"]], "inicio": e["date"].replace("Z", "+00:00")}
             return brt(datetime.fromisoformat(e["date"].replace("Z", "+00:00")))
         return r._achar_mais_tarde(t)
     except Exception as ex:
@@ -706,12 +758,15 @@ def _conferir_uma(i, b):
     inicio = datetime.fromisoformat(t["inicio"])
     if inicio.tzinfo:  # (28/11: a releitura pelo texto traz "…-03:00" e a conta quebrava a cada minuto)
         inicio = inicio.astimezone(T.BRT).replace(tzinfo=None)
-    if agora < inicio + timedelta(minutes=50) or agora > inicio + timedelta(days=4) or time.time() - _tentado.get("r" + i, 0) < 180:
+    # 10/12 (Bika: "demorando MUITO pra liquidar"): confere desde 15 min de jogo, a cada 2 min, e liquida assim que o
+    # resultado já está decidido ("(ao vivo)": over que já bateu etc.), como as tips da Cúpula. Jogador que saiu/foi
+    # substituído continua esperando o fim.
+    if agora < inicio + timedelta(minutes=15) or agora > inicio + timedelta(days=4) or time.time() - _tentado.get("r" + i, 0) < 120:
         return
     _tentado["r" + i] = time.time()
     res = r._resultado(copy.deepcopy(t))
-    if res is None or re.search(r"\(ao vivo\)|excluído|substituído|\(saiu|lesionad", str(res[1])):
-        return  # só com o jogo acabado
+    if res is None or re.search(r"excluído|substituído|\(saiu|lesionad", str(res[1])):
+        return
     if res[0] == "conferir":
         _mudar(i, lambda x: x.update(conferir=True))
         T._mandar(b["usuario"], f"✍️ Não consegui conferir sozinho, marque o resultado:\n📌 <b>{html.escape(b['descricao'])}</b>\n"
@@ -720,6 +775,29 @@ def _conferir_uma(i, b):
     st = r._status(res[0])
     _mudar(i, lambda x: x.update(status=st, placar=str(res[1])[:200]))
     T.log.info(f"Track print: aposta {i} {st} ({res[1]})")
+
+
+def _vincular_depois(i):
+    """Liga a aposta (com leitura) ao jogo, para o ao vivo e para liquidar mais rápido."""
+    with T._trava:
+        b = T._ler()["apostas"].get(i)
+        t = copy.deepcopy((b or {}).get("leitura"))
+    if not t or t.get("vinculo"):
+        return
+    t.setdefault("recebida", b["criada"])
+    if not t.get("inicio") and b.get("inicio") and not b.get("inicio_estimado"):
+        x = datetime.fromisoformat(b["inicio"])
+        t["inicio"] = (x.astimezone(T.BRT) if x.tzinfo else x).replace(tzinfo=None).isoformat(timespec="seconds")
+    ini = _achar_inicio(t)
+    if not ini or not t.get("vinculo"):
+        return
+
+    def poe(x):
+        x["leitura"] = dict(t, inicio=ini)
+        if (x.pop("inicio_estimado", None) or not x.get("inicio")) and "inicio" not in x["mao"]:
+            x["inicio"] = ini
+    _mudar(i, poe)
+    T.log.info(f"Track print: aposta {i} ligada ao jogo {t['times']} ({ini})")
 
 
 def _mudar(i, f):
@@ -750,6 +828,20 @@ def _laco_resultados():
                 sem = [i for i, b in d["apostas"].items() if not b.get("leitura") and b.get("jogo") and b["status"] == "pendente"
                        and not b.get("excluida") and "inicio" not in b["mao"] and (not b.get("inicio") or b.get("inicio_estimado"))
                        and datetime.now(timezone.utc) - datetime.fromisoformat(b["criada"]) < timedelta(days=6)]
+            # 10/12 (dono: "vários jogos não aparecem no ao vivo"): com leitura mas sem o jogo ligado -> procura de novo
+            agora_ = datetime.now(timezone.utc)
+            def perto(b):
+                try:
+                    x = datetime.fromisoformat(b.get("inicio") or "")
+                    x = x if x.tzinfo else x.replace(tzinfo=T.BRT)
+                    return -timedelta(hours=4) <= x - agora_ <= timedelta(hours=12)
+                except ValueError:
+                    return False
+            for i in [i for i, b in d["apostas"].items() if b.get("leitura") and not b["leitura"].get("vinculo")
+                      and b["status"] == "pendente" and not b.get("excluida") and perto(b)]:
+                if time.time() - _tentado.get("v" + i, 0) >= 600:
+                    _tentado["v" + i] = time.time()
+                    _vincular_depois(i)
             for i in sem:
                 if time.time() - _tentado.get("d" + i, 0) >= 1800:
                     _tentado["d" + i] = time.time()
