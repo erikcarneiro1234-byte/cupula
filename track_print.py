@@ -234,6 +234,32 @@ def _achar_um_time(t):
     return next(iter(achados.values())) if len(achados) == 1 else None
 
 
+def _achar_fs_abreviado(t):
+    """10/12 (Johor Darul Tazim = "Johor DT", Shan United = "Shan Utd" no Flashscore; o 365 nem tinha o jogo): com o
+    horário conhecido, o jogo do Flashscore que começa na mesma hora (±20 min) e em que a 1ª palavra (4+ letras) dos DOIS
+    times bate. Um jogo só. -> jogo do Flashscore ou None."""
+    ts = t.get("times") or []
+    if len(ts) != 2 or not t.get("inicio"):
+        return None
+    x = datetime.fromisoformat(t["inicio"])
+    ini = x.astimezone(T.BRT) if x.tzinfo else x.replace(tzinfo=T.BRT)
+    um = lambda n: next((w for w in r._norm(n or "").split() if w not in GENERICO and len(w) >= 4), None)
+    a, b = um(ts[0]), um(ts[1])
+    if not a or not b:
+        return None
+    achados = {}
+    for dia in {ini.date(), (ini - timedelta(hours=12)).date(), (ini + timedelta(hours=12)).date()}:
+        for g in r._jogosFS(t.get("esporte"), datetime(dia.year, dia.month, dia.day, 12)):
+            if not g.get("inicio") or abs((g["inicio"] - ini).total_seconds()) > 1200:
+                continue
+            if re.search(r.BASE_RE, f"{g['casa']} {g['fora']}", re.I) and not re.search(r.BASE_RE, " ".join(ts), re.I):
+                continue
+            h, f = um(g["casa"]), um(g["fora"])
+            if {a, b} == {h, f}:
+                achados[g["id"]] = g
+    return next(iter(achados.values())) if len(achados) == 1 else None
+
+
 def vivas():
     """Apostas de print pendentes com jogo ligado, para a rodada do ao vivo."""
     with T._trava:
@@ -267,6 +293,9 @@ def _achar_inicio(t):
             t["times"] = nomes
             t["vinculo"] = {"365": g["id"], "inicio": g["startTime"]}
             return brt(datetime.fromisoformat(g["startTime"]))
+        if t.get("tipo") != "combo" and (jfs := _achar_fs_abreviado(t)):
+            t["vinculo"] = {"fs": jfs["id"], "inicio": jfs["inicio"].isoformat()}
+            return brt(jfs["inicio"])
         if not t.get("inicio") and t.get("tipo") != "combo" and (achado := _achar_parecido(t)):
             g, mesma_ordem = achado
             nomes = [g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]]
