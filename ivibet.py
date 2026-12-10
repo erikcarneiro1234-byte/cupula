@@ -346,6 +346,8 @@ def checar(tipster, msg_id):
         _log(f"Ivibet {tipster} {msg_id}: {ex}")
         return
     for chave, t in tips.items():
+        if t.get("divergente"):  # 09/12: 2ª leitura discordou -> leitura em dúvida, sem aviso
+            continue
         with _trava:
             if chave in _ler_avisadas():
                 continue

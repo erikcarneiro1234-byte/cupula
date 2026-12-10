@@ -910,6 +910,17 @@ def entender(texto, ocr=""):
             tip.update(tipo="combo", pernas=pernas, esporte="soccer", periodo="ft")
         else:
             tip.update(tipo=None)  # "Não": não sei conferir com certeza -> não lida
+    # 09/12 (Padovan 29276/29277, achado pela 2ª leitura) "Mais de 2.5 gols e Sim" / "Mais de 2.5 + Sim" (Combinada do
+    # mesmo jogo) = total de gols + AMBAS MARCAM (virava só o total) -> combo
+    if isinstance(tip, dict) and tip.get("tipo") == "total" and len(tip.get("times") or []) == 2 and (m := re.search(
+            r"\b(mais|menos) de (\d+(?:[.,]\d+)?)(?: gols)?\s+(?:e|\+)\s+(sim|n[aã]o)\b", tudo_, re.I)) and \
+            _num(m.group(2)) == tip.get("linha") and (m.group(1).lower() == "mais") == (tip.get("lado") == "over"):
+        base = {"esporte": "soccer", "times": tip["times"], "periodo": tip.get("periodo") or "ft"}
+        pernas = [dict(base, tipo="total", lado=tip["lado"], linha=tip["linha"]),
+                  dict(base, tipo="ambas", sim=m.group(3).lower() == "sim")]
+        for k in ("lado", "linha", "sim"):
+            tip.pop(k, None)
+        tip.update(tipo="combo", pernas=pernas, esporte="soccer", periodo=base["periodo"])
     # 09/12 Betaro/Velvetspin "Pagamento Antecipado com 1 Gol" (dono): o time faz o 1º gol = paga; senão vale o 1x2.
     # Time: o citado antes do mercado ("Liverpool Pagamento Antecipado...") ou a seleção "1"/"2" do bilhete
     if isinstance(tip, dict) and len(tip.get("times") or []) != 2 and re.search(r"pagamento antecipado com 1 gol", tudo_, re.I) and \

@@ -1783,6 +1783,8 @@ def outras_casas(tipster, msg_id, tentativa=0):
         log.error(f"Outras casas {tipster}:{msg_id}: {type(ex).__name__}")
         return
     for chave, t in tips.items():
+        if t.get("divergente"):  # 09/12: 2ª leitura discordou -> leitura em dúvida, sem aviso
+            continue
         try:
             av = json.loads(_OUTRAS_ARQ.read_text(encoding="utf-8"))
         except Exception:

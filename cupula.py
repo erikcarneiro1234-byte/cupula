@@ -974,6 +974,16 @@ def _processar(tipster, msg_id, texto, arquivo=None):
             _registrar_resultado(tipster, msg_id, texto, arquivo)
 
 
+def _conferir_e_avisar(tipster, msg_id):
+    try:
+        __import__("segunda_leitura").conferir(tipster, msg_id)
+    except Exception as ex:
+        log.error(f"2ª leitura {tipster}:{msg_id}: {type(ex).__name__}: {ex}")
+    # 08/12: a mesma prop na Ivibet pagando igual ou mais; 09/12: outras casas (feed do AutoTracker)
+    for f in (__import__("ivibet").checar, __import__("autotracker").outras_casas):
+        threading.Thread(target=f, args=(tipster, msg_id), daemon=True).start()
+
+
 def _registrar_resultado(tipster, msg_id, texto, arquivo=None, ocr=None, recebida=None, final=True):
     try:
         import resultados
@@ -982,10 +992,8 @@ def _registrar_resultado(tipster, msg_id, texto, arquivo=None, ocr=None, recebid
         resultados.registrar(tipster, msg_id, texto, ocr or "", recebida)
         if recebida is None:  # tip nova: repetida do Águas Profundas / sobrecarga no jogador (15/11)
             threading.Thread(target=__import__("aguas").checar_novas, args=(tipster, msg_id), daemon=True).start()
-            # 08/12: a mesma prop na Ivibet pagando igual ou mais -> aviso no privado
-            threading.Thread(target=__import__("ivibet").checar, args=(tipster, msg_id), daemon=True).start()
-            # 09/12: tip da Bet25 -> as casas que a gente usa com odd igual/parecida (feed do AutoTracker)
-            threading.Thread(target=__import__("autotracker").outras_casas, args=(tipster, msg_id), daemon=True).start()
+            # 09/12: 2ª leitura (Claude) antes dos avisos que dependem da leitura; divergente -> sem aviso
+            threading.Thread(target=_conferir_e_avisar, args=(tipster, msg_id), daemon=True).start()
     except Exception as ex:
         log.error(f"Resultados {tipster} msg {msg_id}: ERRO -> {ex}")
     if final:  # última tentativa: parece aposta e não virou tip -> pergunta no seu privado (AUTOMAÇÃO)
