@@ -540,6 +540,22 @@ def _u_limite():
     return round(LIMITE_SUPERODD_BRL / cupula.UNIDADE_BRL, 2)
 
 
+def _tip_num_time(texto, jogo, esporte):
+    """10/12 (Velvet Golden Boost, dono: "não leu"): o time vem como NÚMERO (1 = casa, 2 = fora):
+    "Handicap: 2 (+0,5)" -> handicap asiático do time 2; "1 - Total de Gols: Mais de 1,5" -> gols do time 1."""
+    bruto = " ".join((texto or "").split())
+    times = [x.strip() for x in re.split(r"\s+[xX]\s+|\s+vs\.?\s+|\s+@\s+", jogo or "") if x.strip()]
+    if len(times) != 2 or re.search(r"(?i)tempo|half|escanteio|cart|chute", bruto):
+        return None
+    base = {"esporte": _ESP.get(esporte) or "soccer", "times": times, "periodo": "ft"}
+    if m := re.fullmatch(r"(?i)handicap\s*:\s*([12])\s*\(\s*([+-]?\d+(?:[.,]\d+)?)\s*\)", bruto):
+        return dict(base, tipo="handicap", time=times[int(m.group(1)) - 1], handicap=float(m.group(2).replace(",", ".")))
+    if m := re.fullmatch(r"(?i)([12])\s*-\s*total de gols\s*:\s*(mais|menos) de (\d+(?:[.,]\d+)?)", bruto):
+        return dict(base, tipo="time_total", time=times[int(m.group(1)) - 1],
+                    lado="over" if m.group(2).lower() == "mais" else "under", linha=float(m.group(3).replace(",", ".")))
+    return None
+
+
 def _tip_geral(texto, jogo, esporte):
     """08/12 (Málaga/Schalke/Palmeiras chutes, impedimentos, 1x2 de chutes): estatística de TIME pelo leitor geral
     (resultados.entender), que já conhece esses mercados. Só aceita quando o time da tip está escrito no mercado (ou
@@ -586,7 +602,8 @@ def _planilhar(o, mid, recebida):
         return
     tips = []
     for p in pernas_src:
-        t = _tip_99play(p.get("texto", ""), jogo, esp) or _tip_geral(p.get("texto", ""), jogo, esp)
+        t = _tip_99play(p.get("texto", ""), jogo, esp) or _tip_num_time(p.get("texto", ""), jogo, esp) \
+            or _tip_geral(p.get("texto", ""), jogo, esp)
         if not t or (t["tipo"] in ("total", "time_total") and (t.get("linha") is None or t.get("lado") is None)) \
                 or (t["tipo"] == "jogador" and not (t.get("stat") and t.get("lado") and t.get("linha") is not None)):
             log.info(f"AutoTracker: superodd {o.get('id')} não entendida ('{(p.get('texto') or '')[:60]}'): não planilha")
