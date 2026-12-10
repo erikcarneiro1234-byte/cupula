@@ -24,6 +24,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                               logging.StreamHandler()])
 logging.getLogger("telethon").setLevel(logging.WARNING)
 log = logging.getLogger("servidor")
+__import__("alarme").ligar()  # 09/12: erro repetido -> aviso no privado AUTOMAÇÃO
 
 
 def _foto(png, legenda):
