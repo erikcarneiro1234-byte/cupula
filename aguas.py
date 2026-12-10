@@ -184,7 +184,21 @@ def checar_tip_cupula(tip):
     return repetidas, sobre
 
 
-def responder_tip(tipster, msg_id, texto_html):
+def _pins(itens):
+    """10/12 (dono): um botão "📌 <grupo>" por grupo citado no aviso, que leva direto à tip (como na repetida).
+    Tips do Águas Profundas ficam de fora (são de outro canal)."""
+    import cupula
+    botoes, vistos = [], set()
+    for o in sorted(itens, key=lambda o: o.get("recebida") or ""):
+        m = str(o.get("msg_id") or "").split("#")[0]
+        if o.get("tipster") == NOME or o.get("tipster") in vistos or not m.isdigit() or int(m) <= 0:
+            continue
+        vistos.add(o.get("tipster"))
+        botoes.append([{"text": f"📌 {o['tipster']}", "url": f"https://t.me/c/{str(abs(cupula.GRUPO))[3:]}/{m}"}])
+    return {"inline_keyboard": botoes} if botoes else None
+
+
+def responder_tip(tipster, msg_id, texto_html, itens=()):
     """Responde a tip no tópico (o @CupulaTips_Bot; se a tip é de outro bot, pela conta) — mesmo caminho da repetida."""
     import cupula
     topico = next((tid for tid, nome in cupula.TOPICOS.items() if nome == tipster), None)
@@ -193,6 +207,9 @@ def responder_tip(tipster, msg_id, texto_html):
              "reply_parameters": {"message_id": resp, "allow_sending_without_reply": True}}
     if topico:
         dados["message_thread_id"] = topico
+    teclado = _pins(itens)
+    if teclado:
+        dados["reply_markup"] = teclado
     try:
         enviada = cupula._api("sendMessage", **dados)
         if (enviada.get("reply_to_message") or {}).get("message_id") != resp:
@@ -214,12 +231,13 @@ def avisar_tip_cupula(tipster, msg_id, tip):
     except Exception as ex:
         log.error(f"Águas: checar {tipster}:{msg_id} -> {ex}")
         return
-    partes = []
+    partes, citadas = [], []
     chave_p = lambda p: (p.get("jogador"), p.get("stat"), p.get("lado"), p.get("linha"))
     for perna in pernas_de(tip):  # simples, ou cada perna da dupla/múltipla
         rep = [o for p, o in repetidas if chave_p(p) == chave_p(perna)]
         sob = [o for p, o in sobre if chave_p(p) == chave_p(perna)]
         quem = perna.get("jogador")
+        citadas += rep + sob
         if rep:
             origem = "Águas Profundas" if all(o.get("tipster") == NOME for o in rep) else "já enviada"
             partes.append(f"🔁 <b>{quem}: mesma aposta</b> ({descricao(perna)}) — {origem}:\n"
@@ -234,7 +252,7 @@ def avisar_tip_cupula(tipster, msg_id, tip):
             partes.append(f"⚠️ <b>{quem}: mesmo mercado, outra linha</b> ({descricao(perna)}):\n"
                           + "\n".join(linha_aviso(o) for o in mesmo))
     if partes:
-        responder_tip(tipster, msg_id, "\n\n".join(partes))
+        responder_tip(tipster, msg_id, "\n\n".join(partes), citadas)
         log.info(f"Águas: {tipster}:{msg_id} repetida={len(repetidas)} sobrecarga={len(sobre)}")
 
 
