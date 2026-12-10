@@ -6706,7 +6706,28 @@ def _acharFS(tip):
                 continue
             vistos.add(g["id"])
             cands.append((g, g["casa"], g["fora"], g["inicio"]))
-    return _escolher(tip, cands)
+    achado = _escolher(tip, cands)
+    if achado and achado[0]:
+        return achado
+    # 10/12 (Chimpa 29695 "CSK VVS Samara x Dizel Penza" = "CSK VVS x Dizel" no Flashscore, nomes cortados; ficou sem
+    # liquidar): com o horário da tip, o jogo que começa na mesma hora (±20 min) em que CADA time tem uma palavra (3+
+    # letras, sem "FC/SC/...") em comum com o da tip. Um jogo só.
+    if tip.get("inicio") and len(tip.get("times") or []) == 2:
+        try:
+            ini = datetime.fromisoformat(tip["inicio"])
+            ini = ini if ini.tzinfo else ini.replace(tzinfo=BRT)
+        except (ValueError, TypeError):
+            return achado
+        comuns = {"fc", "sc", "cf", "ac", "afc", "fk", "sk", "hc", "club", "clube", "cd", "ca", "de", "do", "da", "del",
+                  "la", "el", "al", "the", "united", "city", "real", "sporting", "atletico", "sub", "u19", "u20", "u21", "u23"}
+        pal = lambda n: {w for w in _norm(n or "").split() if len(w) >= 3 and w not in comuns}
+        a_, b_ = pal(tip["times"][0]), pal(tip["times"][1])
+        if a_ and b_:
+            bons = {g["id"]: (g, g["inicio"]) for g, h, f, i in cands if i and abs((i - ini).total_seconds()) <= 1200
+                    and ((a_ & pal(h) and b_ & pal(f)) or (a_ & pal(f) and b_ & pal(h)))}
+            if len(bons) == 1:
+                return next(iter(bons.values()))
+    return achado
 
 
 def _set_fs(tip):
