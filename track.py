@@ -33,7 +33,44 @@ FRACAO = {"green": 1, "meio_green": 0.5, "devolvida": 0, "meio_red": -0.5, "red"
 NOME_STATUS = {"pendente": "⏳ Pendente", "green": "✅ Green", "meio_green": "✅ Meio green", "devolvida": "↩️ Devolvida",
                "meio_red": "❌ Meio red", "red": "❌ Red", "cashout": "💸 Cashout"}
 log = logging.getLogger("track")
-_trava = threading.RLock()
+class _TravaTrack:
+    """10/12 (bot separado em serviços): o Track é gravado por 2 processos (cupula = 👍 do Águas/Ivibet do Peixe;
+    cupula-track = bot e painel). RLock dentro do processo + flock no arquivo entre processos (Linux; no PC só o RLock)."""
+    def __init__(self):
+        self._r, self._n, self._f = threading.RLock(), 0, None
+
+    def __enter__(self):
+        self._r.acquire()
+        self._n += 1
+        if self._n == 1:
+            try:
+                import fcntl
+                arq = Path(__file__).resolve().parent / "track.lock"
+                try:
+                    self._f = open(arq, "a")
+                except PermissionError:  # criado por um script com sudo: ler basta para o flock
+                    self._f = open(arq, "r")
+                fcntl.flock(self._f, fcntl.LOCK_EX)
+            except ImportError:
+                self._f = None
+        return self
+
+    def __exit__(self, *a):
+        self._n -= 1
+        if self._n == 0 and self._f:
+            try:
+                import fcntl
+                fcntl.flock(self._f, fcntl.LOCK_UN)
+            finally:
+                self._f.close()
+                self._f = None
+        self._r.release()
+
+    acquire = lambda self, *a, **k: self.__enter__() and True
+    release = lambda self: self.__exit__()
+
+
+_trava = _TravaTrack()
 _mudou = threading.Condition()
 _digitando = {}  # usuário -> (id da aposta ou None, campo): o próximo texto dele responde isso
 

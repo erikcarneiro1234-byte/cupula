@@ -490,4 +490,12 @@ def ligar():
     tmp = oc / "index.tmp"
     tmp.write_text((T.PASTA / modelo).read_text(encoding="utf-8"), encoding="utf-8")
     tmp.replace(oc / "index.html")
-    ThreadingHTTPServer(("127.0.0.1", PORTA), Site).serve_forever()
+    for tentativa in range(30):  # 10/12: serviço próprio — ao reiniciar junto, a porta pode ainda estar com o processo antigo
+        try:
+            srv = ThreadingHTTPServer(("127.0.0.1", PORTA), Site)
+            break
+        except OSError:
+            time.sleep(2)
+    else:
+        raise RuntimeError(f"Track: porta {PORTA} ocupada")
+    srv.serve_forever()

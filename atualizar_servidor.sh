@@ -26,7 +26,7 @@ NOVO=/tmp/cupula_novo_$ID
 TESTES=/tmp/cupula_testes_$ID
 TRAVA=/tmp/cupula_atualizando
 REG=.ultima_atualizacao.md5   # md5 de cada arquivo como ficou no servidor na última atualização
-ARQS=(aguas.py aguas_like.py alarme.py cartao.py segunda_leitura.py ivibet.py ivibet_peixe.py autotracker_token.html banco.py apresentar.py autolidas.py autotracker.py carteira.py banca.py banca_modelo.html bilhete.py cloudbet.py cupula.py cupula_servidor.py leitor_visao.py leitor2.py lesoes.py ocr_tesseract.py
+ARQS=(aguas.py aguas_like.py alarme.py cartao.py track_servidor.py segunda_leitura.py ivibet.py ivibet_peixe.py autotracker_token.html banco.py apresentar.py autolidas.py autotracker.py carteira.py banca.py banca_modelo.html bilhete.py cloudbet.py cupula.py cupula_servidor.py leitor_visao.py leitor2.py lesoes.py ocr_tesseract.py
       painel_cupula.py painel_cupula_modelo.html privado.py resultados.py seguro.py track.py track_modelo.html track_print.py track_web.py vigia_poly.py ht_relatorio.py bingo.py metodo_ht.html diag.py winnil.py vigia_externo.py golazo_ev.py oddscup.py oddscup_modelo.html oddscup_modelo_proprio.html oddscup_servico.py)
 
 SIM=0; FORCAR=0
@@ -90,18 +90,24 @@ fi
 
 echo "== 5. atualizando"
 TS=$(date +%Y-%m-%d_%H%M%S)
+# 10/12: o Track é um serviço próprio (cupula-track). Mudou só o painel do Track -> reinicia só ele; o resto -> todos
+SERV="cupula cupula-track"; SO_TRACK=1
+for f in ${MUDAR[*]}; do case $f in track_modelo.html|track_web.py|track_servidor.py) ;; *) SO_TRACK=0;; esac; done
+[ $SO_TRACK = 1 ] && SERV="cupula-track"
+echo "reiniciando: $SERV"
 ssh_ "sudo mkdir -p $OPT/versoes/$TS && cd $OPT && for f in ${MUDAR[*]}; do [ -f \$f ] && sudo cp \$f $OPT/versoes/$TS/; done; \
       ls -1d $OPT/versoes/*/ | head -n -20 | xargs -r sudo rm -rf; \
-      for f in ${MUDAR[*]}; do sudo cp $NOVO/\$f $OPT/\$f; done; sudo systemctl restart cupula; sudo systemctl try-restart cupula-oddscup" || exit 1
+      for f in ${MUDAR[*]}; do sudo cp $NOVO/\$f $OPT/\$f; done; sudo systemctl restart $SERV; [ $SO_TRACK = 1 ] || sudo systemctl try-restart cupula-oddscup" || exit 1
 
 echo "== 6. conferindo se voltou (40 s)"
 sleep 40
-ERROS=$(ssh_ "systemctl is-active cupula; sudo journalctl -u cupula --since '-45s' | grep -ci 'traceback'")
-ATIVO=$(echo "$ERROS" | head -1); NERR=$(echo "$ERROS" | tail -1)
+U=$(for s in $SERV; do printf -- "-u %s " $s; done)
+ERROS=$(ssh_ "systemctl is-active $SERV | grep -vx active | head -1; sudo journalctl $U --since '-45s' | grep -ci 'traceback'")
+ATIVO=$(echo "$ERROS" | head -1); NERR=$(echo "$ERROS" | tail -1); [ "$ATIVO" = "$NERR" ] && ATIVO=active
 if [ "$ATIVO" != "active" ] || [ "${NERR:-0}" -gt 0 ]; then
   echo "PROBLEMA: serviço $ATIVO, $NERR erro(s) grave(s) (Traceback) no log. Voltando a versão anterior..."
-  ssh_ "sudo journalctl -u cupula --since '-45s' | grep -i -A6 'traceback' | tail -20; \
-        for f in ${MUDAR[*]}; do [ -f $OPT/versoes/$TS/\$f ] && sudo cp $OPT/versoes/$TS/\$f $OPT/\$f; done; sudo systemctl restart cupula"
+  ssh_ "sudo journalctl $U --since '-45s' | grep -i -A6 'traceback' | tail -20; \
+        for f in ${MUDAR[*]}; do [ -f $OPT/versoes/$TS/\$f ] && sudo cp $OPT/versoes/$TS/\$f $OPT/\$f; done; sudo systemctl restart $SERV"
   echo "Versão anterior restaurada. Nada mudou no servidor."
   exit 1
 fi

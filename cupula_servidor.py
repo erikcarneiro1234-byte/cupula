@@ -24,6 +24,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                               logging.StreamHandler()])
 logging.getLogger("telethon").setLevel(logging.WARNING)
 log = logging.getLogger("servidor")
+TRACK_SEPARADO = True  # 10/12: Track em serviço próprio (cupula-track); False = volta a rodar aqui
 __import__("alarme").ligar()  # 09/12: erro repetido -> aviso no privado AUTOMAÇÃO
 
 
@@ -191,7 +192,8 @@ def main():
     threading.Thread(target=__import__("painel_cupula").vigiar, daemon=True).start()  # painel público: regera na hora
     threading.Thread(target=__import__("painel_cupula").ao_vivo, daemon=True).start()  # aba "Ao vivo" (rodada atrás de rodada)
     threading.Thread(target=__import__("autolidas").vigiar, daemon=True).start()  # não lidas: o Claude lê e registra sozinho
-    threading.Thread(target=__import__("track").vigiar, daemon=True).start()  # Cúpula Track: planilha de cada membro
+    if not TRACK_SEPARADO:  # 10/12: o Track roda no serviço cupula-track (track_servidor.py)
+        threading.Thread(target=__import__("track").vigiar, daemon=True).start()  # Cúpula Track: planilha de cada membro
     threading.Thread(target=__import__("banca").vigiar, daemon=True).start()  # "Minha banca" (página do dono)
     log.info("Servidor da Cúpula ligado")
     threading.Thread(target=__import__("resultados").remarcar_recentes, daemon=True).start()  # 👾 que o reinício cortou
