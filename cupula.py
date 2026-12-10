@@ -1630,13 +1630,20 @@ async def _escutar_async():
             async def meus(canal, msgs):
                 """{post: True/False/None} — None = o Telegram não disse qual é a reação da conta (resumida): não mexe."""
                 ok = {}
-                try:  # reações completas (com a da conta); a lista do get_messages às vezes vem "min" (sem chosen_order)
-                    r = await cliente(tl_f.messages.GetMessagesReactionsRequest(peer=canal, id=[m.id for m in msgs]))
-                    for up in getattr(r, "updates", []) or []:
-                        if isinstance(up, tl_t.UpdateMessageReactions):
-                            ok[up.msg_id] = up.reactions
-                except Exception as ex:
-                    log.info(f"👍 reações completas falharam ({type(ex).__name__})")
+                ck = getattr(canal, "id", canal)
+                # 10/12: a cada 15 s o Telegram mandava esperar (FloodWait ~2x/min): respeita a espera pedida e pede só
+                # os 15 posts mais novos (os mais velhos ficam com a reação da lista)
+                if time.time() >= _espera_flood.get(ck, 0):
+                    try:  # reações completas (com a da conta); a lista do get_messages às vezes vem "min" (sem chosen_order)
+                        r = await cliente(tl_f.messages.GetMessagesReactionsRequest(peer=canal, id=[m.id for m in msgs[:15]]))
+                        for up in getattr(r, "updates", []) or []:
+                            if isinstance(up, tl_t.UpdateMessageReactions):
+                                ok[up.msg_id] = up.reactions
+                    except Exception as ex:
+                        if getattr(ex, "seconds", None):
+                            _espera_flood[ck] = time.time() + ex.seconds + 1
+                        log.info(f"👍 reações completas falharam ({type(ex).__name__}"
+                                 + (f", esperar {ex.seconds} s" if getattr(ex, "seconds", None) else "") + ")")
                 out = {}
                 for m in msgs:
                     re_ = ok.get(m.id, m.reactions)
@@ -1662,6 +1669,7 @@ async def _escutar_async():
                              f"resumidas {resumo[1]}, com o seu 👍: {resumo[2]}")
                 return out
             _ultimo_resumo = {}
+            _espera_flood = {}
             while True:
                 try:
                     msgs = [m for m in await cliente.get_messages(chat_aguas, limit=40) if m.message]
