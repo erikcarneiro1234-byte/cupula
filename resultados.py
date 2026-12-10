@@ -5453,6 +5453,16 @@ def _avisar_repetida(tipster, msg_id, repetidas):
              "reply_parameters": {"message_id": resp, "allow_sending_without_reply": True}}
     if topico:
         dados["message_thread_id"] = topico
+    # 10/12 (dono): um "📌" por grupo que já mandou, que leva direto à tip (igual ao "📌 Ver a tip" dos resultados)
+    botoes, vistos_ = [], set()
+    for o in sorted(repetidas, key=lambda o: o["recebida"]):
+        m_ = str(o.get("msg_id") or "").split("#")[0]
+        if o.get("tipster") in vistos_ or not m_.isdigit() or int(m_) <= 0:
+            continue
+        vistos_.add(o.get("tipster"))
+        botoes.append([{"text": f"📌 {o['tipster']}", "url": f"https://t.me/c/{str(abs(cupula.GRUPO))[3:]}/{m_}"}])
+    if botoes:
+        dados["reply_markup"] = {"inline_keyboard": botoes}
     try:
         enviada = cupula._api("sendMessage", **dados)
         if (enviada.get("reply_to_message") or {}).get("message_id") != resp:
