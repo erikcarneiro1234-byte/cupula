@@ -929,6 +929,20 @@ def entender(texto, ocr=""):
             donos = [x for x in tip["times"] if _time_citado(m.group(1), [x])]
             if len(donos) == 1:
                 tip.update(tipo="time_total" if tip["tipo"] == "total" else tip["tipo"], time=donos[0])
+    # 10/12 (Cac fut, Asyut x ZED) "Gols do time par ou ímpar | Asyut Petroleum par" / "Total de gols par ou ímpar: Ímpar"
+    if isinstance(tip, dict) and len(tip.get("times") or []) == 2 and \
+            re.search(r"par\s*(?:ou|/)\s*[ií]mpar", f"{texto or ''} {ocr or ''}", re.I):
+        tudo3 = re.sub(r"par\s*(?:ou|/)\s*[ií]mpar", " MERCADO ", f"{texto or ''} | {ocr or ''}", flags=re.I)
+        sel = re.search(r"(?:^|\||\n|:)\s*([A-Za-zÀ-ú][\wÀ-ú.' -]{1,40}?)\s*[-:]?\s+(par|[ií]mpar)\s*(?:\||\n|$|@|\d)", tudo3, re.I | re.M) \
+            or re.search(r"(?:^|\||\n|:)\s*()(par|[ií]mpar)\s*(?:\||\n|$|@|\d)", tudo3, re.I | re.M)
+        do_time = re.search(r"gols do time|time par", tudo3, re.I)
+        nome_ = (sel.group(1) if sel else "").strip()
+        dono = _time_citado(nome_, tip["times"]) if nome_ else None
+        generico = re.fullmatch(r"(?i)(?:(?:total|total de gols|gols|resultado)\s*)?(?:mercado)?", nome_)
+        if sel and (dono or (generico and not do_time)):
+            for k_ in ("lado", "linha", "jogador", "candidatos", "stat", "sim", "handicap", "pernas"):
+                tip.pop(k_, None)
+            tip.update(tipo="par_impar", par=sel.group(2).lower() == "par", time=dono)
     # 10/12 (Lemos 29867) "Kopenhagen x Lugano +9.0 Cantos" = Over 9 (o print da Oddsturbo mostra "Mais de | Menos de" e
     # virava Under): no Lemos o sinal da legenda é o lado (+ = mais, - = menos), sem time escrito antes da linha
     if isinstance(tip, dict) and tip.get("tipo") in ("escanteios", "cartoes") and not tip.get("time") and \
@@ -6840,6 +6854,10 @@ def _liquidar_placar(tip, placar, txt):
         alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n))
         outro = [n for n in nomes if n != alvo][0]
         return (1 if placar[alvo] >= placar[outro] else -1), " x ".join(f"{v:g}" for v in placar.values())
+    if tipo == "par_impar":  # 10/12 (Cac fut "Gols do time par ou ímpar: Asyut Petroleum par"): 0 é par
+        alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n)) if tip.get("time") else None
+        n_ = placar[alvo] if alvo else sum(placar.values())
+        return (1 if (n_ % 2 == 0) == bool(tip.get("par")) else -1), txt
     if tipo == "ambas":
         return (1 if all(v > 0 for v in placar.values()) == tip.get("sim", True) else -1), txt
     if tipo == "empate":
@@ -7051,7 +7069,7 @@ def _jogador_365(tip):
 
 # ---------------- Goal.com (3ª fonte de placar do futebol: quando 365scores e Flashscore não acham o jogo) ----------------
 GOAL = "https://www.goal.com/br"
-TIPOS_SO_PLACAR = ("vencedor", "empate", "dnb", "chance_dupla", "handicap", "total", "time_total", "ambas", "sem_sofrer")
+TIPOS_SO_PLACAR = ("vencedor", "empate", "dnb", "chance_dupla", "handicap", "total", "time_total", "ambas", "sem_sofrer", "par_impar")
 
 
 def _goal_dados(url, validade=120):
@@ -7845,6 +7863,10 @@ def _resultado_bruto(tip):
         alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n))
         outro = [n for n in nomes if n != alvo][0]
         return (1 if placar[alvo] >= placar[outro] else -1), " x ".join(f"{v:g}" for v in placar.values())
+    if tipo == "par_impar":  # 10/12: 0 é par
+        alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n)) if tip.get("time") else None
+        n_ = placar[alvo] if alvo else sum(placar.values())
+        return (1 if (n_ % 2 == 0) == bool(tip.get("par")) else -1), " x ".join(f"{v:g}" for v in placar.values())
     if tipo == "ambas":
         ambas = all(v > 0 for v in placar.values())
         return (1 if ambas == tip.get("sim", True) else -1), " x ".join(f"{v:g}" for v in placar.values())
@@ -7922,6 +7944,7 @@ def descricao(t):
         "escanteios": f"Escanteios{' – ' + t['time'] if t.get('time') else ''}{linha}{per}",
         "cartoes": f"Cartões{' amarelos' if t.get('amarelos') else ''}{' – ' + t['time'] if t.get('time') else ''}{linha}{per}",
         "ambas": f"Ambas marcam: {'Sim' if t.get('sim', True) else 'Não'}{per}",
+        "par_impar": f"Gols{' – ' + t['time'] if t.get('time') else ''}: {'par' if t.get('par') else 'ímpar'}{per}",
         "empate": f"Empate{per}", "vencedor": f"Vencedor{' do mapa ' + str(t['mapa']) if t.get('mapa') else ''}: {t.get('time') or ''}{per}",
         "primeiro_gol": f"{t.get('time') or ''} marca o 1º gol",
         "pag_antecipado": f"{t.get('time') or ''} vence (pagamento antecipado com 1 gol)",
