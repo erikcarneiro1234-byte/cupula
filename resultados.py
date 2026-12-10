@@ -6477,7 +6477,7 @@ def _cedo365(tip, g):
         alvo_home = _parecido(tip.get("time") or "", home) >= _parecido(tip.get("time") or "", away)
         d = -1 if (a if alvo_home else h) > 0 else None
     elif tipo in ("escanteios", "cartoes"):
-        st = _get(f"{S365}/game/stats/?{P365}&games={g['id']}", None, validade=60).get("statistics", [])
+        st = _stats365(g, 60)
         nomes = ("Escanteios",) if tipo == "escanteios" else \
             ("Cartões amarelos",) if tip.get("amarelos") else ("Cartões amarelos", "Cartões vermelhos")
         vals = [float(x["value"]) for x in st if x.get("name") in nomes and str(x.get("value", "")).replace(".", "").isdigit()
@@ -6552,7 +6552,7 @@ def _resultado365(tip):
         return _liquidar("over", -tip["handicap"], dif), f"games {gh:g} x {ga:g}"
     if tipo in ("booking_vencedor", "booking_total"):
         # pontos de cartão: amarelo 10, vermelho 25 (por time, no 365scores)
-        st = _get(f"{S365}/game/stats/?{P365}&games={g['id']}", None, validade=300).get("statistics", [])
+        st = _stats365(g, 300)
         casa, fora = g["homeCompetitor"], g["awayCompetitor"]
         pts = {casa["id"]: 0.0, fora["id"]: 0.0}
         achou = False
@@ -6572,7 +6572,7 @@ def _resultado365(tip):
             else (fora, casa)
         return (1 if pts[alvo["id"]] > pts[outro["id"]] else -1), resumo
     if tipo in ("handicap_escanteios", "handicap_cartoes"):
-        st = _get(f"{S365}/game/stats/?{P365}&games={g['id']}", None, validade=300).get("statistics", [])
+        st = _stats365(g, 300)
         nome = "Escanteios" if tipo == "handicap_escanteios" else "Cartões amarelos"
         por_time = {x.get("competitorId"): float(x["value"]) for x in st
                     if x.get("name") == nome and str(x.get("value", "")).replace(".", "").isdigit()}
@@ -6595,7 +6595,7 @@ def _resultado365(tip):
         return _liquidar("over", -tip["handicap"], dif), \
             f"{nome.lower()}: {alvo['name']} {por_time[alvo['id']]:g} x {por_time[outro['id']]:g} {outro['name']} ({txt})"
     if tipo in ("escanteios", "cartoes"):
-        st = _get(f"{S365}/game/stats/?{P365}&games={g['id']}", None, validade=300).get("statistics", [])
+        st = _stats365(g, 300)
         nomes = ("Escanteios",) if tipo == "escanteios" else \
             ("Cartões amarelos",) if tip.get("amarelos") else ("Cartões amarelos", "Cartões vermelhos")
         vals = [float(x["value"]) for x in st if x.get("name") in nomes and str(x.get("value", "")).replace(".", "").isdigit()
@@ -7145,7 +7145,7 @@ def _estat365(tip):
         return None
     fim = g["statusGroup"] == 4
     casa, fora = g["homeCompetitor"], g["awayCompetitor"]
-    st = _get(f"{S365}/game/stats/?{P365}&games={g['id']}", None, validade=60).get("statistics", [])
+    st = _stats365(g, 60)
     val = {}
     for s in st:
         if s.get("id") == tip["estat"] and s.get("competitorId") in (casa["id"], fora["id"]):
@@ -8458,6 +8458,40 @@ def ao_vivo_dados(barras=None, partidas=None, extras=None):
     return saida
 
 
+def _stats365(g, validade=60):
+    """Estatísticas do jogo no 365scores. 10/12 (dono: "jogos ao vivo que não estão contando os cartões. presta atenção!"):
+    a estatística de cartões atrasa (AZ x Sturm aos 31': lances com 3 amarelos, estatística 0) -> os cartões de cada time
+    são o MAIOR entre a estatística e a contagem dos lances ("Cartão Amarelo"/"Cartão Vermelho")."""
+    st = _get(f"{S365}/game/stats/?{P365}&games={g['id']}", None, validade=validade).get("statistics", []) or []
+    if g.get("statusGroup") != 3:  # só AO VIVO (no fim vale a estatística: cartão da comissão técnica pode estar nos lances)
+        return st
+    try:
+        ev = _get(f"{S365}/game/?{P365}&gameId={g['id']}", None, validade=validade).get("game", {}).get("events") or []
+    except Exception:
+        return st
+    conta = {}
+    for e in ev:
+        nome = ((e.get("eventType") or {}).get("name") or "").lower()
+        tipo = "Cartões vermelhos" if "vermelho" in nome else "Cartões amarelos" if "amarelo" in nome else None
+        if tipo and e.get("competitorId") is not None:
+            conta[(tipo, e["competitorId"])] = conta.get((tipo, e["competitorId"]), 0) + 1
+    if not conta:
+        return st
+    st = [dict(x) for x in st]
+    vistos = set()
+    for x in st:
+        ch = (x.get("name"), x.get("competitorId"))
+        if ch in conta:
+            vistos.add(ch)
+            atual = _num365(x.get("value"))
+            if atual is None or conta[ch] > atual[0]:
+                x["value"] = str(conta[ch])
+    for (tipo, cid), n in conta.items():  # o 365 ainda nem pôs a linha de cartões
+        if (tipo, cid) not in vistos:
+            st.append({"name": tipo, "competitorId": cid, "value": str(n)})
+    return st
+
+
 def _estat_ao_vivo(t, g):
     """Escanteios/cartões/faltas... de cada time agora (365scores): 'faltas: Rayo Vallecano 10 x 12 Celta Vigo'.
     Aposta do 1º tempo: o 365 só tem o jogo inteiro -> diz 'no jogo'."""
@@ -8474,7 +8508,7 @@ def _estat_ao_vivo(t, g):
     casa, fora = g["homeCompetitor"], g["awayCompetitor"]
     val = {casa["id"]: 0.0, fora["id"]: 0.0}
     achou = False
-    for s in _get(f"{S365}/game/stats/?{P365}&games={g['id']}", None, validade=30).get("statistics", []):
+    for s in _stats365(g, 30):
         if s.get("competitorId") in val and (s.get("name") in nomes if nomes else s.get("id") == t.get("estat")):
             if (par := _num365(s.get("value"))) is not None:
                 val[s["competitorId"]] += par[0]
