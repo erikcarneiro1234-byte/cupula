@@ -15,7 +15,7 @@ JANELA = 600  # ...em 10 min -> alarme
 SILENCIO = 3600  # o mesmo alarme no máximo 1x por hora
 IGNORAR = re.compile(r"\b(?:40[0-9]|429|50[0-9]) (?:Client|Server) Error|Timeout|timed out|ConnectionError|Connection "
                      r"(?:reset|aborted|refused)|RemoteDisconnected|Max retries|Name or service|Temporary failure|"
-                     r"ReadTimeout|SSLError|FloodWait|Bad Gateway|Service Unavailable|Expecting value|JSONDecodeError", re.I)
+                     r"ReadTimeout|SSLError|FloodWait|Bad Gateway|Service Unavailable|Expecting value|JSONDecodeError|bloquead|\b40[0-9]\b|\b429\b|pausa at[ée]", re.I)
 
 
 def _assinatura(msg):

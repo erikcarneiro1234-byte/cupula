@@ -910,6 +910,19 @@ def entender(texto, ocr=""):
             tip.update(tipo="combo", pernas=pernas, esporte="soccer", periodo="ft")
         else:
             tip.update(tipo=None)  # "Não": não sei conferir com certeza -> não lida
+    # 10/12 (Lemos 29615, Betaro/Velvet) "1 - Total de Gols | Getafe" = gols do TIME 1 (virava total do jogo)
+    if isinstance(tip, dict) and tip.get("tipo") == "total" and len(tip.get("times") or []) == 2 and \
+            (m := re.search(r"(?:^|\|)\s*([12])\s*-\s*total\s*de\s*gols\s*(?:\||$)", f"{texto or ''} | {ocr or ''}", re.I | re.M)):
+        tip.update(tipo="time_total", time=tip["times"][int(m.group(1)) - 1])
+    # 10/12 (Lemos 29615) o OCR leu o "1,50" do bilhete como "1,90": a odd da legenda ("@1,5") que bate com
+    # ganhos potenciais ÷ aposta do print vale mais que a do OCR
+    if isinstance(tip, dict) and tip.get("odd") and (ml := re.search(r"@\s*(\d+(?:[.,]\d+)?)", texto or "")) and \
+            (ma := re.search(r"aposta\W{0,3}R\$\s*([\d.]+,\d{2})", tudo, re.I)) and \
+            (mg := re.search(r"ganhos potenciais\W{0,3}R\$\s*([\d.]+,\d{2})|R\$\s*([\d.]+,\d{2})\s*\|\s*ganhos potenciais", tudo, re.I)):
+        leg, ap_ = _num(ml.group(1)), _num(ma.group(1).replace(".", ""))
+        gan = _num((mg.group(1) or mg.group(2)).replace(".", ""))
+        if ap_ and abs(gan / ap_ - leg) < 0.011 and abs(tip["odd"] - leg) > 0.011:
+            tip["odd"] = leg
     # 10/12 (Chimpa 29590, achado pela 2ª leitura) "🎮 Dota 2 - DreamLeague — Yandex x 1W 👌 Vencedor: 1W 📌 ...": time que
     # começa com número ("1W") não virava time e o vencedor pegava o resto da mensagem
     if isinstance(tip, dict) and tip.get("tipo") == "vencedor" and not tip.get("times") and \
