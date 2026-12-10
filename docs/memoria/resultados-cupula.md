@@ -272,3 +272,4 @@ Stake "Acima 0.5 Duplo-Duplo" = DD Over 1.5 (DD conta estatísticas com 10+).
   antes virava só "metodo" (green errado se KO em outro round; Oca 8249/16542 corrigidas na leitura). Na "🥊 MÚLTIPLA
   (mesmo jogo)" a perna "X E 1" (E maiúsculo) não casava e a tip ficava nas não lidas. Teste: script de registro NÃO pode
   ficar na mesma pasta de uma cópia de teste do resultados.py (o Python importa a da pasta do script).
+- 10/12 (rotina): mercado "<Time> para qualificar / classifica / Para se qualificar" (mata-mata, ex. Copa Intercontinental Palmeiras x Toluca) = tipo classificar (time): liquida SÓ pelo 365scores, campo isQualified de cada time (conta prorrogação/pênaltis/agregado); sem a marca = conferir. Lido por autolidas (TIPOS/INSTRUCOES), autotracker (superodd/Track) e resultados (_resultado365). Ao registrar com tip_pronta, ponha texto= na tip: sem o texto o "CALL #" do Padovan some e as calls dele viram cópia da 1ª.
