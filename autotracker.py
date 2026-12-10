@@ -1826,6 +1826,9 @@ def outras_casas(tipster, msg_id, tentativa=0):
         achadas, vistas = [], set()
         for i in sorted((i for i in itens if i.get("grupo") == x.get("grupo") and i["casa"] in nossas
                          and i["casa"] not in (casa_tip, _APELIDO_SLUG.get(casa_tip))
+                         # 10/12 (dono: "não tem a linha do -1 no asiático, só no europeu"): o feed chamou o handicap
+                         # EUROPEU da Ivibet de asiático. A Ivibet fica só com o ivibet.py (lê o site, separa os mercados)
+                         and i["casa"] != "ivibet"
                          # 09/12 (dono): igual/maior; com a calculadora do Lucxs no post, menor mas acima da fair também
                          and (i["odd"] >= t["odd"] - 1e-9 or (ivibet.unidades(t, i["odd"]) or 0) > 0 and ivibet._calc(t))),
                         key=lambda i: -i["odd"]):
