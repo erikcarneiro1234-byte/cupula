@@ -74,7 +74,9 @@
   .ap th:last-child, .ap td:last-child { position:sticky; right:0; z-index:1; background:var(--painel); box-shadow:-8px 0 8px -8px rgba(0,0,0,.5); width:1%; }
   .ap th:last-child { background:var(--card2); z-index:3; }
   .ap td.fim { max-width:none; overflow:visible; padding-left:10px; white-space:nowrap; text-align:right; }
-  .ap td.extra { max-width:none; overflow:visible; }
+  .ap td.extra { max-width:none; overflow:visible; padding:0; }
+  .ap td.comsel { padding-top:4px; padding-bottom:4px; } .ap td.comsel select { width:100% !important; max-width:100%; margin:0 !important; display:block; }
+  .ap td.comsel select + select { margin-top:3px !important; }
   .ap th { position:sticky; top:0; z-index:2; background:var(--card2); text-align:left; font-size:12px; color:var(--suave); padding:9px 10px; white-space:nowrap; }
   .ap th button { background:none; border:0; padding:0; font-weight:700; color:inherit; }
   #cab th { padding:0; }
@@ -552,9 +554,10 @@ function tabela(l) {
     COL.forEach(c => { const td = el("td", (c.d ? "d " : "") + (c.ed ? "ed " : "") + (c.k === "lucro" && b.lucro != null ? cor(b.lucro) : ""));
       if (c.k === "status") { td.append(seletor(b)); if (b.auto && b.status !== "pendente") { const r = el("span", "raio", "⚡"); r.title = "Liquidada pela Cúpula"; td.append(r); } }
       else { const x = c.v ? c.v(b) : b[c.k] || ""; td.textContent = x; if (c.k === "valor" && b.usd) { td.textContent = "💵 " + x; } td.title = c.k === "valor" && b.usd ? cambio(b) : c.k === "lucro" && b.liquidada ? "Liquidada em " + quando(b.liquidada) : x; if (!x && ["quando", "casa", "valor", "odd"].includes(c.k)) { td.textContent = "falta"; td.classList.add("falta"); } }
+      if (c.k === "casa") { const oc = outras(b), ct = contas(b); if (oc || ct) { td.replaceChildren(...[oc, ct].filter(Boolean)); td.classList.remove("falta"); td.classList.add("comsel"); } }  /* 10/12: seletores na coluna Casa (na coluna sem título o ⋯ cobria e o Retorno sumia) */
       if (c.ed) td.ondblclick = td.onclick = e => { if (!td.querySelector("input")) editarCelula(td, b, c); };
       tr.append(td); });
-    const tx = el("td", "d extra"), tf = el("td", "d fim"), bt = el("button", "btn", "⋯"); bt.setAttribute("aria-label", "Abrir aposta"); bt.style.padding = "2px 9px"; bt.onclick = () => abrir(b); const it = abrirTip(b), ct = contas(b), oc = outras(b); if (oc) tx.append(oc); if (ct) tx.append(ct); if (it) tf.append(it); tf.append(bt); tr.append(tx, tf);  /* 10/12: o "abrir ↗" vai junto do ⋯ (na coluna de fora era coberto e virava só "a") */  /* 09/12: só o ⋯ fica preso à direita (os seletores cobriam o Resultado) */
+    const tx = el("td", "d extra"), tf = el("td", "d fim"), bt = el("button", "btn", "⋯"); bt.setAttribute("aria-label", "Abrir aposta"); bt.style.padding = "2px 9px"; bt.onclick = () => abrir(b); const it = abrirTip(b); if (it) tf.append(it); tf.append(bt); tr.append(tx, tf);  /* 10/12: o "abrir ↗" vai junto do ⋯ (na coluna de fora era coberto e virava só "a") */  /* 09/12: só o ⋯ fica preso à direita (os seletores cobriam o Resultado) */
     return tr; }));
 }
 /* 99play em várias contas (08/12): 5 · 4 · 3 · 2 · 1 contas -> stake = contas x valor por conta, igual ao recibo do Telegram */
@@ -570,7 +573,7 @@ function outras(b) {
 function contas(b) {
   if (!b.contasMax) return null;
   const s = el("select", "cel"); s.title = "Em quantas contas da 99play"; s.setAttribute("aria-label", "Contas da 99play"); s.style.width = "auto"; s.style.marginRight = "6px";
-  for (let n = b.contasMax; n >= 1; n--) { const o = el("option", "", n + (n > 1 ? " contas" : " conta")); o.value = n; if (n === (b.contas || b.contasMax)) o.selected = true; s.append(o); }
+  for (let n = b.contasMax; n >= 1; n--) { const o = el("option", "", (b.casa ? b.casa + " · " : "") + n + (n > 1 ? " contas" : " conta")); o.value = n; if (n === (b.contas || b.contasMax)) o.selected = true; s.append(o); }
   s.onclick = e => e.stopPropagation();
   s.onchange = () => faz("contas", {ids:[b.id], n:+s.value}, s.value + (s.value > 1 ? " contas" : " conta"));
   return s;
