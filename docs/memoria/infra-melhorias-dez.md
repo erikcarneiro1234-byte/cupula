@@ -17,3 +17,5 @@ O dono aprovou ("pode fazer tudo", 09/12/2026) a lista de melhorias:
 - O banco SQLite (banco.py) já existia desde 03/12: tips e Track.
 - Separar o bot: 10/12 o Track virou o serviço `cupula-track` (track_servidor.py; cupula_servidor.TRACK_SEPARADO). Trava do Track entre processos (flock track.lock). Deploy: mudou só track_modelo.html/track_web.py -> reinicia só o cupula-track.
 - Repetida ("mesma tip de novo") agora diferencia set/quarto: o Chimpa 29606, "1º set · Vencedor", tinha sido descartado como cópia da 29605.
+
+- 10/12 (dono: "sim, só em últimos casos iguais a esse"): 2ª leitura TROCA a tip pela leitura do Claude quando Haiku e Sonnet leram a mesma coisa, diferente das regras (1 tip na msg, 1 aposta lida, jogo não começou, time do Claude é um dos dois). Só o mercado muda (odd/unidade/casa das regras; múltipla nova leva a odd do Claude). Marca `trocada_2a` + divergencias.json ("trocada": true): revisar esses e ensinar o leitor. Log: "2ª leitura … TROCADA".
