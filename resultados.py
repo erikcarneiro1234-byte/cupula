@@ -7250,7 +7250,19 @@ def _cantos_cartoes_1t(tip):
         return None
     partes = jogo.get("partes") or []
     t1 = tip.get("periodo") == "1t"
-    if not jogo["fim"] and not (t1 and len(partes) > 1 and None not in partes[1]):
+    acabou_1t = t1 and len(partes) > 1 and None not in partes[1]
+    if t1 and not jogo["fim"] and not acabou_1t and (tip.get("vinculo") or {}).get("365"):
+        # 10/12 (dono: "jogos já foram pro intervalo e não liquidou as de HT"): ao vivo o Flashscore não traz o placar
+        # por tempo; o relógio do 365scores diz se o 1º tempo acabou (intervalo ou já no 2º tempo)
+        try:
+            g = _get(f"{S365}/game/?{P365}&gameId={tip['vinculo']['365']}", None, validade=60)["game"]
+            st = g.get("statusText") or ""
+            acabou_1t = g.get("statusGroup") == 3 and bool(
+                re.search(r"interv", st, re.I) or ((g.get("gameTime") or 0) >= 47
+                                                   and not re.search(r"1º tempo|primeiro tempo", st, re.I)))
+        except Exception:
+            pass
+    if not jogo["fim"] and not acabou_1t:
         return None  # o 1º tempo (ou o jogo) ainda não acabou
     secao = "1st Half" if t1 else "Match"  # (1x2 de escanteios do jogo inteiro também vem daqui)
     r = requests.get(f"https://local-global.flashscore.ninja/2/x/feed/df_st_1_{jogo['id']}",
