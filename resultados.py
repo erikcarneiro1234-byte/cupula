@@ -4928,6 +4928,12 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                     and mesma:
                 COPIAS[f"{tipster}:{str(msg_id).split('#')[0]}"] = f"{outra['tipster']}:{outra['msg_id']}"
                 log.info(f"Resultados: {tipster}:{msg_id} = {outra['tipster']}:{outra['msg_id']} (mesma tip de novo): não duplica")
+                # 10/12 (dono: 👍 na superodd repetida não planilhou; o Track roda em outro serviço e não vê o COPIAS):
+                # guarda na tip original a mensagem repetida, com a casa e a odd dela
+                cop = {"msg": str(msg_id).split('#')[0], "casa": tip.get("casa"), "odd": tip.get("odd")}
+                if cop not in (outra.get("copias") or []):
+                    outra.setdefault("copias", []).append(cop)
+                    _gravar(d)
                 if re.search(r"\balt\b|alternativ", texto or "", re.I):
                     # "CloudBet alt quem quiser @1.72": outra casa para a MESMA tip — entra como alternativa, não muda a principal
                     alt = {"casa": tip.get("casa") or "?", "odd": tip.get("odd"),

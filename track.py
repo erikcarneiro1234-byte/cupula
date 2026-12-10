@@ -630,6 +630,15 @@ def _tentar(d, u, msg_id, tips):
     if not us or not us.get("unidade"):
         return False
     achei = [(k, t) for k, t in tips.items() if _msg(t) == str(msg_id) and t.get("status") != "descartada"]
+    # 10/12: mensagem que repetiu uma tip do mesmo tópico (superodd de novo em outra casa): a tip original, com a casa e
+    # a odd da mensagem repetida
+    copia = {}
+    if not achei:
+        for k, t in tips.items():
+            c = next((c for c in t.get("copias") or [] if str(c.get("msg")) == str(msg_id)), None)
+            if c and t.get("status") != "descartada":
+                achei.append((k, t))
+                copia[k] = c
     for k, t in achei:
         if t.get("status") in FRACAO:  # já terminou: pode ser só um "curti"
             _mandar(u, f"Essa tip já terminou, então não planilhei:\n📌 <b>{html.escape(r.descricao(t))}</b>",
@@ -637,6 +646,14 @@ def _tentar(d, u, msg_id, tips):
             continue
         i = _criar(d, u, k, t)
         b = d["apostas"].get(i) if i else None
+        if b and k in copia:
+            c = copia[k]
+            if c.get("casa"):
+                b["casa"] = c["casa"]
+            if c.get("odd"):
+                b["odd"] = c["odd"]
+            b["mao"] = sorted(set(b["mao"]) | {"casa", "odd"})
+            b["tip_origem"] = f"{t.get('tipster')}:{msg_id}"
         if b and (us.get("recibo", True) or not (b.get("casa") and b.get("odd") and b.get("valor"))):
             _gravar(d)  # primeiro na planilha, depois o recibo
             _recibo(d, i, None if b.get("casa") else "casa")
@@ -788,7 +805,8 @@ def _reacao(x):
             tips = r._ler()["tips"]
             for i, b in d["apostas"].items():
                 if b["usuario"] == u and not b.get("excluida") and b["status"] == "pendente" and \
-                        _msg(tips.get(b["tip"])) == str(msg):
+                        (_msg(tips.get(b["tip"])) == str(msg) if not b.get("tip_origem") else
+                         str(b["tip_origem"]).endswith(f":{msg}")):  # 10/12: 👍 na mensagem repetida
                     b["excluida"] = _agora()
                     if b.get("msg"):
                         _recibo(d, i)
