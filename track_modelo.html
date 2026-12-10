@@ -281,7 +281,7 @@
       <button class="btn prim" id="bNova">+ Nova aposta</button>
     </div>
   </div>
-  <div class="abas"><button id="aViv" class="on"><span class="ponto"></span>Hoje <span id="nViv"></span></button><button id="aDash">Dashboard</button><button id="aAtu">Atualizar</button><button id="aAna">Análise</button><button id="aBan">Bancas</button></div>
+  <div class="abas"><button id="aDash">Dashboard</button><button id="aAtu" class="on">Atualizar</button><button id="aViv"><span class="ponto"></span>Ao vivo <span id="nViv"></span></button><button id="aAna">Análise</button><button id="aBan">Bancas</button></div>
   <div class="cards" id="cards"></div>
   <div class="linha" id="rapidos"></div>
   <div id="sTag"></div>
@@ -301,11 +301,9 @@
   </section>
 
   <section id="sViv" hidden>
-    <div class="cards" id="vResumo"></div>
     <div class="rot" id="vInfo" style="margin-bottom:10px"></div>
     <div class="vgrade" id="vLista"></div>
     <div id="vProx"></div>
-    <div id="vFeitas"></div>
   </section>
 
   <section id="sAna" hidden>
@@ -382,7 +380,7 @@ const fHora = new Intl.DateTimeFormat("pt-BR", {timeZone:"America/Sao_Paulo", da
 const quando = t => fHora.format(new Date(t)).replace(",", "");
 const comHora = s => s && !/(Z|[+-]\d\d:\d\d)$/.test(s) ? s + "-03:00" : s;
 const paraInput = t => { if (!t) return ""; const d = new Date(new Date(comHora(t)).getTime() - 3 * 36e5); return d.toISOString().slice(0, 16); };
-let verSem = false, D = null, AP = [], aba = "viv", per = "hoje", perB = "tudo", fst = "", por = "tipster", ordem = ["", -1], filtros = {}, sel = new Set(), mostrar = 100, editando = false;
+let verSem = false, D = null, AP = [], aba = "atu", per = "hoje", perB = "tudo", fst = "", por = "tipster", ordem = ["", -1], filtros = {}, sel = new Set(), mostrar = 100, editando = false;
 
 /* a sessão fica no cookie e também guardada aqui: alguns navegadores (o de dentro do Telegram) perdem o cookie */
 const chave = {ler() { try { return localStorage.getItem("track-chave") || ""; } catch (e) { return ""; } },
@@ -634,7 +632,7 @@ function pinta() {
   $("sAtu").hidden = aba !== "atu"; $("sAna").hidden = aba !== "ana"; $("sViv").hidden = aba !== "viv"; $("bUni").textContent = modo === "u" ? "u" : "R$";
   marcaFiltros();
   if (aba === "ban") { $("cards").hidden = true; $("rapidos").hidden = false; botoes("rapidos", PER.filter(x => x[0] !== "criadas"), perB, k => perB = k); $("datas").hidden = perB !== "datas"; $("barra").hidden = true; return bancas(); }
-  if (aba === "viv") { $("sTag").replaceChildren(); $("vResumo").hidden = false; ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaVivo(); }
+  if (aba === "viv") { $("sTag").replaceChildren(); ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaVivo(); }
   $("cards").hidden = aba === "dash"; $("rapidos").hidden = false;
   botoes("rapidos", PER, per, k => per = k); $("datas").hidden = per !== "datas";
   const l = ordenar(aba === "atu" ? filtrar() : AP.filter(b => naJanela(b) && passa(b, F))), fim = l.filter(b => b.lucro != null), pe = l.filter(b => b.status === "pendente");
@@ -839,16 +837,6 @@ function pintaVivo() {
     } else c.append(el("b", "", l[0].jogo || "Ao vivo"));
     j.append(c); l.forEach(b => j.append(apostaViva(b))); return j; }));
   if (!vivas.length) $("vLista").replaceChildren(el("div", "vazio", "Nenhuma aposta sua com jogo em andamento agora."));
-  /* 10/12 (melhoria 6): a aba abre direto no dia — resultado de hoje, o que está em jogo e o que ainda vem */
-  const hj = dia(Date.now()), feitas = AP.filter(b => b.lucro != null && b.liquidada && dia(b.liquidada) === hj).sort((a, b) => new Date(b.liquidada) - new Date(a.liquidada));
-  const luH = feitas.reduce((z, b) => z + (b.lucro || 0), 0), apH = feitas.reduce((z, b) => z + (b.valor || 0), 0), pend = AP.filter(b => b.status === "pendente");
-  $("vResumo").replaceChildren(...[["Lucro hoje", sn(luH), cor(luH)], ["ROI hoje", pct(luH, apH), cor(luH)], ["Resolvidas hoje", `${feitas.filter(b => b.lucro > .004).length} ✅ · ${feitas.filter(b => b.lucro < -.004).length} ❌`, ""],
-    ["Em jogo", String(vivas.length), ""], [`Pendentes (${pend.length})`, rs(pend.reduce((z, b) => z + (b.valor || 0), 0)), "esp"]]
-    .map(([a, v, c]) => { const k = el("div", "card"); k.append(el("div", "rot", a), numero(c, v)); return k; }));
-  const FE = $("vFeitas"); FE.replaceChildren();
-  if (feitas.length) { const q = el("div", "bloco"); q.style.marginTop = "14px"; q.append(el("h2", "", `Resolvidas hoje (${feitas.length})`));
-    feitas.slice(0, 40).forEach(b => { const d = el("div", "vap"); d.style.padding = "8px 0"; const x = el("div", "l"); x.append(el("b", "", b.aposta), el("span", "val " + cor(b.lucro), sn(b.lucro)));
-      d.append(x, el("small", "", [quando(b.liquidada).slice(-5), b.jogo, b.casa, b.tipster].filter(Boolean).join(" · "))); q.append(d); }); FE.append(q); }
   const h = dia(Date.now()), prox = AP.filter(b => b.status === "pendente" && b.inicio && dia(b.quando) === h && new Date(b.quando) > Date.now()).sort((a, b) => new Date(a.quando) - new Date(b.quando));
   const P = $("vProx"); P.replaceChildren();
   if (prox.length) { const q = el("div", "bloco"); q.style.marginTop = "14px"; q.append(el("h2", "", `Ainda hoje (${prox.length})`));
