@@ -910,6 +910,22 @@ def entender(texto, ocr=""):
             tip.update(tipo="combo", pernas=pernas, esporte="soccer", periodo="ft")
         else:
             tip.update(tipo=None)  # "Não": não sei conferir com certeza -> não lida
+    # 10/12 (Chimpa 29590, achado pela 2ª leitura) "🎮 Dota 2 - DreamLeague — Yandex x 1W 👌 Vencedor: 1W 📌 ...": time que
+    # começa com número ("1W") não virava time e o vencedor pegava o resto da mensagem
+    if isinstance(tip, dict) and tip.get("tipo") == "vencedor" and not tip.get("times") and \
+            (j := re.search(r"—\s*([^—👌\n|]+?)\s+x\s+([^—👌\n|]+?)\s*👌", texto or "")) and \
+            (v := re.search(r"vencedor\s*:\s*([^📌\n|]+?)\s*📌", texto or "", re.I)):
+        times = [j.group(1).strip(), j.group(2).strip()]
+        quem = next((x for x in times if x.lower() == v.group(1).strip().lower()), None) or _time_citado(v.group(1), times)
+        if quem:
+            tip.update(times=times, time=quem)
+            if re.match(r"\s*🎮", texto or ""):
+                tip["esporte"] = "esports"
+    # 10/12 (Chimpa 29567, achado pela 2ª leitura) tênis "Handicap de games: Dlimi -2,5" lido como handicap (de SETS
+    # até 2.5 na conferência) -> handicap de games
+    if isinstance(tip, dict) and tip.get("tipo") == "handicap" and tip.get("esporte") == "tennis" and \
+            re.search(r"handicap de (?:games|jogos)|games handicap", tudo_, re.I) and not re.search(r"handicap de sets", tudo_, re.I):
+        tip["tipo"] = "handicap_games"
     # 10/12 (Envios 29523, achado pela 2ª leitura) CopaWin "Mais/Menos Cartões - Omonia vs Celtic": o time logo depois do
     # "-" é o 1º do JOGO, não o dono da linha -> total do jogo (virava "Cartões – Omonia")
     if isinstance(tip, dict) and tip.get("tipo") in ("cartoes", "escanteios") and tip.get("time") and \
