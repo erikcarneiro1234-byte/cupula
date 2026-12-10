@@ -503,13 +503,16 @@ def _tip_99play(texto, jogo, esporte):
         if dono and sim is not None:
             return dict(base, tipo="time_total", time=dono, lado="over" if sim else "under", linha=0.5)
         return None
-    # ---------- HANDICAP (asiático/spread; só linha .5)
+    # ---------- HANDICAP (asiático/spread; linha .5, e no futebol também linha inteira)
+    # 10/12 (dono: "Handicap: Monaco (+2)" não planilhou): o "Handicap" da 99play com linha inteira é ASIÁTICO (devolve
+    # no empate da linha): a odd normal 1,27 bateu com o asiático +2 da Pinnacle (1,277; o europeu +2 = +1,5 pagava 1,59).
+    # O europeu na Altenar vem como "Handicap 3 vias"/"(0:2)", que já fica fora lá em cima.
     if re.search(r"handicap|spread|linha|run line|puck line", mer) and not re.search(r"escanteio|canto|cart", mer):
         m_ = re.match(r"(.+?)\s*\(?\s*([+-]?\d+(?:[.,]\d+)?)\s*\)?$", sel)
         if not m_:
             return None
         h, dono = _num_n(m_.group(2)), _time_n(m_.group(1), times)
-        if dono and abs(h * 2) % 2 == 1:
+        if dono and (abs(h * 2) % 2 == 1 or (esp == "soccer" and h == int(h) and h != 0)):
             return dict(base, tipo="handicap", time=dono, handicap=h)
         return None
     # ---------- TOTAIS (jogo / time / escanteios / cartões)
