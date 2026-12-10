@@ -107,7 +107,7 @@ só aviso. `autotracker.postar_99play()` captura o `message_id` do post e chama 
 
 ## 03/12 (tarde): SUPER ODD também
 - `GOLDEN_MIN = 0.11`: o Erik quer as "SUPER ODD" da 99play (+11..14%: Fulham marca 1,53->1,70; Peñarol +0,5 1,32->1,50), além dos Golden Boost. Turbinada comum (+2..10%) segue fora; com odd justa no feed e odd < justa, não posta.
-- `_tip_99play` lê também: "Handicap: Time (+0.5)" (só linha .5), "Time para marcar: Sim/Não" (= total do time over/under 0.5), "Pts-Reb-Ast"/"Pts-Reb"/"Pts-Ast"/"Reb-Ast" e "3pt conseguidos".
+- `_tip_99play` lê também: "Handicap: Time (+0.5)" (linha .5; no futebol também linha inteira = ASIÁTICO, conferido 10/12 pela Pinnacle: 99play Monaco +2 normal 1,27 = asiático 1,277, europeu pagaria 1,59), "Time para marcar: Sim/Não" (= total do time over/under 0.5), "Pts-Reb-Ast"/"Pts-Reb"/"Pts-Ast"/"Reb-Ast" e "3pt conseguidos".
 - Quem posta as superodds é o serviço **cupula-oddscup** (log dele, não do cupula).
 - 12:05: o login do Claude no servidor VENCEU ("cannot be renewed. Run claude auth login"): `autolidas.login_estourou` trata isso como limite e usa a chave de API até refazerem o login.
 
