@@ -1688,7 +1688,7 @@ async def _escutar_async():
                             posts, lambda pid, c=canal: f"https://t.me/c/{str(c)[4:]}/{pid}", nome_c, pref))
                     except Exception as ex:
                         log.error(f"{nome_c} 👍: {type(ex).__name__}: {ex}")
-                await asyncio.sleep(60)
+                await asyncio.sleep(15)  # 09/12 (dono): likes a cada 15 s
         _tarefa(vigiar_curtidas_aguas())
     # 08/12: posts da Stake nos canais do Peixe (Girino, Águas) que a Ivibet paga igual ou mais -> aviso no Track do dono
     try:
