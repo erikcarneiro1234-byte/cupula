@@ -3455,6 +3455,18 @@ def _entender_geral(texto, ocr=""):
             alvo = max(tip["times"], key=lambda x: _parecido(x, m.group(1)))
             if _parecido(alvo, m.group(1)) >= 0.85 or _parecido(m.group(1), alvo) >= 0.85:
                 tip["time"] = alvo
+        # 10/12 (Lemos 29794, dono: "NAO PODE ERRAR mais leitura da 1win"): a 1ª menção era "Cards 2,25u" (legenda) e o OCR
+        # enfiou a odd no meio da linha da 1win: "Cartoes amarelos. Bayer 04 Leverkusen 225. | ODD_BOTAO 2.25 | total, Acima
+        # De 1.5". Reserva: TODAS as menções, só quando o "total," vem logo depois do nome (tirando a odd do meio)
+        if tip.get("times") and not tip.get("time"):
+            for m in re.finditer(r"(?:escanteios?|cantos?|corners?|cart[õo]es(?: amarelos)?|cards?)\.\s*([A-Za-zÀ-ú0-9.' -]{3,40}?)"
+                                 r"(?:\s+\d+(?:[.,]\d+)?\.?)?[\s|]*(?:ODD_BOTAO\s+\d+(?:[.,]\d+)?[\s|]*)?total\s*,\s*(?:acima|abaixo|mais|menos)\s+de\s+(\d+(?:[.,]\d+)?)", t, re.I):
+                if tip.get("linha") is None or abs(_num(m.group(2)) - tip["linha"]) > 1e-9:
+                    continue  # 17564: o print tinha o total do JOGO 4.5 (a aposta) e o do La Coruña 2.5: só a linha da tip
+                alvo = max(tip["times"], key=lambda x: _parecido(x, m.group(1)))
+                if _parecido(alvo, m.group(1)) >= 0.85 or _parecido(m.group(1), alvo) >= 0.85:
+                    tip["time"] = alvo
+                    break
         # "Manchester City total, Acima De 1.5" (o OCR quebrou "Cartões amarelos. Manchester | City total" em duas linhas)
         if tip.get("times") and not tip.get("time"):
             citados = [x for x in tip["times"] if re.search(re.escape(x) + r"\s+total\b(?!\.)", t, re.I)]
