@@ -278,3 +278,10 @@ Stake "Acima 0.5 Duplo-Duplo" = DD Over 1.5 (DD conta estatísticas com 10+).
   menção a cartões costuma ser a legenda do Lemos ("Leverkusen +1.5 Cards" = do time). Reserva em `entender`: todas as menções,
   só com "total," logo depois E a mesma linha da tip (o print pode ter 2 apostas: 17564 jogo 4.5 x La Coruña 2.5).
   Corrigidas: Lemos 29794 (aberta) e 25222 (green -> red, United levou 1 cartão).
+- 10/12 (dono: "como pode voce errar isso?", Lemos 29860): formato Bllatz "🏠 Betaro · VelvetSpin / Juventus Vencedor do encontro /
+  @2" — seleção ANTES de "Vencedor do encontro"; "Betaro" entrou em CASAS (pegava a VelvetSpin); conferência ganhos÷aposta
+  pega o valor DEPOIS de "Ganhos potenciais" (o "R$ 50,00 | Ganhos" era a aposta -> odd 50). Mesmo dia, achados pela 2ª
+  leitura (divergências que ficaram paradas): "Atalanta - Total de Gols" / "1º tempo - Real Sociedad total" = do TIME;
+  Stake "1º tempo - Benfica escanteios exatos | 4+" = do time; Lemos "+9.0 Cantos" = Over (sinal da legenda = lado);
+  Padovan 1win múltipla de 2 jogos (29726). Texto guardado no banco perde as quebras de linha: na regressão o Bllatz fica
+  sem times (lê "Riga" como jogador), na hora do registro não.
