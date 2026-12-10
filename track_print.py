@@ -238,7 +238,8 @@ def vivas():
     """Apostas de print pendentes com jogo ligado, para a rodada do ao vivo."""
     with T._trava:
         d = T._ler()
-    return {f"print:{i}": copy.deepcopy(b["leitura"]) for i, b in d["apostas"].items()
+    # (10/12: leitura sem "status" derrubava a rodada do ao vivo inteira: o status vem da aposta)
+    return {f"print:{i}": dict(copy.deepcopy(b["leitura"]), status="aberta") for i, b in d["apostas"].items()
             if b.get("leitura") and b["leitura"].get("vinculo") and b["status"] == "pendente" and not b.get("excluida")}
 
 
