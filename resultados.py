@@ -910,6 +910,13 @@ def entender(texto, ocr=""):
             tip.update(tipo="combo", pernas=pernas, esporte="soccer", periodo="ft")
         else:
             tip.update(tipo=None)  # "Não": não sei conferir com certeza -> não lida
+    # 10/12 (Envios 29523, achado pela 2ª leitura) CopaWin "Mais/Menos Cartões - Omonia vs Celtic": o time logo depois do
+    # "-" é o 1º do JOGO, não o dono da linha -> total do jogo (virava "Cartões – Omonia")
+    if isinstance(tip, dict) and tip.get("tipo") in ("cartoes", "escanteios") and tip.get("time") and \
+            (m := re.search(r"mais\s*/\s*menos\s+(?:cart[õo]es|escanteios|cantos)\s*-\s*([^|]+?)\s+(?:vs\.?|x)\s+", tudo_, re.I)) and \
+            _time_citado(m.group(1), [tip["time"]]) and not re.search(
+                r"(?:cart[õo]es|escanteios|cantos)\s+(?:d[oa]\s+)?" + re.escape(tip["time"]), tudo_.replace(m.group(0), " "), re.I):
+        tip.pop("time", None)
     # 09/12 (Padovan 29276/29277, achado pela 2ª leitura) "Mais de 2.5 gols e Sim" / "Mais de 2.5 + Sim" (Combinada do
     # mesmo jogo) = total de gols + AMBAS MARCAM (virava só o total) -> combo
     if isinstance(tip, dict) and tip.get("tipo") == "total" and len(tip.get("times") or []) == 2 and (m := re.search(
