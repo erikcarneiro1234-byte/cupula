@@ -46,7 +46,7 @@ if (-not $link) {
                 $jan = [System.Windows.Automation.AutomationElement]::FromHandle($h)
                 foreach ($ed in $jan.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)) {
                     $v = $ed.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
-                    if ($v -match '99play\.io|br365\.io') { $link = $v; $orig = $h; break }
+                    if ($v -match '(99play|br365)\.(io|me|com|bet)\b') { $link = $v; $orig = $h; break }  # 10/12: 99play.io -> 99play.me
                 }
             } catch {}
         }
@@ -57,8 +57,8 @@ if (-not $link) {
 Add-Content -Path $LOG -Value "$(Get-Date -Format s) chamado: $link"
 $url = [uri]::UnescapeDataString(($link -replace '^cupula5:', '').Trim('/', ' ', '"'))
 # segurança: só endereço da 99play
-if ($url -notmatch '^https://(www\.)?(99play|br365)\.io(/|$|#|\?)') { exit 1 }
-if ($url -match '^https://(www\.)?br365\.io') { $PERFIS = $PERFIS_BR365 }
+if ($url -notmatch '^https://(www\.)?(99play|br365)\.(io|me|com|bet)(/|$|#|\?)') { exit 1 }
+if ($url -match '^https://(www\.)?br365\.') { $PERFIS = $PERFIS_BR365 }
 
 # abre sem ficar na frente: cada janela que o Chrome trouxer para a frente é minimizada na hora e, no fim, a sua
 # janela principal volta para a frente
