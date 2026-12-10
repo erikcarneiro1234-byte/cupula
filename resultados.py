@@ -1392,7 +1392,7 @@ def _perna_completa(p):
         return True
     if tipo == "gol_contra":
         return p.get("sim") is not None
-    if tipo in ("primeiro_gol", "primeiro_cartao", "vence_tempos", "marca_tempos", "primeiro_escanteio"):
+    if tipo in ("primeiro_gol", "primeiro_cartao", "vence_tempos", "marca_tempos", "primeiro_escanteio", "classificar"):
         return bool(p.get("time"))
     if tipo == "jogador":
         return bool(p.get("stat")) and p.get("lado") is not None and p.get("linha") is not None
@@ -6437,6 +6437,13 @@ def _resultado365(tip):
     tipo = tip.get("tipo")
     sets = [(s["homeCompetitorScore"], s["awayCompetitorScore"]) for s in g.get("stages") or []
             if re.match(r"\d+º set", s.get("name") or "") and (s.get("homeCompetitorScore") or -1) >= 0]
+    if tipo == "classificar":  # 10/12 "Palmeiras para qualificar" (Copa Intercontinental): quem passa de fase, com
+        # prorrogação/pênaltis/agregado -> o 365scores marca o time com isQualified; sem essa marca = conferir (nada de chute)
+        q = [g["homeCompetitor"].get("isQualified"), g["awayCompetitor"].get("isQualified")]
+        if q.count(True) != 1:
+            return "conferir", f"365scores não diz quem se classificou ({txt})"
+        alvo_home = _parecido(tip.get("time") or "", home) >= _parecido(tip.get("time") or "", away)
+        return (1 if q[0 if alvo_home else 1] else -1), f"{home if q[0] else away} se classificou ({txt})"
     if _abandonado(tip, float(ft[0]), float(ft[1])):
         frac, motivo = _liquidar_abandonado(tip, float(ft[0]) + float(ft[1]), sum(x + y for x, y in sets))
         return frac, f"{motivo} ({txt})" if frac != "conferir" else motivo
@@ -7565,6 +7572,10 @@ def _resultado_bruto(tip):
     if tip.get("tipo") == "metade_produtiva":  # pontos de cada quarto: ESPN
         tip["_fonte"] = "ESPN"
         return _metade_produtiva(tip)
+    if tip.get("tipo") == "classificar":  # 10/12 "Palmeiras para qualificar": quem passou (isQualified do 365scores)
+        tip["_fonte"] = "365scores"
+        r = _resultado365(tip)
+        return None if r in (None, ("aguardar",)) else r
     if tip.get("tipo") == "primeiro_escanteio":  # 08/12: narração da ESPN
         tip["_fonte"] = "ESPN"
         return _primeiro_escanteio(tip)
@@ -7836,6 +7847,7 @@ def descricao(t):
         "empate": f"Empate{per}", "vencedor": f"Vencedor{' do mapa ' + str(t['mapa']) if t.get('mapa') else ''}: {t.get('time') or ''}{per}",
         "primeiro_gol": f"{t.get('time') or ''} marca o 1º gol",
         "pag_antecipado": f"{t.get('time') or ''} vence (pagamento antecipado com 1 gol)",
+        "classificar": f"{t.get('time') or ''} se classifica",
         "primeiro_cartao": f"Primeiro cartão: {t.get('time') or ''}",
         "primeiro_escanteio": f"Primeiro escanteio: {t.get('time') or ''}",
         "gol_contra": f"Gol contra no jogo: {'Sim' if t.get('sim') else 'Não'}",

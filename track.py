@@ -611,7 +611,7 @@ def _curtir_ivibet(d, u, msg, antes, agora, x):
     tirar o 👍 -> exclui (se pendente). True = a mensagem era um aviso da Ivibet (já tratado). Chamado com _trava."""
     import ivibet
     chave, a = next(((k, v) for k, v in ivibet._ler_avisadas().items() if v.get("msg") == msg), (None, None))
-    if not chave:
+    if not chave or _linhas_outras(msg):  # 09/12: cartão com Ivibet + outras casas -> _curtir_outras escolhe a casa
         return False
     t = r._ler()["tips"].get(chave)
     if not t:
@@ -658,6 +658,15 @@ def _outra_casa(d, i, n):
     b["mao"] = sorted(set((b.get("mao") or []) + ["casa", "odd", "valor"]))
 
 
+def _linhas_outras(msg):
+    import autotracker
+    try:
+        av = json.loads(autotracker._OUTRAS_ARQ.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return next(((k, v) for k, v in av.items() if v.get("msg") == msg and v.get("linhas")), None)
+
+
 def _curtir_outras(d, u, msg, antes, agora, x):
     """09/12 (dono): 👍 no aviso "🔎 Mesma aposta em outras casas" -> aposta da tip na casa de maior odd do aviso; o recibo
     traz um botão por casa do aviso para trocar (casa, odd e stake dela). Tirar o 👍 -> exclui (se pendente)."""
@@ -672,8 +681,16 @@ def _curtir_outras(d, u, msg, antes, agora, x):
     t = r._ler()["tips"].get(chave)
     if not t or not a.get("linhas"):
         return True
+    linhas = list(a["linhas"])
+    import ivibet  # 09/12: cartão único -> a Ivibet do mesmo cartão entra na lista de casas
+    iv = next((v for v in ivibet._ler_avisadas().values() if v.get("msg") == msg), None)
+    if iv and not any(str(l["casa"]).lower() == "ivibet" for l in linhas):
+        o = iv.get("odd_agora") or iv["odd"]
+        if not (iv.get("cabeca") or "").startswith("⚠️"):  # odd caiu abaixo da tip/fair: a Ivibet sai da lista
+            linhas.append({"casa": "Ivibet", "odd": o, "u": ivibet.unidades(t, o) or t.get("unidades")})
+            linhas.sort(key=lambda l: -l["odd"])
     if agora and not antes:
-        i = next((i for i, b in d["apostas"].items() if b["usuario"] == u and b.get("outras_aviso") == msg
+        i = next((i for i, b in d["apostas"].items() if b["usuario"] == u and msg in (b.get("outras_aviso"), b.get("ivibet_aviso"))
                   and not b.get("excluida")), None)
         if i:
             return True
@@ -682,7 +699,7 @@ def _curtir_outras(d, u, msg, antes, agora, x):
         b = d["apostas"][i] = {"usuario": u, "tip": chave, "criada": _agora(), "mao": [], "status": "pendente",
                                "unidade": d["usuarios"][u]["unidade"]}
         _da_tip(b, t, d["usuarios"][u])
-        b["outras"], b["outras_aviso"] = a["linhas"], msg
+        b["outras"], b["outras_aviso"] = linhas, msg
         _outra_casa(d, i, 0)
         _gravar(d)
         _recibo(d, i)
@@ -692,7 +709,8 @@ def _curtir_outras(d, u, msg, antes, agora, x):
         if any(e.get("emoji") == "👾" for e in x["new_reaction"]):
             return True
         for i, b in d["apostas"].items():
-            if b["usuario"] == u and b.get("outras_aviso") == msg and not b.get("excluida") and b["status"] == "pendente":
+            if b["usuario"] == u and msg in (b.get("outras_aviso"), b.get("ivibet_aviso")) and not b.get("excluida") \
+                    and b["status"] == "pendente":
                 b["excluida"] = _agora()
                 if b.get("msg"):
                     _recibo(d, i)

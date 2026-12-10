@@ -435,7 +435,7 @@ def _avisar(chave, t, a):
     try:
         import cupula
         msg = int(str(t.get("msg_id") or chave.split(":")[-1]).split("#")[0])
-        resp = cupula.responder_no_grupo(msg, texto)
+        resp = __import__("cartao").publicar(chave, msg, "ivibet", texto)  # 09/12: cartão único da tip
         if resp:
             _log(f"Ivibet {chave}: respondido no grupo @{a['odd']} (msg {resp})")
             with _trava:  # para a vigia editar o aviso se a odd cair
@@ -504,9 +504,8 @@ def _vigiar_uma_vez():
     import ivibet_peixe as P
     import track as T
 
-    def no_grupo(msg):
-        import cupula
-        return lambda txt: cupula.editar_no_grupo(msg, txt)
+    def no_grupo(k):  # 09/12: edita só a parte da Ivibet do cartão da tip
+        return lambda txt: __import__("cartao").editar(k, "ivibet", txt)
 
     def no_track(msg, botao):
         def f(txt):
@@ -519,8 +518,8 @@ def _vigiar_uma_vez():
                 return False
         return f
 
-    for arq, trava, msg_de, editor in ((_AVISADAS, _trava, "msg", lambda a: no_grupo(a["msg"])),
-                                       (P._AVISADAS, P._trava, "aviso", lambda a: no_track(a["aviso"], a.get("botao")))):
+    for arq, trava, msg_de, editor in ((_AVISADAS, _trava, "msg", lambda k, a: no_grupo(k)),
+                                       (P._AVISADAS, P._trava, "aviso", lambda k, a: no_track(a["aviso"], a.get("botao")))):
         with trava:
             try:
                 av = json.loads(arq.read_text(encoding="utf-8"))
@@ -529,7 +528,7 @@ def _vigiar_uma_vez():
         for k, a in av.items():
             if not a.get(msg_de) or a.get("vigia_fim") or not a.get("texto"):
                 continue
-            mud = _conferir_um(a, editor(a))
+            mud = _conferir_um(a, editor(k, a))
             if not mud:
                 continue
             if "cabeca" in mud:

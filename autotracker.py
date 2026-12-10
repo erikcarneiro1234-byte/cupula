@@ -472,6 +472,10 @@ def _tip_99play(texto, jogo, esporte):
             return dict(base, tipo=tipo_, time=None, empate=True)
         dono = _time_n(sel, times)
         return dict(base, tipo=tipo_, time=dono, empate=False) if dono else None
+    # ---------- CLASSIFICAR (10/12 "Para qualificar: Palmeiras", Copa Intercontinental): o time passa de fase
+    if re.fullmatch(r"(?:para )?(?:se )?(?:qualificar|classificar)|(?:time )?(?:a )?(?:se )?classifica(?:r|cao)?|to qualify|qualifica(?:r|cao)", mer):
+        dono = _time_n(sel, times)
+        return dict(base, tipo="classificar", time=dono) if dono and periodo == "ft" else None
     # ---------- PRIMEIRO ESCANTEIO (08/12 br365 "1º escanteio: Sevilla"; liquida pela narração da ESPN)
     if re.fullmatch(r"(?:1|primeiro)\s*[oº°]?\s*escanteio|first corner|1st corner", mer):
         dono = _time_n(sel, times)
@@ -1827,7 +1831,7 @@ def outras_casas(tipster, msg_id, tentativa=0):
             texto = (f"🔎 <b>Mesma aposta em outras casas</b>\n<b>{html.escape(x.get('mercado') or '')}</b>\n{linhas}\n"
                      f"{html.escape(str(t.get('casa') or 'Tip'))} @{t['odd']:g}{fair}"
                      + ("\n<i>(stake pela calculadora do Lucxs em cada odd)</i>" if com_calc else ""))
-            resp = cupula.responder_no_grupo(int(str(t.get("msg_id") or base).split("#")[0]), texto)
+            resp = __import__("cartao").publicar(chave, int(str(t.get("msg_id") or base).split("#")[0]), "outras", texto)
             log.info(f"Outras casas {chave}: {len(achadas)} casas -> {'respondido no grupo' if resp else 'NÃO respondi'}")
             if not resp:
                 continue
