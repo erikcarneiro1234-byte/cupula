@@ -914,6 +914,27 @@ def entender(texto, ocr=""):
     if isinstance(tip, dict) and tip.get("tipo") == "total" and len(tip.get("times") or []) == 2 and \
             (m := re.search(r"(?:^|\|)\s*([12])\s*-\s*total\s*de\s*gols\s*(?:\||$)", f"{texto or ''} | {ocr or ''}", re.I | re.M)):
         tip.update(tipo="time_total", time=tip["times"][int(m.group(1)) - 1])
+    # 10/12 (2ª leitura achou; dono: "como pode voce errar isso?") gols/escanteios DO TIME escritos com o nome do time:
+    # br365/99play "Atalanta - Total de Gols | Mais de 1,5" (Lemos 29494, Padovan 29724); 99play "1º tempo - Real Sociedad
+    # total | Mais de 0,5" (Padovan 29830); Stake "1º tempo - Benfica Lisboa escanteios exatos | 4+" (Padovan 29838)
+    if isinstance(tip, dict) and tip.get("tipo") in ("total", "escanteios") and not tip.get("time") and \
+            len(tip.get("times") or []) == 2:
+        tudo2 = f"{texto or ''} | {ocr or ''}"
+        if tip["tipo"] == "total":
+            m = re.search(r"(?:^|\||\d\s)\s*([A-Za-zÀ-ú][\wÀ-ú.' -]{1,40}?)\s*-\s*total de gols\s*(?:\||mais|menos|$)", tudo2, re.I | re.M) \
+                or re.search(r"tempo\s*-\s*([A-Za-zÀ-ú][\wÀ-ú.' -]{1,40}?)\s+total\s*(?:\||mais|menos)", tudo2, re.I)
+        else:
+            m = re.search(r"(?:tempo\s*-\s*)?([A-Za-zÀ-ú][\wÀ-ú.' -]{1,40}?)\s+escanteios exatos", tudo2, re.I)
+        if m and not re.fullmatch(r"\s*\d+\s*", m.group(1)):
+            donos = [x for x in tip["times"] if _time_citado(m.group(1), [x])]
+            if len(donos) == 1:
+                tip.update(tipo="time_total" if tip["tipo"] == "total" else tip["tipo"], time=donos[0])
+    # 10/12 (Lemos 29867) "Kopenhagen x Lugano +9.0 Cantos" = Over 9 (o print da Oddsturbo mostra "Mais de | Menos de" e
+    # virava Under): no Lemos o sinal da legenda é o lado (+ = mais, - = menos), sem time escrito antes da linha
+    if isinstance(tip, dict) and tip.get("tipo") in ("escanteios", "cartoes") and not tip.get("time") and \
+            (m := re.search(r"(?:^|\s)([+-])\s*(\d+(?:[.,]\d+)?)\s*(?:cantos|corners|cards|cart)", texto or "", re.I)) and \
+            tip.get("linha") is not None and abs(_num(m.group(2)) - tip["linha"]) < 1e-9:
+        tip["lado"] = "over" if m.group(1) == "+" else "under"
     # 10/12 (Lemos 29615) o OCR leu o "1,50" do bilhete como "1,90": a odd da legenda ("@1,5") que bate com
     # ganhos potenciais ÷ aposta do print vale mais que a do OCR
     if isinstance(tip, dict) and tip.get("odd") and (ml := re.search(r"@\s*(\d+(?:[.,]\d+)?)", texto or "")) and \
