@@ -4831,7 +4831,8 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                                             for p in x.get("pernas") or []))
         assinatura = (tip.get("tipo"), _norm(tip.get("jogador") or ""), tip.get("stat"), tip.get("lado"), tip.get("linha"),
                       tuple(sorted(_norm(x) for x in tip.get("times") or [])), _norm(tip.get("time") or ""),
-                      tip.get("handicap"), tip.get("periodo") or "ft", pernas_ass(tip))
+                      tip.get("handicap"), tip.get("periodo") or "ft", pernas_ass(tip),
+                      tip.get("set"), tip.get("quarto"))  # 10/12 Chimpa 29606: "1º set · Vencedor" ≠ vencedor do jogo
         rec = datetime.fromisoformat(recebida) if recebida else datetime.now(timezone.utc)
         call = _call(texto)
         # Oca: a mesma aposta com OUTRO "CALL #n" é uma call nova (ele conta as duas): registra e avisa como repetida (02/11:
@@ -4851,7 +4852,8 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                 continue
             mesma = (outra.get("tipo"), _norm(outra.get("jogador") or ""), outra.get("stat"), outra.get("lado"), outra.get("linha"),
                      tuple(sorted(_norm(x) for x in outra.get("times") or [])), _norm(outra.get("time") or ""),
-                     outra.get("handicap"), outra.get("periodo") or "ft", pernas_ass(outra)) == assinatura
+                     outra.get("handicap"), outra.get("periodo") or "ft", pernas_ass(outra),
+                     outra.get("set"), outra.get("quarto")) == assinatura
             # prop de jogador: o mesmo jogador/mercado/linha basta (o 2º print pode ter os times escritos diferente)
             mesma = mesma or (tip.get("tipo") == "jogador" and outra.get("tipo") == "jogador" and outra.get("stat") == tip.get("stat")
                               and outra.get("lado") == tip.get("lado") and outra.get("linha") == tip.get("linha")
@@ -4942,7 +4944,8 @@ def _na_janela_repetida(o, rec, so_antes=False):
 
 def _mesma_aposta(a, b):
     """Mesma aposta, na mesma linha, no mesmo jogo (tipsters diferentes, casas/odds podem ser diferentes)."""
-    if a.get("tipo") != b.get("tipo") or a.get("lado") != b.get("lado") or a.get("periodo", "ft") != b.get("periodo", "ft"):
+    if a.get("tipo") != b.get("tipo") or a.get("lado") != b.get("lado") or a.get("periodo", "ft") != b.get("periodo", "ft") \
+            or a.get("set") != b.get("set") or a.get("quarto") != b.get("quarto"):  # 10/12: 1º set ≠ jogo
         return False
     if a.get("tipo") == "combo":  # combo só é o mesmo com as mesmas pernas
         pernas = lambda x: sorted(json.dumps({k: (_norm(v) if k in ("jogador", "time") else v) for k, v in p.items()

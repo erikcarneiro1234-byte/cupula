@@ -48,7 +48,7 @@ def _perna(p, times):
     return (p.get("tipo"), r._norm(p.get("jogador") or "")[-6:], p.get("stat"), p.get("estat"), lado,
             float(p["linha"]) if p.get("linha") is not None else None,
             float(p["handicap"]) if p.get("handicap") is not None else None,
-            p.get("sim"), p.get("periodo") or "ft", tm)
+            p.get("sim"), p.get("periodo") or "ft", tm, p.get("quarto"))  # (set: o esquema do Claude não tem)
 
 
 def _chaves(t, times):
