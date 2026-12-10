@@ -13,7 +13,7 @@ O dono aprovou ("pode fazer tudo", 09/12/2026) a lista de melhorias:
   - O esquema do Claude não tem "set": o set não entra na comparação.
 - **alarme.py:** o mesmo erro 5x em 10 min vira aviso no privado AUTOMAÇÃO (1x por hora). Bloqueio de site de fora (403/429/timeout/"bloqueado") é ignorado.
 - **cartao.py:** os avisos Ivibet e "outras casas" da mesma tip ficam numa mensagem só (cartoes.json). A vigia da Ivibet edita só a parte dela. O 👍 no cartão planilha na casa de maior odd, com um botão por casa (track._curtir_outras).
-- **Aba "Hoje"** do painel do Track: é a padrão (era "Ao vivo"). Tem lucro e ROI do dia, em jogo, pendentes, ainda hoje e resolvidas hoje.
+- Aba "Hoje" no painel: feita e TIRADA em 10/12 ("não gostei"). Não oferecer de novo.
 - O banco SQLite (banco.py) já existia desde 03/12: tips e Track.
-- Separar o bot em serviços: ainda NÃO feito.
+- Separar o bot: 10/12 o Track virou o serviço `cupula-track` (track_servidor.py; cupula_servidor.TRACK_SEPARADO). Trava do Track entre processos (flock track.lock). Deploy: mudou só track_modelo.html/track_web.py -> reinicia só o cupula-track.
 - Repetida ("mesma tip de novo") agora diferencia set/quarto: o Chimpa 29606, "1º set · Vencedor", tinha sido descartado como cópia da 29605.

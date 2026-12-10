@@ -5,7 +5,9 @@ Sempre em **português**. O usuário acompanha pelo celular: respostas curtas, s
 ## Onde você está
 - **No servidor** (VPS Oracle A1 163.176.75.30 / interno 10.0.0.51, usuário `ubuntu`; desde 16/11/2026 — a máquina antiga 150.230.229.46
   só repassa o painel https://150-230-229-46.sslip.io para cá e o bot dela está DESLIGADO de vez: não religar): pasta de trabalho `~/cupula-dev` (git). O que está no ar
-  fica em `/opt/cupula` (serviços systemd `cupula` = bot/resultados/painel e `caddy` = site na porta 80, só para a rede interna). Não precisa de ssh:
+  fica em `/opt/cupula` (serviços systemd `cupula` = leitor de tips/resultados/vigias, `cupula-track` = bot e painel do Cúpula Track
+  (desde 10/12, track_servidor.py), `cupula-oddscup` = OddsCup e `caddy` = site na porta 80, só para a rede interna). Script que grava
+  o Track: pare `cupula` E `cupula-track`. Não precisa de ssh:
   rode os comandos direto. Python do bot: `cd /opt/cupula && sudo PYTHONPATH=/opt/cupula PYTHONDONTWRITEBYTECODE=1 venv/bin/python ...`
 - **No PC** (Windows, pasta `C:\Users\PC\OneDrive\Documentos\Bot Nomade`): o servidor é acessado por
   `ssh -n -i ~/.ssh/vps_bot ubuntu@163.176.75.30`.
@@ -18,6 +20,7 @@ Sempre em **português**. O usuário acompanha pelo celular: respostas curtas, s
 
 ## Regras que já custaram caro
 - Script que GRAVA tips: `sudo systemctl stop cupula` antes e `start` depois (gravação concorrente já truncou o arquivo).
+  Se grava o Track (apostas): pare também o `cupula-track`.
 - Scripts de teste em `/tmp/s` (nunca direto em `/tmp`: tem módulos velhos lá).
 - Patch com regex: ferramenta Write/Edit com strings raw; confira que não entrou `\x08` nem quebra de linha dentro de regex.
 - Nada de mensagem nova no grupo da Cúpula (o bot já posta os resultados). Nada de apostar, de mexer no `.env`, de
