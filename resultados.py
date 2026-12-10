@@ -135,7 +135,7 @@ def _num(t):
 CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudbet": "Cloudbet", "cldbt": "Cloudbet", "cloud": "Cloudbet",  # SolciaNBA: "Cloud / 1.5u / Min. @1.87 Stake @1.89"
          "1win": "1win", "1wiksm": "1win", "bet25": "Bet25",
          "polymarket": "Polymarket", "kalshi": "Kalshi", "melbet": "Melbet", "fairpari": "Fairpari", "db-bet": "Dbbet",
-         "shuffle": "Shuffle", "gurubets": "Gurubets", "copawn": "CopaWin", "copawin": "CopaWin", "wncopa": "CopaWin", "velvetspin": "Velvetspin", "betazo": "Betazo", "granawin": "Granawin",
+         "shuffle": "Shuffle", "gurubets": "Gurubets", "copawn": "CopaWin", "copawin": "CopaWin", "wncopa": "CopaWin", "velvetspin": "Velvetspin", "betaro": "Betaro", "betazo": "Betazo", "granawin": "Granawin",
          "betano": "Betano", "bet365": "Bet365", "auge.bet": "Augebet", "augebet": "Augebet", "pinnacle": "Pinnacle",
          "betfair": "Betfair", "superbet": "Superbet", "novibet": "Novibet", "sportingbet": "Sportingbet", "estrelabet": "Estrelabet",
          "betnacional": "Betnacional", "kto.": "KTO", "7games": "7Games", "br4bet": "Br4bet", "dbbet": "Dbbet",
@@ -918,7 +918,8 @@ def entender(texto, ocr=""):
     # ganhos potenciais ÷ aposta do print vale mais que a do OCR
     if isinstance(tip, dict) and tip.get("odd") and (ml := re.search(r"@\s*(\d+(?:[.,]\d+)?)", texto or "")) and \
             (ma := re.search(r"aposta\W{0,3}R\$\s*([\d.]+,\d{2})", tudo, re.I)) and \
-            (mg := re.search(r"ganhos potenciais\W{0,3}R\$\s*([\d.]+,\d{2})|R\$\s*([\d.]+,\d{2})\s*\|\s*ganhos potenciais", tudo, re.I)):
+            (mg := re.search(r"ganhos potenciais\W{0,3}R\$\s*([\d.]+,\d{2})()", tudo, re.I)  # 10/12 (Lemos 29860): o valor DEPOIS
+             or re.search(r"()R\$\s*([\d.]+,\d{2})\s*\|\s*ganhos potenciais", tudo, re.I)):  # do rótulo vem antes ("R$ 50,00 | Ganhos" era a aposta)
         leg, ap_ = _num(ml.group(1)), _num(ma.group(1).replace(".", ""))
         gan = _num((mg.group(1) or mg.group(2)).replace(".", ""))
         if ap_ and abs(gan / ap_ - leg) < 0.011 and abs(tip["odd"] - leg) > 0.011:
@@ -3557,6 +3558,11 @@ def _entender_geral(texto, ocr=""):
         # (08/11 Envios 10619 virou "Vencedor: Crystal Palace", o 1º do jogo)
         if not antes and (sel := re.search(r"\|\s*([A-Za-zÀ-ú][^|]{2,40}?)\s*\|\s*1x2\s*\|", t, re.I)) \
                 and " x " not in sel.group(1).lower() and _time_citado(sel.group(1), tip.get("times")):
+            antes = sel
+        # 10/12 (Lemos 29860, Betaro/Velvet; dono: "como pode voce errar isso?"): "Juventus Vencedor do encontro" = a seleção
+        # vem ANTES do mercado (lia o que vinha depois: "Haoel Beer Sheva", o 1º do jogo)
+        if not antes and (sel := re.search(r"([A-Za-zÀ-ú][\wÀ-ú.' -]{2,40}?)\s+vencedor do encontro\b", t, re.I)) \
+                and _time_citado(sel.group(1), tip.get("times")):
             antes = sel
         trecho = antes.group(1) if antes else re.split(r"venc\w*|resultado final|resultado do tempo regulamentar", t, flags=re.I)[-1]  # "Vencerá a partida, X"
         tip["tipo"], tip["time"] = "vencedor", _time_citado(trecho, tip.get("times"))
