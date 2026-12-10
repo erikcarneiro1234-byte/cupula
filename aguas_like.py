@@ -42,12 +42,12 @@ def ler(texto):
         return None
     linhas = [re.sub(r"^[^\wÀ-ú(]+", "", l).strip() for l in texto.splitlines()]
     linhas = [l for l in linhas if l]
-    if len(linhas) < 5:
+    # o jogo é a 1ª linha com " x "; a casa vem antes dela (09/12: "SOBRECARGA" no topo empurrava tudo uma linha)
+    j = next((n for n, l in enumerate(linhas) if re.search(r"\s(?:x|vs\.?)\s", l, re.I)), None)
+    if j is None or j < 1 or len(linhas) < j + 4:
         return None
-    casa, jogo, esporte, pick = linhas[0], linhas[1], linhas[2], linhas[3]
-    if not re.search(r"\s(?:x|vs\.?)\s", jogo, re.I):
-        return None
-    odd = next((_num(l) for l in linhas[4:8] if re.fullmatch(r"\d+(?:[.,]\d+)?", l)), None)
+    casa, jogo, esporte, pick = linhas[j - 1], linhas[j], linhas[j + 1], linhas[j + 2]
+    odd = next((_num(l) for l in linhas[j + 3:j + 7] if re.fullmatch(r"\d+(?:[.,]\d+)?", l)), None)
     # stake: "🛑 2,17%" (Águas) ou "💰 1,25u" (Caçador: vale o u do post)
     pct = next((_num(m.group(1)) for l in linhas if (m := re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*u", l, re.I))), None) or \
         next((_num(m.group(1)) for l in linhas if (m := re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*%", l))), None)
@@ -61,6 +61,12 @@ def ler(texto):
         inicio = datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)), int(m.group(4)), int(m.group(5)),
                           tzinfo=BRT).isoformat()
     link = next((l for l in linhas if l.startswith("http")), None)
+    jogos, sels, mercs = (re.split(r"\s+/\s+", x.strip()) for x in (jogo, sel, merc))
+    if len(jogos) > 1:  # múltipla: "Jogo A / Jogo B" + "sel A / sel B - merc A / merc B"
+        if not (len(jogos) == len(sels) == len(mercs)):
+            return None
+        sel = " / ".join(f"{s} ({m}, {g})" for g, s, m in zip(jogos, sels, mercs))
+        merc = f"Múltipla ({len(jogos)} seleções)"
     return {"casa": re.sub(r"\.(?:com|io|bet|net)$", "", casa, flags=re.I).strip(), "jogo": re.sub(r"\s+vs\.?\s+", " x ", jogo),
             "esporte": ESPORTES.get(_sem_acento(esporte), "soccer" if "futebol" in _sem_acento(esporte) else None),
             "aposta": sel.strip(), "mercado": merc.strip() or sel.strip(), "odd": odd, "unidades": pct,
