@@ -10,14 +10,6 @@ Desde 03/11/2026 (`privado.py` no servidor): ❓ tip não entendida, ⏳ pendên
 
 **How to apply:** comandos: g/r/d/mg/mr, "odd 2.55", "1u", apagar, esperar, ignorar; para "não entendi", a aposta escrita (várias linhas = múltipla). No tópico 📊 Resultados, responder a mensagem do resultado com o comando corrige (a mensagem do usuário é apagada, confirmação no privado). Ver [[resultados-cupula]].
 - Botões no AUTOMAÇÃO (04/11): pendência tem ✅/❌/↩️/🗑/⏰ e não lida tem 🙈 ignorar. callback "pv:<ref>:<acao>" chega no bot do PC (mesmo token), que faz ssh e escreve em /opt/cupula/cupula_botoes.jsonl; o servidor (privado.processar_botoes, no ler_respostas ~10 s) aplica e responde. Com o PC desligado os botões não funcionam (resposta por texto continua). Reiniciar bot do PC: apagar .bot_telegram_ativo antes.
-
-## 06/12: SEM avisos de pendente — liquida sozinho (regra do Erik)
-"Retire esses avisos pra corrigir apostas. Eu não quero corrigir nada na mão; você tem que corrigir tudo sozinho o mais
-rápido possível." -> `privado.AVISAR_PENDENCIAS = False`. No lugar: `autolidas.vigiar_pendentes` (thread, a cada 5 min):
-tip aberta com motivo de pendente (jogo acabou e as fontes não deram resultado, "não achei o jogo") -> Claude do servidor
-com WebSearch/WebFetch procura o resultado; liquida (privado.aplicar) só se DUAS buscas derem o mesmo resultado e placar.
-Até 6 tentativas por tip (30 min entre elas), 160 buscas/dia, mais recentes primeiro, reserva 60 chamadas/dia p/ não lidas.
-Grava `conferido_web` (placar, dados, fontes) na tip. Não lidas: espera 20 s (era 60) e volta de 15 s (era 60).
-Golazo EV+ no privado DESLIGADO (`golazo_ev.AVISAR_PRIVADO = False`): "agora estamos usando o AutoTracker".
-- 07/12: AUTO_PENDENTES = False (Erik: "PARE de conferir manualmente, tá gastando todos os meus tokens"; ~260 buscas
-  web/24 h, 99 liquidadas). Avisos de pendente continuam desligados. Ligar de novo só com OK dele (gasta o login dele).
+- **Correção por frase (11/12, corretor.py):** dono pediu "entender QUALQUER comando de correção, como eu mando pra você". Mensagem solta no AUTOMAÇÃO (texto/print/encaminhada, juntadas se chegam em 6 s) ou resposta que os comandos curtos não entendem -> Claude (claude-opus-5-5, ferramentas buscar/ver/simular/propor/perguntar/responder/anotar_para_claude) -> proposta "✏️ Correção" com ref; "sim" (ou botão ✅ Aplicar) aplica: tip muda campos e refaz a conferência (reaberta: apaga o resultado postado; liquidada: edita), aposta do Track muda campos (vai para "mao"). Banca ("saldo stake 1500") continua antes. Conversas em /opt/cupula/corretor_conversas (3 dias).
+- **Ler sempre /opt/cupula/cupula_pedidos_claude.jsonl**: o corretor anota ali o que precisa de CÓDIGO (ensinar o leitor). Corrigir no leitor e esvaziar o arquivo.
+- Teste do corretor no servidor: `cd /opt/cupula` com PYTHONPATH=/tmp/s/cor; NUNCA copiar resultados.py para a pasta de teste (ele lê o banco da pasta dele -> 0 tips).
