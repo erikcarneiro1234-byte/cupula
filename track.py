@@ -28,7 +28,7 @@ URL = "https://150-230-229-46.sslip.io/track/"  # painel na web (track_web.py)
 ESPERA_TIP = 48 * 3600  # 👍 em mensagem ainda não lida: espera a tip ser registrada
 BRT = timezone(timedelta(hours=-3))
 CASAS = ["CopaWin", "Cloudbet", "Stake", "99play", "1win", "Kalshi", "LuckVolt", "BingoEmCasa", "Shuffle", "Velvetspin",
-         "BC.Game", "Golazo"]
+         "BC.Game", "Golazo", "MyStake"]
 FRACAO = {"green": 1, "meio_green": 0.5, "devolvida": 0, "meio_red": -0.5, "red": -1}
 NOME_STATUS = {"pendente": "⏳ Pendente", "green": "✅ Green", "meio_green": "✅ Meio green", "devolvida": "↩️ Devolvida",
                "meio_red": "❌ Meio red", "red": "❌ Red", "cashout": "💸 Cashout"}
