@@ -7029,6 +7029,76 @@ STATS_365_SO = ("SH_FORA", "SH_DENTRO", "SH_OFF", "FC", "FS", "TKL", "OFF")  # s
 AREA_FUNDO, AREA_LADOS, AREA_MARGEM = 84.3, (20.4, 79.6), 1.5
 
 
+# 10/12 (dono: "por que não está aparecendo os props no ao vivo"): a ESPN bloqueia o servidor (403) quase o dia todo
+# desde 02/12 e as props de basquete ficavam "não encontradas" (centenas). O 365scores tem o box score do basquete
+# (escalação com as estatísticas de cada jogador): vira a 2ª fonte, no MESMO formato da ESPN (as contas são as mesmas)
+B365 = {1: "MIN", 2: "PTS", 17: "REB", 18: "AST", 19: "STL", 21: "BLK", 5: "FG", 9: "3PT", 13: "FT", 20: "TO", 22: "PF"}
+
+
+def _box365_basquete(tip):
+    """(jogo do 365scores, estatísticas do jogador no formato da ESPN) para prop de basquete. (None, None) = não achou.
+    Estatísticas None com o jogo achado = o jogador não está na escalação."""
+    if tip.get("quarto"):
+        return None, None  # pontos de um quarto: o 365 não separa
+    cand = []
+    g = _achar365(tip)
+    if g:
+        cand.append(g["id"])
+    else:  # sem os times na tip: o jogo do dia em que o jogador está escalado
+        for dia in _dias(tip):
+            for x in _jogos365("basketball", dia):
+                try:
+                    ini = datetime.fromisoformat(x["startTime"])
+                except Exception:
+                    continue
+                if x.get("statusGroup") in (3, 4) and _na_janela(tip, ini) and x["id"] not in cand:
+                    cand.append(x["id"])
+    nomes = [tip["jogador"], *(tip.get("candidatos") or [])]
+    for gid in cand[:20]:
+        g = _get(f"{S365}/game/?{P365}&gameId={gid}", None, validade=30)["game"]
+        if g.get("sportId") != 2:
+            continue
+        membros = [m for m in g.get("members") or [] if any(_mesmo_nome(n, m.get(c) or "") for n in nomes for c in ("name", "shortName"))]
+        if len({m["id"] for m in membros}) != 1:
+            if len(cand) == 1:
+                return g, None
+            continue
+        jid = membros[0]["id"]
+        linha = next((x for lado in ("homeCompetitor", "awayCompetitor")
+                      for x in (g[lado].get("lineups") or {}).get("members") or [] if x.get("id") == jid), None)
+        st = {B365[x["type"]]: str(x.get("value")).replace("/", "-") for x in (linha or {}).get("stats") or [] if x.get("type") in B365}
+        tip["jogador"] = membros[0]["name"]
+        if not st.get("MIN"):
+            st["MIN"] = "0"  # na escalação sem estatística = não entrou
+        return g, st
+    return None, None
+
+
+def _jogador_365_basquete(tip):
+    """Prop de basquete pelo 365scores (quando a ESPN não responde). Mesmas regras da ESPN: ao vivo só com folga de 1
+    além da linha; no fim, não jogou = devolvida."""
+    g, st = _box365_basquete(tip)
+    if not g:
+        return None
+    if re.search(r"adiad|cancel|abandon", (g.get("statusText") or ""), re.I):
+        return 0, "jogo cancelado/adiado"
+    if g.get("statusGroup") not in (3, 4):
+        return None
+    fim = g["statusGroup"] == 4
+    if st is None:
+        return ("conferir", f"jogador {tip['jogador']} não encontrado no 365scores") if fim else None
+    jogou = st.get("MIN") not in ("0", "", "00:00", "0:00", None)
+    valor = _valor_stat(st, tip["stat"]) if jogou else None
+    if not fim:
+        d = _cedo(tip["lado"], tip["linha"], valor - 1) if valor is not None else None
+        return (d, f"{valor:g} (ao vivo · 365scores)") if d is not None else None
+    if not jogou:
+        return 0, "jogador não jogou (devolvida)"
+    if valor is None:
+        return "conferir", f"estatística {tip['stat']} não disponível no 365scores"
+    return _liquidar(tip["lado"], tip["linha"], valor), f"{valor:g}"
+
+
 def _jogador_365(tip):
     """Prop de jogador de futebol pelo 365scores. None = ainda não dá; ('conferir', motivo) se não tem certeza."""
     g = _achar365(tip)
@@ -7819,6 +7889,14 @@ def _resultado_bruto(tip):
         if tip.get("tipo") == "jogador" and tip.get("esporte") in ("soccer", None):
             try:
                 r365 = _jogador_365(tip)
+            except Exception:
+                r365 = None
+            if r365 is not None:
+                tip["_fonte"] = "365scores"
+                return r365
+        if tip.get("tipo") == "jogador" and tip.get("esporte") == "basketball":
+            try:
+                r365 = _jogador_365_basquete(tip)
             except Exception:
                 r365 = None
             if r365 is not None:
@@ -8642,7 +8720,8 @@ def _situacao_ao_vivo(t):
                     t["_valor"] = v  # barra do painel
         # prop de jogador de futebol que a ESPN não tem (26/11 Sonko, Gent x Crvena Zvezda, sumia da aba): placar e número
         # do jogador pelo 365scores
-        if agora is None and (t.get("tipo") != "jogador" or t.get("esporte") in ("soccer", None)):
+        # (10/12: e de basquete quando a ESPN está bloqueada)
+        if agora is None and (t.get("tipo") != "jogador" or t.get("esporte") in ("soccer", None, "basketball")):
             g = _achar365(t)
             if g and g.get("statusGroup") == 3:
                 agora = (f"{g['homeCompetitor']['name']} {g['homeCompetitor'].get('score', 0):g} x "
@@ -8659,8 +8738,13 @@ def _situacao_ao_vivo(t):
                     v = None
                     try:
                         c365 = dict(t)
-                        _jogador_365(c365)
-                        v = c365.get("_valor365")
+                        if t.get("esporte") == "basketball":
+                            _, st = _box365_basquete(c365)
+                            v = _valor_stat(st, t["stat"]) if st and st.get("MIN") not in ("0", "", None) else \
+                                (0.0 if st else None)
+                        else:
+                            _jogador_365(c365)
+                            v = c365.get("_valor365")
                     except Exception:
                         pass
                     agora = (f"{v:g} até agora · " if v is not None else "sem estatística ainda · ") + agora
