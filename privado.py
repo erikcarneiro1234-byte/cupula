@@ -471,7 +471,8 @@ def processar_botoes():
     for linha in linhas:
         try:
             c = json.loads(linha)
-            acao = {"g": "g", "r": "r", "d": "d", "apagar": "apagar", "esperar": "esperar", "ignorar": "ignorar"}[c["acao"]]
+            acao = {"g": "g", "r": "r", "d": "d", "apagar": "apagar", "esperar": "esperar", "ignorar": "ignorar",
+                    "sim": "sim", "nao": "nao"}[c["acao"]]
             txt = resposta_privado(f"ref #{c['ref']}", acao) or "essa mensagem não está mais na lista"
             r.log.info(f"Privado: botão {acao} ref {c['ref']} -> {txt[:80]}")
             if c.get("msg"):
@@ -481,7 +482,8 @@ def processar_botoes():
                                         "reply_markup": {"inline_keyboard": []}})
                 except Exception:
                     pass
-            enviar(txt, responder_a=c.get("msg"), silencioso=True)
+            if txt:  # ("" = o corretor responde sozinho depois)
+                enviar(txt, responder_a=c.get("msg"), silencioso=True)
         except Exception as ex:
             r.log.error(f"Privado: botão {linha[:80]}: {ex}")
 
@@ -492,6 +494,8 @@ def resposta_privado(texto_respondido, texto):
     item = _ler()["msgs"].get(m.group(1)) if m else None
     if not item:
         return None
+    if item["tipo"] == "correcao":  # 11/12: correção por frase (corretor.py): sim/não ou ajuste
+        return __import__("corretor").continuar(m.group(1), item, texto)
     c = comando(texto)
     if item["tipo"] == "nao_entendi":
         if c.get("ignorar") or c.get("apagar"):

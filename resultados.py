@@ -1415,6 +1415,11 @@ def _estat_do_time(t, tip):
                  re.search(r"\b(" + padroes + r")\.\s*(?:[\w.'-]+\s+){0,2}?" + nn + r"(?:\s+[\w.'-]+){0,2}?\s+total\b(?!\.)", n)):
             sid = next(i for p, i, _ in STATS_TIME if re.fullmatch(p, m.group(1)))
             return {"tipo": "estat_time", "estat": sid, "time": nome, "lado": lado, "linha": linha}
+    # 11/12 Lemos 31136 Betou "Total (mais/menos) Chutes 1 | Mais de 9,5" = do time 1 (o de casa; dono: "os chutes são
+    # do Auxerre"); "... 2" = do time de fora. Antes virava chutes do jogo.
+    if (m := re.search(r"\btotal \(mais/menos\) (" + padroes + r") ([12])\b(?![.,]\d)", n)) and len(tip["times"]) == 2:
+        sid = next(i for p, i, _ in STATS_TIME if re.fullmatch(p, m.group(1)))
+        return {"tipo": "estat_time", "estat": sid, "time": tip["times"][int(m.group(2)) - 1], "lado": lado, "linha": linha}
     # 99play: "Total (mais/menos) Chutes Inter | Mais de 13,5" (do time) / "Totais chutes | Mais de 26,5" (do jogo)
     for nome in tip["times"]:
         nn = re.escape(unicodedata.normalize("NFKD", nome.lower()).encode("ascii", "ignore").decode())

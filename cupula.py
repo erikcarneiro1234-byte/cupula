@@ -1559,27 +1559,67 @@ async def _escutar_async():
             votos[m.id] = (c.get("👍", 0), c.get("👎", 0))
         await laco.run_in_executor(None, res_mod.aplicar_votos, ids, votos)
 
+    async def _texto_correcao(m):
+        """Texto de uma mensagem do AUTOMAÇÃO para o corretor (encaminhada: diz de onde veio)."""
+        if not m:
+            return ""
+        txt = m.message or ""
+        if m.fwd_from:
+            try:
+                ch = await m.forward.get_chat() if m.forward else None
+                de = getattr(ch, "title", None) or getattr(await m.forward.get_sender(), "first_name", None)
+            except Exception:
+                de = None
+            de = de or getattr(m.fwd_from, "from_name", None) or "outro chat"
+            txt = f"(mensagem encaminhada de {de}:)\n{txt}"
+        return txt
+
+    async def _imagens_correcao(m):
+        """Foto (ou imagem enviada como arquivo) da mensagem: [(bytes, tipo)]."""
+        if not m:
+            return []
+        try:
+            if m.photo:
+                return [(await m.download_media(file=bytes), "image/jpeg")]
+            tipo = getattr(getattr(m, "file", None), "mime_type", "") or ""
+            if m.document and tipo in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+                return [(await m.download_media(file=bytes), tipo)]
+        except Exception as ex:
+            log.error(f"Corretor: baixar imagem: {ex}")
+        return []
+
     async def ler_respostas():
         await laco.run_in_executor(None, privado.processar_botoes)
         if bot_auto:
             novas = [m async for m in cliente.iter_messages(bot_auto, limit=20, min_id=ult["privado"] or 0)]
+            import corretor
             for m in sorted(novas, key=lambda m: m.id):
                 ult["privado"] = max(ult["privado"] or 0, m.id)
-                if m.out and m.message and not m.reply_to:
+                if m.out and not m.reply_to and (m.message or m.photo or m.fwd_from):
                     # mensagem solta no AUTOMAÇÃO: comandos da "Minha banca" (saldo stake 1500 / deposito 99play 300 / banca)
-                    import banca
-                    txt = await laco.run_in_executor(None, banca.comando, m.message)
-                    if txt:
-                        await laco.run_in_executor(None, privado.enviar, txt)
-                        log.info(f"Banca: '{m.message[:40]}'")
+                    if m.message and not m.fwd_from and not m.photo:
+                        import banca
+                        txt = await laco.run_in_executor(None, banca.comando, m.message)
+                        if txt:
+                            await laco.run_in_executor(None, privado.enviar, txt)
+                            log.info(f"Banca: '{m.message[:40]}'")
+                            continue
+                    # 11/12: o resto é pedido de correção (corretor.py): junta texto + print + encaminhada
+                    corretor.na_fila(await _texto_correcao(m), await _imagens_correcao(m), m.date)
                     continue
                 if not (m.out and m.reply_to and m.message):
                     continue
                 alvo = await m.get_reply_message()
                 txt = await laco.run_in_executor(None, privado.resposta_privado, (alvo.message if alvo else ""), m.message)
-                if txt:
+                if txt is None or (txt and txt.startswith("😕")):
+                    # 11/12: resposta que os comandos curtos não entendem (ou a uma mensagem qualquer): corretor
+                    corretor.pedido([m.message], await _imagens_correcao(alvo) if alvo else [],
+                                    contexto=await _texto_correcao(alvo) if alvo else None)
+                    log.info(f"Privado: resposta '{m.message[:40]}' -> corretor")
+                elif txt:
                     await laco.run_in_executor(None, privado.enviar, txt)
                     log.info(f"Privado: resposta '{m.message[:40]}' -> {txt[:80]}")
+            corretor.soltar_fila()
         if res_id:
             novas = [m async for m in cliente.iter_messages(grupo, reply_to=res_id, limit=20, min_id=ult["resultados"] or 0)]
             for m in sorted(novas, key=lambda m: m.id):
