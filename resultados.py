@@ -7090,8 +7090,9 @@ def _jogador_365_basquete(tip):
     jogou = st.get("MIN") not in ("0", "", "00:00", "0:00", None)
     valor = _valor_stat(st, tip["stat"]) if jogou else None
     if not fim:
-        d = _cedo(tip["lado"], tip["linha"], valor - 1) if valor is not None else None
-        return (d, f"{valor:g} (ao vivo · 365scores)") if d is not None else None
+        # 10/12 (dono: "liquide sempre ao vivo as que derem green"): Over que passou da linha = green na hora
+        d = _cedo(tip["lado"], tip["linha"], valor if tip["lado"] == "over" else valor - 1) if valor is not None else None
+        return (d, f"{valor:g} (ao vivo)") if d is not None else None
     if not jogou:
         return 0, "jogador não jogou (devolvida)"
     if valor is None:
@@ -7921,7 +7922,9 @@ def _resultado_bruto(tip):
                 return _liquidar(tip["lado"], tip["linha"], valor), f"{valor:g} ({saiu})"
             # a ESPN corrige estatística no meio do jogo (31/10: Markkanen 7 rebotes ao vivo -> 6 no final): só decide
             # ao vivo com folga de 1 além da linha; no fim do jogo reconferir_ao_vivo() confere de novo
-            d = _cedo(tip["lado"], tip["linha"], valor - 1) if valor is not None else None
+            # 10/12 (dono: "liquide sempre ao vivo as que derem green"): basquete, Over que passou da linha = green na hora
+            folga = 0 if ("basketball" in caminho and tip.get("lado") == "over") else 1
+            d = _cedo(tip["lado"], tip["linha"], valor - folga) if valor is not None else None
             if d is not None:
                 return d, f"{valor:g} (ao vivo)"
             # futebol: sem a folga, mas a ESPN e o 365scores já mostram a linha batida = decide (07/11 Envios 9862 Zenon
