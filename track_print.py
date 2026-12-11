@@ -68,6 +68,11 @@ INSTRUCOES = ("Você lê o PRINT de um bilhete de aposta esportiva e devolve JSO
               "\"Over/Acima/Mais\" = over; \"Under/Abaixo/Menos\" = under; \"3+\" = over 2.5; \"marca a qualquer momento\" = "
               "jogador G over 0.5. \"Marcará de fora da área\" = stat G_FORA, \"de cabeça\" = G_CAB, \"de pênalti\" = G_PEN (é GOL "
               "de um jeito, NÃO chute; over 0.5); \"de falta\" = tipo 'sem_suporte'. \"times\" = sempre os 2 times do jogo daquela seleção.\n"
+              # 11/12 (MyStake no Caçador): escanteios do 1º tempo saíam "sem_suporte"
+              "Escanteios do 1º TEMPO têm suporte: \"Time - 1X2 de escanteios - 1º tempo\" = escanteios_1x2 (time) com periodo '1t'; "
+              "\"Time (0) - Handicap de escanteios - 1º tempo\" = handicap_escanteios (time, handicap 0) com periodo '1t'; "
+              "\"Time (-0,5) - Handicap de escanteios\" = handicap_escanteios (time, handicap -0.5); \"Menos de 4,5 - Total de "
+              "escanteios do jogo - 1º tempo\" = escanteios under 4.5 com periodo '1t'.\n"
               + A.INSTRUCOES[A.INSTRUCOES.index("tipo: jogador (jogador"):])
 
 

@@ -170,6 +170,26 @@
   .fl { display:flex; justify-content:space-between; font-size:12px; color:var(--suave); font-variant-numeric:tabular-nums; }
   .irtip { color:var(--azul); font-size:12.5px; font-weight:600; text-decoration:none; white-space:nowrap; margin-right:8px; }
   .irtip:hover { text-decoration:underline; } small .irtip { margin:0; }
+  /* 11/12: aba Jogos do dia */
+  .jg-lig { margin-bottom:12px; }
+  .jg-lig > .cab { display:flex; justify-content:space-between; gap:8px; font-size:12.5px; color:var(--suave); font-weight:700; }
+  .jg { display:grid; grid-template-columns:52px 1fr auto; gap:10px; align-items:center; padding:9px 14px; border-top:1px solid var(--borda); cursor:pointer; }
+  .jg:hover { background:var(--card2); }
+  .jg .hr { font-size:12px; font-weight:700; color:var(--suave); text-align:center; font-variant-numeric:tabular-nums; }
+  .jg .hr.vivo { color:var(--vermelho); } .jg .hr.fim { opacity:.7; }
+  .jg .tms .time { font-weight:600; font-size:14px; } .jg .tms .time em { font-size:15px; }
+  .jg .od { display:flex; gap:4px; } .jg .od span { min-width:42px; text-align:center; font-size:12px; font-weight:700; background:var(--card2); border-radius:6px; padding:4px 5px; font-variant-numeric:tabular-nums; }
+  .jg .od span small { display:block; font-size:10px; color:var(--suave); font-weight:600; }
+  .jg .meu { font-size:11px; font-weight:800; color:var(--verde); }
+  .jgd { padding:12px 14px; border-top:1px dashed var(--borda); background:var(--card2); }
+  .jgd .cols { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .jgd h4 { margin:0 0 6px; font-size:13px; }
+  .jgd .fm { display:flex; gap:3px; margin-bottom:6px; } .jgd .fm b { width:20px; height:20px; border-radius:5px; display:grid; place-items:center; font-size:11px; color:#fff; }
+  .jgd .fm b.V { background:var(--verde); } .jgd .fm b.E { background:#888; } .jgd .fm b.D { background:var(--vermelho); }
+  .jgd .st { display:flex; justify-content:space-between; font-size:12.5px; padding:2px 0; font-variant-numeric:tabular-nums; } .jgd .st span { color:var(--suave); }
+  .jgd .ult { font-size:12px; color:var(--suave); padding:1px 0; overflow-wrap:anywhere; }
+  .jgd .h2h { margin-top:10px; }
+  @media (max-width:640px) { .jgd .cols { grid-template-columns:1fr; } .jg { grid-template-columns:44px 1fr; } .jg .od { grid-column:2; } }
   .bliq { background:var(--painel); border:1px solid var(--borda); border-radius:7px; padding:4px 8px; font-size:12px; font-weight:600; color:var(--suave); white-space:nowrap; }
   .bliq.on { background:var(--fverde); border-color:var(--verde); color:var(--verde); }
   .filtrar { position:fixed; right:18px; bottom:18px; z-index:15; width:54px; height:54px; border-radius:50%; border:0; background:var(--verde); color:#04140b;
@@ -283,7 +303,7 @@
       <button class="btn prim" id="bNova">+ Nova aposta</button>
     </div>
   </div>
-  <div class="abas"><button id="aDash">Dashboard</button><button id="aAtu" class="on">Atualizar</button><button id="aViv"><span class="ponto"></span>Ao vivo <span id="nViv"></span></button><button id="aAna">Análise</button><button id="aBan">Bancas</button></div>
+  <div class="abas"><button id="aDash">Dashboard</button><button id="aAtu" class="on">Atualizar</button><button id="aViv"><span class="ponto"></span>Ao vivo <span id="nViv"></span></button><button id="aJog">Jogos do dia</button><button id="aAna">Análise</button><button id="aBan">Bancas</button></div>
   <div class="cards" id="cards"></div>
   <div class="linha" id="rapidos"></div>
   <div id="sTag"></div>
@@ -291,6 +311,13 @@
 
   <section id="sDash" hidden></section>
   <section id="sBan" hidden></section>
+  <section id="sJog" hidden>
+    <div class="linha" id="jDia"></div>
+    <div class="linha" id="jEsp"></div>
+    <div class="linha"><input class="campo busca" id="jBusca" type="search" placeholder="Buscar time ou liga…" aria-label="Buscar jogo"><span id="jFil"></span></div>
+    <div id="jInfo" style="font-size:12.5px;color:var(--suave);margin-bottom:10px"></div>
+    <div id="jLista"></div>
+  </section>
   <section id="sAtu">
     <div class="linha">
       <input class="campo busca" id="busca" type="search" placeholder="Buscar jogo, aposta, casa, tipster…" aria-label="Buscar">
@@ -631,10 +658,11 @@ function analise(l) {
 function pinta() {
   if (!D || editando) return;
   $("sub").textContent = `${D.nome || ""} · 1u = ${D.unidade ? rsR(D.unidade) : "não definida"}`;
-  $("aAtu").className = aba === "atu" ? "on" : ""; $("aAna").className = aba === "ana" ? "on" : ""; $("aDash").className = aba === "dash" ? "on" : ""; $("sDash").hidden = aba !== "dash"; $("aBan").className = aba === "ban" ? "on" : ""; $("sBan").hidden = aba !== "ban"; $("aViv").className = aba === "viv" ? "on" : "";
+  $("aAtu").className = aba === "atu" ? "on" : ""; $("aAna").className = aba === "ana" ? "on" : ""; $("aDash").className = aba === "dash" ? "on" : ""; $("sDash").hidden = aba !== "dash"; $("aBan").className = aba === "ban" ? "on" : ""; $("sBan").hidden = aba !== "ban"; $("aViv").className = aba === "viv" ? "on" : ""; $("aJog").className = aba === "jog" ? "on" : ""; $("sJog").hidden = aba !== "jog";
   $("sAtu").hidden = aba !== "atu"; $("sAna").hidden = aba !== "ana"; $("sViv").hidden = aba !== "viv"; $("bUni").textContent = modo === "u" ? "u" : "R$";
   marcaFiltros();
   if (aba === "ban") { $("cards").hidden = true; $("rapidos").hidden = false; botoes("rapidos", PER.filter(x => x[0] !== "criadas"), perB, k => perB = k); $("datas").hidden = perB !== "datas"; $("barra").hidden = true; return bancas(); }
+  if (aba === "jog") { $("sTag").replaceChildren(); ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaJogos(); }
   if (aba === "viv") { $("sTag").replaceChildren(); ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaVivo(); }
   $("cards").hidden = aba === "dash"; $("rapidos").hidden = false;
   botoes("rapidos", PER, per, k => per = k); $("datas").hidden = per !== "datas";
@@ -862,6 +890,84 @@ function apostaViva(b) {
   }
   const s = el("small", "", v.situacao); s.style.marginTop = "4px"; d.append(s); return d;
 }
+/* 11/12: aba Jogos do dia (365scores): lista do dia por liga, odds 1X2; clicar abre forma, médias e H2H */
+const JG = {dia:"", esp:"futebol", q:"", vivo:false, meus:false, dados:null, abertos:new Set(), det:{}, erro:""};
+const JESP = [["futebol", "⚽ Futebol"], ["basquete", "🏀 Basquete"], ["tenis", "🎾 Tênis"], ["hoquei", "🏒 Hóquei"], ["volei", "🏐 Vôlei"], ["beisebol", "⚾ Beisebol"], ["handebol", "🤾 Handebol"]];
+const diaISO = n => { const d = new Date(Date.now() - 3 * 36e5 + n * 864e5); return d.toISOString().slice(0, 10); };
+async function carregaJogos() {
+  try { JG.erro = ""; const j = await api("jogos", {dia:JG.dia || diaISO(0), esporte:JG.esp}); if (j.esporte === JG.esp) JG.dados = j; }
+  catch (e) { JG.erro = e.message; }
+  if (aba === "jog") pintaJogos();
+}
+function chipsJogos() {
+  const mk = (id, ops, atual, muda) => $(id).replaceChildren(...ops.map(([k, n]) => { const b = el("button", "chip" + (k === atual ? " on" : ""), n);
+    b.onclick = () => { muda(k); JG.dados = null; JG.abertos.clear(); pintaJogos(); carregaJogos(); }; return b; }));
+  const hoje = diaISO(0), dd = JG.dia || hoje;
+  mk("jDia", [[diaISO(-1), "Ontem"], [hoje, "Hoje"], [diaISO(1), "Amanhã"], [diaISO(2), "Depois de amanhã"]], dd, k => JG.dia = k);
+  const inp = el("input", "campo"); inp.type = "date"; inp.value = dd; inp.setAttribute("aria-label", "Dia");
+  inp.onchange = () => { if (inp.value) { JG.dia = inp.value; JG.dados = null; JG.abertos.clear(); pintaJogos(); carregaJogos(); } }; $("jDia").append(inp);
+  mk("jEsp", JESP, JG.esp, k => JG.esp = k);
+  const t = (k, n) => { const b = el("button", "chip" + (JG[k] ? " on" : ""), n); b.onclick = () => { JG[k] = !JG[k]; pintaJogos(); }; return b; };
+  $("jFil").replaceChildren(t("vivo", "🔴 Só ao vivo"), t("meus", "🎯 Com aposta minha"));
+}
+function pintaJogos() {
+  chipsJogos();
+  const L = $("jLista"), J = JG.dados;
+  if (!J) { L.replaceChildren(el("div", "vazio", JG.erro || "Carregando os jogos…")); $("jInfo").textContent = ""; return; }
+  const q = sem(JG.q).split(/\s+/).filter(Boolean), ligas = [];
+  let n = 0, nv = 0, nm = 0;
+  J.ligas.forEach(lg => {
+    const js = lg.jogos.filter(g => (!JG.vivo || g.estado === "vivo") && (!JG.meus || g.meus) &&
+      (!q.length || q.every(x => sem([g.casa.nome, g.fora.nome, lg.liga, lg.pais].join(" ")).includes(x))));
+    js.forEach(g => { n++; if (g.estado === "vivo") nv++; if (g.meus) nm++; });
+    if (js.length) ligas.push([lg, js]);
+  });
+  $("jInfo").textContent = `${n} jogo${n === 1 ? "" : "s"} · ${nv} ao vivo · ${nm} com aposta sua · 365scores ${J.atualizado}`;
+  if (!ligas.length) { L.replaceChildren(el("div", "vazio", "Nenhum jogo com esses filtros.")); return; }
+  L.replaceChildren(...ligas.slice(0, 120).map(([lg, js]) => {
+    const b = el("div", "jogo jg-lig"), c = el("div", "cab"); c.append(el("span", "", [lg.pais, lg.liga.replace(lg.pais + ", ", "")].filter(Boolean).join(" · ")), el("span", "", js.length)); b.append(c);
+    js.forEach(g => { b.append(linhaJogo(g)); if (JG.abertos.has(g.id)) b.append(detalheJogo(g)); });
+    return b; }));
+}
+function linhaJogo(g) {
+  const r = el("div", "jg"), h = el("div", "hr " + g.estado);
+  h.textContent = g.estado === "vivo" ? (g.relogio || "ao vivo") : g.estado === "fim" ? "Fim" : g.estado === "cancelado" ? (g.status || "Adiado") : (g.inicio ? quando(g.inicio).slice(-5) : "");
+  if (g.meus) { h.append(el("br"), el("span", "meu", `🎯 ${g.meus}`)); }
+  const tm = el("div", "tms");
+  [g.casa, g.fora].forEach(t => { const d = el("div", "time"); if (/^https:\/\//.test(t.logo || "")) { const im = el("img"); im.src = t.logo; im.alt = ""; im.loading = "lazy"; im.referrerPolicy = "no-referrer"; d.append(im); }
+    d.append(el("span", "", t.nome), el("em", "", t.placar ?? "")); tm.append(d); });
+  const od = el("div", "od");
+  if (g.odds) ["1", "X", "2"].forEach(k => { if (g.odds[k]) { const s = el("span", "", (+g.odds[k]).toFixed(2)); s.prepend(el("small", "", k)); od.append(s); } });
+  r.append(h, tm, od);
+  r.onclick = () => { if (JG.abertos.has(g.id)) JG.abertos.delete(g.id); else { JG.abertos.add(g.id); if (!JG.det[g.id]) api("jogo", {id:g.id}).then(d => { JG.det[g.id] = d; pintaJogos(); }).catch(e => { JG.det[g.id] = {erro:e.message}; pintaJogos(); }); } pintaJogos(); };
+  return r;
+}
+function detalheJogo(g) {
+  const d = JG.det[g.id], box = el("div", "jgd");
+  if (!d) { box.append(el("small", "", "Carregando forma e confrontos…")); return box; }
+  if (d.erro) { box.append(el("small", "", d.erro)); return box; }
+  const nomeGol = d.futebol ? "gols" : "pontos", col = el("div", "cols");
+  [d.casa, d.fora].forEach(t => {
+    const x = el("div"); x.append(el("h4", "", t.nome));
+    if (!t.n) { x.append(el("small", "", "Sem jogos recentes no 365scores.")); col.append(x); return; }
+    const fm = el("div", "fm"); (t.forma || []).forEach(r => fm.append(el("b", r, r))); x.append(fm);
+    const st = (a, b) => { const l = el("div", "st"); l.append(el("span", "", a), el("b", "", b)); x.append(l); };
+    st(`Marcados por jogo`, String(t.marcados).replace(".", ",")); st(`Sofridos por jogo`, String(t.sofridos).replace(".", ","));
+    st(`Total de ${nomeGol} por jogo`, String(t.total).replace(".", ",")); st("Vitórias", t.vitorias + "%");
+    (t.overs || []).forEach(o => st(`Mais de ${String(o.linha).replace(".", ",")} no jogo`, o.pct + "%"));
+    if (d.futebol) { st("Ambas marcam", t.ambas + "%"); st("Sem sofrer gol", t.sem_sofrer + "%"); }
+    x.append(el("small", "", `(últimos ${t.n} jogos)`));
+    const u = el("div"); u.style.marginTop = "6px"; (t.jogos || []).forEach(j => u.append(el("div", "ult", `${j.r} · ${j.data.slice(8, 10)}/${j.data.slice(5, 7)} ${j.casa} ${j.placar} ${j.fora}`))); x.append(u);
+    col.append(x); });
+  box.append(col);
+  const h = el("div", "h2h"); h.append(el("h4", "", "Confrontos diretos"));
+  if (d.h2h && d.h2h.length) d.h2h.forEach(j => h.append(el("div", "ult", `${j.data.slice(8, 10)}/${j.data.slice(5, 7)}/${j.data.slice(2, 4)} · ${j.casa} ${j.placar} ${j.fora}${j.liga ? " · " + j.liga : ""}`)));
+  else h.append(el("small", "", "Sem confrontos recentes."));
+  const a = el("a", "irtip", "abrir no 365scores ↗"); a.href = d.link; a.target = "_blank"; a.rel = "noopener"; h.append(a);
+  box.append(h); return box;
+}
+function lacoJogos() { if (aba === "jog" && !document.hidden) carregaJogos(); setTimeout(lacoJogos, 30000); }
+setTimeout(lacoJogos, 30000);
 async function buscaVivo() {
   if (D && !document.hidden) { try { VIVO = await api("vivo"); const n = AP.filter(b => VIVO.vivo[b.id]).length; $("nViv").textContent = n ? `(${n})` : ""; if (aba === "viv" && !document.querySelector("dialog[open]")) pintaVivo(); } catch (e) {} }
   setTimeout(buscaVivo, aba === "viv" ? 2000 : 15000);
@@ -977,7 +1083,9 @@ async function entra(c) {
 }
 async function carrega() { const j = await api("planilha"); $("login").hidden = true; $("app").hidden = false; recebe(j); aoVivo(); }
 $("fl").onsubmit = e => { e.preventDefault(); entra($("codigo").value); };
-$("aAtu").onclick = () => { aba = "atu"; pinta(); }; $("aBan").onclick = () => { aba = "ban"; pinta(); };
+$("aAtu").onclick = () => { aba = "atu"; pinta(); };
+$("aJog").onclick = () => { aba = "jog"; pinta(); carregaJogos(); };
+$("jBusca").oninput = () => { JG.q = $("jBusca").value; pintaJogos(); }; $("aBan").onclick = () => { aba = "ban"; pinta(); };
 $("aDash").onclick = () => { aba = "dash"; if (per === "criadas" || per === "hoje") per = "mes"; pinta(); };
 $("aViv").onclick = () => { aba = "viv"; pinta(); if (D) api("vivo").then(j => { VIVO = j; if (aba === "viv") pintaVivo(); }).catch(() => {}); };
 $("bUni").onclick = () => { if (modo === "rs" && !D.unidade) return avisa("Defina a sua unidade em Conta."); modo = modo === "u" ? "rs" : "u"; try { localStorage.setItem("track-modo", modo); } catch (e) {} recebe(D); };

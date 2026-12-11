@@ -459,6 +459,14 @@ class Site(BaseHTTPRequestHandler):
             if nome == "oddscup":  # painel OddsCup (30/11): mesmo login do Track, só membro do grupo
                 import oddscup
                 return self._responder(200, oddscup.dados())
+            if nome in ("jogos", "jogo"):  # 11/12: aba "Jogos do dia" (365scores, só leitura)
+                import jogos_dia
+                if nome == "jogos":
+                    dia = str(p.get("dia") or "")
+                    if dia and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dia):
+                        raise Invalido("Data inválida")
+                    return self._responder(200, jogos_dia.lista(u, dia or None, str(p.get("esporte") or "futebol")))
+                return self._responder(200, jogos_dia.detalhe(u, int(p.get("id"))))
             if nome == "sair":
                 with T._trava:
                     d = T._ler()

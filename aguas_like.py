@@ -62,9 +62,14 @@ def ler(texto):
                           tzinfo=BRT).isoformat()
     link = next((l for l in linhas if l.startswith("http")), None)
     jogos, sels, mercs = (re.split(r"\s+/\s+", x.strip()) for x in (jogo, sel, merc))
-    if len(jogos) > 1:  # múltipla: "Jogo A / Jogo B" + "sel A / sel B - merc A / merc B"
-        if not (len(jogos) == len(sels) == len(mercs)):
+    if len(jogos) > 1 and not (len(jogos) == len(sels) == len(mercs)):
+        # 11/12 (MyStake no Caçador): cada perna completa, "sel A - merc A - 1º tempo / sel B - merc B"
+        pernas = re.split(r"\s+/\s+", pick.strip())
+        if len(pernas) != len(jogos) or not all(" - " in x for x in pernas):
             return None
+        sels = [x.partition(" - ")[0] for x in pernas]
+        mercs = [x.partition(" - ")[2] for x in pernas]
+    if len(jogos) > 1:  # múltipla: "Jogo A / Jogo B" + "sel A / sel B - merc A / merc B"
         sel = " / ".join(f"{s} ({m}, {g})" for g, s, m in zip(jogos, sels, mercs))
         merc = f"Múltipla ({len(jogos)} seleções)"
     return {"casa": re.sub(r"\.(?:com|io|bet|net)$", "", casa, flags=re.I).strip(), "jogo": re.sub(r"\s+vs\.?\s+", " x ", jogo),
