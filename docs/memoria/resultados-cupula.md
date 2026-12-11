@@ -294,3 +294,7 @@ Stake "Acima 0.5 Duplo-Duplo" = DD Over 1.5 (DD conta estatísticas com 10+).
   formato da ESPN e usa `_valor_stat` (combos, DD/TD iguais). `_jogador_365_basquete` liquida (ao vivo com folga de 1,
   fim: não jogou = devolvida) quando a ESPN não acha o jogo; `_situacao_ao_vivo` usa o 365 para o ao vivo.
 - Prop de um quarto só (tip["quarto"]) continua só na ESPN.
+
+## MyStake (11/12)
+- Casa nova (o dono pega no Caçador; lá são múltiplas de 2+ jogos). A múltipla vira combo e dá red assim que uma perna perde, sem esperar os outros jogos.
+- "mystake" está na lista CASAS do resultados.py: antes o link mystake.com era lido como Stake (6 tips do Envios corrigidas).
