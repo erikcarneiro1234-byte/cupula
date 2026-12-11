@@ -285,3 +285,12 @@ Stake "Acima 0.5 Duplo-Duplo" = DD Over 1.5 (DD conta estatísticas com 10+).
   Stake "1º tempo - Benfica escanteios exatos | 4+" = do time; Lemos "+9.0 Cantos" = Over (sinal da legenda = lado);
   Padovan 1win múltipla de 2 jogos (29726). Texto guardado no banco perde as quebras de linha: na regressão o Bllatz fica
   sem times (lê "Riga" como jogador), na hora do registro não.
+
+## ESPN bloqueada -> props de basquete pelo 365scores (10/12)
+- Desde ~02/12 a ESPN (site.api.espn.com) dá 403 para o servidor quase o dia todo (a cada 10 min tenta e leva 403).
+  NÃO contornar (sem trocar User-Agent etc.). O cdn.nba.com também dá 403.
+- Props de basquete ficavam "nao_encontrada" (376 de 01/12 a 07/12) e sumiam do ao vivo.
+- Agora: `_box365_basquete` monta, da escalação do 365scores (lineups.members[].stats, tipos em `B365`), as estatísticas no
+  formato da ESPN e usa `_valor_stat` (combos, DD/TD iguais). `_jogador_365_basquete` liquida (ao vivo com folga de 1,
+  fim: não jogou = devolvida) quando a ESPN não acha o jogo; `_situacao_ao_vivo` usa o 365 para o ao vivo.
+- Prop de um quarto só (tip["quarto"]) continua só na ESPN.
