@@ -238,6 +238,11 @@ def _ao_vivo(u):
             saida[i] = {"situacao": j["situacao"][k], "barra": (j.get("barras") or {}).get(k), "partida": (j.get("partidas") or {}).get(k)}
         elif not k and f"print:{i}" in dos_prints:
             saida[i] = dos_prints[f"print:{i}"]
+        elif not k and (pernas := sorted((c, v) for c, v in dos_prints.items() if c.startswith(f"print:{i}#"))):
+            # 11/12: múltipla de vários jogos: as pernas que estão rolando, juntas
+            saida[i] = {"situacao": " | ".join(f"Perna {int(c.split('#')[1]) + 1}: {v['situacao']}" for c, v in pernas),
+                        "barra": next((v["barra"] for _, v in pernas if v.get("barra")), None),
+                        "partida": pernas[0][1].get("partida")}
     return {"vivo": saida, "atualizado": j.get("atualizado")}
 
 

@@ -270,8 +270,18 @@ def vivas():
     with T._trava:
         d = T._ler()
     # (10/12: leitura sem "status" derrubava a rodada do ao vivo inteira: o status vem da aposta)
-    return {f"print:{i}": dict(copy.deepcopy(b["leitura"]), status="aberta") for i, b in d["apostas"].items()
-            if b.get("leitura") and b["leitura"].get("vinculo") and b["status"] == "pendente" and not b.get("excluida")}
+    saida = {f"print:{i}": dict(copy.deepcopy(b["leitura"]), status="aberta") for i, b in d["apostas"].items()
+             if b.get("leitura") and b["leitura"].get("vinculo") and b["status"] == "pendente" and not b.get("excluida")}
+    # 11/12 (dono: múltipla da MyStake com perna já rolando não aparecia): múltipla de vários jogos = cada perna ligada
+    # entra sozinha ("print:9324#0"); o painel junta as pernas na aposta
+    for i, b in d["apostas"].items():
+        t = b.get("leitura") or {}
+        if t.get("tipo") == "combo" and not t.get("vinculo") and b["status"] == "pendente" and not b.get("excluida"):
+            for n, p in enumerate(t.get("pernas") or []):
+                if p.get("vinculo"):
+                    saida[f"print:{i}#{n}"] = dict(copy.deepcopy(p), status="aberta", recebida=t.get("recebida") or b["criada"],
+                                                    esporte=p.get("esporte") or t.get("esporte"))
+    return saida
 
 
 def _achar_inicio(t):
@@ -820,6 +830,27 @@ def _vincular_depois(i):
     if not t or t.get("vinculo"):
         return
     t.setdefault("recebida", b["criada"])
+    if t.get("tipo") == "combo":  # 11/12: múltipla de vários jogos -> liga cada perna ao jogo dela (ao vivo perna a perna)
+        if len({tuple(p.get("times") or ()) for p in t.get("pernas") or []}) < 2:
+            return
+        achou = {}
+        for n, p in enumerate(t.get("pernas") or []):
+            if p.get("vinculo") or not p.get("times"):
+                continue
+            pt = dict(copy.deepcopy(p), recebida=t["recebida"], esporte=p.get("esporte") or t.get("esporte"))
+            pt.pop("inicio", None)
+            if (ini := _achar_inicio(pt)) and pt.get("vinculo"):
+                achou[n] = {"vinculo": pt["vinculo"], "times": pt["times"], "time": pt.get("time"), "inicio": ini}
+        if not achou:
+            return
+
+        def poe_pernas(x):
+            for n, v in achou.items():
+                p = x["leitura"]["pernas"][n]
+                p.update({k: w for k, w in v.items() if w is not None and (k != "time" or p.get("time"))})
+        _mudar(i, poe_pernas)
+        T.log.info(f"Track print: aposta {i} (múltipla) pernas {sorted(achou)} ligadas aos jogos")
+        return
     if not t.get("inicio") and b.get("inicio") and not b.get("inicio_estimado"):
         x = datetime.fromisoformat(b["inicio"])
         t["inicio"] = (x.astimezone(T.BRT) if x.tzinfo else x).replace(tzinfo=None).isoformat(timespec="seconds")
@@ -873,7 +904,9 @@ def _laco_resultados():
                 except ValueError:
                     return False
             for i in [i for i, b in d["apostas"].items() if b.get("leitura") and not b["leitura"].get("vinculo")
-                      and b["status"] == "pendente" and not b.get("excluida") and perto(b)]:
+                      and b["status"] == "pendente" and not b.get("excluida")
+                      and (perto(b) or (b["leitura"].get("tipo") == "combo" and any(  # múltipla: pernas em outros dias
+                          not p.get("vinculo") for p in b["leitura"].get("pernas") or [])))]:
                 if time.time() - _tentado.get("v" + i, 0) >= 600:
                     _tentado["v" + i] = time.time()
                     _vincular_depois(i)
