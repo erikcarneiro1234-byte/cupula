@@ -288,6 +288,28 @@ def _teclado(url):
     return {"reply_markup": {"inline_keyboard": [[{"text": "📌 Ver a tip", "url": url}]]}} if url else {}
 
 
+def fixar(msg, sim=True):
+    """11/12 (dono: "fico perdido no meio dos bilhetes"): aviso da Ivibet fixado no topo do chat do Track enquanto vale."""
+    import track as T
+    try:
+        if sim:
+            T._api("pinChatMessage", chat_id=int(DONO), message_id=msg, disable_notification=True)
+        else:
+            T._api("unpinChatMessage", chat_id=int(DONO), message_id=msg)
+        return True
+    except Exception as ex:
+        ivibet._log(f"Ivibet Track: {'fixar' if sim else 'desafixar'} {msg} falhou ({type(ex).__name__})")
+        return False
+
+
+def apagar(msg):
+    import track as T
+    try:
+        T._api("deleteMessage", chat_id=int(DONO), message_id=msg)
+    except Exception as ex:
+        ivibet._log(f"Ivibet Track: apagar {msg} falhou ({type(ex).__name__})")
+
+
 def _ler_avisadas():
     try:
         return json.loads(_AVISADAS.read_text(encoding="utf-8"))
@@ -354,6 +376,7 @@ def checar(canal, msg_id, texto, data=None):
         msg = T._api("sendMessage", chat_id=int(DONO), text=texto_aviso, parse_mode="HTML",
                      link_preview_options={"is_disabled": True}, **_teclado(botao))
         ivibet._log(f"Ivibet {chave}: avisado no Track @{achado['odd']}")
+        fixar(msg["message_id"])
     except Exception as ex:
         ivibet._log(f"Ivibet {chave}: aviso falhou ({ex})")
         return
@@ -364,6 +387,14 @@ def checar(canal, msg_id, texto, data=None):
             av[chave].update(aviso=msg["message_id"], tip=tip, u=_unidades(texto, nome), canal=nome,
                              odd_ivi=achado["odd"], jogo=achado["jogo"], inicio=achado.get("inicio"),
                              texto=texto_aviso, botao=botao)
+            _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
+
+
+def _marcar(chave, **campos):
+    with _trava:
+        av = _ler_avisadas()
+        if chave in av:
+            av[chave].update(campos)
             _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
 
 
@@ -407,6 +438,8 @@ def curtir(x):
             T._recibo(d, i)
             T._gravar(d)
             ivibet._log(f"Ivibet {chave}: 👍 do dono -> aposta {i} no Track")
+            fixar(x["message_id"], False)  # 11/12: planilhou -> sai do topo
+            _marcar(chave, curtida=True)
             # 09/12: liga ao jogo nas fontes (vinculo) -> aparece no ao vivo do painel, igual aos prints
             threading.Thread(target=__import__("track_print")._data_depois, args=(i,), daemon=True).start()
         elif antes and not agora and minha and d["apostas"][minha]["status"] == "pendente":
@@ -414,4 +447,5 @@ def curtir(x):
             T._recibo(d, minha)
             T._gravar(d)
             ivibet._log(f"Ivibet {chave}: 👍 tirado -> aposta {minha} excluída")
+            _marcar(chave, curtida=False)
     return True

@@ -533,6 +533,13 @@ def _vigiar_uma_vez():
                 continue
             if "cabeca" in mud:
                 _log(f"Ivibet vigia {k}: aviso editado (Ivibet agora @{mud['odd_agora']})")
+            if arq == P._AVISADAS and not a.get("curtida") and not any(  # 11/12: aviso do Track fixado só enquanto vale
+                    b.get("peixe_ivibet") == k and not b.get("excluida") for b in T._ler()["apostas"].values()):
+                if mud.get("vigia_fim"):
+                    P.fixar(a["aviso"], False)
+                    P.apagar(a["aviso"])  # jogo começou e não planilhou: sai do chat
+                elif "cabeca" in mud:
+                    P.fixar(a["aviso"], not mud["cabeca"].startswith("⚠️"))
             with trava:
                 try:
                     atual = json.loads(arq.read_text(encoding="utf-8"))
