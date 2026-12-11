@@ -58,7 +58,7 @@ def _estado(g):
 
 
 def _meus_jogos(u):
-    """{id do jogo no 365: quantas apostas pendentes da pessoa} (pela tip ligada ou pela leitura do print)."""
+    """{id do jogo no 365: [apostas pendentes da pessoa nele]} (pela tip ligada ou pela leitura do print)."""
     import track as T
     try:
         with T._trava:
@@ -71,10 +71,14 @@ def _meus_jogos(u):
         if b.get("usuario") != u or b.get("excluida") or b.get("status") != "pendente":
             continue
         t = tips.get(b.get("tip")) if b.get("tip") else b.get("leitura")
+        vistos = set()
         for x in [t or {}, *((t or {}).get("pernas") or [])]:
             gid = (x.get("vinculo") or {}).get("365")
-            if gid:
-                n[int(gid)] = n.get(int(gid), 0) + 1
+            if gid and int(gid) not in vistos:
+                vistos.add(int(gid))
+                n.setdefault(int(gid), []).append({
+                    "aposta": b.get("aposta") or "", "mercado": b.get("mercado") or "", "odd": b.get("odd"),
+                    "valor": b.get("valor"), "casa": b.get("casa") or "", "tipster": b.get("tipster") or ""})
     return n
 
 
@@ -105,7 +109,8 @@ def lista(u, dia=None, esporte="futebol"):
             "relogio": g.get("gameTimeDisplay") or g.get("shortStatusText") or "",
             "status": g.get("shortStatusText") or g.get("statusText") or "",
             "casa": _time(g.get("homeCompetitor") or {}), "fora": _time(g.get("awayCompetitor") or {}),
-            "odds": _odds(g), "meus": meus.get(g["id"], 0)})
+            "odds": _odds(g), "meus": len(meus.get(g["id"]) or []),
+            "minhas": [f"{x['aposta']}" + (f" @{x['odd']:g}" if x.get("odd") else "") for x in meus.get(g["id"]) or []]})
     saida = sorted(grupos.values(), key=lambda x: -x["pop"])
     for x in saida:
         x["jogos"].sort(key=lambda j_: j_["inicio"] or "")
@@ -154,6 +159,35 @@ def _resumo_time(cid, jogos, futebol, linhas):
     return r
 
 
+def _num(x):
+    m = re.match(r"\s*([+-]?\d+(?:\.\d+)?)", str(x or ""))
+    return float(m.group(1)) if m else None
+
+
+def _mercados(gid):
+    """Odds do 365scores do jogo por mercado: [{nome, linhas:[{linha, opcoes:[[nome, odd]]}]}] (sem placar exato)."""
+    try:
+        j = _guardado(("linhas", gid), 60, lambda: R._get(f"{R.S365}/bets/lines/?games={gid}&{R.P365}", None, validade=60))
+    except Exception:
+        return []
+    grupos = {}
+    for ln in j.get("lines") or []:
+        nome = ((ln.get("lineType") or {}).get("name") or "").strip()
+        if not nome or re.search(r"resultado correto|placar exato|correct score", nome, re.I):
+            continue
+        ops = [[o.get("name"), (o.get("rate") or {}).get("decimal")] for o in ln.get("options") or []
+               if (o.get("rate") or {}).get("decimal")]
+        if not ops:
+            continue
+        g = grupos.setdefault(nome, {"nome": nome, "linhas": []})
+        g["linhas"].append({"linha": re.sub(r"\s*(gols?|pontos|goals|escanteios|corners)$", "", str(ln.get("internalOption") or ""), flags=re.I),
+                            "opcoes": ops})
+    saida = list(grupos.values())
+    for g in saida:
+        g["linhas"].sort(key=lambda x: (_num(x["linha"]) is None, _num(x["linha"]) or 0))
+    return saida[:12]
+
+
 def detalhe(u, gid):
     """Odds, forma/médias dos 2 times (últimos 10) e H2H de um jogo."""
     gid = int(gid)
@@ -183,4 +217,5 @@ def detalhe(u, gid):
             "relogio": g.get("gameTimeDisplay") or g.get("shortStatusText") or "",
             "casa": dict(_time(casa), **_resumo_time(casa.get("id"), uc, futebol, linhas)),
             "fora": dict(_time(fora), **_resumo_time(fora.get("id"), uf, futebol, linhas)),
-            "h2h": h2h, "futebol": futebol, "link": f"https://www.365scores.com/pt-br/match/{gid}"}
+            "h2h": h2h, "futebol": futebol, "gols": sid in (1, 4), "mercados": _mercados(gid),
+            "minhas": _meus_jogos(u).get(gid, []), "link": f"https://www.365scores.com/pt-br/match/{gid}"}

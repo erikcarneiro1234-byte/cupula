@@ -186,7 +186,16 @@
   .jgd h4 { margin:0 0 6px; font-size:13px; }
   .jgd .fm { display:flex; gap:3px; margin-bottom:6px; } .jgd .fm b { width:20px; height:20px; border-radius:5px; display:grid; place-items:center; font-size:11px; color:#fff; }
   .jgd .fm b.V { background:var(--verde); } .jgd .fm b.E { background:#888; } .jgd .fm b.D { background:var(--vermelho); }
-  .jgd .st { display:flex; justify-content:space-between; font-size:12.5px; padding:2px 0; font-variant-numeric:tabular-nums; } .jgd .st span { color:var(--suave); }
+  .jgd .jst { display:flex; justify-content:space-between; gap:10px; font-size:12.5px; padding:2px 0; font-variant-numeric:tabular-nums; } .jgd .jst span { color:var(--suave); }
+  .jgd .bl { margin-bottom:12px; }
+  .jgd .mx { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:8px; }
+  .jgd .mk { background:var(--card); border:1px solid var(--borda); border-radius:10px; padding:8px 10px; }
+  .jgd .mk b { font-size:12px; display:block; margin-bottom:4px; }
+  .jgd .ml { display:flex; gap:6px; align-items:center; font-size:12px; padding:2px 0; font-variant-numeric:tabular-nums; flex-wrap:wrap; }
+  .jgd .ml > i { font-style:normal; color:var(--suave); min-width:38px; }
+  .jgd .ml span { background:var(--card2); border-radius:6px; padding:2px 6px; } .jgd .ml span small { color:var(--suave); margin-right:4px; }
+  .jgd .minha { background:var(--card); border:1px solid var(--verde); border-radius:10px; padding:8px 10px; margin-bottom:6px; font-size:13px; }
+  .jgd .minha small { display:block; color:var(--suave); }
   .jgd .ult { font-size:12px; color:var(--suave); padding:1px 0; overflow-wrap:anywhere; }
   .jgd .h2h { margin-top:10px; }
   @media (max-width:640px) { .jgd .cols { grid-template-columns:1fr; } .jg { grid-template-columns:44px 1fr; } .jg .od { grid-column:2; } }
@@ -936,6 +945,7 @@ function linhaJogo(g) {
   const tm = el("div", "tms");
   [g.casa, g.fora].forEach(t => { const d = el("div", "time"); if (/^https:\/\//.test(t.logo || "")) { const im = el("img"); im.src = t.logo; im.alt = ""; im.loading = "lazy"; im.referrerPolicy = "no-referrer"; d.append(im); }
     d.append(el("span", "", t.nome), el("em", "", t.placar ?? "")); tm.append(d); });
+  (g.minhas || []).forEach(x => tm.append(el("div", "meu", "🎯 " + x)));
   const od = el("div", "od");
   if (g.odds) ["1", "X", "2"].forEach(k => { if (g.odds[k]) { const s = el("span", "", (+g.odds[k]).toFixed(2)); s.prepend(el("small", "", k)); od.append(s); } });
   r.append(h, tm, od);
@@ -946,12 +956,21 @@ function detalheJogo(g) {
   const d = JG.det[g.id], box = el("div", "jgd");
   if (!d) { box.append(el("small", "", "Carregando forma e confrontos…")); return box; }
   if (d.erro) { box.append(el("small", "", d.erro)); return box; }
-  const nomeGol = d.futebol ? "gols" : "pontos", col = el("div", "cols");
+  const nomeGol = d.gols ? "gols" : "pontos", col = el("div", "cols");
+  if (d.minhas && d.minhas.length) { const m = el("div", "bl"); m.append(el("h4", "", `🎯 Suas apostas neste jogo (${d.minhas.length})`));
+    d.minhas.forEach(a => { const x = el("div", "minha"); x.append(el("b", "", a.aposta), document.createTextNode(`  ${a.valor ? rs(a.valor) : "—"} @ ${odd(a.odd) || "?"}`), el("small", "", [a.mercado, a.casa, a.tipster].filter(Boolean).join(" · "))); m.append(x); });
+    box.append(m); }
+  if (d.mercados && d.mercados.length) { const m = el("div", "bl"); m.append(el("h4", "", "Odds (365scores)")); const g = el("div", "mx");
+    const curto = n => ({"Menos que":"Menos", "Mais que":"Mais", "Casa":"Casa", "Fora":"Fora"})[n] || n;
+    d.mercados.forEach(k => { const c = el("div", "mk"); c.append(el("b", "", k.nome));
+      k.linhas.slice(0, 6).forEach(l => { const r = el("div", "ml"); if (l.linha) r.append(el("i", "", String(l.linha).replace(".", ",")));
+        l.opcoes.forEach(([n, o]) => { const s = el("span", "", (+o).toFixed(2)); s.prepend(el("small", "", curto(n))); r.append(s); }); c.append(r); });
+      g.append(c); }); m.append(g); box.append(m); }
   [d.casa, d.fora].forEach(t => {
     const x = el("div"); x.append(el("h4", "", t.nome));
     if (!t.n) { x.append(el("small", "", "Sem jogos recentes no 365scores.")); col.append(x); return; }
     const fm = el("div", "fm"); (t.forma || []).forEach(r => fm.append(el("b", r, r))); x.append(fm);
-    const st = (a, b) => { const l = el("div", "st"); l.append(el("span", "", a), el("b", "", b)); x.append(l); };
+    const st = (a, b) => { const l = el("div", "jst"); l.append(el("span", "", a), el("b", "", b)); x.append(l); };
     st(`Marcados por jogo`, String(t.marcados).replace(".", ",")); st(`Sofridos por jogo`, String(t.sofridos).replace(".", ","));
     st(`Total de ${nomeGol} por jogo`, String(t.total).replace(".", ",")); st("Vitórias", t.vitorias + "%");
     (t.overs || []).forEach(o => st(`Mais de ${String(o.linha).replace(".", ",")} no jogo`, o.pct + "%"));
