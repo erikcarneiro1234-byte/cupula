@@ -463,6 +463,8 @@ def resolver(ref, it):
         for i, t in enumerate(dado, 1):
             t["lido_por"] = "auto"
             t["casa"] = r._casa_da_tip(it.get("texto") or "") or r._casa_da_tip(t.get("casa") or "") or t.get("casa") or r._casa_da_tip(it.get("ocr") or "")
+            if not t.get("alternativas"):  # 12/12: casas alternativas do texto inteiro (Lucxs Props: escolher a casa no Track)
+                t["alternativas"] = r._alternativas_lista(it.get("texto") or "", t.get("casa"))
             t["texto"] = " ".join(f"{it.get('texto') or ''} {it.get('ocr') or ''}".split())[:600]
             # texto vazio de propósito: a tip já está montada e as regras da legenda foram aplicadas na leitura
             r.registrar(it["tipster"], mid if len(dado) == 1 else f"{mid}#{i}", "", "lido automaticamente", it["recebida"],

@@ -606,10 +606,10 @@ def _recibo(d, i, parte=None):
 
 # ---------------------------------------------------------------- 👍
 # 12/12 (dono): unidade própria por grupo, só para ele: no Lucxs Props ("Anytime + PROPS") R$50 em vez de R$100
-UNIDADE_POR_TIPSTER = {"1358662817": {"anytime props": 50.0}}
+UNIDADE_POR_TIPSTER = {"1358662817": {"lucxs props": 50.0}}  # (tópico "Lucxs Tips VIP - Anytime + PROPS" ou "Lucxs PROPS")
 
 
-def _unidade(d, u, t):
+def _unidade_tip(d, u, t):
     tp = re.sub(r"[^a-z0-9 ]", " ", str((t or {}).get("tipster") or "").lower())
     for chave, v in (UNIDADE_POR_TIPSTER.get(u) or {}).items():
         if all(p in tp.split() for p in chave.split()):
@@ -640,7 +640,7 @@ def _criar(d, u, chave, t):
     d["seq"] += 1
     i = str(d["seq"])
     b = d["apostas"][i] = {"usuario": u, "tip": chave, "criada": _agora(), "mao": [], "status": "pendente",
-                           "unidade": _unidade(d, u, t)}
+                           "unidade": _unidade_tip(d, u, t)}
     _da_tip(b, t, d["usuarios"][u])
     _contas_padrao(b)
     if (casas := _casas_da_tip(t)) and len(casas) > 1:
