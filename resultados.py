@@ -7675,6 +7675,7 @@ def _gol_jeito(tip):
 
 _SO_UMA = {}  # resultado decidido por uma fonte só -> quando (espera a 2ª confirmar)
 SO_UMA_ESPERA = 1200
+SEM_FS = {"escanteios", "cartoes", "handicap_escanteios", "handicap_cartoes", "booking_vencedor", "booking_total", "estat_time"}
 
 
 def _resultado_bruto(tip):
@@ -7898,7 +7899,9 @@ def _resultado_bruto(tip):
                 log.error(f"Goal.com: {ex}")
                 r = None
             tip["_fonte"] = "Goal.com" if r is not None else None
-        elif decidido(r) and not decidido(r2) and r2 != ("aguardar",):
+        elif decidido(r) and not decidido(r2) and r2 != ("aguardar",) and tip.get("tipo") not in SEM_FS:
+            # (12/12: escanteios/cartões/estatística do jogo inteiro o Flashscore NUNCA tem -> não espera os 20 min; a
+            # espera fica na memória e zera a cada reinício: as múltiplas da MyStake ficavam pendentes e o dono liquidava)
             # (30/11, pedido do usuário: "conferência com 2 fontes") só o 365scores decidiu: espera até 20 min o Flashscore
             # confirmar antes de postar; se ele não tiver o jogo mesmo, vale o 365scores
             k = json.dumps([tip.get("tipster"), tip.get("msg_id"), tip.get("tipo"), tip.get("time"), tip.get("linha"),
