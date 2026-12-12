@@ -73,6 +73,15 @@ INSTRUCOES = ("Você lê o PRINT de um bilhete de aposta esportiva e devolve JSO
               "\"Time (0) - Handicap de escanteios - 1º tempo\" = handicap_escanteios (time, handicap 0) com periodo '1t'; "
               "\"Time (-0,5) - Handicap de escanteios\" = handicap_escanteios (time, handicap -0.5); \"Menos de 4,5 - Total de "
               "escanteios do jogo - 1º tempo\" = escanteios under 4.5 com periodo '1t'.\n"
+              # 12/12 (dono: "voce errou ... prestar MUITA ATENÇÃO"): MyStake/Cocobet "Mais escanteios" com "2" embaixo virava
+              # "mais de 2 escanteios" (10 apostas erradas)
+              "MyStake/Cocobet (bilhete 'A - B', mercado embaixo, escolha na linha de baixo): mercado \"Mais escanteios\" (ou "
+              "\"1ª metade - Mais escanteios\") com escolha \"1\" ou \"2\" (ou 'Mais escanteios: 2') NÃO é total: é escanteios_1x2 "
+              "(qual time tem MAIS escanteios); \"1\" = o 1º time do jogo (A), \"2\" = o 2º (B), \"X\" = empate; '1ª metade' = "
+              "periodo '1t'. Do mesmo jeito, em \"Handicap de escanteios\" a escolha \"1 (-0.5)\" = time A com handicap -0.5 e "
+              "\"2 (+1.5)\" = time B +1.5; \"Time de casa total de escanteios\" = escanteios do time A, \"Time de fora\" = do B. "
+              "Total de escanteios do JOGO aparece como 'Total de escanteios' com 'Acima (9.5)'/'Abaixo (9.5)'. Nunca invente "
+              "linha: 'Mais escanteios 2' NÃO é 'mais de 2'.\n"
               + A.INSTRUCOES[A.INSTRUCOES.index("tipo: jogador (jogador"):])
 
 
@@ -158,6 +167,15 @@ def _leitura(a, casa, odd):
         for s_ in a.get("selecoes") or []:
             if s_.get("tipo") in (None, "sem_suporte", "vencedor") and s_.get("time"):
                 s_["tipo"] = "pag_antecipado"
+    # 12/12 (dono: "voce errou ... MUITA ATENÇÃO"): MyStake/Cocobet "Mais escanteios" + escolha "1"/"2" = 1X2 de escanteios
+    # (qual time tem mais), mas o Claude às vezes lia "mais de 2 escanteios". Total do JOGO com linha inteira 1 ou 2, sem
+    # time, não existe na prática: vira o 1X2 de escanteios do time 1/2
+    for s_ in a.get("selecoes") or []:
+        if s_ and s_.get("tipo") == "escanteios" and s_.get("lado") == "over" and not s_.get("time") \
+                and s_.get("linha") in (1, 2) and len(s_.get("times") or []) == 2:
+            k = int(s_["linha"])
+            s_.update(tipo="escanteios_1x2", time=s_["times"][k - 1], lado=None, linha=None)
+            T.log.info(f"Track print: 'Mais escanteios {k}' lido como total -> 1X2 de escanteios ({s_['time']})")
     pernas = [A._valida(s) for s in a.get("selecoes") or []]
     if not pernas or None in pernas:
         return None
