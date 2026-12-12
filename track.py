@@ -714,6 +714,9 @@ def _curtir_ivibet(d, u, msg, antes, agora, x):
         if un:
             b["valor"] = round(float(un) * float(b.get("unidade") or d["usuarios"][u]["unidade"]), 2)
         b["mao"] = sorted(set((b.get("mao") or []) + ["casa", "odd", "valor"]))
+        if b.get("outras") and not any(o["casa"] == "Ivibet" for o in b["outras"]):
+            # 12/12: a Ivibet do aviso entra na lista de casas da tip (o painel mostrava "Stake" selecionada)
+            b["outras"].insert(0, {"casa": "Ivibet", "odd": b["odd"], "u": un})
         _gravar(d)
         _recibo(d, i)
         _gravar(d)

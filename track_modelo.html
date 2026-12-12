@@ -601,9 +601,11 @@ function tabela(l) {
 function outras(b) {
   if (!b.outras || !b.outras.length) return null;
   const s = el("select", "cel"); s.title = "Em qual casa você pegou"; s.setAttribute("aria-label", "Casa do aviso"); s.style.width = "auto"; s.style.marginRight = "6px";
+  if (b.casa && !b.outras.some(o => o.casa === b.casa && Math.abs(o.odd - b.odd) < 1e-9)) {  /* 12/12: casa da aposta fora da lista (aviso Ivibet, troca à mão): aparece ela, não a 1ª da lista */
+    const x = el("option", "", `${b.casa} @${odd(b.odd)}`); x.value = -1; x.selected = true; s.append(x); }
   b.outras.forEach((o, n) => { const x = el("option", "", `${o.casa} @${odd(o.odd)}` + (o.u ? ` ${String(o.u).replace(".", ",")}u` : "")); x.value = n; if (o.casa === b.casa && Math.abs(o.odd - b.odd) < 1e-9) x.selected = true; s.append(x); });
   s.onclick = e => e.stopPropagation();
-  s.onchange = () => faz("outra", {ids:[b.id], n:+s.value}, b.outras[+s.value].casa);
+  s.onchange = () => { if (+s.value >= 0) faz("outra", {ids:[b.id], n:+s.value}, b.outras[+s.value].casa); };
   return s;
 }
 function contas(b) {

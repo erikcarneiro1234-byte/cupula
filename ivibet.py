@@ -310,6 +310,11 @@ def procurar(tip):
                 for o in m["outcomes"]:
                     if o.get("active") and o["vendorOutcomeId"] == ("12" if lado == "over" else "13") and o["odds"] > (odd or 0):
                         odd, achou = o["odds"], m
+        elif m["id"] == 261 and stat == "G" and lado == "over" and abs(linha - 0.5) < 0.01:
+            # 12/12 (Lucxs Props): "Marcador a qualquer altura" = gols Mais de 0,5 (uma odd por jogador)
+            for o in m["outcomes"]:
+                if o.get("active") and o.get("vendorOutcomeId") == f"sr:player:{pid}" and o["odds"] > (odd or 0):
+                    odd, achou = o["odds"], m
         elif lado == "over" and stat in DEGRAU.get(m["id"], ()) and spec.endswith(f":{pid}"):
             for o in m["outcomes"]:
                 n = o["vendorOutcomeId"].rsplit(":", 1)[-1]

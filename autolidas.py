@@ -470,6 +470,10 @@ def resolver(ref, it):
             r.registrar(it["tipster"], mid if len(dado) == 1 else f"{mid}#{i}", "", "lido automaticamente", it["recebida"],
                         tip_pronta=t)
         novas = [t for k, t in r._ler()["tips"].items() if k not in antes and (k == nome or k.startswith(nome + "#"))]
+        if novas:  # 12/12 (dono): o aviso da Ivibet (e o de outras casas) também nas tips lidas aqui (Lucxs Props)
+            import threading
+            for f in (__import__("ivibet").checar, __import__("autotracker").outras_casas):
+                threading.Thread(target=f, args=(it["tipster"], mid), daemon=True).start()
         auto["fim"] = True
         _anotar(ref, auto=auto)
         r.log.info(f"Auto: {nome} -> {len(novas)} tip(s) registrada(s)")
