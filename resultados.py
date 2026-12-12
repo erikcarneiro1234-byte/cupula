@@ -4965,6 +4965,8 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
             tip = dict(tip, jogador=orig["jogador"], candidatos=[orig["jogador"]])
             if not tip.get("times"):
                 tip.update({k: orig[k] for k in ("times", "slug", "inicio", "vinculo", "esporte") if orig.get(k)})
+        if not tip.get("alternativas") and (alts := _alternativas_lista(texto, tip.get("casa"))):
+            tip = dict(tip, alternativas=alts)  # 12/12: casas alternativas de qualquer nome (Lucxs Props)
         d["tips"][chave] = dict(tip, tipster=tipster, msg_id=msg_id, status="aberta",
                                 recebida=recebida or rec_velha or datetime.now(timezone.utc).isoformat(timespec="seconds"),
                                 repetida_de=[f"{o['tipster']}:{o['msg_id']}" for o in repetidas] or None)
@@ -5078,6 +5080,33 @@ def _alternativas(texto):
         if not any(a["casa"] == nome for a in saida):
             saida.append({"casa": nome, "odd": _num(m.group(3)), "unidades": _num(u) if u else None})
     return saida
+
+
+def _alternativas_lista(texto, principal=None):
+    """12/12 (Lucxs Props): linhas "🔁 Mesma odd (clones): BC.Game @3,6 | link · Rainbet @3,6 | link" e
+    "🔁 Alt: Cloudbet @3,49 (1,35u) | link" com QUALQUER casa (o _alternativas só conhece algumas). Do texto inteiro (o
+    'texto' guardado na tip é cortado em 600 letras)."""
+    saida = []
+    for linha in (texto or "").splitlines():
+        if not re.search(r"🔁|\balt\s*:|clones?\)?\s*:", linha, re.I) or re.search(r"alternativa adicionada", linha, re.I):
+            continue
+        limpa = re.sub(r"https?://\S+", " | ", linha)
+        limpa = re.sub(r"🔁|\b(?:mesma odd\s*\(clones?\)|alt)\s*:", " | ", limpa, flags=re.I)
+        for m in re.finditer(r"(?:^|[|·•,])\s*([A-Za-z0-9][\w.\- ]{1,24}?)\s*@\s*(\d+[.,]\d+)\s*(?:\(\s*(\d+(?:[.,]\d+)?)\s*u\s*\))?",
+                             limpa):
+            nome = m.group(1).strip()
+            nome = NOME_CASA.get(nome.lower(), nome)
+            if re.fullmatch(r"[\d.,]+\s*u|\d+", nome, re.I):
+                continue
+            if principal and _norm_casa(nome) == _norm_casa(principal):
+                continue
+            if not any(_norm_casa(a["casa"]) == _norm_casa(nome) for a in saida):
+                saida.append({"casa": nome, "odd": _num(m.group(2)), "unidades": _num(m.group(3)) if m.group(3) else None})
+    return saida
+
+
+def _norm_casa(c):
+    return re.sub(r"[^a-z0-9]", "", str(c or "").lower())
 
 
 def _registrar_alternativa(tipster, msg_id, texto, recebida=None):

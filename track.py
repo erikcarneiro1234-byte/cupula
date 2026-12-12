@@ -531,7 +531,7 @@ def _botoes(i, b, parte=None, t=None):
         fu = lambda v: f"{float(v):.2f}".rstrip("0").rstrip(".").replace(".", ",")
         bs = [bt(("✅ " if o["casa"] == b.get("casa") and abs(o["odd"] - (b.get("odd") or 0)) < 1e-9 else "")
                  + f"{o['casa']} @{fu(o['odd'])}" + (f" {fu(o['u'])}u" if o.get("u") else ""), "oc", i, n)
-              for n, o in enumerate(b["outras"][:8])]
+              for n, o in enumerate(b["outras"][:12])]
         contas = [bs[k:k + 2] for k in range(0, len(bs), 2)] + contas
     return contas + [[bt("✏️ Odd", "dig", i, "odd"), bt("💰 Valor", "dig", i, "valor"), bt("🏠 Casa", "casa", i)],
             [bt("📊 Resultado", "res", i)] + ([] if b.get("tip") else [bt("🗣 Tipster", "dig", i, "tipster")]) + [bt("🗑 Excluir", "del", i)]] + \
@@ -605,6 +605,33 @@ def _recibo(d, i, parte=None):
 
 
 # ---------------------------------------------------------------- 👍
+# 12/12 (dono): unidade própria por grupo, só para ele: no Lucxs Props ("Anytime + PROPS") R$50 em vez de R$100
+UNIDADE_POR_TIPSTER = {"1358662817": {"anytime props": 50.0}}
+
+
+def _unidade(d, u, t):
+    tp = re.sub(r"[^a-z0-9 ]", " ", str((t or {}).get("tipster") or "").lower())
+    for chave, v in (UNIDADE_POR_TIPSTER.get(u) or {}).items():
+        if all(p in tp.split() for p in chave.split()):
+            return v
+    return d["usuarios"][u]["unidade"]
+
+
+def _casas_da_tip(t):
+    """12/12: casa principal + alternativas da tip (casa, odd e u de cada) para escolher onde pegou (botões e painel)."""
+    alts = [a for a in (t or {}).get("alternativas") or [] if a.get("casa") and a.get("odd")]
+    if not alts or not t.get("casa") or not t.get("odd"):
+        return None
+    lista = [{"casa": t["casa"], "odd": t["odd"], "u": t.get("unidades")}]
+    nc = lambda c: re.sub(r"[^a-z0-9]", "", str(c).lower())
+    for a in alts:
+        a = dict(a, casa=next((c for c in CASAS if nc(c) == nc(a["casa"])), a["casa"]))
+        if not any(o["casa"] == a["casa"] for o in lista):
+            lista.append({"casa": a["casa"], "odd": a["odd"], "u": a.get("unidades") or (t.get("unidades") if abs(
+                a["odd"] - t["odd"]) < 1e-9 else None)})
+    return lista
+
+
 def _criar(d, u, chave, t):
     """Uma aposta por pessoa e tip. Devolve o id, ou None se ela já tem."""
     for b in d["apostas"].values():
@@ -613,9 +640,11 @@ def _criar(d, u, chave, t):
     d["seq"] += 1
     i = str(d["seq"])
     b = d["apostas"][i] = {"usuario": u, "tip": chave, "criada": _agora(), "mao": [], "status": "pendente",
-                           "unidade": d["usuarios"][u]["unidade"]}
+                           "unidade": _unidade(d, u, t)}
     _da_tip(b, t, d["usuarios"][u])
     _contas_padrao(b)
+    if (casas := _casas_da_tip(t)) and len(casas) > 1:
+        b["outras"] = casas  # 12/12: botões "casa @odd" no recibo e seletor no painel (igual ao "outras casas")
     return i
 
 
