@@ -126,3 +126,9 @@ Pinna" (caso: Velvet, Jokic Assistências Mais 7.5 saiu "Justa: não achei"). `_
   `TO_SCORE_N+_POINTS`: N+ = Over N-0,5), margem tirada com o k da principal. Jokic 7.5 -> 8+ = justa 1,419.
 - Pinnacle: total, handicap, escanteios e total de time usam todas as linhas do jogo (só .5; inteira/quarto não entra).
 - Justa estimada aparece "(estimada por progressão de linha)" no post (`o["justa_prog"]`).
+
+## MyStake/Cocobet "Mais escanteios" (12/12/2026)
+- "Mais escanteios" com escolha "1"/"2" embaixo = 1X2 de escanteios (time 1/2 com MAIS escanteios), NÃO "mais de 2".
+  "Handicap de escanteios 1 (-0.5)" = time 1 com -0.5. O leitor errou em 10 apostas do Bika (corrigidas; 8917 e 9520
+  viraram red). Instrução no INSTRUCOES de track_print.py + trava em _leitura (escanteios over 1/2 sem time -> 1X2).
+- Escanteios/cartões/estat_time não esperam mais os 20 min do Flashscore (SEM_FS em resultados.py): ele nunca tem.
