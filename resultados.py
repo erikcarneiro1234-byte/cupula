@@ -890,6 +890,28 @@ def entender(texto, ocr=""):
                 tip.pop(k, None)
     tudo = f"{texto or ''} | {ocr or ''}"
     tudo_ = " ".join(tudo.split())
+    # 13/12 (dono: "leu errado", Lemos 33535 Velvet "ODDS TURBINADAS"): criar aposta com "O Mais de 2,5 -1- Total de Gols |
+    # O Menos de 4,5 - Total cartões | O Mais de 8,5 - Total de escanteios" virava só "Escanteios Over 2.5" -> combo
+    if isinstance(tip, dict) and tip.get("tipo") != "combo" and len(tip.get("times") or []) != 2 and \
+            (j := re.search(r"\|\s*([A-ZÀ-Ú][A-ZÀ-Ú .'-]{1,40}?)\s+X\s+([A-ZÀ-Ú][A-ZÀ-Ú .'-]{1,40}?)\s*\|\s*O (?:mais|menos) de", ocr or "", re.I)):
+        tip["times_ocr"] = [j.group(1).strip().title(), j.group(2).strip().title()]
+    if isinstance(tip, dict) and len(tip.get("times") or tip.get("times_ocr") or []) == 2 and tip.get("tipo") != "combo":
+        sels = []
+        for m in re.finditer(r"\b(mais|menos) de (\d+(?:[.,]\d+)?)\s*(?:-\s*\d\s*)?-?\s*total (?:de )?(gols|golos|cart[oõ]es|escanteios|cantos)\b",
+                             ocr or "", re.I):
+            sel_ = (m.group(1).lower(), _num(m.group(2)), {"gols": "total", "golos": "total", "cantos": "escanteios",
+                                                         "escanteios": "escanteios"}.get(m.group(3).lower(), "cartoes"))
+            if sel_ not in sels:
+                sels.append(sel_)
+        if len({x[2] for x in sels}) == len(sels) >= 2:
+            tip["times"] = tip.get("times") if len(tip.get("times") or []) == 2 else tip["times_ocr"]
+            base = {"esporte": "soccer", "times": tip["times"], "periodo": "ft"}
+            for k in ("lado", "linha", "time", "jogador", "candidatos", "stat", "handicap"):
+                tip.pop(k, None)
+            tip.update(tipo="combo", esporte="soccer", periodo="ft",
+                       pernas=[dict(base, tipo=t_, lado="over" if l_ == "mais" else "under", linha=n_) for l_, n_, t_ in sels])
+    if isinstance(tip, dict):
+        tip.pop("times_ocr", None)
     # 09/12 (Lemos 29175, 99play) "Ambas equipes 4+ escanteios cada uma: Sim" = CADA time com 4+ escanteios (virava total
     # do jogo Over 3.5) -> combo: escanteios do time A Over 3.5 + do time B Over 3.5
     if isinstance(tip, dict) and re.search(r"ambas (?:as )?equipes\s+\d+\s*\+", tudo_, re.I) and \
