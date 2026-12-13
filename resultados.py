@@ -141,7 +141,7 @@ CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudb
          "betnacional": "Betnacional", "kto.": "KTO", "7games": "7Games", "br4bet": "Br4bet", "dbbet": "Dbbet",
          "luckvolt": "LuckVolt", "bingoemcasa": "BingoEmCasa", "copawin": "CopaWin", "overtimemarkets": "Overtime",
          "bc.game": "BC.Game", "bcgame": "BC.Game", "thunderpick": "Thunderpick", "gamdom": "Gamdom",
-         "finta.win": "Fintabet", "fintabet": "Fintabet", "golazo": "Golazo", "betonline": "Betonline", "betgreen": "Betgreen", "ingoem": "BingoEmCasa",
+         "finta.win": "Fintabet", "fintabet": "Fintabet", "golazo": "Golazo", "oddsturbo": "Oddsturbo", "betonline": "Betonline", "betgreen": "Betgreen", "ingoem": "BingoEmCasa",
          # 02/12: link do Lemos "br365.io/sports?shareCode=..." ficava sem casa
          "br365": "BR365", "futamina": "Futamina", "campeonbet": "Campeonbet", "betfury": "Betfury"}
 NBA_TIMES = ["Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Hornets", "Chicago Bulls", "Cleveland Cavaliers",
