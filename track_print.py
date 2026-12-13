@@ -80,6 +80,9 @@ INSTRUCOES = ("Você lê o PRINT de um bilhete de aposta esportiva e devolve JSO
               "(qual time tem MAIS escanteios); \"1\" = o 1º time do jogo (A), \"2\" = o 2º (B), \"X\" = empate; '1ª metade' = "
               "periodo '1t'. Do mesmo jeito, em \"Handicap de escanteios\" a escolha \"1 (-0.5)\" = time A com handicap -0.5 e "
               "\"2 (+1.5)\" = time B +1.5; \"Time de casa total de escanteios\" = escanteios do time A, \"Time de fora\" = do B. "
+              "Betaro/Betou/Altenar: \"Total (mais/menos) Chutes 2\" (ou Escanteios/Cartões/Chutes no gol 1 ou 2) = estatística "
+              "do TIME 1 ou 2 do jogo (estat_time com time = o 1º ou o 2º time), NUNCA do jogo inteiro; ponha o número no "
+              "mercado ('Total de chutes – Osasuna'). "
               "Total de escanteios do JOGO aparece como 'Total de escanteios' com 'Acima (9.5)'/'Abaixo (9.5)'. Nunca invente "
               "linha: 'Mais escanteios 2' NÃO é 'mais de 2'.\n"
               + A.INSTRUCOES[A.INSTRUCOES.index("tipo: jogador (jogador"):])
@@ -176,6 +179,15 @@ def _leitura(a, casa, odd):
             k = int(s_["linha"])
             s_.update(tipo="escanteios_1x2", time=s_["times"][k - 1], lado=None, linha=None)
             T.log.info(f"Track print: 'Mais escanteios {k}' lido como total -> 1X2 de escanteios ({s_['time']})")
+    # 13/12 (dono: "sao chutes do time 2", Track 9808 Betaro "Total (mais/menos) Chutes 2" virou chutes do jogo)
+    nt = re.search(r"\b(?:chutes(?: no gol| ao gol)?|finaliza\w*|escanteios|cantos|cart[oõ]es)\s+([12])\b(?![.,]\d)",
+                   f"{a.get('mercado') or ''} {a.get('aposta') or ''}", re.I)
+    if nt and len(a.get("selecoes") or []) == 1:
+        s_ = a["selecoes"][0]
+        if s_ and s_.get("tipo") in ("estat_time", "escanteios", "cartoes") and not s_.get("time") \
+                and len(s_.get("times") or []) == 2:
+            s_["time"] = s_["times"][int(nt.group(1)) - 1]
+            T.log.info(f"Track print: '{nt.group(0)}' = do time {nt.group(1)} ({s_['time']})")
     pernas = [A._valida(s) for s in a.get("selecoes") or []]
     if not pernas or None in pernas:
         return None
