@@ -4965,8 +4965,12 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
             tip = dict(tip, jogador=orig["jogador"], candidatos=[orig["jogador"]])
             if not tip.get("times"):
                 tip.update({k: orig[k] for k in ("times", "slug", "inicio", "vinculo", "esporte") if orig.get(k)})
-        if not tip.get("alternativas") and (alts := _alternativas_lista(texto, tip.get("casa"))):
-            tip = dict(tip, alternativas=alts)  # 12/12: casas alternativas de qualquer nome (Lucxs Props)
+        # 12/12: casas alternativas de qualquer nome (Lucxs Props); 13/12: soma às que o leitor já achou (só achava a Stake
+        # e os clones "Mesma odd (clones): Roobet | link · BC.Game | link" ficavam de fora)
+        if alts := _alternativas_lista(texto, tip.get("casa"), tip.get("odd")):
+            ja = list(tip.get("alternativas") or [])
+            ja += [a for a in alts if not any(_norm_casa(a["casa"]) == _norm_casa(x.get("casa")) for x in ja)]
+            tip = dict(tip, alternativas=ja)
         d["tips"][chave] = dict(tip, tipster=tipster, msg_id=msg_id, status="aberta",
                                 recebida=recebida or rec_velha or datetime.now(timezone.utc).isoformat(timespec="seconds"),
                                 repetida_de=[f"{o['tipster']}:{o['msg_id']}" for o in repetidas] or None)
@@ -5082,26 +5086,42 @@ def _alternativas(texto):
     return saida
 
 
-def _alternativas_lista(texto, principal=None):
+def _alternativas_lista(texto, principal=None, odd=None):
     """12/12 (Lucxs Props): linhas "🔁 Mesma odd (clones): BC.Game @3,6 | link · Rainbet @3,6 | link" e
     "🔁 Alt: Cloudbet @3,49 (1,35u) | link" com QUALQUER casa (o _alternativas só conhece algumas). Do texto inteiro (o
-    'texto' guardado na tip é cortado em 600 letras)."""
+    'texto' guardado na tip é cortado em 600 letras).
+    13/12: clones SEM odd ("Mesma odd (clones): Roobet | link · BC.Game | link") = a odd da entrada (odd); "FroggyBet
+    (Betou, 99Play) @2,3 (3,3u)" = as 3 casas com essa odd."""
     saida = []
+
+    def poe(nome, o, u):
+        nome = nome.strip(" .-")
+        nome = NOME_CASA.get(nome.lower(), nome)
+        if not nome or re.fullmatch(r"[\d.,]+\s*u|\d+", nome, re.I) or not re.search(r"[A-Za-z]", nome) or o is None:
+            return
+        if principal and _norm_casa(nome) == _norm_casa(principal):
+            return
+        if not any(_norm_casa(a["casa"]) == _norm_casa(nome) for a in saida):
+            saida.append({"casa": nome, "odd": o, "unidades": u})
+
     for linha in (texto or "").splitlines():
         if not re.search(r"🔁|\balt\s*:|clones?\)?\s*:", linha, re.I) or re.search(r"alternativa adicionada", linha, re.I):
             continue
+        clones = bool(re.search(r"mesma odd|clones?\)?\s*:", linha, re.I))
         limpa = re.sub(r"https?://\S+", " | ", linha)
         limpa = re.sub(r"🔁|\b(?:mesma odd\s*\(clones?\)|alt)\s*:", " | ", limpa, flags=re.I)
-        for m in re.finditer(r"(?:^|[|·•,])\s*([A-Za-z0-9][\w.\- ]{1,24}?)\s*@\s*(\d+[.,]\d+)\s*(?:\(\s*(\d+(?:[.,]\d+)?)\s*u\s*\))?",
-                             limpa):
-            nome = m.group(1).strip()
-            nome = NOME_CASA.get(nome.lower(), nome)
-            if re.fullmatch(r"[\d.,]+\s*u|\d+", nome, re.I):
+        for pedaco in re.split(r"\s*[|·•]\s*", limpa):
+            pedaco = pedaco.strip()
+            if not pedaco:
                 continue
-            if principal and _norm_casa(nome) == _norm_casa(principal):
+            m = re.fullmatch(r"([A-Za-z0-9][\w.\- ]{0,24}?)\s*(?:\(([^)@]{1,60})\))?\s*(?:@\s*(\d+[.,]\d+))?"
+                             r"\s*(?:\(\s*(\d+(?:[.,]\d+)?)\s*u\s*\))?", pedaco)
+            if not m or not (m.group(3) or clones) or not m.group(3) and not re.match(r"[A-Z0-9]", m.group(1)):
                 continue
-            if not any(_norm_casa(a["casa"]) == _norm_casa(nome) for a in saida):
-                saida.append({"casa": nome, "odd": _num(m.group(2)), "unidades": _num(m.group(3)) if m.group(3) else None})
+            o = _num(m.group(3)) if m.group(3) else odd
+            u = _num(m.group(4)) if m.group(4) else None
+            for nome in [m.group(1)] + (re.split(r"\s*[,/]\s*", m.group(2)) if m.group(2) else []):
+                poe(nome, o, u)
     return saida
 
 
