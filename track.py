@@ -632,10 +632,13 @@ def _casas_da_tip(t):
     return lista
 
 
-def _criar(d, u, chave, t):
-    """Uma aposta por pessoa e tip. Devolve o id, ou None se ela já tem."""
+def _criar(d, u, chave, t, origem=None):
+    """Uma aposta por pessoa e tip. Devolve o id, ou None se ela já tem.
+    origem: 13/12 (dono: 👍 na superodd da br365 não planilhou) a mensagem repetida da tip em OUTRA casa (cópia) é outra
+    aposta: só conta como "já tem" a aposta vinda dessa mesma mensagem."""
     for b in d["apostas"].values():
-        if b["usuario"] == u and b["tip"] == chave and not b.get("excluida"):
+        if b["usuario"] == u and b["tip"] == chave and not b.get("excluida") \
+                and (origem is None or b.get("tip_origem") == origem):
             return None
     d["seq"] += 1
     i = str(d["seq"])
@@ -673,7 +676,7 @@ def _tentar(d, u, msg_id, tips):
             _mandar(u, f"Essa tip já terminou, então não planilhei:\n📌 <b>{html.escape(r.descricao(t))}</b>",
                     [[{"text": "📥 Planilhar mesmo assim", "callback_data": f"velha:{k}"}]])
             continue
-        i = _criar(d, u, k, t)
+        i = _criar(d, u, k, t, f"{t.get('tipster')}:{msg_id}" if k in copia else None)
         b = d["apostas"].get(i) if i else None
         if b and k in copia:
             c = copia[k]
