@@ -78,8 +78,8 @@ scp -q -i "$CHAVE" "${MUDAR[@]}" "$SRV:$NOVO/" || exit 1
 scp -q -i "$CHAVE" testes/regressao.py testes/comparar.py "$SRV:$TESTES/" || exit 1
 
 echo "== 4. regressão (relendo todas as tips; leva uns 3 minutos)"
-ssh_ "cd $OPT && (sudo PYTHONDONTWRITEBYTECODE=1 venv/bin/python $TESTES/regressao.py $OPT $TESTES/antes.json & \
-      sudo PYTHONDONTWRITEBYTECODE=1 venv/bin/python $TESTES/regressao.py $NOVO $TESTES/depois.json & wait) >/dev/null 2>&1; \
+ssh_ "cd $OPT && (sudo PYTHONDONTWRITEBYTECODE=1 nice -n 19 venv/bin/python $TESTES/regressao.py $OPT $TESTES/antes.json & \
+      sudo PYTHONDONTWRITEBYTECODE=1 nice -n 19 venv/bin/python $TESTES/regressao.py $NOVO $TESTES/depois.json & wait) >/dev/null 2>&1; \
       python3 $TESTES/comparar.py $TESTES/antes.json $TESTES/depois.json"
 DIFERENCA=$?
 if [ $SIM -eq 1 ]; then echo "(--sim: parei aqui, nada foi mudado)"; exit 0; fi

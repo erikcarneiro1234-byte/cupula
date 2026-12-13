@@ -62,8 +62,8 @@ sudo rm -rf $NOVO $TESTES && mkdir -p $NOVO $TESTES && cp $OPT/*.py $OPT/*.html 
 cp "${MUDAR[@]}" $NOVO/ && cp testes/regressao.py testes/comparar.py $TESTES/ || exit 1
 
 echo "== 4. regressão (relendo todas as tips; leva uns 3 minutos)"
-(cd $OPT && (sudo PYTHONDONTWRITEBYTECODE=1 venv/bin/python $TESTES/regressao.py $OPT $TESTES/antes.json & \
-  sudo PYTHONDONTWRITEBYTECODE=1 venv/bin/python $TESTES/regressao.py $NOVO $TESTES/depois.json & wait) >/dev/null 2>&1)
+(cd $OPT && (sudo PYTHONDONTWRITEBYTECODE=1 nice -n 19 venv/bin/python $TESTES/regressao.py $OPT $TESTES/antes.json & \
+  sudo PYTHONDONTWRITEBYTECODE=1 nice -n 19 venv/bin/python $TESTES/regressao.py $NOVO $TESTES/depois.json & wait) >/dev/null 2>&1)
 python3 $TESTES/comparar.py $TESTES/antes.json $TESTES/depois.json
 DIFERENCA=$?
 if [ $SIM -eq 1 ]; then echo "(--sim: parei aqui, nada foi mudado)"; exit 0; fi
