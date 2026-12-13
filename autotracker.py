@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 import cupula
+import seguro
 
 log = logging.getLogger("autotracker")
 API = "https://api.autotracker.app.br/oportunidades"
@@ -1688,6 +1689,7 @@ def postar_99play():
 OUTRAS_PARECIDA = 0.96  # (não usado desde 09/12: dono "IGUAL ou MAIOR", em todas as casas)
 OUTRAS_MIN_APOSTAS = 5  # "casas que a gente usa" = casas com >= 5 apostas no Track nos últimos 30 dias
 _OUTRAS_ARQ = cupula.PASTA / "outras_casas_avisadas.json"
+_OUTRAS_TRAVA = __import__("threading").Lock()  # 13/12: avisos ao mesmo tempo apagavam o registro um do outro
 
 
 def _nosso_slug(nome):
@@ -1865,6 +1867,14 @@ def outras_casas(tipster, msg_id, tentativa=0):
                          "linhas": [{"casa": nossas[i["casa"]], "odd": i["odd"],
                                      "u": (ivibet.unidades(t, i["odd"]) if com_calc else t.get("unidades"))}
                                     for i in achadas[:8]]}
-        lim = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
-        av = {k: v for k, v in av.items() if v["quando"] >= lim}
-        _OUTRAS_ARQ.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
+        # 13/12 (dono: 👍 no aviso da Fredrikstad não planilhou): 2 avisos quase juntos -> o 2º regravava a cópia velha e
+        # apagava o registro do 1º. Agora relê o arquivo na hora de gravar, com trava, e só acrescenta esta tip
+        with _OUTRAS_TRAVA:
+            try:
+                atual = json.loads(_OUTRAS_ARQ.read_text(encoding="utf-8"))
+            except Exception:
+                atual = {}
+            atual[chave] = av[chave]
+            lim = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
+            atual = {k: v for k, v in atual.items() if v["quando"] >= lim}
+            seguro.gravar_json(_OUTRAS_ARQ, atual, ensure_ascii=False)
