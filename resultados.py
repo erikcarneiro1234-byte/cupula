@@ -4710,6 +4710,15 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                 registrar(tipster, f"{msg_id}#{i}", texto, "", recebida, tip_pronta=c)
             return
     tip = dict(tip_pronta) if tip_pronta else entender(texto, ocr)
+    # 13/12 (dono: "pq nao leu????", Lemos 34615 Futamina): o print tinha o bilhete 3x e o OCR embaralhado derrubava a
+    # leitura; o texto sozinho trazia a prop inteira (jogador, mercado, linha, odd, stake). Sem tipo com o print e prop
+    # COMPLETA só pelo texto -> vale o texto
+    if not tip_pronta and ocr and not tip.get("tipo"):
+        so_texto = entender(texto, "")
+        if so_texto.get("tipo") == "jogador" and so_texto.get("jogador") and so_texto.get("stat") and so_texto.get("lado") \
+                and so_texto.get("linha") is not None and so_texto.get("odd") and so_texto.get("unidades"):
+            log.info(f"Resultados: {tipster}:{msg_id} o print atrapalhou a leitura; vale a prop do texto")
+            tip = so_texto
     # odd que só o 2º leitor enxerga (16/11 Shuffle 2%:15753: o "2.85" do canto do print não saiu no Tesseract): vale se
     # ele vê UMA odd só no print (todas as leituras do mesmo número)
     if ocr and tip.get("tipo") and tip.get("tipo") != "combo" and not tip.get("odd") and not tip_pronta:
