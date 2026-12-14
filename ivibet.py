@@ -434,14 +434,21 @@ def _avisar(chave, t, a):
              + _stake(t, a["odd"])
              + (f"📋 Na Ivibet: <b>{html.escape(a['mercado'])}</b>\n" if a.get("mercado") else "")
              + f"🔗 <a href=\"{html.escape(a['link'])}\">{html.escape(a['jogo'])}</a>")
+    # 14/12 (dono: "repetiu a mesma bet quase peguei 2 vezes"): a mesma aposta da Ivibet (mesmo jogo + mesma linha) vinda de
+    # OUTRA tip/tipster não ganha um 2º aviso de "pode pegar": sai só "já avisada, não pegue de novo"
+    assin = f"{a.get('link')}|{aposta}".lower()
     with _trava:
         av = _ler_avisadas()
         if chave in av:
             return
-        av[chave] = {"odd": a["odd"], "quando": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        ja = next((k for k, v in av.items() if v.get("assin") == assin), None)
+        av[chave] = {"odd": a["odd"], "quando": datetime.now(timezone.utc).isoformat(timespec="seconds"), "assin": assin}
         for k in [k for k, v in av.items() if v["quando"] < (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()]:
             av.pop(k)
         _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
+    if ja:
+        texto = (f"🔁 <b>Essa aposta da Ivibet já foi avisada</b> (tip do {html.escape(ja.rsplit(':', 1)[0])}): "
+                 f"<b>não pegue de novo</b>\n<b>{html.escape(aposta)}</b> · Ivibet @{a['odd']:g}")
     try:
         import cupula
         msg = int(str(t.get("msg_id") or chave.split(":")[-1]).split("#")[0])
@@ -450,7 +457,7 @@ def _avisar(chave, t, a):
             _log(f"Ivibet {chave}: respondido no grupo @{a['odd']} (msg {resp})")
             with _trava:  # para a vigia editar o aviso se a odd cair
                 av = _ler_avisadas()
-                if chave in av:
+                if chave in av and not ja:  # o "já avisada" não precisa da vigia de odd
                     av[chave].update(msg=resp, texto=texto, tip=t, inicio=a.get("inicio"), mercado=a.get("mercado"))
                     _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
             return
