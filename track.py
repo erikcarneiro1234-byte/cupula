@@ -505,6 +505,18 @@ def _e_superodd(b):
     return any(t.get("superodd") for k, t in tips.items() if k == chave or k.split("#")[0] == base)
 
 
+def recontar(b):
+    """14/12 (dono: trocou Betaro (2 contas) -> Velvet (1 conta) e ficou R$100): o valor que veio das contas acompanha a
+    casa nova (todas as contas dela x limite); casa sem contas: fica o valor, sai o contador."""
+    if b.get("contas") is None:
+        return
+    c = _contas(b)
+    if c:
+        b["contas"], b["valor"] = c[0], round(c[0] * c[1], 2)
+    else:
+        b.pop("contas", None)
+
+
 def _contas_padrao(b):
     """Aposta nova da 99play: valor = todas as contas x limite (só uma vez; depois vale o toque nos botões ou o valor digitado)."""
     c = _contas(b)
@@ -1199,6 +1211,9 @@ def _clique(c):
                                 b[campo] = v
                                 b["mao"].append(campo)
                     _mudar(d, i, "casa", casa)
+                    if not alt:
+                        recontar(b)
+                        _recibo(d, i)
                 elif acao == "s":
                     if partes[2] == "auto":
                         b["mao"] = [m for m in b["mao"] if m != "status"]

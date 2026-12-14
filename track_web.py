@@ -142,6 +142,8 @@ def _mexer(b, mud, us=None):
             b["mao"].append(c)
         if c == "inicio":
             b.pop("inicio_estimado", None)
+    if "casa" in novo and "valor" not in novo:
+        T.recontar(b)  # 14/12: valor das contas acompanha a casa nova
     if {"casa", "valor"} & set(novo):
         T.moeda_da_casa(b, us)  # casa cadastrada em dólar: a stake vai em dólar
     if {"mercado", "aposta", "jogo"} & set(novo):
