@@ -706,6 +706,7 @@ def _tentar(d, u, msg_id, tips):
                 b["odd"] = c["odd"]
             b["mao"] = sorted(set(b["mao"]) | {"casa", "odd"})
             b["tip_origem"] = f"{t.get('tipster')}:{msg_id}"
+            recontar(b)  # 14/12: as contas são as da casa da mensagem repetida (Velvet 1), não as da tip (Betaro 2)
         if b and (us.get("recibo", True) or not (b.get("casa") and b.get("odd") and b.get("valor"))):
             _gravar(d)  # primeiro na planilha, depois o recibo
             _recibo(d, i, None if b.get("casa") else "casa")
