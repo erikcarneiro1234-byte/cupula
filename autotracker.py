@@ -407,6 +407,13 @@ def _tip_99play(texto, jogo, esporte):
         orig = re.search(re.escape(m_.group(1)), _sem_acento(bruto), re.I)
         nome = bruto[orig.start():orig.end()] if orig else m_.group(1).title()
         return dict(base, tipo="jogador", jogador=nome, stat="SV", lado=lado_v, linha=linha)
+    # 14/12 Betaro "Para fazer um Duplo Duplo (incluindo Prorrogação): Karl-Anthony Towns (NYK)" = DD Sim (triplo = TD)
+    if (m_ := re.search(r"(duplo|triplo|double|triple)[- ]?(?:duplo|double)", mer)) and \
+            (n_ := re.fullmatch(r"([a-z][a-z .'\-]+?)\s*(?:\([a-z]{2,4}\))?", sel)) and sel not in _SIM + _NAO and not _time_n(n_.group(1), times):
+        dd = "TD" if m_.group(1) in ("triplo", "triple") else "DD"
+        orig = re.search(re.escape(n_.group(1)), _sem_acento(bruto), re.I)
+        nome = bruto[orig.start():orig.end()] if orig else n_.group(1).title()
+        return dict(base, tipo="jogador", jogador=nome, stat=dd, lado="over", linha=1.5 if dd == "DD" else 2.5)
     # ---------- JOGADOR: "Nome (ABB)" no texto, ou "jogador - nome", "jogador marcar ... nome"
     abb = re.search(r"([a-z][a-z .'\-]+?)\s*\(([a-z]{2,4})\)", t)
     nome_j = None
