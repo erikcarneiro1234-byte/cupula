@@ -882,15 +882,20 @@ def _golden_boosts(casa):
     api, integ, url, pref = GOLDEN_SCAN[casa]
     g = _golden.setdefault(casa, {"mapa": (0.0, []), "ev": {}})
     agora = time.time()
-    if agora - g["mapa"][0] > 300:
-        r = requests.get(api + "/boosts", params={"integration": integ}, timeout=30, headers=_HDR)
-        r.raise_for_status()
-        g["mapa"] = (agora, [str(k) for k in (r.json().get("data") or {})])
+    # 14/12 (dono: "como pode chegar no peixe esperto primeiro antes da gente?" Towns Br365 só aparecia ~10 min depois):
+    # o mapa {jogo: nº de boosts} vem a cada rodada (1/min); jogo NOVO ou com o nº de boosts mudado é consultado na hora
+    antes = g.get("cont", {})
+    r = requests.get(api + "/boosts", params={"integration": integ}, timeout=30, headers=_HDR)
+    r.raise_for_status()
+    cont = {str(k): v for k, v in (r.json().get("data") or {}).items()}
+    g["mapa"], g["cont"] = (agora, list(cont)), cont
     evs = g["mapa"][1]
     for k in [k for k in g["ev"] if k not in evs]:  # jogo que saiu do mapa (começou/acabou o boost)
         g["ev"].pop(k, None)
-    pend = sorted((ev for ev in evs if agora - g["ev"].get(ev, (0.0, []))[0] > 600),
-                  key=lambda ev: g["ev"].get(ev, (0.0, []))[0])[:GOLDEN_POR_RODADA]
+    mudou = [ev for ev in evs if ev not in g["ev"] or antes.get(ev) != cont.get(ev)]
+    velhos = sorted((ev for ev in evs if ev not in mudou and agora - g["ev"].get(ev, (0.0, []))[0] > 600),
+                    key=lambda ev: g["ev"].get(ev, (0.0, []))[0])[:GOLDEN_POR_RODADA]
+    pend = mudou + velhos
     for ev in pend:  # jogo nunca consultado primeiro, depois o mais antigo
         try:
             r = requests.get(api, params={"integration": integ, "eventId": ev}, timeout=20, headers=_HDR)
