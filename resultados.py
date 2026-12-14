@@ -7359,7 +7359,7 @@ def _jogador_365(tip):
                 return ("conferir", f"{nome}: número não entendido ({v})") if g["statusGroup"] == 4 else None
             valor = float(num.group(1))
     extra = ""
-    if tip.get("casa") in CASAS_SUB_SEGURA:
+    if _casa_sub_segura(tip.get("casa")):
         # 14/12 (dono: ChuteDaSorte tem substituição segura): saiu -> o número de quem ENTROU no lugar dele soma
         # (no 365scores o reserva que entrou tem "substitution": {"playerId": <quem saiu>})
         sub = next((x for lado in ("homeCompetitor", "awayCompetitor") for x in (g[lado].get("lineups") or {}).get("members") or []
@@ -7654,10 +7654,17 @@ def _liquidar_estat(tip, casa, fora, h, a, fim):
 CASAS_SUB_SEGURA = {"Cloudbet", "CopaWin", "ChuteDaSorte"}  # props de jogador com "substituição segura" (usuário, 01/11; ChuteDaSorte 14/12)
 
 
+def _casa_sub_segura(casa):
+    """14/12: a casa vem escrita de vários jeitos ("Br-chutedasorte", "Chute da sorte", "ChuteDaSorte")."""
+    n = re.sub(r"[^a-z0-9]", "", str(casa or "").lower())
+    n = n[2:] if n.startswith("br") and n[2:] in {re.sub(r"[^a-z0-9]", "", c.lower()) for c in CASAS_SUB_SEGURA} else n
+    return n in {re.sub(r"[^a-z0-9]", "", c.lower()) for c in CASAS_SUB_SEGURA}
+
+
 def _sub_segura(tip, stats):
     """(valor de quem entrou, nome) se a casa tem substituição segura e o jogador foi substituído; senão None."""
     sub = (stats or {}).get("_sub")
-    if tip.get("casa") not in CASAS_SUB_SEGURA or not sub:
+    if not _casa_sub_segura(tip.get("casa")) or not sub:
         return None
     v = _valor_stat(sub, tip["stat"])
     return (v, sub["nome"]) if v is not None else None
