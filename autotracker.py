@@ -1704,7 +1704,7 @@ def _postar(ofertas, casa, e, chave_ini):
 def postar_99play():
     """Posta no Envios Cúpula as superodds NOVAS da 99play (AutoTracker), da br365 e os Golden Boost da Velvet Spin (site; justa do AutoTracker).
     1ª vez de cada casa: marca as atuais como vistas, SEM postar. Só jogos que ainda não começaram."""
-    if time.time() - _ultima_rodada[0] < 60:
+    if time.time() - _ultima_rodada[0] < 30:  # 14/12 (dono: "chegou no peixe esperto primeiro"): de 60 s para 30 s
         return
     _ultima_rodada[0] = time.time()
     e = _estado()
