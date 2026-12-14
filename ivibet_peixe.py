@@ -380,13 +380,23 @@ def checar(canal, msg_id, texto, data=None):
     except Exception as ex:
         ivibet._log(f"Ivibet {chave}: aviso falhou ({ex})")
         return
+    # 14/12 (dono): cópia também no grupo "Avisos de odd" (com o nome do canal grande); 👍 lá = 👍 aqui
+    copia = None
+    try:
+        import cartao
+        c = T._api("sendMessage", chat_id=cartao.AVISOS, parse_mode="HTML", link_preview_options={"is_disabled": True},
+                   text=f"📣 <b>{html.escape(nome.upper())}</b>\n━━━━━━━━━━━━\n" + texto_aviso.replace("👍 aqui = planilhar no Track", "👍 = planilhar no Track"),
+                   **_teclado(botao))
+        copia = c["message_id"]
+    except Exception as ex:
+        ivibet._log(f"Ivibet {chave}: cópia no grupo de avisos falhou ({type(ex).__name__}: {ex})")
     # guarda o que precisa para o 👍 no aviso virar aposta no Track (curtir())
     with _trava:
         av = _ler_avisadas()
         if chave in av:
             av[chave].update(aviso=msg["message_id"], tip=tip, u=_unidades(texto, nome), canal=nome,
                              odd_ivi=achado["odd"], jogo=achado["jogo"], inicio=achado.get("inicio"),
-                             texto=texto_aviso, botao=botao)
+                             texto=texto_aviso, botao=botao, aviso_grupo=copia)
             _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
 
 
@@ -401,11 +411,13 @@ def _marcar(chave, **campos):
 def curtir(x):
     """Reação do dono no chat do Track. 👍 num aviso Ivibet do Peixe -> aposta no Track dele (casa Ivibet, odd da Ivibet,
     stake = u do post x R$100); tirar o 👍 -> exclui (se ainda pendente). True = era um aviso nosso."""
-    if str((x.get("user") or {}).get("id")) != DONO or x["chat"]["id"] != int(DONO):
+    import cartao
+    if str((x.get("user") or {}).get("id")) != DONO or x["chat"]["id"] not in (int(DONO), cartao.AVISOS):
         return False
+    campo = "aviso_grupo" if x["chat"]["id"] == cartao.AVISOS else "aviso"  # 14/12: 👍 na cópia do grupo de avisos
     with _trava:
         av = _ler_avisadas()
-    chave, a = next(((k, v) for k, v in av.items() if v.get("aviso") == x["message_id"]), (None, None))
+    chave, a = next(((k, v) for k, v in av.items() if v.get(campo) == x["message_id"]), (None, None))
     if not a or not a.get("tip"):
         return False
     import resultados
@@ -438,7 +450,7 @@ def curtir(x):
             T._recibo(d, i)
             T._gravar(d)
             ivibet._log(f"Ivibet {chave}: 👍 do dono -> aposta {i} no Track")
-            fixar(x["message_id"], False)  # 11/12: planilhou -> sai do topo
+            fixar(a.get("aviso") or x["message_id"], False)  # 11/12: planilhou -> sai do topo
             _marcar(chave, curtida=True)
             # 09/12: liga ao jogo nas fontes (vinculo) -> aparece no ao vivo do painel, igual aos prints
             threading.Thread(target=__import__("track_print")._data_depois, args=(i,), daemon=True).start()

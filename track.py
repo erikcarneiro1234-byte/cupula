@@ -817,7 +817,11 @@ def _reacao(x):
     if x["chat"]["id"] == __import__("cartao").AVISOS:
         # 14/12 (dono): 👍 na cópia do grupo "Avisos de odd" = 👍 no cartão original do grupo
         orig = __import__("cartao").original_da_copia(x["message_id"])
-        if not orig:
+        if not orig:  # cópia de aviso do Peixe/Caçador
+            try:
+                __import__("ivibet_peixe").curtir(x)
+            except Exception as ex:
+                log.error(f"Track: 👍 na cópia do aviso Peixe falhou ({type(ex).__name__}: {ex})")
             return
         x = dict(x, message_id=orig, chat=dict(x["chat"], id=cupula.GRUPO))
     if x["chat"]["id"] != cupula.GRUPO or not x.get("user"):
