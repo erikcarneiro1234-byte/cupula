@@ -368,7 +368,10 @@ def checar(tipster, msg_id):
             continue
         # só vale se pagar igual ou mais que a tip; 09/12 (dono): com a calculadora do Lucxs no post, odd menor mas ainda
         # acima da fair também vale (a stake sai da calculadora nessa odd, igual à Cloudbet)
-        if not t.get("odd") or (achado["odd"] < t["odd"] - 1e-9 and not (unidades(t, achado["odd"]) or 0) > 0):
+        # 14/12 (dono: "como voce pode dizer que ainda tem valor se voce nem sabe qual é a odd justa?"): odd menor SÓ com a
+        # fair da calculadora no post (sem calculadora, unidades() devolvia a stake da tip e passava qualquer odd menor)
+        menor = achado["odd"] < (t.get("odd") or 0) - 1e-9
+        if not t.get("odd") or (menor and not (_calc(t) and (unidades(t, achado["odd"]) or 0) > 0)):
             _log(f"Ivibet {chave}: tem, mas paga menos (@{achado['odd']} x tip @{t.get('odd')})")
             continue
         if achado["odd"] > t["odd"] * DIF_MAX:  # 09/12: @12 x tip @4,66 era outro mercado (leitura errada da tip)
