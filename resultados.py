@@ -5637,7 +5637,10 @@ def _get_rede(url, params, chave):
     host = url.split("/")[2] if "://" in url else url
     if _BLOQUEADO.get(host, 0) > agora:
         raise requests.HTTPError(f"{host} bloqueado (403/429), pausa até {datetime.fromtimestamp(_BLOQUEADO[host]):%H:%M}")
-    r = _sessao().get(url, params=params, timeout=25)
+    # 14/12 (dono liberou: "pode liberar o bot"): a API oficial da NHL recusa (429) quem se apresenta como "python-requests";
+    # com o de navegador responde
+    hd = {"User-Agent": H365["User-Agent"]} if host.endswith("nhle.com") else None
+    r = _sessao().get(url, params=params, timeout=25, headers=hd)
     if r.status_code in (403, 429):
         # 365scores é a fonte principal de resultado: pausa curta (1 min); 429 (devagar) também; 403 dos outros: 10 min
         pausa = 60 if r.status_code == 429 or "365scores" in host else BLOQUEIO_PAUSA
@@ -5683,6 +5686,108 @@ def _dias(tip):
     if tip.get("esporte") == "mma" and not tip.get("inicio"):
         return [base + timedelta(days=i) for i in (0, 1, 2, 3, 4, 5, 6, 7, -1)]
     return [base, base + timedelta(days=1), base - timedelta(days=1)]  # o dia da tip primeiro (ESPN usa a data dos EUA)
+
+
+NHL_API = "https://api-web.nhle.com/v1"
+NHL_STAT = {"G": "goals", "AST": "assists", "PTS": "points", "SOG": "sog", "SV": "saves", "BLK": "blockedShots"}
+
+
+HOQUEI_365 = {"G": 1, "AST": 2, "PTS": 3, "SOG": 5, "SV": 8, "BLK": 17}
+
+
+def _jogador_365_hoquei(tip):
+    """Prop de hóquei pelo 365scores (escalação com números). O 365 omite o número que é zero (chutes, pontos...): quem
+    jogou (tem tempo de gelo) e não tem o número = 0. Ao vivo só com folga de 1, como a NHL."""
+    tipo = HOQUEI_365.get(tip.get("stat"))
+    if tipo is None or tip.get("periodo", "ft") != "ft":
+        return None
+    g = _achar365(tip)
+    if not g:
+        return None
+    g = _get(f"{S365}/game/?{P365}&gameId={g['id']}", None, validade=60)["game"]
+    if re.search(r"adiad|cancel|abandon", (g.get("statusText") or ""), re.I):
+        return 0, "jogo cancelado/adiado"
+    if g.get("statusGroup") not in (3, 4):
+        return None
+    fim = g["statusGroup"] == 4
+    achados = [m for m in g.get("members") or [] if any(_mesmo_nome(c, m.get(campo) or "")
+               for c in [tip["jogador"], *(tip.get("candidatos") or [])] for campo in ("name", "shortName"))]
+    if len({m["id"] for m in achados}) != 1:
+        return ("conferir", f"jogador {tip['jogador']} não encontrado no 365scores") if fim else None
+    jid, nome = achados[0]["id"], achados[0]["name"]
+    linha = next((x for lado in ("homeCompetitor", "awayCompetitor")
+                  for x in (g[lado].get("lineups") or {}).get("members") or [] if x.get("id") == jid), None)
+    st = {x.get("type"): x.get("value") for x in (linha or {}).get("stats") or []}
+    gelo = str(st.get(7) or st.get(11) or "")
+    jogou = gelo not in ("", "0", "0:00", "00:00")
+    if not jogou:
+        return (0, f"{nome} não jogou (devolvida)") if fim else None
+    if tipo == 3 and st.get(3) is None:
+        valor = float(st.get(1) or 0) + float(st.get(2) or 0)
+    else:
+        valor = float(st.get(tipo) or 0)
+    if not fim:
+        d = _cedo(tip["lado"], tip["linha"], valor - 1)
+        return (d, f"{valor:g} (ao vivo, 365scores)") if d is not None else None
+    return _liquidar(tip["lado"], tip["linha"], valor), f"{valor:g} ({nome}, 365scores)"
+
+
+def _jogador_nhl(tip):
+    """Prop de jogador da NHL pela API oficial da liga (api-web.nhle.com): jogo pelo dia (horário do leste) e pelos times,
+    jogador pelo nome completo do elenco do jogo (rosterSpots), número no boxscore. None = ainda não dá para decidir."""
+    campo = NHL_STAT.get(tip.get("stat"))
+    if not campo or tip.get("periodo", "ft") != "ft" or tip.get("quarto") or len(tip.get("times") or []) != 2:
+        return None
+    ini = (tip.get("vinculo") or {}).get("inicio") or tip.get("inicio")
+    try:
+        d = datetime.fromisoformat(str(ini))
+    except (TypeError, ValueError):
+        return None
+    d = (d if d.tzinfo else d.replace(tzinfo=BRT)).astimezone(timezone(timedelta(hours=-5)))
+    jogo = None
+    for dia in (d.date(), d.date() - timedelta(days=1), d.date() + timedelta(days=1)):
+        for g in _get(f"{NHL_API}/score/{dia.isoformat()}", validade=120).get("games") or []:
+            nomes = [_norm((g.get(x) or {}).get("name", {}).get("default", "")) for x in ("homeTeam", "awayTeam")]
+            if all(n and any(n in _norm(t) for t in tip["times"]) for n in nomes):
+                jogo = g
+                break
+        if jogo:
+            break
+    if not jogo:
+        return None
+    estado = jogo.get("gameState")
+    if estado in ("FUT", "PRE") or not estado:
+        return None
+    gid = jogo["id"]
+    box = _get(f"{NHL_API}/gamecenter/{gid}/boxscore", validade=60)
+    pbp = _get(f"{NHL_API}/gamecenter/{gid}/play-by-play", validade=300)
+    nomes = {r["playerId"]: f"{r['firstName']['default']} {r['lastName']['default']}" for r in pbp.get("rosterSpots") or []}
+    linhas = [x for lado in ("homeTeam", "awayTeam") for grupo in ("forwards", "defense", "goalies")
+              for x in ((box.get("playerByGameStats") or {}).get(lado) or {}).get(grupo) or []]
+    achou = []
+    for nome in [tip["jogador"]] + [c for c in tip.get("candidatos") or [] if c != tip["jogador"]]:
+        achou = [x for x in linhas if _norm(nomes.get(x["playerId"], "")) == _norm(nome)
+                 or _parecido(nome, nomes.get(x["playerId"], "")) >= 0.9]
+        if not achou and len(_norm(nome).split()) >= 2:  # mesmo sobrenome e mesma inicial, se for um só no jogo
+            p = _norm(nome).split()
+            achou = [x for x in linhas if (q := _norm(nomes.get(x["playerId"], "")).split()) and len(q) >= 2
+                     and q[-1] == p[-1] and q[0][0] == p[0][0]]
+        if len(achou) == 1:
+            break
+    if len(achou) != 1:
+        return ("conferir", "jogador não encontrado no boxscore da NHL") if estado in ("FINAL", "OFF") else None
+    x = achou[0]
+    if campo not in x:
+        return "conferir", f"estatística {tip['stat']} não disponível na NHL"
+    valor = float(x.get(campo) or 0)
+    txt = f"{valor:g} ({nomes.get(x['playerId'], tip['jogador'])}, NHL)"
+    if estado in ("FINAL", "OFF"):
+        if str(x.get("toi") or "00:00") in ("00:00", "0:00"):
+            return 0, "jogador não jogou (devolvida)"
+        return _liquidar(tip["lado"], tip["linha"], valor), txt
+    # ao vivo: só o que já está decidido, com folga de 1 (a liga corrige número no meio do jogo, igual à ESPN)
+    dec = _cedo(tip["lado"], tip["linha"], valor - 1)
+    return (dec, f"{valor:g} (ao vivo, NHL)") if dec is not None else None
 
 
 def _achar_jogo(tip):
@@ -7970,6 +8075,33 @@ def _resultado_bruto(tip):
             return None if r == ("aguardar",) else r
         if tip.get("esporte") in ("tennis", "handball"):
             return None  # a ESPN não tem esses
+    # 14/12 (dono: "liga o site da nhl pras props de hoquei"): a ESPN bloqueou o servidor (403 desde 03/12) e as props
+    # da NHL ficavam abertas -> API oficial da NHL
+    # + 365scores como 2ª fonte (mesmos números da NHL, conferido jogador por jogador): as duas decidiram diferente =
+    # conferir; a NHL fora do ar = vale o 365scores
+    if tip.get("tipo") == "jogador" and tip.get("esporte") == "hockey":
+        try:
+            rn = _jogador_nhl(tip)
+        except Exception as ex:
+            log.error(f"Resultados: NHL falhou ({type(ex).__name__}: {ex})")
+            rn = None
+        try:
+            r3 = _jogador_365_hoquei(dict(tip))
+        except Exception as ex:
+            log.error(f"Resultados: 365scores hóquei falhou ({type(ex).__name__}: {ex})")
+            r3 = None
+        ok = lambda r: r is not None and r[0] != "conferir"
+        if ok(rn) and ok(r3) and rn[0] != r3[0]:
+            return "conferir", f"as fontes não batem (NHL: {rn[1]} / 365scores: {r3[1]})"
+        if ok(rn):
+            tip["_fonte"] = "NHL + 365scores" if ok(r3) else "NHL"
+            return rn
+        if ok(r3):
+            tip["_fonte"] = "365scores"
+            return r3
+        if rn is not None:
+            tip["_fonte"] = "NHL"
+            return rn
     caminho, e, resumo = _achar_jogo(tip)
     tip["_fonte"] = "ESPN"
     if not e:
