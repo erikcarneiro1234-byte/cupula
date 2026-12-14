@@ -966,14 +966,17 @@ def _idx_pinnacle():
     """Jogos da Pinnacle (antes do jogo) por esporte, em cache de 60 s. Usa o mesmo leitor do OddsCup."""
     if time.time() - _pinna["quando"] > 60:
         import oddscup as OC
-        idx = {}
+        idx, fora = {}, {}
         for esp in ("soccer", "basketball"):
             try:
                 idx[esp] = OC._pinnacle_esporte(esp)
             except Exception as ex:
                 log.error(f"AutoTracker: Pinnacle {esp} falhou ({type(ex).__name__}: {ex})")
                 idx[esp] = (_pinna["idx"] or {}).get(esp) or []
-        _pinna.update(quando=time.time(), idx=idx)
+                # 14/12 (dono: "IMPOSSIVEL nao ter o jogo do juventus na pinna"): a API da Pinnacle estava em MANUTENÇÃO
+                # (503) e o post dizia "jogo não está na Pinnacle". Guarda o motivo para o post dizer a verdade
+                fora[esp] = "Pinnacle em manutenção" if "503" in str(ex) else "Pinnacle fora do ar"
+        _pinna.update(quando=time.time(), idx=idx, fora=fora)
     return _pinna["idx"]
 
 
@@ -1074,7 +1077,7 @@ def _justa_pinnacle(o):
             if ap != times:
                 e, inv = OC._par_evento(_idx_pinnacle(), esp, ap[0], ap[1], ini, liga=o.get("liga") or "")
         if not e:
-            return None, None, "jogo não está na Pinnacle"
+            return None, None, (_pinna.get("fora") or {}).get(esp) or "jogo não está na Pinnacle"
         justa = 1.0
         for p in o.get("pernas") or []:
             mg = re.search(r"multi[\s-]*gols?\s*:?\s*(\d+)\s*(?:-|–|a|até)\s*(\d+)\s*$", p.get("texto") or "", re.I)
@@ -1554,6 +1557,11 @@ def _justa_sem_marca(o, casa):
                 o["fonte_justa"] = "Pinnacle"
     else:
         j = _justa_pinnacle(o)
+    if not j[0]:  # 14/12: sem Pinnacle (ex.: em manutenção) -> justa da mesma aposta no feed EV+ do AutoTracker
+        jf = _justa_feed_ev(o)
+        if jf[0]:
+            o["fonte_justa"] = "AutoTracker"
+            return jf
     if not j[0] and (_ESP.get(o.get("esporte")) or "soccer") == "basketball":
         fd = _justa_fanduel(o)
         if fd[0]:
@@ -1561,6 +1569,28 @@ def _justa_sem_marca(o, casa):
             return fd
         return None, None, f"{j[2]}; {fd[2]}"
     return j
+
+
+def _justa_feed_ev(o):
+    """14/12 (Pinnacle em manutenção, Juventus ML na Betou saiu sem justa): a justa do AutoTracker para a MESMA aposta em
+    qualquer casa do feed EV+ (a justa é da aposta, não da casa). Só superodd de uma perna e mercados que _mesmo_mercado
+    reconhece (1x2, empate anula, totais, handicap asiático); grupo ambíguo = sem justa."""
+    try:
+        if len(o.get("pernas") or []) != 1:
+            return None, None, "múltipla"
+        jogo = o.get("jogo", "")
+        t = _tip_99play(o["pernas"][0].get("texto", ""), jogo, o.get("esporte"))
+        if not t:
+            return None, None, "mercado não lido"
+        t = dict(t, times=[x.strip() for x in re.split(r"\s+[xX]\s+", jogo) if x.strip()], odd=o.get("odd"))
+        x = _item_da_tip(oportunidades().get("itens") or [], t)
+        j = float(x["justa"]) if x and x.get("justa") else None
+    except Exception as ex:
+        log.error(f"AutoTracker: justa pelo feed falhou ({type(ex).__name__}: {ex})")
+        return None, None, "feed fora"
+    if not j or abs((o.get("odd") or 0) / j - 1) < 0.005:
+        return None, None, "sem a aposta no feed"
+    return j, (o.get("odd") or 0) / j - 1, None
 
 
 def _justa_tracker(o):
