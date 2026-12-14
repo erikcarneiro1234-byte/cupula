@@ -850,8 +850,10 @@ GOLDEN_SCAN = {  # casa -> (API de promoções, integração, link (ev = id do j
     "br365": ("https://www.br365.io/sports-native-api/api/v2/promotions", "24games2", "https://br365.io/sports#/event/{ev}", "br365"),
     "Velvet Spin": ("https://velvetspin.fun/sports-native-api-apuesterapido4/api/v2/promotions", "apuesterapido4",
                     "https://velvetspin.io/sports#/event/{ev}", "velvet"),
+    # 14/12 (dono: "essas apostas da BETOU" — Golden Boost AJ Dybantsa rebotes 1,17 -> 1,50 no Lemos): mesma Altenar
+    "Betou": ("https://betou.fun/sports-native-api/api/v2/promotions", "apuesterapido5", "https://betou.fun/sports#/event/{ev}", "betou"),
 }
-SO_GOLDEN = ("Velvet Spin",)  # nessas casas só vai Golden Boost (turbinada comum limita a conta)
+SO_GOLDEN = ("Velvet Spin", "Betou")  # nessas casas só vai Golden Boost (turbinada comum limita a conta)
 GOLDEN_POR_RODADA = 15  # jogos consultados por rodada (1/min) por casa; cada jogo é reconsultado a cada 10 min
 _golden = {}  # casa -> {"mapa": (quando, [ids]), "ev": {id: (quando, [itens])}}
 _HDR = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}

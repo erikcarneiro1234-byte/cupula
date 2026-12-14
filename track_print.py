@@ -121,6 +121,97 @@ def _duvida(resp):
     return None
 
 
+# 14/12 (dono: "pode fazer com o claude"): CONFERÊNCIA DUPLA. Depois dos erros da semana (MyStake "Mais escanteios 2" lido
+# como total, Betaro "Chutes 2" como do jogo), print difícil (múltipla, escanteios/cartões/estatística de time, 1º tempo)
+# é lido de novo pelo Sonnet, sozinho. Se as duas leituras batem, segue; se não, um 3º olhar (Sonnet, esforço alto) vê o
+# print e as duas leituras e decide. Nada vai para o usuário conferir (memória "nada na mão"); as divergências ficam em
+# track_print_divergencias.json para eu transformar em regra.
+DIFICEIS = {"escanteios", "escanteios_1x2", "handicap_escanteios", "cartoes", "cartoes_1x2", "handicap_cartoes",
+            "estat_time", "estat_1x2", "estat_handicap", "sem_suporte"}
+DIVERGENCIAS = T.PASTA / "track_print_divergencias.json"
+_DIV_TRAVA = threading.Lock()
+
+
+def _dificil(resp):
+    for a in (resp or {}).get("apostas") or []:
+        ss = [s for s in a.get("selecoes") or [] if s]
+        if len(ss) >= 2 or any(s.get("tipo") in DIFICEIS or s.get("periodo") == "1t" for s in ss):
+            return True
+    return False
+
+
+def _mesmo_nome(x, y):
+    if not x or not y:
+        return not x and not y
+    px, py = _palavras(x), _palavras(y)
+    return px == py or bool(px & py)
+
+
+def _mesma_sel(s1, s2):
+    for k in ("tipo", "lado", "stat", "periodo", "sim", "com_empate", "amarelos", "estat", "quarto"):
+        if s1.get(k) != s2.get(k):
+            return False
+    for k in ("linha", "handicap"):
+        if (s1.get(k) is None) != (s2.get(k) is None) or (s1.get(k) is not None and abs(float(s1[k]) - float(s2[k])) > 1e-6):
+            return False
+    if not _mesmo_nome(s1.get("time"), s2.get("time")) or not _mesmo_nome(s1.get("jogador"), s2.get("jogador")):
+        return False
+    t1, t2 = s1.get("times") or [], s2.get("times") or []
+    return not t1 or not t2 or any(_mesmo_nome(a, b) for a in t1 for b in t2)
+
+
+def _diferenca(r1, r2):
+    """None se as duas leituras dizem a mesma aposta; senão uma frase do que mudou."""
+    a1, a2 = (r1 or {}).get("apostas") or [], (r2 or {}).get("apostas") or []
+    if len(a1) != len(a2):
+        return f"{len(a1)} x {len(a2)} bilhetes"
+    for n, (x, y) in enumerate(zip(a1, a2)):
+        if x.get("odd") and y.get("odd") and abs(x["odd"] - y["odd"]) > 0.02 * max(x["odd"], y["odd"]):
+            return f"bilhete {n + 1}: odd {x['odd']} x {y['odd']}"
+        s1, s2 = [s for s in x.get("selecoes") or [] if s], [s for s in y.get("selecoes") or [] if s]
+        if len(s1) != len(s2):
+            return f"bilhete {n + 1}: {len(s1)} x {len(s2)} seleções"
+        livres = list(s2)
+        for s in s1:
+            par = next((t for t in livres if _mesma_sel(s, t)), None)
+            if par is None:
+                return f"bilhete {n + 1}: {json.dumps(s, ensure_ascii=False)[:200]}"
+            livres.remove(par)
+    return None
+
+
+def _conferir_dupla(imagem, pergunta, resp):
+    if not PELA_API or not resp or not resp.get("e_aposta") or not _dificil(resp):
+        return resp
+    conteudo = [{"type": "image", "source": {"type": "base64", "media_type": "image/png" if imagem[1:4] == b"PNG" else
+                                             "image/webp" if imagem[8:12] == b"WEBP" else "image/jpeg",
+                                             "data": base64.standard_b64encode(imagem).decode()}}]
+    r2 = A.api_json(A.API_SONNET, INSTRUCOES, conteudo + [{"type": "text", "text": pergunta}], ESQUEMA, esforco="medium")
+    if not r2:
+        return resp
+    dif = _diferenca(resp, r2)
+    if not dif:
+        T.log.info("Track print: conferência dupla ok")
+        return resp
+    T.log.info(f"Track print: conferência dupla DIVERGIU ({dif}): 3º olhar")
+    juiz = A.api_json(A.API_SONNET, INSTRUCOES, conteudo + [{"type": "text", "text": (
+        pergunta + "\n\nDuas leituras independentes deste print DIVERGIRAM. Elas são só referência e podem estar erradas: "
+        "olhe o print de novo com MUITA atenção, seleção por seleção (time 1/2, linha, mais/menos, período, se é do jogo ou "
+        "de um time) e devolva o JSON CORRETO.\n<leitura_1>\n" + json.dumps(resp, ensure_ascii=False) +
+        "\n</leitura_1>\n<leitura_2>\n" + json.dumps(r2, ensure_ascii=False) + "\n</leitura_2>")}], ESQUEMA, esforco="high")
+    final = juiz if juiz and juiz.get("e_aposta") and juiz.get("apostas") else resp
+    try:
+        import seguro
+        with _DIV_TRAVA:
+            lista = json.loads(DIVERGENCIAS.read_text()) if DIVERGENCIAS.exists() else []
+            lista.append({"quando": T._agora(), "motivo": dif, "leitura_1": resp, "leitura_2": r2, "final": final,
+                          "ficou": "1" if not _diferenca(final, resp) else "2" if not _diferenca(final, r2) else "outra"})
+            seguro.gravar_json(DIVERGENCIAS, lista[-300:], ensure_ascii=False)
+    except Exception as ex:
+        T.log.error(f"Track print: não anotei a divergência ({type(ex).__name__}: {ex})")
+    return final
+
+
 def _claude_login(conteudo):
     if time.time() < A._pausa_ate:
         return None
@@ -661,12 +752,18 @@ def _ler_print(u, file_id, legenda, grupo, n_foto, unidade, aviso):
     imagem = _baixar(file_id)
     arq_print = _guardar_print(u, aviso, n_foto, imagem)
     for espera in (30, 90, 240, None):  # sobrecarga/erro passageiro: espera e tenta de novo (os outros prints aguardam na fila)
-        resp = _claude(imagem, f"Hoje é {datetime.now(T.BRT):%d/%m/%Y %H:%M} (Brasília).\n<legenda>\n{(legenda or '')[:300]}\n</legenda>\n"
-                               "Devolva o JSON.")
+        pergunta = (f"Hoje é {datetime.now(T.BRT):%d/%m/%Y %H:%M} (Brasília).\n<legenda>\n{(legenda or '')[:300]}\n</legenda>\n"
+                    "Devolva o JSON.")
+        resp = _claude(imagem, pergunta)
         if resp or espera is None or A.em_limite():  # limite de uso do Claude: não fica meia hora re-tentando (29/11)
             break
         time.sleep(max(espera, min(A._pausa_ate - time.time(), 660)))
     sem_claude = False
+    if resp:
+        try:
+            resp = _conferir_dupla(imagem, pergunta, resp)
+        except Exception as ex:
+            T.log.error(f"Track print: conferência dupla falhou ({type(ex).__name__}: {ex})")
     if not resp and A.em_limite():  # (30/11) Claude no limite: lê com o leitor próprio do bot (OCR + regras das tips)
         resp = _sem_claude(imagem, legenda)
         sem_claude = bool(resp)
