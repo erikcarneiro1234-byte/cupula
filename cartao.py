@@ -46,14 +46,19 @@ ESPORTE = {"soccer": ("⚽", "Futebol"), "basketball": ("🏀", "Basquete"), "ho
 
 def _padrao(chave, texto):
     """14/12 (dono: "não sei qual é o jogo, não sei direito o mercado"): bloco fixo no padrão dos avisos de superodd —
-    casa, jogo, esporte, mercado, odd, stake, data, liga. A casa/odd = a 1ª (melhor) do aviso."""
+    casa, jogo, esporte, mercado, odd, stake, data, liga. Casa/odd/stake = os da tip original."""
     import html
     import re
     import resultados as R
     from datetime import datetime, timezone, timedelta
     t = R._ler()["tips"].get(chave) or {}
     m = re.search(r"(?:<a [^>]*>([^<]+)</a>|(Ivibet))\s*<b>@(\d+(?:\.\d+)?)</b>", texto)
-    casa, odd = ((m.group(1) or m.group(2)), float(m.group(3))) if m else (t.get("casa"), t.get("odd"))
+    # 14/12 (dono: "a original era na froggybet, voce mandou a original como se fosse a campeon"): o bloco é a TIP
+    # original (casa, odd e stake dela); as outras casas ficam no aviso embaixo. Sem casa na tip: a 1ª do aviso
+    if t.get("casa") and t.get("odd"):
+        casa, odd, m = t["casa"], float(t["odd"]), None
+    else:
+        casa, odd = ((m.group(1) or m.group(2)), float(m.group(3))) if m else (t.get("casa"), t.get("odd"))
     e = html.escape
     ln = [f"🏠 <b>{e(str(casa or '?'))}</b>"]
     if t.get("times"):
@@ -65,7 +70,7 @@ def _padrao(chave, texto):
         ln.append(f"📌 <b>{e(R.descricao(t))}</b>")
     if odd:
         ln.append(f"🏷️ <b>{odd:g}</b>" + (f"  (tip @{t['odd']:g})" if t.get("odd") and abs(t["odd"] - odd) > 1e-9 else ""))
-    st = re.search(r"(?:Apostar|→)\s*<b>(\d+(?:,\d+)?u)</b>", texto)  # stake do aviso (calculadora na odd da casa)
+    st = None if not m else re.search(r"(?:Apostar|→)\s*<b>(\d+(?:,\d+)?u)</b>", texto)  # stake do aviso (sem casa na tip)
     if st or t.get("unidades"):
         ln.append(f"💰 <b>{st.group(1) if st else format(t['unidades'], 'g') + 'u'}</b>")
     ini = (t.get("vinculo") or {}).get("inicio") or t.get("inicio")
