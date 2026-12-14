@@ -840,6 +840,13 @@ def _altenar_oferta(d, casa, pref, url):
                                         for s in sel if (s.get("sport") or s.get("event"))), None)
         jogo = " x ".join(times) if len(times) == 2 else (d.get("title") or "").replace(" vs. ", " x ")
         esporte = BR365_ESP.get(sid, "futebol")
+        # 14/12 (dono: "como nao ta na pinna?" Jaguars x Steelers): sem sportId a NFL virava futebol e a justa ia
+        # procurar no futebol da Pinnacle. A liga diz o esporte
+        lg = (d.get("subtitle") or "").strip().lower()
+        if sid not in BR365_ESP and re.search(r"\bnfl\b|ncaaf|ncaa football|futebol americano", lg):
+            esporte = "fut_americano"
+        elif sid not in BR365_ESP and re.search(r"\bnba\b|wnba|ncaab|euroliga|euroleague", lg):
+            esporte = "basquete"
         pernas = [{"texto": _altenar_perna(l.get("market"), l.get("label"), times), "odd": l.get("price")} for l in d.get("legs") or []]
         if casa in SEM_PROP_FUTEBOL and esporte == "futebol" and any(_prop_jogador(p["texto"], jogo, esporte) for p in pernas):
             return None
@@ -989,7 +996,7 @@ def _idx_pinnacle():
     if time.time() - _pinna["quando"] > 60:
         import oddscup as OC
         idx, fora = {}, {}
-        for esp in ("soccer", "basketball"):
+        for esp in ("soccer", "basketball", "football"):
             try:
                 idx[esp] = OC._pinnacle_esporte(esp)
             except Exception as ex:
@@ -1091,7 +1098,7 @@ def _justa_pinnacle(o):
         times = [x.strip() for x in re.split(r"\s+[xX]\s+", jogo) if x.strip()]
         esp = _ESP.get(esp_feed) or "soccer"
         ini = _ini(o)
-        if len(times) != 2 or not ini or esp not in ("soccer", "basketball"):
+        if len(times) != 2 or not ini or esp not in ("soccer", "basketball", "football"):
             return None, None, "jogo não comparável"
         e, inv = OC._par_evento(_idx_pinnacle(), esp, times[0], times[1], ini, liga=o.get("liga") or "")
         if not e:  # 04/12: apelido da casa x nome da Pinnacle ("PSG" x "Paris Saint-Germain")
