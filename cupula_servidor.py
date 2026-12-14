@@ -195,6 +195,7 @@ def main():
     if not TRACK_SEPARADO:  # 10/12: o Track roda no serviço cupula-track (track_servidor.py)
         threading.Thread(target=__import__("track").vigiar, daemon=True).start()  # Cúpula Track: planilha de cada membro
     threading.Thread(target=__import__("banca").vigiar, daemon=True).start()  # "Minha banca" (página do dono)
+    threading.Thread(target=__import__("raiox").vigiar, daemon=True).start()  # 14/12: raio-x diário às 9h no privado
     log.info("Servidor da Cúpula ligado")
     threading.Thread(target=__import__("resultados").remarcar_recentes, daemon=True).start()  # 👾 que o reinício cortou
     _avisar_reinicio()

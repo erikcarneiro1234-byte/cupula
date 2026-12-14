@@ -39,13 +39,59 @@ def _montar(secoes):
 AVISOS = -1005679784116
 
 
-def _copiar(msg, texto):
+ESPORTE = {"soccer": ("⚽", "Futebol"), "basketball": ("🏀", "Basquete"), "hockey": ("🏒", "Hóquei"),
+           "football": ("🏈", "Futebol americano"), "tennis": ("🎾", "Tênis"), "volleyball": ("🏐", "Vôlei"),
+           "mma": ("🥊", "MMA"), "handball": ("🤾", "Handebol"), "esports": ("🎮", "eSports"), "baseball": ("⚾", "Beisebol")}
+
+
+def _padrao(chave, texto):
+    """14/12 (dono: "não sei qual é o jogo, não sei direito o mercado"): bloco fixo no padrão dos avisos de superodd —
+    casa, jogo, esporte, mercado, odd, stake, data, liga. A casa/odd = a 1ª (melhor) do aviso."""
+    import html
+    import re
+    import resultados as R
+    from datetime import datetime, timezone, timedelta
+    t = R._ler()["tips"].get(chave) or {}
+    m = re.search(r"(?:<a [^>]*>([^<]+)</a>|(Ivibet))\s*<b>@(\d+(?:\.\d+)?)</b>", texto)
+    casa, odd = ((m.group(1) or m.group(2)), float(m.group(3))) if m else (t.get("casa"), t.get("odd"))
+    e = html.escape
+    ln = [f"🏠 <b>{e(str(casa or '?'))}</b>"]
+    if t.get("times"):
+        ln.append(f"🆚 <b>{e(' x '.join(t['times']))}</b>")
+    emo, nome = ESPORTE.get(t.get("esporte"), ("🎯", t.get("esporte") or ""))
+    if nome:
+        ln.append(f"{emo} {e(nome)}")
+    if t:
+        ln.append(f"📌 <b>{e(R.descricao(t))}</b>")
+    if odd:
+        ln.append(f"🏷️ <b>{odd:g}</b>" + (f"  (tip @{t['odd']:g})" if t.get("odd") and abs(t["odd"] - odd) > 1e-9 else ""))
+    st = re.search(r"(?:Apostar|→)\s*<b>(\d+(?:,\d+)?u)</b>", texto)  # stake do aviso (calculadora na odd da casa)
+    if st or t.get("unidades"):
+        ln.append(f"💰 <b>{st.group(1) if st else format(t['unidades'], 'g') + 'u'}</b>")
+    ini = (t.get("vinculo") or {}).get("inicio") or t.get("inicio")
+    try:
+        d = datetime.fromisoformat(str(ini).replace("Z", "+00:00"))
+        d = (d if d.tzinfo else d.replace(tzinfo=timezone(timedelta(hours=-3)))).astimezone(timezone(timedelta(hours=-3)))
+        ln.append(f"📅 {d:%d/%m/%Y %Hh%M}")
+    except (TypeError, ValueError):
+        pass
+    if t.get("liga") and not str(t["liga"]).isdigit():
+        ln.append(f"🏆 {e(str(t['liga']))}")
+    return "\n".join(ln) + "\n"
+
+
+def _copiar(msg, texto, chave=""):
     def ir():
         try:
             import cupula
+            import html
             link = f"https://t.me/c/{str(cupula.GRUPO)[4:]}/{msg}"
+            # 14/12 (dono): "deixe CLARO E GRANDE qual grupo mandou a aposta" + "abrir no grupo" como BOTÃO
+            grupo = str(chave).rsplit(":", 1)[0].strip() or "Cúpula"
+            topo = f"📣 <b>{html.escape(grupo.upper())}</b>\n━━━━━━━━━━━━\n" + _padrao(chave, texto)
             cupula._api("sendMessage", chat_id=AVISOS, parse_mode="HTML", link_preview_options={"is_disabled": True},
-                        text=texto + f"\n\n👉 <a href=\"{link}\">abrir no grupo (👍 lá)</a>")
+                        text=topo + "━━━━━━━━━━━━\n" + texto,
+                        reply_markup={"inline_keyboard": [[{"text": f"👉 Abrir no grupo · {grupo} (👍 lá)", "url": link}]]})
         except Exception as ex:
             try:
                 import cupula
@@ -69,14 +115,14 @@ def publicar(chave, msg_tip, secao, texto):
             c["secoes"] = secoes
             _gravar(d)
             if novo:
-                _copiar(c["msg"], texto)
+                _copiar(c["msg"], texto, chave)
             return c["msg"]
         msg = cupula.responder_no_grupo(msg_tip, texto)
         if msg:
             d[chave] = {"msg": msg, "secoes": {secao: texto},
                         "quando": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             _gravar(d)
-            _copiar(msg, texto)
+            _copiar(msg, texto, chave)
         return msg
 
 
