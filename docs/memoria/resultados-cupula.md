@@ -298,3 +298,11 @@ Stake "Acima 0.5 Duplo-Duplo" = DD Over 1.5 (DD conta estatísticas com 10+).
 ## MyStake (11/12)
 - Casa nova (o dono pega no Caçador; lá são múltiplas de 2+ jogos). A múltipla vira combo e dá red assim que uma perna perde, sem esperar os outros jogos.
 - "mystake" está na lista CASAS do resultados.py: antes o link mystake.com era lido como Stake (6 tips do Envios corrigidas).
+
+**Props da NHL (14/12):** a ESPN (site.api.espn.com) bloqueia o IP do servidor com 403 desde 03/12 e as props de hóquei
+ficavam abertas/"nao_encontrada". Agora `_jogador_nhl` (API oficial api-web.nhle.com: /v1/score/<dia ET> +
+/gamecenter/<id>/boxscore + play-by-play rosterSpots para o nome completo) decide ANTES da ESPN, conferida pelo
+`_jogador_365_hoquei` (365scores lineups: tipo 1 gols, 2 assist., 3 pontos, 5 chutes no gol, 8 defesas, 17 bloqueios,
+7/11 tempo de gelo; número zero vem OMITIDO = 0 se jogou). Fontes discordam = conferir. As duas bateram 179/179 com as
+props já liquidadas pela ESPN. A NHL dá 429 para o User-Agent "python-requests": o dono LIBEROU (14/12) mandar o de
+navegador só para nhle.com (em `_get_rede`). Outra ESPN (site.web.api.espn.com) responde, mas não foi liberada.
