@@ -132,3 +132,14 @@ Pinna" (caso: Velvet, Jokic Assistências Mais 7.5 saiu "Justa: não achei"). `_
   "Handicap de escanteios 1 (-0.5)" = time 1 com -0.5. O leitor errou em 10 apostas do Bika (corrigidas; 8917 e 9520
   viraram red). Instrução no INSTRUCOES de track_print.py + trava em _leitura (escanteios over 1/2 sem time -> 1X2).
 - Escanteios/cartões/estat_time não esperam mais os 20 min do Flashscore (SEM_FS em resultados.py): ele nunca tem.
+
+## 14/12/2026
+- Golden Boost da **Betou** (betou.fun, apuesterapido5) e da **Betaro** (betarobet.com; a API ignora a integração) entraram em
+  GOLDEN_SCAN + SO_GOLDEN (só Golden Boost; "Odds Turbinadas" limitam a conta). Mesma API Altenar da br365/Velvet.
+- Superodd "Time - Total de escanteios/cartões: Mais de X" agora vira escanteios/cartoes com time (antes não planilhava).
+- Pinnacle em manutenção (503) => post diz "Pinnacle em manutenção" (não "jogo não está na Pinnacle"); justa reserva pelo
+  feed EV+ do AutoTracker (_justa_feed_ev), só se a aposta estiver lá.
+- Grupo do dono "🔔 Avisos de odd" (-1005679784116, bot CupulaTips_Bot admin): cartao.publicar copia cada aviso NOVO
+  (Ivibet / outras casas) para lá, com link pro cartão (👍 continua no grupo). Som próprio no celular dele.
+- Track print: conferência dupla (track_print._conferir_dupla) em prints difíceis; divergências em track_print_divergencias.json.
+- autolidas conhece marca_tempos ("Benfica para marcar em ambos os tempos").
