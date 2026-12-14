@@ -512,19 +512,28 @@ def _vigiar_uma_vez():
     def no_grupo(k):  # 09/12: edita só a parte da Ivibet do cartão da tip
         return lambda txt: __import__("cartao").editar(k, "ivibet", txt)
 
-    def no_track(msg, botao):
+    def no_track(msg, botao, a=None):
         def f(txt):
             try:
                 T._api("editMessageText", chat_id=int(P.DONO), message_id=msg, text=txt, parse_mode="HTML",
                        link_preview_options={"is_disabled": True}, **P._teclado(botao))
-                return True
             except Exception as ex:
                 _log(f"Ivibet vigia: não editei o aviso {msg} ({type(ex).__name__})")
                 return False
+            if (a or {}).get("aviso_grupo"):  # 14/12: a cópia no grupo "Avisos de odd" também
+                try:
+                    import html as _h
+                    T._api("editMessageText", chat_id=__import__("cartao").AVISOS, message_id=a["aviso_grupo"],
+                           text=f"📣 <b>{_h.escape(str(a.get('canal') or 'Peixe').upper())}</b>\n━━━━━━━━━━━━\n"
+                                + txt.replace("👍 aqui = planilhar no Track", "👍 = planilhar no Track"),
+                           parse_mode="HTML", link_preview_options={"is_disabled": True}, **P._teclado(botao))
+                except Exception as ex:
+                    _log(f"Ivibet vigia: não editei a cópia {a['aviso_grupo']} ({type(ex).__name__})")
+            return True
         return f
 
     for arq, trava, msg_de, editor in ((_AVISADAS, _trava, "msg", lambda k, a: no_grupo(k)),
-                                       (P._AVISADAS, P._trava, "aviso", lambda k, a: no_track(a["aviso"], a.get("botao")))):
+                                       (P._AVISADAS, P._trava, "aviso", lambda k, a: no_track(a["aviso"], a.get("botao"), a))):
         with trava:
             try:
                 av = json.loads(arq.read_text(encoding="utf-8"))

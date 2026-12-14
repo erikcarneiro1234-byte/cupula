@@ -84,8 +84,9 @@ COPIAS = Path(__file__).resolve().parent / "avisos_copias.json"  # nº da cópia
 _TRAVA_COPIAS = threading.Lock()
 
 
-def _guardar_copia(copia, msg):
-    """14/12 (dono): o 👍 na cópia do grupo de avisos vale como 👍 no cartão do grupo (track._reacao traduz)."""
+def _guardar_copia(copia, msg, chave="", secao=""):
+    """14/12 (dono): o 👍 na cópia do grupo de avisos vale como 👍 no cartão do grupo (track._reacao traduz).
+    Guarda também "s:chave|secao" -> cópia, para a vigia editar a odd na cópia junto com o cartão."""
     if not copia:
         return
     with _TRAVA_COPIAS:
@@ -94,6 +95,8 @@ def _guardar_copia(copia, msg):
         except Exception:
             d = {}
         d[str(copia)] = msg
+        if chave and secao:
+            d[f"s:{chave}|{secao}"] = copia
         if len(d) > 3000:  # só as recentes
             d = dict(list(d.items())[-2000:])
         tmp = COPIAS.with_suffix(".tmp")
@@ -108,19 +111,44 @@ def original_da_copia(copia):
         return None
 
 
-def _copiar(msg, texto, chave=""):
+def _texto_copia(msg, texto, chave):
+    import cupula
+    import html
+    link = f"https://t.me/c/{str(cupula.GRUPO)[4:]}/{msg}"
+    # 14/12 (dono): "deixe CLARO E GRANDE qual grupo mandou a aposta" + "abrir no grupo" como BOTÃO
+    grupo = str(chave).rsplit(":", 1)[0].strip() or "Cúpula"
+    topo = f"📣 <b>{html.escape(grupo.upper())}</b>\n━━━━━━━━━━━━\n" + _padrao(chave, texto)
+    return dict(chat_id=AVISOS, parse_mode="HTML", link_preview_options={"is_disabled": True},
+                text=topo + "━━━━━━━━━━━━\n" + texto,
+                reply_markup={"inline_keyboard": [[{"text": f"👉 Abrir no grupo · {grupo}", "url": link}]]})
+
+
+def _editar_copia(msg, texto, chave, secao):
+    """14/12 (dono: "atualiza a odd no grupo de aviso também"): a vigia mudou a odd -> edita a cópia também."""
+    try:
+        copia = json.loads(COPIAS.read_text(encoding="utf-8")).get(f"s:{chave}|{secao}")
+    except Exception:
+        copia = None
+    if not copia:
+        return
+    try:
+        import cupula
+        cupula._api("editMessageText", message_id=copia, **_texto_copia(msg, texto, chave))
+    except Exception as ex:
+        if "not modified" not in str(ex):
+            try:
+                import cupula
+                cupula.log.error(f"Cartão: editar a cópia {copia} no Avisos de odd falhou ({type(ex).__name__})")
+            except Exception:
+                pass
+
+
+def _copiar(msg, texto, chave="", secao=""):
     def ir():
         try:
             import cupula
-            import html
-            link = f"https://t.me/c/{str(cupula.GRUPO)[4:]}/{msg}"
-            # 14/12 (dono): "deixe CLARO E GRANDE qual grupo mandou a aposta" + "abrir no grupo" como BOTÃO
-            grupo = str(chave).rsplit(":", 1)[0].strip() or "Cúpula"
-            topo = f"📣 <b>{html.escape(grupo.upper())}</b>\n━━━━━━━━━━━━\n" + _padrao(chave, texto)
-            m = cupula._api("sendMessage", chat_id=AVISOS, parse_mode="HTML", link_preview_options={"is_disabled": True},
-                            text=topo + "━━━━━━━━━━━━\n" + texto,
-                            reply_markup={"inline_keyboard": [[{"text": f"👉 Abrir no grupo · {grupo}", "url": link}]]})
-            _guardar_copia(m.get("message_id"), msg)
+            m = cupula._api("sendMessage", **_texto_copia(msg, texto, chave))
+            _guardar_copia(m.get("message_id"), msg, chave, secao)
         except Exception as ex:
             try:
                 import cupula
@@ -144,14 +172,16 @@ def publicar(chave, msg_tip, secao, texto):
             c["secoes"] = secoes
             _gravar(d)
             if novo:
-                _copiar(c["msg"], texto, chave)
+                _copiar(c["msg"], texto, chave, secao)
+            else:  # 14/12: a mesma parte mudou (odds das outras casas) -> a cópia acompanha
+                threading.Thread(target=_editar_copia, args=(c["msg"], texto, chave, secao), daemon=True).start()
             return c["msg"]
         msg = cupula.responder_no_grupo(msg_tip, texto)
         if msg:
             d[chave] = {"msg": msg, "secoes": {secao: texto},
                         "quando": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             _gravar(d)
-            _copiar(msg, texto, chave)
+            _copiar(msg, texto, chave, secao)
         return msg
 
 
@@ -168,4 +198,5 @@ def editar(chave, secao, texto):
             return False
         c["secoes"] = secoes
         _gravar(d)
-        return True
+    threading.Thread(target=_editar_copia, args=(c["msg"], texto, chave, secao), daemon=True).start()
+    return True
