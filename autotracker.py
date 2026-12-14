@@ -271,8 +271,8 @@ def _repetida(o, rec):
         for tip in R._ler().get("tips", {}).values():
             if tip.get("tipster") and tip.get("recebida") and R._na_janela_repetida(tip, rec) \
                     and any(R._mesma_aposta(tip, n) for n in novo):
-                quem.append(tip["tipster"])
-        return list(dict.fromkeys(quem))
+                quem.append((tip["tipster"], str(tip.get("msg_id") or "").split("#")[0]))
+        return list(dict.fromkeys(quem))  # 14/12: (tipster, nº da mensagem) -> botão que leva até ela
     except Exception as ex:
         log.error(f"AutoTracker: _repetida falhou ({type(ex).__name__}: {ex})")
         return []
@@ -684,7 +684,7 @@ def _texto(o, quem=None):
         _vale(o),
     ]
     if quem:
-        linhas.append(f"🔁 <b>Já saiu em outro grupo</b>: {html.escape(', '.join(quem))}")
+        linhas.append(f"🔁 <b>Já saiu em outro grupo</b>: {html.escape(', '.join(dict.fromkeys(q[0] for q in quem)))}")
     if o.get("url"):
         linhas.append(f'🔗 <a href="{html.escape(o["url"])}">abrir na {o.get("casa") or "99play"}</a>')
     return "\n".join(linhas)
@@ -1673,8 +1673,13 @@ def _postar(ofertas, casa, e, chave_ini):
     postadas = 0
     for o in novas:
         try:
+            quem = _repetida(o, agora_dt)
+            # 14/12 (dono: "tem que botar o pin que leva até a msg"): um botão por grupo que já mandou a aposta
+            bts = [{"text": f"📌 Ver no {q[0]}", "url": f"https://t.me/c/{str(cupula.GRUPO)[4:]}/{q[1]}"}
+                   for q in quem if str(q[1]).isdigit()][:4]
             resp = cupula._api("sendMessage", chat_id=cupula.GRUPO, message_thread_id=TOPICO_ENVIOS,
-                               parse_mode="HTML", disable_web_page_preview=True, text=_texto(o, _repetida(o, agora_dt)))
+                               parse_mode="HTML", disable_web_page_preview=True, text=_texto(o, quem),
+                               **({"reply_markup": {"inline_keyboard": [[x] for x in bts]}} if bts else {}))
             postadas += 1
             try:  # grava na planilha (Cúpula Track) — não pode derrubar o post se falhar
                 _planilhar(o, (resp or {}).get("message_id"), agora_dt.isoformat(timespec="seconds"))
