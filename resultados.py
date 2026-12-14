@@ -7358,11 +7358,30 @@ def _jogador_365(tip):
             if not num:
                 return ("conferir", f"{nome}: número não entendido ({v})") if g["statusGroup"] == 4 else None
             valor = float(num.group(1))
+    extra = ""
+    if tip.get("casa") in CASAS_SUB_SEGURA:
+        # 14/12 (dono: ChuteDaSorte tem substituição segura): saiu -> o número de quem ENTROU no lugar dele soma
+        # (no 365scores o reserva que entrou tem "substitution": {"playerId": <quem saiu>})
+        sub = next((x for lado in ("homeCompetitor", "awayCompetitor") for x in (g[lado].get("lineups") or {}).get("members") or []
+                    if (x.get("substitution") or {}).get("playerId") == jid), None)
+        if sub:
+            nm = next((m["name"] for m in g.get("members") or [] if m.get("id") == sub.get("id")), None)
+            t2 = dict(tip, jogador=nm, candidatos=[], casa=None)
+            try:
+                _jogador_365(t2)
+            except Exception:
+                pass
+            v2 = t2.get("_valor365")
+            if v2 is None and g["statusGroup"] == 4:
+                return "conferir", f"{nome} saiu e não achei o número de {nm} (substituição segura)"
+            if v2:
+                valor += v2
+            extra = f" ({nome} + {nm} {v2 or 0:g}, substituição segura)"
     tip["_valor365"] = valor
     if g["statusGroup"] == 3:  # ao vivo: Over que já passou da linha está decidido
         d = _cedo(tip["lado"], tip["linha"], valor)
-        return (d, f"{valor:g} (ao vivo)") if d is not None else None
-    return _liquidar(tip["lado"], tip["linha"], valor), f"{valor:g}"
+        return (d, f"{valor:g} (ao vivo){extra}") if d is not None else None
+    return _liquidar(tip["lado"], tip["linha"], valor), f"{valor:g}{extra}"
 
 
 # ---------------- Goal.com (3ª fonte de placar do futebol: quando 365scores e Flashscore não acham o jogo) ----------------
@@ -7632,7 +7651,7 @@ def _liquidar_estat(tip, casa, fora, h, a, fim):
     return (1 if meu > outro else -1), txt  # empate na estatística = perde (1x2 tem o "X")
 
 
-CASAS_SUB_SEGURA = {"Cloudbet", "CopaWin"}  # props de jogador com "substituição segura" (usuário, 01/11)
+CASAS_SUB_SEGURA = {"Cloudbet", "CopaWin", "ChuteDaSorte"}  # props de jogador com "substituição segura" (usuário, 01/11; ChuteDaSorte 14/12)
 
 
 def _sub_segura(tip, stats):
