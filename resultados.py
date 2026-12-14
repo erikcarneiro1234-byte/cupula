@@ -7349,7 +7349,9 @@ def _jogador_365(tip):
                      for x in (g[lado].get("lineups") or {}).get("members") or [] if x.get("id") == jid), None)
     st = {s.get("type"): s.get("value") for s in (linha_up or {}).get("stats") or []}
     minutos = str(st.get(30) or "").strip("'")
-    if g["statusGroup"] == 4 and (not linha_up or minutos in ("", "0")):
+    # liga sem números de jogador (stats vazios): jogou = titular (status 1) ou entrou (tem "substitution")
+    jogou_sem_num = bool(linha_up) and not st and (linha_up.get("status") == 1 or bool(linha_up.get("substitution")))
+    if g["statusGroup"] == 4 and (not linha_up or minutos in ("", "0")) and not jogou_sem_num:
         return 0, f"{nome} não jogou (devolvida)"
     stat = tip["stat"]
     if stat in ("SH_FORA", "SH_DENTRO"):
@@ -7376,6 +7378,11 @@ def _jogador_365(tip):
                 tip["_valor365"] = 0.0
             return None
         valor = sum(float(n.group(1)) for n in nums if n)
+    elif stat == "G" and jogou_sem_num:
+        # 14/12 (dono: "isso aqui ja bateu", Gonçalo Moreira, Benfica B x Vizela): liga sem números de jogador no
+        # 365scores -> gols pelos lances (gol dele; gol contra não conta)
+        valor = float(sum(1 for e in g.get("events") or [] if (e.get("eventType") or {}).get("id") == 1
+                          and e.get("playerId") == jid and not re.search(r"contra|own", _norm((e.get("eventType") or {}).get("subTypeName") or ""))))
     else:
         if STATS_365.get(stat) is not None and st.get(STATS_365[stat]) is None and minutos not in ("", "0"):
             tip["_valor365"] = 0.0  # em campo e sem a estatística: o 365scores só lista o que já aconteceu (aba ao vivo)
