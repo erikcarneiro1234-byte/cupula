@@ -2565,6 +2565,42 @@ def _vencedor_luckvolt(texto, ocr):
     return tip
 
 
+def _jogador_luckvolt(texto, ocr):
+    """Simples da LuckVolt de PROP de jogador (14/12 Envios 35673 "o Danny Wolf - 7+ 2.69 | Rebotes do jogador | Detroit
+    Pistons x Brooklyn Nets Hoje, 21:00": o leitor geral pegava o logo "Luck Vest Aberta" como jogador e a hora em que a
+    aposta foi feita como a do jogo). "N+" = Over N-0,5. Só com uma leitura só (o OCR lê o cartão 2x)."""
+    sels = re.findall(r"(?:^|\|)\s*(?:[o©°•@]\s+)?([A-ZÀ-Ú][\wÀ-ú'.\-]+(?:\s+[A-ZÀ-Úa-zà-ú][\wÀ-ú'.\-]+){0,3})\s*[-–:]\s*(\d{1,3})\+"
+                      r"\s*\|?\s*(\d+[.,]\d{2})?\s*\|?\s*(\d+[.,]\d{2})?\s*\|\s*([^|]*?do jogador)\s*\|\s*"
+                      r"([^|]+?\s+x\s+[^|]+?)\s*\|?\s*((?i:hoje|amanh[ãa])|\d{2}/\d{2}(?:/\d{2,4})?),?\s*(\d{1,2}:\d{2})", ocr or "")
+    limpa = lambda x: re.sub(r"^[^\wÀ-ú]*(?:(?!FC\b|SC\b|AC\b|CD\b|CF\b|SV\b|FK\b|NK\b|AS\b|US\b|SL\b)(?:[A-Za-z]{1,2}|\d{1,3})[^\w\s]*\s+)?",
+                             "", x.strip()).strip()
+    achadas = set()
+    for nome, n, o1, o2, mercado, jogo, dia, hora in sels:
+        stat = _stat_de(mercado.lower())
+        times = tuple(limpa(x) for x in re.split(r"\s+x\s+", jogo, maxsplit=1))
+        if not stat or len(times) != 2 or not all(len(_norm(x)) >= 3 for x in times) or \
+                re.search(r"luck|aberta|cupom|apostad|retorno", nome, re.I):
+            continue
+        achadas.add((nome.strip(), int(n), _num(o1 or o2) if (o1 or o2) else None, stat, times, dia.lower(), hora))
+    if len({(a[0], a[1], a[3]) for a in achadas}) != 1:
+        return None
+    odds = {a[2] for a in achadas if a[2]}
+    nome, n, _, stat, times, dia, hora = sorted(achadas, key=lambda a: a[2] is None)[0]
+    tip = {"tipo": "jogador", "jogador": nome, "stat": stat, "lado": "over", "linha": n - 0.5, "times": list(times),
+           "odd": max(odds) if len(odds) == 1 else None, "periodo": "ft", "casa": "LuckVolt", "alternativas": [],
+           "texto": " ".join(f"{texto or ''} {ocr}".split())[:600]}
+    if stat in ("REB", "AST", "PTS", "PRA", "PR", "PA", "RA", "3PM", "STL", "BLK", "DD", "TD", "FTM", "FTA", "PF"):
+        tip["esporte"] = "basketball"
+    feita = re.search(r"aposta\s+simples\s*\|\s*(\d{2})/(\d{2})/(\d{4}),?\s*\d{1,2}:\d{2}", ocr or "", re.I)
+    if feita and dia in ("hoje", "amanhã", "amanha"):
+        d0 = datetime(int(feita.group(3)), int(feita.group(2)), int(feita.group(1))) + timedelta(days=0 if dia == "hoje" else 1)
+        h, mi = map(int, hora.split(":"))
+        tip["inicio"] = d0.replace(hour=h, minute=mi).isoformat(timespec="seconds")
+    if m := re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(u\b|%)", re.sub(r"https?://\S+", " ", texto or "")):
+        tip["unidades"] = _num(m.group(1))
+    return tip
+
+
 def _gols_time_luckvolt(texto, ocr):
     """Simples da LuckVolt com total de gols de UM time (03/12 Envios 23926/23901: "Aposta simples | ... | o Mais de 0.5 |
     2.00 | Gols do AnkaragucU | (RO Ankaragiicii x Gençlerbirligi S.K. | Hoje, 12:00 | Apostado Odd ..."). O leitor
@@ -2812,6 +2848,8 @@ def _entender(texto, ocr=""):
         return mv
     if re.search(r"luckvolt|luck\s*v\w{1,3}t\b", bruto, re.I) and ocr and (gt := _gols_time_luckvolt(texto, ocr)):
         return gt
+    if re.search(r"luckvolt|luck\s*v\w{1,3}t\b", bruto, re.I) and ocr and (jl := _jogador_luckvolt(texto, ocr)):
+        return jl
     if re.search(r"luckvolt|luck\s*v\w{1,3}t\b", bruto, re.I) and ocr and (vl := _vencedor_luckvolt(texto, ocr)):
         # o leitor geral acha bem os nomes dos times (o OCR põe lixo antes: "TERY Ceske Budejovice"), mas não o time
         # apostado: daqui só sai QUAL time; o jogo do bilhete só vale se o geral pegou um jogo sem pé nem cabeça
