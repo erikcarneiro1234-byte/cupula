@@ -814,6 +814,12 @@ def _reacao(x):
         except Exception as ex:
             log.error(f"Track: 👍 no aviso Ivibet falhou ({type(ex).__name__}: {ex})")
         return
+    if x["chat"]["id"] == __import__("cartao").AVISOS:
+        # 14/12 (dono): 👍 na cópia do grupo "Avisos de odd" = 👍 no cartão original do grupo
+        orig = __import__("cartao").original_da_copia(x["message_id"])
+        if not orig:
+            return
+        x = dict(x, message_id=orig, chat=dict(x["chat"], id=cupula.GRUPO))
     if x["chat"]["id"] != cupula.GRUPO or not x.get("user"):
         return
     u = str(x["user"]["id"])

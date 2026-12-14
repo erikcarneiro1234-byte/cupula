@@ -80,6 +80,34 @@ def _padrao(chave, texto):
     return "\n".join(ln) + "\n"
 
 
+COPIAS = Path(__file__).resolve().parent / "avisos_copias.json"  # nº da cópia no grupo de avisos -> nº do cartão no grupo
+_TRAVA_COPIAS = threading.Lock()
+
+
+def _guardar_copia(copia, msg):
+    """14/12 (dono): o 👍 na cópia do grupo de avisos vale como 👍 no cartão do grupo (track._reacao traduz)."""
+    if not copia:
+        return
+    with _TRAVA_COPIAS:
+        try:
+            d = json.loads(COPIAS.read_text(encoding="utf-8"))
+        except Exception:
+            d = {}
+        d[str(copia)] = msg
+        if len(d) > 3000:  # só as recentes
+            d = dict(list(d.items())[-2000:])
+        tmp = COPIAS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d), encoding="utf-8")
+        tmp.replace(COPIAS)
+
+
+def original_da_copia(copia):
+    try:
+        return json.loads(COPIAS.read_text(encoding="utf-8")).get(str(copia))
+    except Exception:
+        return None
+
+
 def _copiar(msg, texto, chave=""):
     def ir():
         try:
@@ -89,9 +117,10 @@ def _copiar(msg, texto, chave=""):
             # 14/12 (dono): "deixe CLARO E GRANDE qual grupo mandou a aposta" + "abrir no grupo" como BOTÃO
             grupo = str(chave).rsplit(":", 1)[0].strip() or "Cúpula"
             topo = f"📣 <b>{html.escape(grupo.upper())}</b>\n━━━━━━━━━━━━\n" + _padrao(chave, texto)
-            cupula._api("sendMessage", chat_id=AVISOS, parse_mode="HTML", link_preview_options={"is_disabled": True},
-                        text=topo + "━━━━━━━━━━━━\n" + texto,
-                        reply_markup={"inline_keyboard": [[{"text": f"👉 Abrir no grupo · {grupo} (👍 lá)", "url": link}]]})
+            m = cupula._api("sendMessage", chat_id=AVISOS, parse_mode="HTML", link_preview_options={"is_disabled": True},
+                            text=topo + "━━━━━━━━━━━━\n" + texto,
+                            reply_markup={"inline_keyboard": [[{"text": f"👉 Abrir no grupo · {grupo}", "url": link}]]})
+            _guardar_copia(m.get("message_id"), msg)
         except Exception as ex:
             try:
                 import cupula
