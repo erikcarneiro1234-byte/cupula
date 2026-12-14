@@ -353,6 +353,8 @@ def checar(tipster, msg_id):
     for chave, t in tips.items():
         if t.get("divergente"):  # 09/12: 2ª leitura discordou -> leitura em dúvida, sem aviso
             continue
+        if "ivi" in str(t.get("casa") or "").lower():  # 14/12 (dono: "ivibetwins é a mesma casa que ivibet"): tip já na Ivibet
+            continue
         with _trava:
             if chave in _ler_avisadas():
                 continue

@@ -330,7 +330,7 @@ def grupo_na_tip(chave, status):
 APELIDOS_CASA = {"finta": "Fintabet", "fintawin": "Fintabet", "bingoemcasa": "BingoEmCasa", "bingo": "BingoEmCasa",
                  "betonlineag": "Betonline", "betonline": "Betonline", "velvet": "Velvetspin", "bcgame": "BC.Game", "stakecom": "Stake",
                  "cloud": "Cloudbet", "cldbt": "Cloudbet", "copa": "CopaWin", "99": "99play", "br365": "br365", "golazo44": "Golazo",
-                 "chutedasorte": "ChuteDaSorte", "brchutedasorte": "ChuteDaSorte"}  # 14/12 (dono: "puxa como ChutedaSorte")
+                 "chutedasorte": "ChuteDaSorte", "brchutedasorte": "ChuteDaSorte", "ivibetwins": "Ivibet"}  # 14/12 (dono: "puxa como ChutedaSorte")
 
 
 def casa_padrao(nome):
