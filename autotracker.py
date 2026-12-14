@@ -271,7 +271,7 @@ def _repetida(o, rec):
         for tip in R._ler().get("tips", {}).values():
             if tip.get("tipster") and tip.get("recebida") and R._na_janela_repetida(tip, rec) \
                     and any(R._mesma_aposta(tip, n) for n in novo):
-                quem.append((tip["tipster"], str(tip.get("msg_id") or "").split("#")[0]))
+                quem.append((tip["tipster"], str(tip.get("msg_id") or "").split("#")[0], tip.get("casa"), tip.get("odd")))
         return list(dict.fromkeys(quem))  # 14/12: (tipster, nº da mensagem) -> botão que leva até ela
     except Exception as ex:
         log.error(f"AutoTracker: _repetida falhou ({type(ex).__name__}: {ex})")
@@ -684,7 +684,11 @@ def _texto(o, quem=None):
         _vale(o),
     ]
     if quem:
-        linhas.append(f"🔁 <b>Já saiu em outro grupo</b>: {html.escape(', '.join(dict.fromkeys(q[0] for q in quem)))}")
+        # 14/12 (dono: "era bom avisar que saiu mas foi em outra casa"): grupo + casa @odd de lá
+        ja = dict.fromkeys(q[0] + (f" ({q[2]}" + (f" @{float(q[3]):g}" if q[3] else "") + ")" if q[2] else "") for q in quem)
+        linhas.append(f"🔁 <b>Já saiu em outro grupo</b>: {html.escape(', '.join(ja))}")
+        if any(q[2] and str(q[2]).lower().replace(" ", "") != str(o.get("casa") or "").lower().replace(" ", "") for q in quem):
+            linhas.append("⚠️ <b>Lá foi em outra casa</b>")
     if o.get("url"):
         linhas.append(f'🔗 <a href="{html.escape(o["url"])}">abrir na {o.get("casa") or "99play"}</a>')
     return "\n".join(linhas)

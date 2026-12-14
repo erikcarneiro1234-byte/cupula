@@ -420,7 +420,7 @@ def _avisar(chave, t, a):
     ganho = f" (+{(a['odd'] / odd_tip - 1) * 100:.1f}%)" if maior else ""
     menor = odd_tip and a["odd"] < odd_tip - 1e-9
     if menor:
-        ganho = f" ({(a['odd'] / odd_tip - 1) * 100:.1f}%, ainda acima da fair @{_calc(t)['f']:g})"
+        ganho = f" ({(a['odd'] / odd_tip - 1) * 100:.1f}%" + (f", ainda acima da fair @{_calc(t)['f']:g})" if _calc(t) else ")")
     titulo = "📈 <b>Odd maior na Ivibet</b>" if maior else \
         "🟡 <b>Mesma linha na Ivibet</b> (odd menor, ainda com valor)" if menor else "🟰 <b>Mesma odd na Ivibet</b>"
     texto = (f"{titulo}\n"
