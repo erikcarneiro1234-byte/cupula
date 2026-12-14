@@ -910,7 +910,7 @@ async def reacoes_pendentes(cliente):
         from telethon.tl.functions.messages import GetForumTopicsByIDRequest
     with _trava:
         pendentes = dict(_reagir_depois)
-    topicos = sorted({tp for tp, _, _ in pendentes.values() if tp})
+    topicos = sorted({tp for tp, _, _ in pendentes.values() if tp and tp != "agora"})
     lido = {}
     if topicos:
         r = await cliente(GetForumTopicsByIDRequest(GRUPO, topics=topicos))
@@ -922,7 +922,8 @@ async def reacoes_pendentes(cliente):
                 _reagir_depois.pop(msg_id, None)
                 _salvar_reacoes()
             continue
-        if not topico or lido.get(topico, 0) < msg_id:
+        # "agora": 14/12 👍 do dono na cópia do grupo "Avisos de odd" repetido na mensagem original (ele já viu)
+        if topico != "agora" and (not topico or lido.get(topico, 0) < msg_id):
             continue  # o usuário ainda não leu: não mexe (senão vira lida e some a notificação)
         try:
             # junta com a reação que o usuário já deu (25/11: o 👾 apagava o 👍 dele, que planilha no Cúpula Track)

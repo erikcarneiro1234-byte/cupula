@@ -478,14 +478,20 @@ def _texto(b):
 
 # 08/12 (dono): 5 contas na 99play, cada uma passa R$ 50. Aposta da 99play entra com as 5 (R$ 250) e o recibo tem os
 # botões "5 contas · 4 · 3 · 2 · 1" para ele acertar o valor com 1 toque quando alguma conta não passou.
-CONTAS_99 = {"1358662817": (5, 50.0)}  # usuário -> (contas, limite por conta em R$)
+# 14/12 (dono): "05 contas da 99play, 01 da Velvet, 02 da Betaro, 03 da Br365" -> todas iguais à 99play (superodd:
+# valor padrão = contas x R$50; muda pelo bot ou pelo painel)
+CONTAS_CASAS = {"1358662817": {"99play": (5, 50.0), "velvetspin": (1, 50.0), "betaro": (2, 50.0), "br365": (3, 50.0)}}
+CONTAS_99 = {u: c["99play"] for u, c in CONTAS_CASAS.items()}  # (nome antigo)
 DESDE_CONTAS = "2026-12-08T16:50"  # apostas de antes ficam como estavam
+DESDE_CONTAS_OUTRAS = "2026-12-14T17:00"  # Velvet/Betaro/Br365: só as novas
 
 
 def _contas(b):
-    """(contas, limite) se a aposta é da 99play de quem tem várias contas; senão None."""
-    c = CONTAS_99.get(str(b.get("usuario")))
-    return c if c and str(b.get("casa") or "").lower() == "99play" and b.get("criada", "") >= DESDE_CONTAS else None
+    """(contas, limite) se a aposta é de casa em que a pessoa tem contas contadas; senão None."""
+    casa = str(b.get("casa") or "").lower().replace(" ", "")
+    c = (CONTAS_CASAS.get(str(b.get("usuario"))) or {}).get(casa)
+    desde = DESDE_CONTAS if casa == "99play" else DESDE_CONTAS_OUTRAS
+    return c if c and b.get("criada", "") >= desde else None
 
 
 def _e_superodd(b):
@@ -524,7 +530,7 @@ def _botoes(i, b, parte=None, t=None):
         bs = [bt(NOME_STATUS[s], "s", i, s) for s in ("green", "red", "meio_green", "meio_red", "devolvida", "pendente")]
         return [bs[0:2], bs[2:4], bs[4:6], [bt("🔄 Seguir a Cúpula", "s", i, "auto"), bt("⬅️ Voltar", "menu", i)]]
     contas = []
-    if c := _contas(b):
+    if (c := _contas(b)) and c[0] > 1:
         contas = [[bt(("✅ " if b.get("contas") == n else "") + (f"{n} contas" if n == c[0] else str(n)), "ct", i, n)
                    for n in range(c[0], 0, -1)]]
     if b.get("outras"):  # 09/12: aposta do aviso "Mesma aposta em outras casas": um botão por casa
@@ -826,6 +832,16 @@ def _reacao(x):
                 log.error(f"Track: 👍 na cópia do aviso Peixe falhou ({type(ex).__name__}: {ex})")
             return
         x = dict(x, message_id=orig, chat=dict(x["chat"], id=cupula.GRUPO))
+        # 14/12 (dono: "meu like nao vai aparecer na msg original também?"): o 👍 dele aparece no original (pela conta dele)
+        if str((x.get("user") or {}).get("id")) == "1358662817" and \
+                any(e.get("emoji") == "👍" for e in x.get("new_reaction") or []) and \
+                not any(e.get("emoji") == "👍" for e in x.get("old_reaction") or []):
+            try:
+                with cupula._trava:  # a fila é do processo do leitor (arquivo): aqui só soma, sem regravar a velha
+                    cupula._reagir_depois.clear()
+                cupula.reagir_no_grupo(int(orig), "👍", "agora")
+            except Exception as ex:
+                log.error(f"Track: 👍 no original {orig} falhou ({type(ex).__name__})")
     if x["chat"]["id"] != cupula.GRUPO or not x.get("user"):
         return
     u = str(x["user"]["id"])
