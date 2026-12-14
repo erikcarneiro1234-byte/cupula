@@ -1539,7 +1539,7 @@ async def _escutar_async():
     async def checar_votos():
         """👍/👎 nas tips (5 min a 3 h depois de postadas): mais 👎 = ninguém pegou -> sai do painel (03/11)."""
         agora_utc = datetime.now(timezone.utc)
-        ids = {}
+        ids, copias = {}, {}
         for k, t in res_mod._ler()["tips"].items():
             if t.get("status") not in ("aberta", "descartada") or not t.get("recebida"):
                 continue
@@ -1549,14 +1549,23 @@ async def _escutar_async():
             base = str(t.get("msg_id", "")).split("#")[0]
             if base.isdigit() and timedelta(minutes=5) <= agora_utc - rec <= timedelta(hours=3):
                 ids.setdefault(int(base), []).append(k)
+                # 14/12 (dono: 👍 no Barrett da 99play não planilhou): a mesma aposta repostada em outra casa (cópia) conta
+                # junto — 👎 na Betaro (limite/odd caiu lá) não pode descartar a tip que vale na 99play
+                for c_ in t.get("copias") or []:
+                    if str(c_.get("msg") or "").isdigit():
+                        copias.setdefault(int(base), set()).add(int(c_["msg"]))
         if not ids:
             return
         votos = {}
-        for m in await cliente.get_messages(grupo, ids=list(ids)):
+        todos = set(ids) | {x for v in copias.values() for x in v}
+        for m in await cliente.get_messages(grupo, ids=list(todos)):
             if not m or not m.reactions:
                 continue
             c = {getattr(rc.reaction, "emoticon", None): rc.count for rc in m.reactions.results}
             votos[m.id] = (c.get("👍", 0), c.get("👎", 0))
+        for base, cs in copias.items():  # vale a mensagem MAIS bem votada (👎 é "a odd caiu NAQUELA casa"): só descarta
+            # se todas (original e cópias) tiverem mais 👎 que 👍
+            votos[base] = min((votos.get(x, (0, 0)) for x in [base, *cs]), key=lambda v: v[1] - v[0])
         await laco.run_in_executor(None, res_mod.aplicar_votos, ids, votos)
 
     async def _texto_correcao(m):
