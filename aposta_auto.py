@@ -451,7 +451,7 @@ def comando(texto):
     n = _norm(texto)
     if not re.fullmatch(r"apostas?(?: auto(?:matica)?)?(?: (on|off|ligar|desligar|teste|simulacao|status))?", n):
         return None
-    acao = (n.split() + [""])[-1] if len(n.split()) > 1 else "status"
+    acao = n.split()[-1] if n.split()[-1] in ("on", "off", "ligar", "desligar", "teste", "simulacao") else "status"
     if acao in ("on", "ligar"):
         _mudar_modo("real")
         return ("🤖 <b>Aposta automática LIGADA (dinheiro de verdade)</b>\nCloudbet e Golazo · Chimpa Chasing e Cobaias do Chimpa · "
