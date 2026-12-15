@@ -448,6 +448,7 @@ def _uma(chave, t):
                 odd_final=res["odd"], ref=res.get("ref"), apostada_em=datetime.now().isoformat(timespec="seconds"))
         dados.update(stake_usd=res["stake_usd"], odd_final=res["odd"])
         planilhar(chave)
+        _curtir(t)
         return _avisar(chave, dados, sel, None, extra, feita=True)
     _anotar(chave, **dados, status="recusada", motivo=res.get("motivo"), ref=res.get("ref"))
     return _avisar(chave, dados, sel, f"{casa} recusou: {res.get('motivo')}")
@@ -507,6 +508,16 @@ def planilhar(chave):
     _anotar(chave, track=ja)
     log.info(f"Aposta auto {chave}: no Track (aposta {ja})")
     return ja
+
+
+def _curtir(t):
+    """15/12 (dono: "pode dar like nas tips que pegar"): 👍 pela conta dele na tip do grupo. A aposta do robô já está no
+    Track, então o 👍 não cria outra (track._criar vê que já tem) e, se o 👍 sair, a do robô fica (track._reacao)."""
+    try:
+        import cupula
+        cupula.reagir_no_grupo(int(str(t.get("msg_id")).split("#")[0]), "👍", "agora")
+    except Exception as ex:
+        log.error(f"Aposta auto: 👍 na tip {t.get('msg_id')} falhou ({type(ex).__name__}: {ex})")
 
 
 # ---------------------------------------------------------------- comandos no privado

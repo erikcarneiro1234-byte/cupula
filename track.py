@@ -882,9 +882,9 @@ def _reacao(x):
             if any(e.get("emoji") == "👾" for e in x["new_reaction"]):
                 return  # o 👾 do bot (sai pela conta do dono) troca a reação: não é a pessoa tirando o 👍
             d["espera"].pop(f"{u}:{msg}", None)
-            tips = r._ler()["tips"]
+            tips = r._ler()["tips"]  # (15/12: a aposta do robô, aba 🤖 Robô, não sai com o 👍)
             for i, b in d["apostas"].items():
-                if b["usuario"] == u and not b.get("excluida") and b["status"] == "pendente" and \
+                if b["usuario"] == u and not b.get("excluida") and b["status"] == "pendente" and not b.get("robo") and \
                         (_msg(tips.get(b["tip"])) == str(msg) if not b.get("tip_origem") else
                          str(b["tip_origem"]).endswith(f":{msg}")):  # 10/12: 👍 na mensagem repetida
                     b["excluida"] = _agora()
