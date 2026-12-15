@@ -143,7 +143,7 @@ CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudb
          "bc.game": "BC.Game", "bcgame": "BC.Game", "thunderpick": "Thunderpick", "gamdom": "Gamdom",
          "finta.win": "Fintabet", "fintabet": "Fintabet", "golazo": "Golazo", "oddsturbo": "Oddsturbo", "betonline": "Betonline", "betgreen": "Betgreen", "ingoem": "BingoEmCasa",
          # 02/12: link do Lemos "br365.io/sports?shareCode=..." ficava sem casa
-         "br365": "BR365", "futamina": "Futamina", "campeonbet": "Campeonbet", "betfury": "Betfury", "chutedasorte": "ChuteDaSorte", "ivi-betwins": "Ivibet", "ivibet": "Ivibet"}
+         "br365": "BR365", "futamina": "Futamina", "campeonbet": "Campeonbet", "betfury": "Betfury", "chutedasorte": "ChuteDaSorte", "ivi-betwins": "Ivibet", "ivibet": "Ivibet", "froggybet": "Froggybet", "froggy bet": "Froggybet"}
 NBA_TIMES = ["Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Hornets", "Chicago Bulls", "Cleveland Cavaliers",
              "Dallas Mavericks", "Denver Nuggets", "Detroit Pistons", "Golden State Warriors", "Houston Rockets", "Indiana Pacers",
              "LA Clippers", "Los Angeles Clippers", "Los Angeles Lakers", "Memphis Grizzlies", "Miami Heat", "Milwaukee Bucks",
@@ -5191,7 +5191,7 @@ def _alternativas_lista(texto, principal=None, odd=None):
             pedaco = pedaco.strip()
             if not pedaco:
                 continue
-            m = re.fullmatch(r"([A-Za-z0-9][\w.\- ]{0,24}?)\s*(?:\(([^)@]{1,60})\))?\s*(?:@\s*(\d+[.,]\d+))?"
+            m = re.fullmatch(r"([A-Za-z0-9][\w.\- ]{0,24}?)\s*(?:\(([^)@]{1,60})\))?\s*(?:@\s*(\d+(?:[.,]\d+)?))?"
                              r"\s*(?:\(\s*(\d+(?:[.,]\d+)?)\s*u\s*\))?", pedaco)
             if not m or not (m.group(3) or clones) or not m.group(3) and not re.match(r"[A-Z0-9]", m.group(1)):
                 continue
