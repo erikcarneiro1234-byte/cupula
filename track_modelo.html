@@ -312,7 +312,7 @@
       <button class="btn prim" id="bNova">+ Nova aposta</button>
     </div>
   </div>
-  <div class="abas"><button id="aDash">Dashboard</button><button id="aAtu" class="on">Atualizar</button><button id="aViv"><span class="ponto"></span>Ao vivo <span id="nViv"></span></button><button id="aJog">Jogos do dia</button><button id="aAna">Análise</button><button id="aBan">Bancas</button></div>
+  <div class="abas"><button id="aDash">Dashboard</button><button id="aAtu" class="on">Atualizar</button><button id="aViv"><span class="ponto"></span>Ao vivo <span id="nViv"></span></button><button id="aJog">Jogos do dia</button><button id="aAna">Análise</button><button id="aBan">Bancas</button><button id="aRob">🤖 Robô</button></div>
   <div class="cards" id="cards"></div>
   <div class="linha" id="rapidos"></div>
   <div id="sTag"></div>
@@ -418,7 +418,7 @@ const fHora = new Intl.DateTimeFormat("pt-BR", {timeZone:"America/Sao_Paulo", da
 const quando = t => fHora.format(new Date(t)).replace(",", "");
 const comHora = s => s && !/(Z|[+-]\d\d:\d\d)$/.test(s) ? s + "-03:00" : s;
 const paraInput = t => { if (!t) return ""; const d = new Date(new Date(comHora(t)).getTime() - 3 * 36e5); return d.toISOString().slice(0, 16); };
-let verSem = false, D = null, AP = [], aba = "atu", per = "hoje", perB = "tudo", fst = "", por = "tipster", ordem = ["", -1], filtros = {}, sel = new Set(), mostrar = 100, editando = false;
+let verSem = false, D = null, AP = [], TODAS = [], aba = "atu", per = "hoje", perB = "tudo", fst = "", por = "tipster", ordem = ["", -1], filtros = {}, sel = new Set(), mostrar = 100, editando = false;
 
 /* a sessão fica no cookie e também guardada aqui: alguns navegadores (o de dentro do Telegram) perdem o cookie */
 const chave = {ler() { try { return localStorage.getItem("track-chave") || ""; } catch (e) { return ""; } },
@@ -443,7 +443,7 @@ function recebe(j) {
   if (j.hist === "igual" && HIST && j.hh === HIST.hh) { j.apostas = HIST.l.concat(j.apostas); delete j.hist; }
   else if (j.apostas) HIST = j.hh ? {hh:j.hh, l:j.apostas.filter(b => b.id[0] === "h")} : null;
   D = j;
-  AP = D.apostas.map(bruta => {
+  TODAS = D.apostas.map(bruta => {
     const b = {...bruta}, f = FR[b.status]; let l = null;
     if (b.status === "cashout") l = b.valor && b.recebido != null ? b.recebido - b.valor : null;
     else if (f != null && b.valor && (f <= 0 || b.odd)) l = b.valor * f * (f > 0 ? b.odd - 1 : 1);
@@ -451,9 +451,9 @@ function recebe(j) {
     if (b.valor) b.valor *= b.k; if (l != null) l *= b.k;
     return Object.assign(b, {quando: comHora(b.inicio) || b.criada, lucro: l, mercado: b.mercado || (b.aposta ? "" : ""), aposta: b.aposta || b.descricao || ""});
   });
-  const ids = new Set(AP.map(b => b.id)); sel.forEach(i => ids.has(i) || sel.delete(i));
+  const ids = new Set(TODAS.map(b => b.id)); sel.forEach(i => ids.has(i) || sel.delete(i));
   const ops = (l, id) => $(id).replaceChildren(...[...new Set(l)].filter(Boolean).sort().map(x => { const o = el("option"); o.value = x; return o; }));
-  ops([...D.casas, ...AP.map(b => b.casa)], "lCasa"); ops(AP.map(b => b.tipster), "lTip");
+  ops([...D.casas, ...TODAS.map(b => b.casa)], "lCasa"); ops(TODAS.map(b => b.tipster), "lTip");
   pinta();
 }
 async function faz(nome, corpo, ok) {
@@ -668,16 +668,19 @@ function analise(l) {
 }
 function pinta() {
   if (!D || editando) return;
-  $("sub").textContent = `${D.nome || ""} · 1u = ${D.unidade ? rsR(D.unidade) : "não definida"}`;
+  /* 15/12: aba 🤖 Robô = só as apostas feitas sozinhas (aposta_auto.py, 1u = R$50); as outras abas ficam sem elas */
+  AP = aba === "viv" || aba === "ban" ? TODAS : TODAS.filter(b => !!b.robo === (aba === "rob"));  // ao vivo e bancas: todas (o saldo das casas conta as do robô)
+  $("sub").textContent = aba === "rob" ? `${D.nome || ""} · 🤖 apostas automáticas · 1u = ${rsR(50)}` : `${D.nome || ""} · 1u = ${D.unidade ? rsR(D.unidade) : "não definida"}`;
+  $("aRob").className = aba === "rob" ? "on" : "";
   $("aAtu").className = aba === "atu" ? "on" : ""; $("aAna").className = aba === "ana" ? "on" : ""; $("aDash").className = aba === "dash" ? "on" : ""; $("sDash").hidden = aba !== "dash"; $("aBan").className = aba === "ban" ? "on" : ""; $("sBan").hidden = aba !== "ban"; $("aViv").className = aba === "viv" ? "on" : ""; $("aJog").className = aba === "jog" ? "on" : ""; $("sJog").hidden = aba !== "jog";
-  $("sAtu").hidden = aba !== "atu"; $("sAna").hidden = aba !== "ana"; $("sViv").hidden = aba !== "viv"; $("bUni").textContent = modo === "u" ? "u" : "R$";
+  $("sAtu").hidden = aba !== "atu" && aba !== "rob"; $("sAna").hidden = aba !== "ana"; $("sViv").hidden = aba !== "viv"; $("bUni").textContent = modo === "u" ? "u" : "R$";
   marcaFiltros();
   if (aba === "ban") { $("cards").hidden = true; $("rapidos").hidden = false; botoes("rapidos", PER.filter(x => x[0] !== "criadas"), perB, k => perB = k); $("datas").hidden = perB !== "datas"; $("barra").hidden = true; return bancas(); }
   if (aba === "jog") { $("sTag").replaceChildren(); ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaJogos(); }
   if (aba === "viv") { $("sTag").replaceChildren(); ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaVivo(); }
   $("cards").hidden = aba === "dash"; $("rapidos").hidden = false;
   botoes("rapidos", PER, per, k => per = k); $("datas").hidden = per !== "datas";
-  const l = ordenar(aba === "atu" ? filtrar() : AP.filter(b => naJanela(b) && passa(b, F))), fim = l.filter(b => b.lucro != null), pe = l.filter(b => b.status === "pendente");
+  const l = ordenar(aba === "atu" || aba === "rob" ? filtrar() : AP.filter(b => naJanela(b) && passa(b, F))), fim = l.filter(b => b.lucro != null), pe = l.filter(b => b.status === "pendente");
   if (aba === "dash") { $("barra").hidden = true; return dashboard(l); }
   const so = (x, f) => x.reduce((z, b) => z + (f(b) || 0), 0), lu = so(fim, b => b.lucro), ap = so(fim, b => b.valor);
   const inv = so(l, b => b.valor), pen = so(pe, b => b.valor);
@@ -990,7 +993,7 @@ function detalheJogo(g) {
 function lacoJogos() { if (aba === "jog" && !document.hidden) carregaJogos(); setTimeout(lacoJogos, 30000); }
 setTimeout(lacoJogos, 30000);
 async function buscaVivo() {
-  if (D && !document.hidden) { try { VIVO = await api("vivo"); const n = AP.filter(b => VIVO.vivo[b.id]).length; $("nViv").textContent = n ? `(${n})` : ""; if (aba === "viv" && !document.querySelector("dialog[open]")) pintaVivo(); } catch (e) {} }
+  if (D && !document.hidden) { try { VIVO = await api("vivo"); const n = TODAS.filter(b => VIVO.vivo[b.id]).length; $("nViv").textContent = n ? `(${n})` : ""; if (aba === "viv" && !document.querySelector("dialog[open]")) pintaVivo(); } catch (e) {} }
   setTimeout(buscaVivo, aba === "viv" ? 2000 : 15000);
 }
 buscaVivo();
@@ -1105,6 +1108,7 @@ async function entra(c) {
 async function carrega() { const j = await api("planilha"); $("login").hidden = true; $("app").hidden = false; recebe(j); aoVivo(); }
 $("fl").onsubmit = e => { e.preventDefault(); entra($("codigo").value); };
 $("aAtu").onclick = () => { aba = "atu"; pinta(); };
+$("aRob").onclick = () => { aba = "rob"; pinta(); };
 $("aJog").onclick = () => { aba = "jog"; pinta(); carregaJogos(); };
 $("jBusca").oninput = () => { JG.q = $("jBusca").value; pintaJogos(); }; $("aBan").onclick = () => { aba = "ban"; pinta(); };
 $("aDash").onclick = () => { aba = "dash"; if (per === "criadas" || per === "hoje") per = "mes"; pinta(); };

@@ -322,6 +322,14 @@ def _gz_saldo():
 
 
 # ---------------------------------------------------------------- fluxo
+GZ_COMISSAO = 0.01  # 4casters: 1% sobre o risco e 1% sobre o ganho (15/12: @2,19 -> risco 14,40, ganho 16,80 = @2,1664)
+
+
+def _odd_liquida(casa, odd):
+    """Odd que a casa paga de verdade. Golazo: tira a comissão (2,19 -> 2,1664); Cloudbet: a própria odd."""
+    if casa == "Golazo":
+        return 1 + (odd - 1) * (1 - GZ_COMISSAO) / (1 + GZ_COMISSAO)
+    return odd
 def _link_id(tip, casa):
     txt = tip.get("texto") or ""
     if casa == "Cloudbet":
@@ -392,18 +400,35 @@ def _uma(chave, t):
     if dup:
         return _anotar(chave, **base, status="duplicada", motivo=f"mesma seleção de {dup}", id_selecao=sel["id_selecao"])
     odd_tip = float(t["odd"])
-    valor_brl = round(float(t["unidades"]) * UNIDADE_BRL, 2)
+    # 15/12 (dono): com a calculadora do Lucxs na tip, vale a odd que a casa PAGA de verdade (Golazo: já sem a comissão)
+    # contra a fair: aposta se ainda tem valor e recalcula as unidades nessa odd. Sem calculadora: odd >= a da tip.
+    import cupula
+    calc = t.get("kelly") or cupula._calculadora(t.get("texto"))
+    odd_real = _odd_liquida(casa, sel["odd"])
+    if calc:
+        un = cupula.kelly(calc["f"], odd_real, calc["k"], calc.get("p"))
+        odd_limite = sel["odd"]  # só a melhor oferta (a que deu essas unidades)
+    else:
+        un, odd_limite = float(t["unidades"]), odd_tip
+    valor_brl = round(un * UNIDADE_BRL, 2)
     cot = _brl_por_usd()
     valor_usd = round(valor_brl / cot, 2)
-    dados = dict(base, valor_brl=valor_brl, valor_usd=valor_usd, cotacao=round(cot, 4), odd_casa=sel["odd"],
+    dados = dict(base, unidades=un, unidades_tip=t.get("unidades"), valor_brl=valor_brl, valor_usd=valor_usd,
+                 cotacao=round(cot, 4), odd_casa=sel["odd"], odd_real=round(odd_real, 4), fair=(calc or {}).get("f"),
                  id_selecao=sel["id_selecao"], jogo=sel.get("jogo"), inicio=sel.get("inicio"))
-    if sel["odd"] < odd_tip - 1e-9:
+    if calc and un <= 0:
+        motivo = f"{casa} paga @{odd_real:.3f}, sem valor sobre a fair @{calc['f']:g}"
+        _anotar(chave, **dados, status="sem_valor", motivo=motivo)
+        return _avisar(chave, dados, sel, motivo)
+    if not calc and sel["odd"] < odd_tip - 1e-9:
         motivo = f"{casa} @{sel['odd']:g} abaixo da tip @{odd_tip:g}"
         _anotar(chave, **dados, status="sem_valor", motivo=motivo)
         return _avisar(chave, dados, sel, motivo)
     extra = ""
+    if calc and abs(un - float(t.get("unidades") or 0)) > 1e-9:
+        extra = f" · calculadora: {un:g}u na odd real {odd_real:.3f}"
     if casa == "Golazo":
-        disp = _gz_disponivel_usd(sel, odd_tip)
+        disp = _gz_disponivel_usd(sel, odd_limite)
         dados["liquidez_usd"] = round(disp, 2)
         if disp < valor_usd:
             extra = f" (liquidez na odd: só US$ {disp:.2f})"
@@ -417,11 +442,12 @@ def _uma(chave, t):
         _anotar(chave, **dados, status="sem_saldo", motivo=f"saldo US$ {saldo:.2f}")
         return _avisar(chave, dados, sel, f"sem saldo na {casa} (US$ {saldo:.2f})")
     valor_usd = min(valor_usd, round(saldo, 2))
-    res = (_cb_apostar if casa == "Cloudbet" else _gz_apostar)(sel, valor_usd, odd_tip)
+    res = (_cb_apostar if casa == "Cloudbet" else _gz_apostar)(sel, valor_usd, odd_limite)
     if res.get("ok"):
         _anotar(chave, **dados, status="apostada", bet_id=res.get("bet_id"), stake_usd=res["stake_usd"],
                 odd_final=res["odd"], ref=res.get("ref"), apostada_em=datetime.now().isoformat(timespec="seconds"))
         dados.update(stake_usd=res["stake_usd"], odd_final=res["odd"])
+        planilhar(chave)
         return _avisar(chave, dados, sel, None, extra, feita=True)
     _anotar(chave, **dados, status="recusada", motivo=res.get("motivo"), ref=res.get("ref"))
     return _avisar(chave, dados, sel, f"{casa} recusou: {res.get('motivo')}")
@@ -431,7 +457,7 @@ def _avisar(chave, d, sel, motivo, extra="", feita=False):
     try:
         import privado
         cab = {"real": "🤖", "simulacao": "🧪 SIMULAÇÃO"}.get(d.get("modo"), "🤖")
-        linhas = [f"{cab} <b>{d.get('casa')}</b> · {d.get('tipster')}", f"{d.get('tip')} · tip @{d.get('odd_tip'):g} · {d.get('unidades'):g}u"]
+        linhas = [f"{cab} <b>{d.get('casa')}</b> · {d.get('tipster')}", f"{d.get('tip')} · tip @{d.get('odd_tip'):g} · {(d.get('unidades_tip') or d.get('unidades')):g}u"]
         if motivo:
             linhas.append(f"⏭️ Não apostei: {motivo}")
         elif feita:
@@ -444,6 +470,43 @@ def _avisar(chave, d, sel, motivo, extra="", feita=False):
         privado.enviar("\n".join(linhas), silencioso=bool(motivo))
     except Exception as ex:
         log.error(f"Aposta auto {chave}: aviso falhou ({type(ex).__name__}: {ex})")
+
+
+# ---------------------------------------------------------------- Track (aba 🤖 Robô)
+DONO = "1358662817"
+
+
+def planilhar(chave):
+    """Aposta feita pelo robô -> aposta no Track do dono, marcada "robo" (aparece só na aba 🤖 Robô do painel).
+    Valor/odd/casa = o que a casa aceitou (ficam "à mão"); o resultado vem da tip, como as outras."""
+    import resultados
+    import track as T
+    x = _registro().get(chave) or {}
+    if x.get("status") != "apostada" or x.get("track"):
+        return x.get("track")
+    t = resultados._ler()["tips"].get(chave)
+    if not t:
+        return None
+    with T._trava:
+        d = T._ler()
+        if DONO not in d["usuarios"]:
+            return None
+        ja = next((i for i, b in d["apostas"].items() if b.get("robo") == chave and not b.get("excluida")), None)
+        if not ja:
+            cot = x.get("cotacao") or _brl_por_usd()
+            usd = float(x["stake_usd"])
+            b = {"usuario": DONO, "tip": chave, "robo": chave, "criada": str(x.get("apostada_em") or x.get("quando")),
+                 "mao": ["valor", "odd", "casa"], "status": "pendente", "unidade": UNIDADE_BRL}
+            T._da_tip(b, t)
+            b.update(casa=x["casa"], odd=round(float(x.get("odd_final") or x["odd_casa"]), 4), valor=round(usd * cot, 2),
+                     usd=round(usd, 2), cotacao=round(cot, 4), obs=f"🤖 {x['casa']} {x.get('bet_id') or ''}".strip())
+            d["seq"] += 1
+            ja = str(d["seq"])
+            d["apostas"][ja] = b
+            T._gravar(d)
+    _anotar(chave, track=ja)
+    log.info(f"Aposta auto {chave}: no Track (aposta {ja})")
+    return ja
 
 
 # ---------------------------------------------------------------- comandos no privado

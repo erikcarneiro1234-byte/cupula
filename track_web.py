@@ -23,7 +23,7 @@ CODIGO_SEG = 600
 LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 STATUS = set(T.NOME_STATUS)
 CAMPOS = ("inicio", "criada", "jogo", "mercado", "aposta", "descricao", "casa", "tipster", "esporte", "valor", "odd", "status",
-          "recebido", "obs", "unidade", "liquidada", "usd", "cotacao")
+          "recebido", "obs", "unidade", "liquidada", "usd", "cotacao", "robo")  # robo: 15/12 aba 🤖 Robô (aposta_auto.py)
 _codigos = {}  # código -> (usuário, validade)
 _desfazer = {}  # usuário -> {id: aposta antes da última edição}
 _erros = []  # horários dos códigos errados (freio contra tentativa e erro)
