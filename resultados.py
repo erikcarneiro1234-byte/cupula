@@ -2865,7 +2865,15 @@ def _entender(texto, ocr=""):
                 return dict(geral, tipo="vencedor", time=ts[k])
             return geral
         return vl
-    return _entender_geral(texto, ocr)
+    r = _entender_geral(texto, ocr)
+    if r.get("tipo") == "total" and r.get("linha") is not None and not r.get("times") and \
+            (m := re.search(r"(?:^|[|\n])\s*([A-ZÀ-Ú][a-zà-ú'.\-]+(?: [A-ZÀ-Ú][a-zà-ú'.\-]+){1,3})\s+(?:mais|menos|over|under)"
+                            r"(?: de)?\s+" + re.escape(f"{r['linha']:g}") + r"\b", texto or "")) and \
+            not re.search(r"\b(?:total|gols?|pontos|mais|menos|escanteios|cart[õo]es)\b", m.group(1), re.I):
+        # 14/12 (dono: "puxou o mercado errado"): Trunfopt "Tari Eason mais 2.5" (roubos, o mercado não veio no texto)
+        # virou TOTAL DO JOGO 2.5 e deu green no 3x2 do 1º quarto. Nome de jogador + linha sem estatística = não lida
+        return dict(r, tipo=None, jogador=m.group(1))
+    return r
 
 
 def _entender_geral(texto, ocr=""):
