@@ -21,3 +21,4 @@
 - [AutoTracker / superodds 99play](autotracker.md) — JÁ FUNCIONA desde 02/12: servidor puxa as superodds da 99play pela API do AutoTracker (não da 99play direto), posta no Envios e planilha; token pelo favorito do Erik
 - [Melhorias 09-10/12](infra-melhorias-dez.md) — 2ª leitura pelo Claude, alarme de erro repetido, cartão único por tip, aba Hoje (tirada a pedido do dono em 10/12), Track em serviço próprio
 - [Contas por casa](contas-casas.md) — perfis do navegador (Erik/Bianca/Débora/Rafael); Track: 99play 5, Velvet 4, Betaro 5, Betou 2
+- [Aposta automática do Chimpa](aposta-auto-chimpa.md) — 15/12: Cloudbet/Golazo pela API, 1u=R$50, começa em simulação; dono liga com 'apostas on'
