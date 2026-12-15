@@ -481,17 +481,20 @@ def _texto(b):
 # botões "5 contas · 4 · 3 · 2 · 1" para ele acertar o valor com 1 toque quando alguma conta não passou.
 # 14/12 (dono): "05 contas da 99play, 01 da Velvet, 02 da Betaro, 03 da Br365" -> todas iguais à 99play (superodd:
 # valor padrão = contas x R$50; muda pelo bot ou pelo painel)
-CONTAS_CASAS = {"1358662817": {"99play": (5, 50.0), "velvetspin": (1, 50.0), "betaro": (2, 50.0), "br365": (3, 50.0)}}
+# 15/12 (dono, contas por perfil do navegador): Erik 99play/Betou/Betaro; Bianca Velvet/Betou/Betaro/99play;
+# Débora (perfis nexell e pedro) e Rafael (Edge) Velvet/Betaro/99play -> 99play 5, Velvet 4, Betaro 5, Betou 2, Br365 0
+CONTAS_CASAS = {"1358662817": {"99play": (5, 50.0), "velvetspin": (4, 50.0), "betaro": (5, 50.0), "betou": (2, 50.0)}}
 CONTAS_99 = {u: c["99play"] for u, c in CONTAS_CASAS.items()}  # (nome antigo)
 DESDE_CONTAS = "2026-12-08T16:50"  # apostas de antes ficam como estavam
 DESDE_CONTAS_OUTRAS = "2026-12-14T17:00"  # Velvet/Betaro/Br365: só as novas
+DESDE_CONTAS_CASA = {"betou": "2026-12-15T14:45"}  # casa que entrou depois: só as novas
 
 
 def _contas(b):
     """(contas, limite) se a aposta é de casa em que a pessoa tem contas contadas; senão None."""
     casa = str(b.get("casa") or "").lower().replace(" ", "")
     c = (CONTAS_CASAS.get(str(b.get("usuario"))) or {}).get(casa)
-    desde = DESDE_CONTAS if casa == "99play" else DESDE_CONTAS_OUTRAS
+    desde = DESDE_CONTAS if casa == "99play" else DESDE_CONTAS_CASA.get(casa, DESDE_CONTAS_OUTRAS)
     return c if c and b.get("criada", "") >= desde else None
 
 
