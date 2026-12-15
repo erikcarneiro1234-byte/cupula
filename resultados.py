@@ -9038,6 +9038,12 @@ def _situacao_ao_vivo(t):
         if agora is None and (t.get("tipo") != "jogador" or t.get("esporte") in ("soccer", None, "basketball")):
             g = _achar365(t)
             if g and g.get("statusGroup") == 3:
+                if g.get("sportId") != 1 and g.get("statusText") and ("365", g.get("id")) not in _RELOGIO:
+                    # 14/12 (dono: "tem que mostrar em qual QUARTO do jogo está"): basquete/hóquei = período + relógio
+                    # ("3º Quarto · 05:12"; no intervalo o relógio vem 00:00 e fica só "Intervalo")
+                    rl = (g.get("gameTimeDisplay") or "").strip()
+                    _RELOGIO[("365", g.get("id"))] = g["statusText"] + (f" · {rl}" if rl and rl not in ("00:00", "0'") and
+                                                                        not re.search(r"interv|fim", g["statusText"], re.I) else "")
                 agora = (f"{g['homeCompetitor']['name']} {g['homeCompetitor'].get('score', 0):g} x "
                          f"{g['awayCompetitor'].get('score', 0):g} {g['awayCompetitor']['name']} · "
                          f"{_RELOGIO.setdefault(('365', g.get('id')), g.get('gameTimeDisplay') or '')}")
