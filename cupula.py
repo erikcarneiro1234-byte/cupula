@@ -635,16 +635,23 @@ def _env(nome):
     return os.getenv(nome, "").strip()
 
 
+_TOPICO_MORTO = set()
+
+
 def _api(metodo, **dados):
     """Telegram pelo bot da Cúpula (@CupulaTips_Bot, CUPULA_BOT_TOKEN); sem ele, pelo bot pessoal."""
     token = _env("CUPULA_BOT_TOKEN") or _env("TELEGRAM_BOT_TOKEN")
     espera = dados.get("timeout", 0)
+    if dados.get("reply_parameters") and dados.get("message_thread_id") in _TOPICO_MORTO:
+        dados = {k: v for k, v in dados.items() if k != "message_thread_id"}
     r = requests.post(f"https://api.telegram.org/bot{token}/{metodo}", json=dados, timeout=20 + espera)
     if r.status_code == 400 and dados.get("message_thread_id") and dados.get("reply_parameters") and \
             "thread not found" in r.text:
         # 16/11: o tópico do Lucxs mudou de número (o 54 não existe mais) e TODO aviso respondendo tip do Lucxs falhava.
         # Respondendo a tip, o Telegram já põe a resposta no tópico dela: manda de novo sem o nº do tópico
-        log.error(f"Telegram: tópico {dados['message_thread_id']} não existe; respondendo sem o nº do tópico")
+        # 14/12: não é erro (o envio sai certo) — era o alerta "Erro repetido no bot"; guarda e não tenta mais esse nº
+        _TOPICO_MORTO.add(dados["message_thread_id"])
+        log.info(f"Telegram: tópico {dados['message_thread_id']} não existe; respondendo sem o nº do tópico")
         dados = {k: v for k, v in dados.items() if k != "message_thread_id"}
         r = requests.post(f"https://api.telegram.org/bot{token}/{metodo}", json=dados, timeout=20 + espera)
     r.raise_for_status()
