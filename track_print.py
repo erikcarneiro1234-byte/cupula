@@ -112,8 +112,10 @@ def _duvida(resp):
     if not resp.get("e_aposta") or not resp.get("apostas"):
         return "não achou aposta"
     for a in resp["apostas"]:
-        if a.get("odd") is None or a.get("valor") is None:
-            return "sem odd/valor"
+        # 15/12 (dono, custo da API): valor faltando NÃO vai mais para o Sonnet (915 de 985 reconferências eram isso; print
+        # sem valor é normal e o Track usa o padrão de contas). Só odd faltando reconfere.
+        if a.get("odd") is None:
+            return "sem odd"
         if not a.get("jogo"):
             return "sem jogo"
         if not a.get("selecoes") or any((s or {}).get("tipo") == "sem_suporte" for s in a["selecoes"]):
