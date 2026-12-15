@@ -31,7 +31,7 @@ FRESCOR_H = 6       # oferta vista há mais de X h: o preço provavelmente já f
 STAKE_MAX = None    # sem teto (03/12: o Erik quer ver o stake cheio; odd bugada já sai do "só confiáveis" pelo EV_MAX)
 PREVISAO = ("polymarket", "kalshi", "prophet", "novig")  # mercados de previsão: linha fina, inflam o EV
 ARQ = cupula.PASTA / "autotracker_99play.json"
-EMOJI = {"futebol": "⚽", "basquete": "🏀", "hoquei": "🏒", "tenis": "🎾", "volei": "🏐"}
+EMOJI = {"futebol": "⚽", "basquete": "🏀", "hoquei": "🏒", "tenis": "🎾", "volei": "🏐", "fut_americano": "🏈"}
 # esporte do feed -> esporte que o leitor/liquidação usam (o feed é autoritativo: sabe o esporte)
 _ESP = {"futebol": "soccer", "basquete": "basketball", "hoquei": "hockey", "tenis": "tennis", "volei": "volleyball",
         "beisebol": "baseball", "fut_americano": "football", "tenis_mesa": "tennis", "esports": "esports"}

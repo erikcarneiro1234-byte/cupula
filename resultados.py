@@ -6679,6 +6679,26 @@ def _cedo365(tip, g):
                                  f"{home} {iv[0]:g} x {iv[1]:g} {away} (1º tempo)")
             return r if r and isinstance(r[0], (int, float)) else None
         return None
+    if tip.get("periodo") == "1t" and g.get("sportId") == 2 and tip.get("tipo") in (
+            "total", "time_total", "vencedor", "handicap"):
+        # 14/12 (dono: "isso ja acabou o HT, precisa liquidar", Howard x Towson NCAA Under 63.5 1º tempo): basquete do
+        # 1º tempo decide no intervalo. Universitário = "Primeiro Tempo" terminado; NBA etc. = Q1 e Q2 terminados
+        est = {st.get("name"): st for st in g.get("stages") or []}
+        pt, q1, q2 = est.get("Primeiro Tempo"), est.get("Q1"), est.get("Q2")
+        if pt and pt.get("isEnded"):
+            iv = (pt.get("homeCompetitorScore"), pt.get("awayCompetitorScore"))
+        elif q1 and q2 and q2.get("isEnded"):
+            iv = (q1.get("homeCompetitorScore"), q2.get("homeCompetitorScore"), q1.get("awayCompetitorScore"),
+                  q2.get("awayCompetitorScore"))
+            iv = None if None in iv or min(iv) < 0 else (iv[0] + iv[1], iv[2] + iv[3])
+        else:
+            iv = None
+        if iv and None not in iv and min(iv) >= 0:
+            home, away = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+            r = _liquidar_placar(tip, {home: float(iv[0]), away: float(iv[1])},
+                                 f"{home} {iv[0]:g} x {iv[1]:g} {away} (1º tempo)")
+            return r if r and isinstance(r[0], (int, float)) else None
+        return None
     if tip.get("set") and tip.get("tipo") in ("total", "handicap", "vencedor", "time_total"):
         # aposta de UM set (vôlei/tênis): o set seguinte começou -> aquele set acabou, decide já
         # (07/11 Oca 9443 "1º set Over 45.5": 25x23 e o green só sairia no fim do jogo)
@@ -6759,7 +6779,7 @@ def _resultado365(tip):
     estagio = {s.get("name"): (s.get("homeCompetitorScore"), s.get("awayCompetitorScore")) for s in g.get("stages") or []}
     ft = estagio.get("Fim dos 90 Minutos") or (g["homeCompetitor"].get("score"), g["awayCompetitor"].get("score"))
     if tip.get("periodo") == "1t":
-        ft = estagio.get("Intervalo") or (estagio.get("Q1") and estagio.get("Q2") and
+        ft = estagio.get("Intervalo") or estagio.get("Primeiro Tempo") or (estagio.get("Q1") and estagio.get("Q2") and
                                            (estagio["Q1"][0] + estagio["Q2"][0], estagio["Q1"][1] + estagio["Q2"][1]))
         if not ft:
             return "conferir", "placar do 1º tempo não disponível"
