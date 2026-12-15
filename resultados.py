@@ -2873,6 +2873,12 @@ def _entender(texto, ocr=""):
         # 14/12 (dono: "puxou o mercado errado"): Trunfopt "Tari Eason mais 2.5" (roubos, o mercado não veio no texto)
         # virou TOTAL DO JOGO 2.5 e deu green no 3x2 do 1º quarto. Nome de jogador + linha sem estatística = não lida
         return dict(r, tipo=None, jogador=m.group(1))
+    if r.get("tipo") in ("total", "time_total", "handicap", "vencedor", "empate") and not r.get("quarto") and \
+            (mp := re.search(r"\b([1-3])\s*[º°o]\s*\|?\s*per[ií]odo", f"{texto or ''} {ocr or ''}", re.I)) and \
+            r.get("esporte") in ("hockey", None, "soccer") and not re.search(r"\btempo\b", f"{texto or ''} {ocr or ''}", re.I):
+        # 14/12 (dono: "isso é no 2° periodo, o jogo nem chegou lá ainda"): LuckVolt "Total de gols do Utah Mammoth - 2º |
+        # período" (o OCR quebrou a linha) virou total do JOGO INTEIRO. Período do hóquei = "quarto" 1-3
+        return dict(r, esporte="hockey", quarto=int(mp.group(1)), periodo="ft")
     return r
 
 
@@ -6777,6 +6783,31 @@ def _resultado365(tip):
     if not g:
         return None
     g = _get(f"{S365}/game/?{P365}&gameId={g['id']}", None, validade=120)["game"]
+    if tip.get("quarto") and tip.get("tipo") in ("total", "time_total", "handicap", "vencedor", "empate"):
+        # 14/12 (dono: "isso é no 2° periodo"): aposta de UM período (hóquei P1-P3) / quarto (basquete Q1-Q4): só o
+        # placar daquele período, decidido quando o período seguinte começa (ou o jogo acaba); Over que passou e Under
+        # que estourou dentro do período já decidem
+        q = int(tip["quarto"])
+        est = {x.get("name"): x for x in g.get("stages") or []}
+        pre = "P" if f"P{q}" in est else "Q"
+        s_, prox = est.get(f"{pre}{q}"), est.get(f"{pre}{q + 1}")
+        sc = lambda x: ((x or {}).get("homeCompetitorScore"), (x or {}).get("awayCompetitorScore"))
+        if not s_ or None in sc(s_) or min(sc(s_)) < 0:
+            if g.get("statusGroup") == 4:
+                return "conferir", f"placar do {q}º período não disponível"
+            return ("aguardar",)
+        home, away = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+        h, a_ = (float(v) for v in sc(s_))
+        nome_p = f"{q}º período" if pre == "P" else f"{q}º quarto"
+        r = _liquidar_placar(tip, {home: h, away: a_}, f"{nome_p}: {home} {h:g} x {a_:g} {away}")
+        acabou = g.get("statusGroup") == 4 or s_.get("isEnded") or \
+            (prox and None not in sc(prox) and min(sc(prox)) >= 0)
+        if acabou:
+            return r
+        if r and isinstance(r[0], (int, float)) and tip.get("tipo") in ("total", "time_total") and \
+                ((tip.get("lado") == "over" and r[0] > 0) or (tip.get("lado") == "under" and r[0] < 0)):
+            return r[0], r[1] + " (ao vivo)"
+        return ("aguardar",)
     if g.get("statusGroup") != 4:
         if re.search(r"adiad|cancel|abandon", (g.get("statusText") or ""), re.I):
             return 0, "jogo cancelado/adiado"
@@ -9084,9 +9115,9 @@ def _situacao_ao_vivo(t):
                     agora += f" · innings 1 a 5: {h5:g} x {a5:g}"
                     if t.get("tipo") == "total":
                         t["_valor"] = h5 + a5
-                elif t.get("periodo") != "1t" and t.get("tipo") == "total":
+                elif t.get("periodo") != "1t" and not t.get("quarto") and t.get("tipo") == "total":
                     t["_valor"] = h + a  # barra do painel: gols/pontos até agora
-                elif t.get("periodo") != "1t" and t.get("tipo") == "time_total" and t.get("time"):
+                elif t.get("periodo") != "1t" and not t.get("quarto") and t.get("tipo") == "time_total" and t.get("time"):
                     casa_n, fora_n = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
                     t["_valor"] = h if _parecido(t["time"], casa_n) >= _parecido(t["time"], fora_n) else a
                 # tênis/vôlei: o placar de cada set ("sets 6-4, 2-3 · 2º set")

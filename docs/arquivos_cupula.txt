@@ -1,0 +1,79 @@
+Pasta: Bot Nomade (repositório git; no servidor roda em /opt/cupula)
+
+== Pastas
+__pycache__/
+abrir5/
+atalho_peixe/
+conferir_nil/
+cupula_prints/
+docs/
+exemplos_prints/
+overtime_abi/
+prints_bookmaker/
+testes/
+
+== Arquivos .py (nome  tamanho em bytes)
+abertas.py                 12587
+aguas.py                   16217
+aguas_like.py              9249
+alarme.py                  2886
+apresentar.py              15934
+atualizar_planilha.py      15948
+autolidas.py               39914
+autotracker.py             104989
+banca.py                   10648
+banco.py                   15766
+bilhete.py                 9903
+bingo.py                   3976
+bookmaker.py               11044
+bookmaker_print.py         27013
+bot.py                     23323
+bot_telegram.py            31613
+cartao.py                  8988
+carteira.py                3583
+cloudbet.py                8242
+compras.py                 5390
+consulta.py                5636
+corretor.py                28656
+cupula.py                  120284
+cupula_servidor.py         12323
+depositos.py               3845
+descobrir_grupo.py         555
+diag.py                    1821
+enviar_liberados.py        1484
+fotos_painel.py            3739
+golazo_ev.py               17899
+horarios.py                3078
+ht_relatorio.py            24468
+ivibet.py                  29323
+ivibet_peixe.py            23798
+jogos_dia.py               10727
+leitor2.py                 11844
+leitor_tips.py             12650
+leitor_visao.py            11923
+lesoes.py                  9268
+ocr_tesseract.py           4914
+ocr_windows.py             1315
+oddscup.py                 63790
+oddscup_servico.py         1127
+overtime.py                12560
+painel.py                  13554
+painel_cupula.py           14445
+previas.py                 6339
+privado.py                 30711
+raiox.py                   8490
+relatorio.py               21271
+resultados.py              623791
+segunda_leitura.py         8683
+seguro.py                  1217
+testar_polymarket.py       446
+teste_cloudbet.py          2903
+tipsters.py                16433
+track.py                   67071
+track_print.py             64468
+track_servidor.py          1289
+track_web.py               24452
+vigia_bot.py               1830
+vigia_externo.py           4612
+vigia_poly.py              28223
+winnil.py                  30674
