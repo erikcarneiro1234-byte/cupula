@@ -174,7 +174,7 @@ def _cb_selecao(tip, eid):
 def _cb_apostar(sel, valor_usd, odd_min):
     import cloudbet as cb
     ref = str(uuid.uuid4())
-    corpo = {"referenceId": ref, "currency": cb.MOEDA, "stake": f"{valor_usd:.6f}", "acceptPartialStake": True,
+    corpo = {"referenceId": ref, "currency": _cb_moeda()[0], "stake": f"{valor_usd:.6f}", "acceptPartialStake": True,
              "priceChange": {"value": "BETTER"},
              "selection": {"eventId": str(sel["evento"]), "marketUrl": sel["marketUrl"], "price": str(odd_min)}}
     r = requests.post(cb.API + "/v4/bets/place/straight", headers={"X-API-Key": cb._chave()}, json=corpo, timeout=20)
@@ -194,9 +194,20 @@ def _cb_apostar(sel, valor_usd, odd_min):
     return {"ok": False, "motivo": resp.get("rejectionCode") or resp.get("error") or estado or f"HTTP {r.status_code}", "ref": ref}
 
 
-def _cb_saldo():
+def _cb_moeda():
+    """(moeda, saldo) da carteira com mais saldo: USDC ou USDT (15/12: o saldo do dono está em USDC; cb.MOEDA é USDT)."""
     import cloudbet as cb
-    return cb.disponivel()
+    saldos = []
+    for m in cb.MOEDAS:
+        try:
+            saldos.append((m, cb.disponivel(m)))
+        except Exception:
+            pass
+    return max(saldos, key=lambda x: x[1]) if saldos else (cb.MOEDA, 0.0)
+
+
+def _cb_saldo():
+    return _cb_moeda()[1]
 
 
 # ---------------------------------------------------------------- Golazo (4casters)
