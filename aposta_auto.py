@@ -1,0 +1,464 @@
+"""Aposta automática (15/12/2026, pedido do dono): tips dos tópicos "Chimpa Chasing" e "Cobaias do Chimpa" cuja casa é a
+Cloudbet ou a Golazo viram aposta na PRÓPRIA casa, pelas APIs oficiais (Cloudbet: /v4/bets/place/straight; Golazo/4casters:
+/session/v3/place). Sem valor máximo ("pega todas que der, enquanto tiver saldo"). Unidade DESTAS apostas = R$50.
+
+Modos (aposta_auto_estado.json, comandos no privado do AUTOMAÇÃO):
+  "apostas teste"  -> SIMULAÇÃO (padrão): faz tudo, menos apostar; avisa "apostaria ..." no privado
+  "apostas on"     -> REAL: aposta de verdade
+  "apostas off"    -> desligado
+  "apostas"        -> mostra o modo e o resumo do dia
+Só o dono liga o modo real (o Claude nunca muda o modo sozinho).
+
+Regras: só antes do jogo; odd da casa AGORA >= odd da tip; tip lida sem divergência (2ª leitura); cada aposta uma vez
+(a mesma seleção mandada nos dois tópicos não duplica). Registro de tudo em aposta_auto.json (para o Track depois).
+"""
+import json
+import logging
+import math
+import re
+import threading
+import time
+import unicodedata
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+import requests
+
+log = logging.getLogger("cupula")
+PASTA = Path(__file__).resolve().parent
+ESTADO = PASTA / "aposta_auto_estado.json"
+REGISTRO = PASTA / "aposta_auto.json"
+TIPSTERS = {"chimpa chasing", "cobaias do chimpa"}
+CASAS = {"cloudbet": "Cloudbet", "golazo": "Golazo"}
+UNIDADE_BRL = 50.0  # 15/12 (dono): "pra esse caso, a minha unidade será de 50 reais"
+JANELA_MIN = 30  # tip recebida há mais de 30 min (bot parado/atrasado): não aposta
+GZ_API = "https://api.4casters.io"
+_trava = threading.Lock()
+
+# código da tip (resultados.NOME_STAT) -> mercado de jogador em cada casa
+CB_STAT = {"basketball": {"PTS": "points", "REB": "rebounds", "AST": "assists", "PRA": "points_and_assists_and_rebounds",
+                          "PR": "points_and_rebounds", "PA": "points_and_assists", "RA": "assists_and_rebounds",
+                          "3PM": "three_pointers", "STL": "steals", "BLK": "blocks"},
+           "ice_hockey": {"G": "goals", "SOG": "shots_on_target", "A": "assists", "AST": "assists", "P": "points",
+                          "PTS": "points", "SV": "saves"}}
+GZ_STAT = {"PTS": "POINTS", "REB": "REBOUNDS", "AST": "ASSISTS", "A": "ASSISTS", "PRA": "P+R+A", "PR": "P+R", "PA": "P+A",
+           "RA": "R+A", "3PM": "3 POINT FG", "STL": "STEALS", "BLK": "BLOCKS", "G": "GOALS", "SOG": "SHOTS ON GOAL",
+           "P": "POINTS", "SV": "SAVES"}
+
+
+# ---------------------------------------------------------------- estado / registro
+def modo():
+    try:
+        return json.loads(ESTADO.read_text(encoding="utf-8")).get("modo", "simulacao")
+    except Exception:
+        return "simulacao"
+
+
+def _mudar_modo(novo):
+    import seguro
+    seguro.gravar_json(ESTADO, {"modo": novo, "desde": datetime.now().isoformat(timespec="seconds")}, ensure_ascii=False)
+
+
+def _registro():
+    try:
+        return json.loads(REGISTRO.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _anotar(chave, **dados):
+    import seguro
+    with _trava:
+        r = _registro()
+        r[chave] = dict(r.get(chave) or {}, **dados)
+        seguro.gravar_json(REGISTRO, r, ensure_ascii=False, indent=1)
+
+
+def _norm(t):
+    t = unicodedata.normalize("NFKD", str(t or "")).encode("ascii", "ignore").decode().lower()
+    return " ".join(re.findall(r"[a-z0-9]+", t))
+
+
+def _mesmo_time(a, b):
+    """'Nashville Predators' x 'NSH Predators' / 'Washington Capitals': última palavra igual (ou nome contido)."""
+    pa, pb = _norm(a).split(), _norm(b).split()
+    if not pa or not pb:
+        return False
+    return pa[-1] == pb[-1] or _norm(a) in _norm(b) or _norm(b) in _norm(a)
+
+
+def _lado_do_time(time_tip, casa, fora):
+    c, f = _mesmo_time(time_tip, casa), _mesmo_time(time_tip, fora)
+    return "home" if c and not f else "away" if f and not c else None
+
+
+def _mesmo_jogador(a, b):
+    pa, pb = _norm(a).split(), _norm(b).split()
+    if not pa or not pb:
+        return False
+    return pa == pb or (pa[-1] == pb[-1] and pa[0][0] == pb[0][0])
+
+
+def _brl_por_usd():
+    import cupula
+    return cupula.reais_por_usdc()
+
+
+# ---------------------------------------------------------------- Cloudbet
+def _cb_selecao(tip, eid):
+    """(seleção, motivo). Seleção = dict com marketUrl, odd, max, inicio, evento, descricao."""
+    import cupula
+    d = cupula._detalhe(eid)
+    if not d.get("markets"):
+        return None, "jogo não encontrado na Cloudbet"
+    sp = (d.get("sport") or {}).get("key", "").replace("-", "_")  # o site diz "ice-hockey"; os mercados, "ice_hockey"
+    home, away = (d.get("home") or {}).get("name", ""), (d.get("away") or {}).get("name", "")
+    tipo, per = tip.get("tipo"), tip.get("periodo") or "ft"
+    if per != "ft":
+        return None, f"período {per} ainda não suportado"
+    mks = d["markets"]
+
+    def sels(chave):
+        return [s for sub in (mks.get(chave) or {}).get("submarkets", {}).values() for s in sub.get("selections", [])]
+
+    def par(s, nome):
+        m = re.search(rf"(?:^|&){nome}=([-\d.]+)", s.get("params") or "")
+        return float(m.group(1)) if m else None
+
+    alvo = []
+    if tipo == "jogador":
+        st = (CB_STAT.get(sp) or {}).get(tip.get("stat"))
+        if not st:
+            return None, f"prop {tip.get('stat')} ({sp}) ainda não suportada"
+        chave = f"{sp}.player_props_{st}_player_ou_incl_ot"
+        subs = (mks.get(chave) or {}).get("submarkets", {})
+        pk = cupula._jogador(subs, tip.get("jogador") or "")
+        if not pk:
+            return None, "jogador não achado na Cloudbet"
+        alvo = [s for s in sels(chave) if s["outcome"] == tip.get("lado") and f"player_key={pk}&" in s["params"] + "&"
+                and par(s, "total") is not None and abs(par(s, "total") - tip["linha"]) < 0.01]
+    elif tipo in ("vencedor", "dnb"):
+        lado = _lado_do_time(tip.get("time"), home, away)
+        if not lado:
+            return None, "não sei qual time da tip é o da casa/fora"
+        chave = {"basketball": "basketball.moneyline", "ice_hockey": "ice_hockey.winner",
+                 "soccer": "soccer.match_odds" if tipo == "vencedor" else "soccer.draw_no_bet"}.get(sp)
+        if tipo == "dnb" and sp != "soccer":
+            chave = None
+        alvo = [s for s in sels(chave) if s["outcome"] == lado] if chave else []
+    elif tipo == "handicap":
+        lado = _lado_do_time(tip.get("time"), home, away)
+        if not lado or tip.get("handicap") is None:
+            return None, "não sei qual time da tip é o da casa/fora"
+        chave = {"basketball": "basketball.handicap", "ice_hockey": "ice_hockey.handicap", "soccer": "soccer.asian_handicap"}.get(sp)
+        # a Cloudbet põe no params o handicap do MANDANTE: visitante = -params
+        alvo = [s for s in sels(chave) if s["outcome"] == lado and par(s, "handicap") is not None
+                and abs((par(s, "handicap") if lado == "home" else -par(s, "handicap")) - tip["handicap"]) < 0.01] if chave else []
+    elif tipo == "total":
+        chave = {"basketball": "basketball.totals", "ice_hockey": "ice_hockey.totals", "soccer": "soccer.total_goals"}.get(sp)
+        alvo = [s for s in sels(chave) if s["outcome"] == tip.get("lado") and par(s, "total") is not None
+                and abs(par(s, "total") - tip["linha"]) < 0.01] if chave else []
+    else:
+        return None, f"mercado {tipo} ainda não suportado"
+    if not alvo:
+        return None, "linha/seleção da tip não existe na Cloudbet agora"
+    s = alvo[0]
+    if s.get("status") != "SELECTION_ENABLED" or not s.get("price"):
+        return None, "mercado fechado na Cloudbet agora"
+    return {"casa": "Cloudbet", "evento": d["id"], "marketUrl": s["marketUrl"], "odd": float(s["price"]),
+            "max_usd": float(s.get("maxStake") or 0), "inicio": d.get("cutoffTime"), "jogo": d.get("name"),
+            "id_selecao": f"cb|{d['id']}|{s['marketUrl']}"}, None
+
+
+def _cb_apostar(sel, valor_usd, odd_min):
+    import cloudbet as cb
+    ref = str(uuid.uuid4())
+    corpo = {"referenceId": ref, "currency": cb.MOEDA, "stake": f"{valor_usd:.6f}", "acceptPartialStake": True,
+             "priceChange": {"value": "BETTER"},
+             "selection": {"eventId": str(sel["evento"]), "marketUrl": sel["marketUrl"], "price": str(odd_min)}}
+    r = requests.post(cb.API + "/v4/bets/place/straight", headers={"X-API-Key": cb._chave()}, json=corpo, timeout=20)
+    resp = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    estado = resp.get("state")
+    for _ in range(8):
+        if estado != "PENDING_ACCEPTANCE":
+            break
+        time.sleep(2)
+        itens = cb._get("/v4/bets", {"referenceIds": ref}).get("items", [])
+        if itens:
+            resp, estado = itens[0], itens[0].get("state")
+    if estado == "ACCEPTED":
+        itens = cb._get("/v4/bets", {"referenceIds": ref}).get("items", []) or [resp]
+        return {"ok": True, "bet_id": itens[0].get("betId"), "stake_usd": float(itens[0].get("stake") or 0),
+                "odd": float(itens[0].get("price") or 0), "ref": ref}
+    return {"ok": False, "motivo": resp.get("rejectionCode") or resp.get("error") or estado or f"HTTP {r.status_code}", "ref": ref}
+
+
+def _cb_saldo():
+    import cloudbet as cb
+    return cb.disponivel()
+
+
+# ---------------------------------------------------------------- Golazo (4casters)
+def _gz(metodo, caminho, **kw):
+    import cupula
+    k = cupula._env("GOLAZO_API_KEY")
+    if not k:
+        raise RuntimeError("sem GOLAZO_API_KEY")
+    r = requests.request(metodo, GZ_API + caminho, timeout=30, headers={"Authorization": k, "Accept": "application/json"}, **kw)
+    r.raise_for_status()
+    return r.json().get("data") or {}
+
+
+def _decimal(am):
+    am = float(am)
+    return 1 + (am / 100 if am > 0 else 100 / -am)
+
+
+def _americana_min(dec):
+    """Odd americana que equivale a PELO MENOS a decimal dada (arredonda para o lado melhor para quem aposta)."""
+    x = (dec - 1) * 100 if dec >= 2 else -100 / (dec - 1)
+    return round(x) if abs(x - round(x)) < 0.01 else math.ceil(x)  # (1,4717 -> -211,9999: é -212, não -211)
+
+
+def _gz_ofertas(tabela, numero):
+    """tabela = dict 'linha' -> ofertas (formato getSingleOrderbook) ou lista; numero = linha (ou None)."""
+    if isinstance(tabela, dict):
+        return [o for k, v in tabela.items() if numero is not None and abs(float(k) - numero) < 0.01 for o in v]
+    return list(tabela or [])
+
+
+def _gz_selecao(tip, gid):
+    d = _gz("GET", "/exchange/getSingleOrderbook", params={"gameID": gid})
+    g = d.get("game") or {}
+    if not g:
+        return None, "jogo não encontrado na Golazo"
+    parts = {p.get("homeAway"): p for p in g.get("participants") or []}
+    home, away = parts.get("home") or {}, parts.get("away") or {}
+    tipo, per = tip.get("tipo"), tip.get("periodo") or "ft"
+    if per != "ft":
+        return None, f"período {per} ainda não suportado"
+    jogo, ordem = g, {}
+    if tipo == "jogador":
+        rot = GZ_STAT.get(tip.get("stat"))
+        if not rot:
+            return None, f"prop {tip.get('stat')} ainda não suportada na Golazo"
+        cand = []
+        for p in d.get("propGames") or []:
+            m = re.match(r"^(.*?)\s*\(([^)]+)\)\s*$", p.get("eventName") or "")
+            if m and m.group(2).upper() == rot and _mesmo_jogador(m.group(1), tip.get("jogador")):
+                cand.append(p)
+        if len(cand) != 1:
+            return None, "jogador/prop não achado na Golazo" if not cand else "mais de um jogador possível na Golazo"
+        jogo = cand[0]
+        ofertas = _gz_ofertas(jogo.get(tip["lado"]), tip["linha"])
+        ordem = {"type": "total", "side": tip["lado"], "number": tip["linha"]}
+    elif tipo == "total":
+        ofertas = _gz_ofertas(g.get(tip.get("lado")), tip.get("linha"))
+        ordem = {"type": "total", "side": tip.get("lado"), "number": tip.get("linha")}
+    elif tipo in ("vencedor", "handicap"):
+        lado = _lado_do_time(tip.get("time"), home.get("longName"), away.get("longName"))
+        if not lado:
+            return None, "não sei qual time da tip é o da casa/fora"
+        pid = (home if lado == "home" else away).get("id")
+        if tipo == "vencedor":
+            if (g.get("sport") or "").lower() == "soccer":
+                return None, "vencedor no futebol (1x2) ainda não suportado na Golazo"
+            ofertas = _gz_ofertas(g.get(f"{lado}Moneylines"), None)
+            ordem = {"type": "moneyline", "side": pid}
+        else:
+            ofertas = _gz_ofertas(g.get(f"{lado}Spreads"), tip.get("handicap"))  # a linha é a do próprio lado
+            ordem = {"type": "spread", "side": pid, "number": tip.get("handicap")}
+    else:
+        return None, f"mercado {tipo} ainda não suportado na Golazo"
+    boas = [o for o in ofertas if o.get("odds") is not None and (o.get("sumUntaken") or 0) > 0]
+    if not boas:
+        return None, "sem oferta na Golazo para essa linha agora"
+    melhor = max(_decimal(o["odds"]) for o in boas)
+    return {"casa": "Golazo", "gameID": jogo.get("id"), "ordem": ordem, "odd": round(melhor, 4),
+            "ofertas": [(round(_decimal(o["odds"]), 4), o.get("sumUntaken")) for o in sorted(boas, key=lambda o: -_decimal(o["odds"]))],
+            "inicio": g.get("start"), "jogo": g.get("eventName"),
+            "id_selecao": f"gz|{jogo.get('id')}|{ordem.get('type')}|{ordem.get('side')}|{ordem.get('number')}"}, None
+
+
+def _gz_disponivel_usd(sel, odd_min):
+    """Quanto dá para arriscar (US$) nas ofertas com odd >= odd_min. sumUntaken = ganho disponível -> risco = ganho/(odd-1)."""
+    return sum((s or 0) / (o - 1) for o, s in sel["ofertas"] if o >= odd_min - 1e-9 and o > 1)
+
+
+def _gz_apostar(sel, valor_usd, odd_min):
+    ref = "cupula-" + uuid.uuid4().hex[:12]
+    ordem = dict(sel["ordem"], gameID=sel["gameID"], odds=_americana_min(odd_min), bet=round(valor_usd, 2),
+                 orderType="fillAndKill", userReference=ref)
+    if ordem.get("number") is None:
+        ordem.pop("number", None)
+    d = _gz("POST", "/session/v3/place", json={"orders": [ordem]})
+    res = (d.get("createdSessions") or [{}])[0]
+    if res.get("error"):
+        return {"ok": False, "motivo": f"{res.get('errorType')}: {res.get('error')}", "ref": ref}
+    feitas = res.get("matched") or []
+    risco = sum(float(x.get("risk") or 0) for x in feitas)
+    if risco <= 0:
+        return {"ok": False, "motivo": "nenhuma oferta casou (odd mudou ou sem liquidez)", "ref": ref}
+    ganho = sum(float(x.get("win") or 0) for x in feitas)
+    return {"ok": True, "bet_id": ",".join(str(x.get("wagerRequestID") or x.get("orderID")) for x in feitas),
+            "stake_usd": round(risco, 2), "odd": round(1 + ganho / risco, 4), "ref": ref}
+
+
+def _gz_saldo():
+    u = (_gz("GET", "/user/getMe").get("user") or {})
+    return float(u.get("displayBalance") or 0)
+
+
+# ---------------------------------------------------------------- fluxo
+def _link_id(tip, casa):
+    txt = tip.get("texto") or ""
+    if casa == "Cloudbet":
+        m = re.search(r"cloudbet\.com/\S*?/(\d{6,})", txt)
+    else:
+        m = re.search(r"golazo44\.com/exchange-single/([0-9a-f]{24})", txt)
+    return m.group(1) if m else None
+
+
+def _ja_comecou(inicio):
+    try:
+        return datetime.now(timezone.utc) >= datetime.fromisoformat(str(inicio).replace("Z", "+00:00"))
+    except Exception:
+        return False
+
+
+def checar(tipster, msg_id):
+    """Chamado depois de registrar a tip e da 2ª leitura (cupula._conferir_e_avisar)."""
+    if str(tipster).lower() not in TIPSTERS or modo() == "desligado":
+        return
+    try:
+        import resultados
+        base = str(msg_id).split("#")[0]
+        tips = {k: t for k, t in resultados._ler()["tips"].items()
+                if (k == f"{tipster}:{base}" or k.startswith(f"{tipster}:{base}#"))}
+    except Exception as ex:
+        log.error(f"Aposta auto {tipster}:{msg_id}: {type(ex).__name__}: {ex}")
+        return
+    for chave, t in tips.items():
+        try:
+            _uma(chave, t)
+        except Exception as ex:
+            log.error(f"Aposta auto {chave}: {type(ex).__name__}: {ex}")
+            _anotar(chave, status="erro", motivo=f"{type(ex).__name__}: {str(ex)[:160]}")
+
+
+def _uma(chave, t):
+    import resultados
+    casa = CASAS.get(str(t.get("casa") or "").lower().replace(" ", ""))
+    if not casa or t.get("status") != "aberta" or t.get("divergente") or not t.get("tipo"):
+        return
+    if chave in _registro():
+        return
+    m = modo()
+    base = {"tipster": t.get("tipster"), "casa": casa, "tip": resultados.descricao(t), "odd_tip": t.get("odd"),
+            "unidades": t.get("unidades"), "modo": m, "quando": datetime.now().isoformat(timespec="seconds")}
+    try:
+        recebida = datetime.fromisoformat(str(t.get("recebida")).replace("Z", "+00:00"))
+        agora = datetime.now(timezone.utc) if recebida.tzinfo else datetime.now()
+        if (agora - recebida).total_seconds() > JANELA_MIN * 60:
+            return _anotar(chave, **base, status="pulada", motivo="tip antiga (bot atrasado)")
+    except Exception:
+        pass
+    if not t.get("odd") or not t.get("unidades"):
+        return _anotar(chave, **base, status="pulada", motivo="tip sem odd ou unidades")
+    gid = _link_id(t, casa)
+    if not gid:
+        return _anotar(chave, **base, status="pulada", motivo=f"tip sem link da {casa}")
+    sel, motivo = (_cb_selecao if casa == "Cloudbet" else _gz_selecao)(t, gid)
+    if not sel:
+        _anotar(chave, **base, status="sem_mercado", motivo=motivo)
+        return _avisar(chave, base, None, motivo)
+    if _ja_comecou(sel.get("inicio")):
+        return _anotar(chave, **base, status="pulada", motivo="jogo já começou")
+    with _trava:
+        dup = next((k for k, x in _registro().items() if x.get("id_selecao") == sel["id_selecao"]
+                    and x.get("status") in ("apostada", "simulada")), None)
+    if dup:
+        return _anotar(chave, **base, status="duplicada", motivo=f"mesma seleção de {dup}", id_selecao=sel["id_selecao"])
+    odd_tip = float(t["odd"])
+    valor_brl = round(float(t["unidades"]) * UNIDADE_BRL, 2)
+    cot = _brl_por_usd()
+    valor_usd = round(valor_brl / cot, 2)
+    dados = dict(base, valor_brl=valor_brl, valor_usd=valor_usd, cotacao=round(cot, 4), odd_casa=sel["odd"],
+                 id_selecao=sel["id_selecao"], jogo=sel.get("jogo"), inicio=sel.get("inicio"))
+    if sel["odd"] < odd_tip - 1e-9:
+        motivo = f"{casa} @{sel['odd']:g} abaixo da tip @{odd_tip:g}"
+        _anotar(chave, **dados, status="sem_valor", motivo=motivo)
+        return _avisar(chave, dados, sel, motivo)
+    extra = ""
+    if casa == "Golazo":
+        disp = _gz_disponivel_usd(sel, odd_tip)
+        dados["liquidez_usd"] = round(disp, 2)
+        if disp < valor_usd:
+            extra = f" (liquidez na odd: só US$ {disp:.2f})"
+    elif sel.get("max_usd") and sel["max_usd"] < valor_usd:
+        extra = f" (limite da Cloudbet: US$ {sel['max_usd']:.2f})"
+    if m != "real":
+        _anotar(chave, **dados, status="simulada", obs=extra.strip(" ()"))
+        return _avisar(chave, dados, sel, None, extra)
+    saldo = _cb_saldo() if casa == "Cloudbet" else _gz_saldo()
+    if saldo < 1:
+        _anotar(chave, **dados, status="sem_saldo", motivo=f"saldo US$ {saldo:.2f}")
+        return _avisar(chave, dados, sel, f"sem saldo na {casa} (US$ {saldo:.2f})")
+    valor_usd = min(valor_usd, round(saldo, 2))
+    res = (_cb_apostar if casa == "Cloudbet" else _gz_apostar)(sel, valor_usd, odd_tip)
+    if res.get("ok"):
+        _anotar(chave, **dados, status="apostada", bet_id=res.get("bet_id"), stake_usd=res["stake_usd"],
+                odd_final=res["odd"], ref=res.get("ref"), apostada_em=datetime.now().isoformat(timespec="seconds"))
+        dados.update(stake_usd=res["stake_usd"], odd_final=res["odd"])
+        return _avisar(chave, dados, sel, None, extra, feita=True)
+    _anotar(chave, **dados, status="recusada", motivo=res.get("motivo"), ref=res.get("ref"))
+    return _avisar(chave, dados, sel, f"{casa} recusou: {res.get('motivo')}")
+
+
+def _avisar(chave, d, sel, motivo, extra="", feita=False):
+    try:
+        import privado
+        cab = {"real": "🤖", "simulacao": "🧪 SIMULAÇÃO"}.get(d.get("modo"), "🤖")
+        linhas = [f"{cab} <b>{d.get('casa')}</b> · {d.get('tipster')}", f"{d.get('tip')} · tip @{d.get('odd_tip'):g} · {d.get('unidades'):g}u"]
+        if motivo:
+            linhas.append(f"⏭️ Não apostei: {motivo}")
+        elif feita:
+            brl = d["stake_usd"] * d.get("cotacao", 0)
+            linhas.append(f"✅ Apostado R$ {brl:.2f} (US$ {d['stake_usd']:.2f}) @{d['odd_final']:g}{extra}")
+        else:
+            linhas.append(f"Apostaria R$ {d['valor_brl']:.2f} (US$ {d['valor_usd']:.2f}) @{d['odd_casa']:g}{extra}")
+        if d.get("jogo"):
+            linhas.append(f"<i>{d['jogo']}</i>")
+        privado.enviar("\n".join(linhas), silencioso=bool(motivo))
+    except Exception as ex:
+        log.error(f"Aposta auto {chave}: aviso falhou ({type(ex).__name__}: {ex})")
+
+
+# ---------------------------------------------------------------- comandos no privado
+def comando(texto):
+    n = _norm(texto)
+    if not re.fullmatch(r"apostas?(?: auto(?:matica)?)?(?: (on|off|ligar|desligar|teste|simulacao|status))?", n):
+        return None
+    acao = (n.split() + [""])[-1] if len(n.split()) > 1 else "status"
+    if acao in ("on", "ligar"):
+        _mudar_modo("real")
+        return ("🤖 <b>Aposta automática LIGADA (dinheiro de verdade)</b>\nCloudbet e Golazo · Chimpa Chasing e Cobaias do Chimpa · "
+                "1u = R$50 · sem limite, enquanto tiver saldo.\nPara parar: <b>apostas off</b>")
+    if acao in ("off", "desligar"):
+        _mudar_modo("desligado")
+        return "⏹️ Aposta automática DESLIGADA."
+    if acao in ("teste", "simulacao"):
+        _mudar_modo("simulacao")
+        return "🧪 Aposta automática em SIMULAÇÃO: aviso o que apostaria, sem apostar."
+    hoje = datetime.now().strftime("%Y-%m-%d")
+    r = [x for x in _registro().values() if str(x.get("quando", "")).startswith(hoje)]
+    cont = {}
+    for x in r:
+        cont[x.get("status")] = cont.get(x.get("status"), 0) + 1
+    feitas = [x for x in r if x.get("status") == "apostada"]
+    total = sum(x.get("stake_usd", 0) * x.get("cotacao", 0) for x in feitas)
+    nome = {"real": "LIGADA (real)", "simulacao": "SIMULAÇÃO", "desligado": "DESLIGADA"}.get(modo(), modo())
+    return (f"🤖 Aposta automática: <b>{nome}</b>\nHoje: " + (", ".join(f"{k} {v}" for k, v in sorted(cont.items())) or "nada")
+            + (f"\nApostado hoje: R$ {total:.2f} em {len(feitas)} apostas" if feitas else "")
+            + "\nComandos: apostas on · apostas off · apostas teste")

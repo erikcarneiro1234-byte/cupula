@@ -988,7 +988,8 @@ def _conferir_e_avisar(tipster, msg_id):
     except Exception as ex:
         log.error(f"2ª leitura {tipster}:{msg_id}: {type(ex).__name__}: {ex}")
     # 08/12: a mesma prop na Ivibet pagando igual ou mais; 09/12: outras casas (feed do AutoTracker)
-    for f in (__import__("ivibet").checar, __import__("autotracker").outras_casas):
+    # 15/12: aposta automática (Chimpa -> Cloudbet/Golazo; modo em aposta_auto_estado.json, começa em simulação)
+    for f in (__import__("ivibet").checar, __import__("autotracker").outras_casas, __import__("aposta_auto").checar):
         threading.Thread(target=f, args=(tipster, msg_id), daemon=True).start()
 
 
@@ -1615,6 +1616,12 @@ async def _escutar_async():
                 if m.out and not m.reply_to and (m.message or m.photo or m.fwd_from):
                     # mensagem solta no AUTOMAÇÃO: comandos da "Minha banca" (saldo stake 1500 / deposito 99play 300 / banca)
                     if m.message and not m.fwd_from and not m.photo:
+                        import aposta_auto  # 15/12: "apostas on/off/teste" (aposta automática)
+                        txt = await laco.run_in_executor(None, aposta_auto.comando, m.message)
+                        if txt:
+                            await laco.run_in_executor(None, privado.enviar, txt)
+                            log.info(f"Aposta auto: '{m.message[:40]}'")
+                            continue
                         import banca
                         txt = await laco.run_in_executor(None, banca.comando, m.message)
                         if txt:
