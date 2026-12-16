@@ -30,7 +30,8 @@ PASTA = Path(__file__).resolve().parent
 ESTADO = PASTA / "aposta_auto_estado.json"
 REGISTRO = PASTA / "aposta_auto.json"
 TIPSTERS = {"chimpa chasing", "cobaias do chimpa"}
-CASAS = {"cloudbet": "Cloudbet", "golazo": "Golazo"}
+TIPSTERS_GOLAZO = {"lemos", "padovan all sports", "padovan nbanfl"}  # 16/12 (dono): destes, só as tips da Golazo
+CASAS = {"cloudbet": "Cloudbet", "golazo": "Golazo", "golazo44": "Golazo"}
 UNIDADE_BRL = 50.0  # 15/12 (dono): "pra esse caso, a minha unidade será de 50 reais"
 JANELA_MIN = 30  # tip recebida há mais de 30 min (bot parado/atrasado): não aposta
 GZ_API = "https://api.4casters.io"
@@ -292,6 +293,31 @@ def _gz_selecao(tip, gid):
             "id_selecao": f"gz|{jogo.get('id')}|{ordem.get('type')}|{ordem.get('side')}|{ordem.get('number')}"}, None
 
 
+_jogos_cache = {"t": 0.0, "jogos": []}
+
+
+def _gz_achar(tip):
+    """16/12: tip da Golazo sem link (Lemos/Padovan mandam print): acha o jogo pelos 2 times (e o esporte)."""
+    times = [x for x in tip.get("times") or [] if x]
+    if len(times) != 2:
+        return None
+    if time.time() - _jogos_cache["t"] > 60:
+        import golazo_ev
+        _jogos_cache.update(t=time.time(), jogos=golazo_ev._jogos_golazo())
+    esp = {"hockey": "hockey", "ice_hockey": "hockey"}.get(tip.get("esporte"), tip.get("esporte"))
+    achados = []
+    for g in _jogos_cache["jogos"]:
+        if esp and g.get("sport") and g["sport"] != esp:
+            continue
+        if g.get("parentGameID") or g.get("isSpecials") or (g.get("periodName") or "Full Time") != "Full Time":
+            continue  # (prop, especial e 1º tempo têm os mesmos times: só o jogo principal)
+        nomes = [p.get("longName") or "" for p in g.get("participants") or []]
+        if len(nomes) == 2 and ((_mesmo_time(times[0], nomes[0]) and _mesmo_time(times[1], nomes[1]))
+                                or (_mesmo_time(times[0], nomes[1]) and _mesmo_time(times[1], nomes[0]))):
+            achados.append(g.get("id"))
+    return achados[0] if len(set(achados)) == 1 else None
+
+
 def _gz_disponivel_usd(sel, odd_min):
     """Quanto dá para arriscar (US$) nas ofertas com odd >= odd_min. sumUntaken = ganho disponível -> risco = ganho/(odd-1)."""
     return sum((s or 0) / (o - 1) for o, s in sel["ofertas"] if o >= odd_min - 1e-9 and o > 1)
@@ -348,7 +374,7 @@ def _ja_comecou(inicio):
 
 def checar(tipster, msg_id):
     """Chamado depois de registrar a tip e da 2ª leitura (cupula._conferir_e_avisar)."""
-    if str(tipster).lower() not in TIPSTERS or modo() == "desligado":
+    if str(tipster).lower() not in TIPSTERS | TIPSTERS_GOLAZO or modo() == "desligado":
         return
     try:
         import resultados
@@ -371,6 +397,8 @@ def _uma(chave, t):
     casa = CASAS.get(str(t.get("casa") or "").lower().replace(" ", ""))
     if not casa or t.get("status") != "aberta" or t.get("divergente") or not t.get("tipo"):
         return
+    if str(t.get("tipster")).lower() in TIPSTERS_GOLAZO and casa != "Golazo":
+        return
     if chave in _registro():
         return
     m = modo()
@@ -385,7 +413,7 @@ def _uma(chave, t):
         pass
     if not t.get("odd") or not t.get("unidades"):
         return _anotar(chave, **base, status="pulada", motivo="tip sem odd ou unidades")
-    gid = _link_id(t, casa)
+    gid = _link_id(t, casa) or (_gz_achar(t) if casa == "Golazo" else None)  # 16/12: sem link, acha pelos times
     if not gid:
         return _anotar(chave, **base, status="pulada", motivo=f"tip sem link da {casa}")
     sel, motivo = (_cb_selecao if casa == "Cloudbet" else _gz_selecao)(t, gid)
@@ -410,6 +438,8 @@ def _uma(chave, t):
         odd_limite = sel["odd"]  # só a melhor oferta (a que deu essas unidades)
     else:
         un, odd_limite = float(t["unidades"]), odd_tip
+        if (mn := re.search(r"\bmin(?:imo|ima)?\s*[:.]?\s*@\s*(\d+(?:[.,]\d+)?)", t.get("texto") or "", re.I)):
+            odd_limite = min(odd_tip, float(mn.group(1).replace(",", ".")))  # Lemos "Min: @2.02" = pega até essa odd
     valor_brl = round(un * UNIDADE_BRL, 2)
     cot = _brl_por_usd()
     valor_usd = round(valor_brl / cot, 2)
@@ -420,8 +450,8 @@ def _uma(chave, t):
         motivo = f"{casa} paga @{odd_real:.3f}, sem valor sobre a fair @{calc['f']:g}"
         _anotar(chave, **dados, status="sem_valor", motivo=motivo)
         return _avisar(chave, dados, sel, motivo)
-    if not calc and sel["odd"] < odd_tip - 1e-9:
-        motivo = f"{casa} @{sel['odd']:g} abaixo da tip @{odd_tip:g}"
+    if not calc and sel["odd"] < odd_limite - 1e-9:
+        motivo = f"{casa} @{sel['odd']:g} abaixo da tip @{odd_limite:g}"
         _anotar(chave, **dados, status="sem_valor", motivo=motivo)
         return _avisar(chave, dados, sel, motivo)
     extra = ""
