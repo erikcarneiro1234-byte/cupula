@@ -377,7 +377,8 @@ def cb_selecao(i, lt):
                     return None, "mercado fechado na Cloudbet agora"
                 return {"casa": "Cloudbet", "evento": d["id"], "marketUrl": s["marketUrl"], "odd": float(s["price"]),
                         "max_usd": float(s.get("maxStake") or 0), "inicio": d.get("cutoffTime"), "jogo": d.get("name"),
-                        "id_selecao": f"cb|{d['id']}|{s['marketUrl']}"}, None
+                        "id_selecao": f"cb|{d['id']}|{s['marketUrl']}", "liga": (d.get("competition") or {}).get("key"),
+                        "liga_nome": (d.get("competition") or {}).get("name")}, None
     return None, "seleção não achada na Cloudbet"
 
 

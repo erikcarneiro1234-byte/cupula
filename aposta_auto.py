@@ -220,10 +220,54 @@ def _cb_selecao(tip, eid):
         return None, "mercado fechado na Cloudbet agora"
     return {"casa": "Cloudbet", "evento": d["id"], "marketUrl": s["marketUrl"], "odd": float(s["price"]),
             "max_usd": float(s.get("maxStake") or 0), "inicio": d.get("cutoffTime"), "jogo": d.get("name"),
-            "id_selecao": f"cb|{d['id']}|{s['marketUrl']}"}, None
+            "id_selecao": f"cb|{d['id']}|{s['marketUrl']}", "liga": (d.get("competition") or {}).get("key"),
+            "liga_nome": (d.get("competition") or {}).get("name")}, None
+
+
+CB_MAX_MIN = 40.0  # 16/12 (dono: "não aposta em liga pequena na Cloudbet"): limite geral da Cloudbet abaixo disso = pula
+CB_ACEITE_MIN = 0.5  # aceitou menos da metade do pedido = liga que não aceita dinheiro: vai para a lista e não aposta mais
+LIGAS_PEQUENAS = PASTA / "cloudbet_ligas_pequenas.json"
+
+
+def _ligas_pequenas():
+    try:
+        return json.loads(LIGAS_PEQUENAS.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _liga_pequena(sel, pedido, aceito):
+    liga = sel.get("liga")
+    if not liga or pedido <= 0 or aceito >= pedido * CB_ACEITE_MIN:
+        return
+    with _trava:
+        d = _ligas_pequenas()
+        d[liga] = {"nome": sel.get("liga_nome"), "pedido": round(pedido, 2), "aceito": round(aceito, 2),
+                   "quando": datetime.now().isoformat(timespec="seconds")}
+        LIGAS_PEQUENAS.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    log.info(f"Aposta auto: Cloudbet aceitou US$ {aceito:.2f} de {pedido:.2f} em {liga}: liga pequena, não aposto mais nela")
+
+
+def cb_liga_motivo(sel):
+    """Motivo para não apostar na Cloudbet por liga pequena (None = pode)."""
+    if sel.get("liga") and sel["liga"] in _ligas_pequenas():
+        return f"liga pequena na Cloudbet ({sel.get('liga_nome') or sel['liga']}: já aceitou pouco)"
+    if sel.get("max_usd") and float(sel["max_usd"]) < CB_MAX_MIN:
+        return f"liga pequena na Cloudbet (limite US$ {float(sel['max_usd']):.0f})"
+    return None
 
 
 def _cb_apostar(sel, valor_usd, odd_min):
+    import cloudbet as cb
+    if motivo := cb_liga_motivo(sel):
+        return {"ok": False, "motivo": motivo}
+    res = _cb_apostar_ja(sel, valor_usd, odd_min)
+    if res.get("ok"):
+        _liga_pequena(sel, valor_usd, float(res.get("stake_usd") or 0))
+    return res
+
+
+def _cb_apostar_ja(sel, valor_usd, odd_min):
     import cloudbet as cb
     ref = str(uuid.uuid4())
     corpo = {"referenceId": ref, "currency": _cb_moeda()[0], "stake": f"{valor_usd:.6f}", "acceptPartialStake": True,
