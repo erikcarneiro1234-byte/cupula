@@ -384,8 +384,10 @@ def _gz_apostar(sel, valor_usd, odd_min):
 
 
 def _gz_saldo():
+    """Saldo LIVRE para apostar: o displayBalance ainda conta o que está preso em apostas abertas ("liability",
+    negativo). 16/12 (dono: "preciso saber o quanto tem SOBRANDO"): R$1.824 era o total, livre eram ~US$100."""
     u = (_gz("GET", "/user/getMe").get("user") or {})
-    return float(u.get("displayBalance") or 0)
+    return max(0.0, float(u.get("displayBalance") or 0) + min(0.0, float(u.get("liability") or 0)))
 
 
 # ---------------------------------------------------------------- fluxo
