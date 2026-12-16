@@ -7182,6 +7182,10 @@ def _liquidar_placar(tip, placar, txt):
         alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n)) if tip.get("time") else None
         n_ = placar[alvo] if alvo else sum(placar.values())
         return (1 if (n_ % 2 == 0) == bool(tip.get("par")) else -1), txt
+    if tipo == "faixa_gols":  # 16/12 superodd Betaro/Velvet "Multi-gols: 1-4" = total de gols entre 1 e 4 (inclusive)
+        alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n)) if tip.get("time") else None
+        n_ = placar[alvo] if alvo else sum(placar.values())
+        return (1 if tip["gols_min"] <= n_ <= tip["gols_max"] else -1), txt
     if tipo == "ambas":
         return (1 if all(v > 0 for v in placar.values()) == tip.get("sim", True) else -1), txt
     if tipo == "empate":
@@ -7490,7 +7494,7 @@ def _jogador_365(tip):
 
 # ---------------- Goal.com (3ª fonte de placar do futebol: quando 365scores e Flashscore não acham o jogo) ----------------
 GOAL = "https://www.goal.com/br"
-TIPOS_SO_PLACAR = ("vencedor", "empate", "dnb", "chance_dupla", "handicap", "total", "time_total", "ambas", "sem_sofrer", "par_impar")
+TIPOS_SO_PLACAR = ("vencedor", "empate", "dnb", "chance_dupla", "handicap", "total", "time_total", "ambas", "sem_sofrer", "par_impar", "faixa_gols")
 
 
 def _goal_dados(url, validade=120):
@@ -8347,6 +8351,10 @@ def _resultado_bruto(tip):
         alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n)) if tip.get("time") else None
         n_ = placar[alvo] if alvo else sum(placar.values())
         return (1 if (n_ % 2 == 0) == bool(tip.get("par")) else -1), " x ".join(f"{v:g}" for v in placar.values())
+    if tipo == "faixa_gols":  # 16/12 "Multi-gols: 1-4"
+        alvo = max(nomes, key=lambda n: _nota_nome(tip.get("time") or "", n)) if tip.get("time") else None
+        n_ = placar[alvo] if alvo else sum(placar.values())
+        return (1 if tip["gols_min"] <= n_ <= tip["gols_max"] else -1), " x ".join(f"{v:g}" for v in placar.values())
     if tipo == "ambas":
         ambas = all(v > 0 for v in placar.values())
         return (1 if ambas == tip.get("sim", True) else -1), " x ".join(f"{v:g}" for v in placar.values())
@@ -8424,6 +8432,7 @@ def descricao(t):
         "escanteios": f"Escanteios{' – ' + t['time'] if t.get('time') else ''}{linha}{per}",
         "cartoes": f"Cartões{' amarelos' if t.get('amarelos') else ''}{' – ' + t['time'] if t.get('time') else ''}{linha}{per}",
         "ambas": f"Ambas marcam: {'Sim' if t.get('sim', True) else 'Não'}{per}",
+        "faixa_gols": f"Gols{' – ' + t['time'] if t.get('time') else ''}: entre {t.get('gols_min')} e {t.get('gols_max')}{per}",
         "par_impar": f"Gols{' – ' + t['time'] if t.get('time') else ''}: {'par' if t.get('par') else 'ímpar'}{per}",
         "empate": f"Empate{per}", "vencedor": f"Vencedor{' do mapa ' + str(t['mapa']) if t.get('mapa') else ''}: {t.get('time') or ''}{per}",
         "primeiro_gol": f"{t.get('time') or ''} marca o 1º gol",

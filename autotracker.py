@@ -402,6 +402,10 @@ def _tip_99play(texto, jogo, esporte):
         return None
     periodo = "1t" if re.search(r"\b(?:1|primeiro)\s*[ºo°]?\s*tempo|1st half|\bht\b|intervalo", t) else "ft"
     t = re.sub(r"\b(?:1|primeiro)\s*[ºo°]?\s*tempo\s*[-:]?\s*|1st half\s*[-:]?\s*", "", t).strip()
+    # 16/12 Betaro/Velvet "Multi-gols: 1-4" = total de gols do jogo entre 1 e 4 (antes do filtro de "multi")
+    if (m_ := re.fullmatch(r"multi-?\s*gols?\s*:\s*(\d+)\s*-\s*(\d+)", t)) and periodo == "ft" and esp == "soccer" and times:
+        return {"times": times, "esporte": esp, "periodo": "ft", "tipo": "faixa_gols",
+                "gols_min": int(m_.group(1)), "gols_max": int(m_.group(2))}
     if re.search(r"\s+e\s+(?:ambas|total|mais|menos)|ambas .* ou total|chance dupla e|1x2 e|& |\bmulti|exat|impar|par\b|"
                  r"intervalo/|/final|escala|corrida|faixa|alcance|handicap europeu|handicap 1x2|\(\d+:\d+\)", t):
         return None  # combinados, placar/gols exatos, ímpar/par, faixas, handicap europeu: fora
@@ -440,6 +444,11 @@ def _tip_99play(texto, jogo, esporte):
         nome_j = re.sub(r"^.*?\s-\s", "", nome_j).strip()
     elif m_ := re.match(r"(?:jogador|player)\s+(?:para\s+)?(marcar ou dar assistencia|marcar|dar assistencia|assistencia)\s+(.+?)$", mer):
         nome_j = m_.group(2)
+    # 16/12 Betaro/br365 "Marcador - Ousmane Dembele (PSG): Qualq. Altura" = marca a qualquer momento (gols over 0.5)
+    if nome_j and re.search(r"marcador|goalscorer|a qualquer momento", mer) and re.fullmatch(r"qualq\.?\s*altura|a qualquer momento|anytime", sel):
+        orig = re.search(re.escape(nome_j), _sem_acento(bruto), re.I)
+        nome = bruto[orig.start():orig.end()] if orig else nome_j.title()
+        return dict(base, tipo="jogador", jogador=nome, stat="G", lado="over", linha=0.5)
     if nome_j and lado_v and linha is not None:
         resto = t.replace(nome_j, " ")
         # gol OU assistência = stat "GA" (gols + assistências; o liquidador soma, 07/12)
@@ -537,7 +546,8 @@ def _tip_99play(texto, jogo, esporte):
         if not m_:
             return None
         h, dono = _num_n(m_.group(2)), _time_n(m_.group(1), times)
-        if dono and (abs(h * 2) % 2 == 1 or (esp == "soccer" and h == int(h) and h != 0)):
+        # 16/12 br365 "Handicap: Atlético de Madrid (-2,25)": no futebol, quarto de linha (asiático dividido) também
+        if dono and (abs(h * 2) % 2 == 1 or (esp == "soccer" and h != 0 and (h * 4) == int(h * 4))):
             return dict(base, tipo="handicap", time=dono, handicap=h)
         return None
     # ---------- TOTAIS (jogo / time / escanteios / cartões)
@@ -598,6 +608,7 @@ def _tip_geral(texto, jogo, esporte):
         return None
     # "1X2 Totais chutes: Venezia" -> "1x2 chutes: Venezia"; "Total de Impedimentos: Mais de 1,5" -> "Totais impedimentos | ..."
     txt = re.sub(r"(?i)\b1\s*x\s*2\s+totais\s+", "1x2 ", bruto)
+    txt = re.sub(r"(?i)\s*\((?:incluindo|incl\.?)\s+prorroga\w*\)", "", txt)  # 16/12 "Chutes 2 (incluindo Prorrogação):"
     # 08/12 Velvet "Total (mais/menos) Chutes a Gol 2: Mais de 1,5" = do time 2 (o de fora; o dono confirmou: Málaga)
     if m_ := re.search(r"(?i)\b(chutes(?: a gol| no gol)?|finaliza\w*|escanteios|cart\w+)\s+([12])\s*:", txt):
         txt = txt[:m_.start(2)] + times[int(m_.group(2)) - 1] + txt[m_.end(2):]
