@@ -1,0 +1,7 @@
+2026-12-14 22:16:10,123 Resultados: tip registrada Tipster A:36050 -> total ['Los Angeles Lakers', 'New Orleans Pelicans']
+2026-12-14 22:16:25,456 2ª leitura Tipster A:36050: TROCADA pela leitura do Claude — regras: Total Over 9.5 · agora: Saddiq Bey – Pontos Over 9.5
+2026-12-14 22:23:13,789 2ª leitura Tipster A:36061: DIVERGENTE — regras: Saddiq Bey – Rebotes Over 12.5 · Claude: Saddiq Bey – Pontos + Rebotes Over 12.5
+2026-12-08 04:40:00,001 Resultados: Tipster E:28000 CORRIGIDA green -> red (7 (ao vivo) -> 6)
+2026-12-15 01:43:12,000 Resultados: Tipster B:36395 green (Houston Rockets 3 x 2 New York Knicks (ao vivo))
+2026-12-11 22:32:52,000 Corretor: propor: Reabrir a tip Tipster I:31252 (descartada por engano)
+2026-12-14 22:43:00,677 Resultados: Tipster F:35855#1 vinculada -> {'365': 4000002, 'inicio': '2026-12-14T23:00:00-03:00', 'fs': 'XyZ12345'}

@@ -1,0 +1,178 @@
+test_drawdown (test_analytics.Analytics.test_drawdown) ... ok
+test_exclusions (test_analytics.Analytics.test_exclusions) ... ok
+test_fixture (test_analytics.Analytics.test_fixture) ... ok
+test_missing (test_analytics.Analytics.test_missing) ... ok
+test_overlap (test_analytics.Analytics.test_overlap) ... ok
+test_profit (test_analytics.Analytics.test_profit) ... ok
+test_recorded (test_analytics.Analytics.test_recorded) ... ok
+test_snapshot (test_analytics.Analytics.test_snapshot) ... ok
+test_ties (test_analytics.Analytics.test_ties) ... ok
+test_analytics_byte_identical (test_arch265.Arch265.test_analytics_byte_identical) ... ok
+test_facades (test_arch265.Arch265.test_facades) ... ok
+test_sentinel_archived_in_core (test_arch265.Arch265.test_sentinel_archived_in_core) ... ok
+test_declare_unknown_case (test_audit266.Audit266.test_declare_unknown_case) ... ok
+test_odd_episodes (test_audit266.Audit266.test_odd_episodes) ... ok
+test_same_episode_aba_kept (test_audit266.Audit266.test_same_episode_aba_kept) ... ok
+test_status_episodes (test_audit266.Audit266.test_status_episodes) ... ok
+test_verify_semantics (test_audit266.Audit266.test_verify_semantics) ... ok
+test_correlation (test_core.CoreTests.test_correlation) ... ok
+test_domains_separate (test_core.CoreTests.test_domains_separate) ... ok
+test_duplicate_evidence (test_core.CoreTests.test_duplicate_evidence) ... ok
+test_history (test_core.CoreTests.test_history) ... ok
+test_manifest (test_core.CoreTests.test_manifest) ... ok
+test_output_guard (test_core.CoreTests.test_output_guard) ... ok
+test_run_and_repeat (test_core.CoreTests.test_run_and_repeat) ... ok
+test_tamper (test_core.CoreTests.test_tamper) ... ok
+test_patterns_retry_and_no_oracle (test_evidence270.Projection.test_patterns_retry_and_no_oracle) ... ok
+test_determinism (test_exporter.ExporterTests.test_determinism) ... ok
+test_extra_file (test_exporter.ExporterTests.test_extra_file) ... ok
+test_links (test_exporter.ExporterTests.test_links) ... ok
+test_no_overwrite (test_exporter.ExporterTests.test_no_overwrite) ... ok
+test_privacy (test_exporter.ExporterTests.test_privacy) ... ok
+test_production_output (test_exporter.ExporterTests.test_production_output) ... ok
+test_roundtrip (test_exporter.ExporterTests.test_roundtrip) ... ok
+test_short_key (test_exporter.ExporterTests.test_short_key) ... ok
+test_tamper_rehashed (test_exporter.ExporterTests.test_tamper_rehashed) ... ok
+test_wrong_key (test_exporter.ExporterTests.test_wrong_key) ... ok
+test_enum (test_foundation.Foundation.test_enum) ... ok
+test_guard (test_foundation.Foundation.test_guard) ... ok
+test_roundtrip (test_foundation.Foundation.test_roundtrip) ... ok
+test_strict (test_foundation.Foundation.test_strict) ... ok
+test_typed_ids (test_foundation.Foundation.test_typed_ids) ... ok
+test_unknown (test_foundation.Foundation.test_unknown) ... ok
+test_combo (test_guardian.Guardian.test_combo) ... ok
+test_dedup (test_guardian.Guardian.test_dedup) ... ok
+test_excluded (test_guardian.Guardian.test_excluded) ... ok
+test_fixture (test_guardian.Guardian.test_fixture) ... ok
+test_hockey (test_guardian.Guardian.test_hockey) ... ok
+test_manual (test_guardian.Guardian.test_manual) ... ok
+test_odds (test_guardian.Guardian.test_odds) ... ok
+test_overlap (test_guardian.Guardian.test_overlap) ... ok
+test_period (test_guardian.Guardian.test_period) ... ok
+test_player (test_guardian.Guardian.test_player) ... ok
+test_stat (test_guardian.Guardian.test_stat) ... ok
+test_atomic_failure (test_hardening.HardeningTests.test_atomic_failure) ... ok
+test_cues (test_hardening.HardeningTests.test_cues) ... ok
+test_duplicate (test_hardening.HardeningTests.test_duplicate) ... ok
+test_links (test_hardening.HardeningTests.test_links) ... ok
+test_logs (test_hardening.HardeningTests.test_logs) ... ok
+test_nonfinite (test_hardening.HardeningTests.test_nonfinite) ... ok
+test_roundtrip (test_hardening.HardeningTests.test_roundtrip) ... ok
+test_schema (test_hardening.HardeningTests.test_schema) ... ok
+test_tamper (test_hardening.HardeningTests.test_tamper) ... ok
+test_wrong_key (test_hardening.HardeningTests.test_wrong_key) ... ok
+test_invalid_before_write (test_inbox270.Inbox.test_invalid_before_write) ... ok
+test_retry_and_sequence (test_inbox270.Inbox.test_retry_and_sequence) ... ok
+test_parser (test_integration_profile.Profile.test_parser) ... ok
+test_scale (test_integration_profile.Profile.test_scale) ... ok
+test_sports (test_integration_profile.Profile.test_sports) ... ok
+test_canonical (test_learning264.Learning264.test_canonical) ... ok
+test_invalid_migration (test_learning264.Learning264.test_invalid_migration) ... ok
+test_runner (test_learning264.Learning264.test_runner) ... ok
+test_separate (test_learning264.Learning264.test_separate) ... ok
+test_adapter_must_be_simulated (test_learning265.Learning265.test_adapter_must_be_simulated) ... ok
+test_changes_never_invent (test_learning265.Learning265.test_changes_never_invent) ... ok
+test_failed_diff_and_runner_pattern (test_learning265.Learning265.test_failed_diff_and_runner_pattern) ... ok
+test_history_aba (test_learning265.Learning265.test_history_aba) ... ok
+test_memory_confirmation_ignored (test_learning265.Learning265.test_memory_confirmation_ignored) ... ok
+test_split_evidence_and_signature (test_learning265.Learning265.test_split_evidence_and_signature) ... ok
+test_stable_patterns_and_refs (test_learning265.Learning265.test_stable_patterns_and_refs) ... ok
+test_X01_aba (test_memory263.Memory263.test_X01_aba) ... ok
+test_X02_multiple (test_memory263.Memory263.test_X02_multiple) ... ok
+test_X03_reclassify (test_memory263.Memory263.test_X03_reclassify) ... ok
+test_X04_collision (test_memory263.Memory263.test_X04_collision) ... ok
+test_X05_promotion (test_memory263.Memory263.test_X05_promotion) ... ok
+test_applied_and_status_not_proof (test_memory263.Memory263.test_applied_and_status_not_proof) ... ok
+test_core_persistence_restart (test_memory263.Memory263.test_core_persistence_restart) ... ok
+test_rollback (test_memory263.Memory263.test_rollback) ... ok
+test_version (test_memory263.Memory263.test_version) ... ok
+test_contract (test_patch2621.PatchTests.test_contract) ... ok
+test_environment (test_patch2621.PatchTests.test_environment) ... ok
+test_evidence_not_oracle (test_patch2621.PatchTests.test_evidence_not_oracle) ... ok
+test_invalid_memory (test_patch2621.PatchTests.test_invalid_memory) ... ok
+test_legacy_cli (test_patch2621.PatchTests.test_legacy_cli) ... ok
+test_link (test_patch2621.PatchTests.test_link) ... ok
+test_100_sources (test_patch2631.Patch2631.test_100_sources) ... ok
+test_explicit_episode (test_patch2631.Patch2631.test_explicit_episode) ... ok
+test_incomplete (test_patch2631.Patch2631.test_incomplete) ... ok
+test_invalid_review (test_patch2631.Patch2631.test_invalid_review) ... ok
+test_migration (test_patch2631.Patch2631.test_migration) ... ok
+test_changed_observation (test_profile_memory.ProfileMemory.test_changed_observation) ... ok
+test_restart_and_privacy (test_profile_memory.ProfileMemory.test_restart_and_privacy) ... ok
+test_analytics_unchanged (test_readiness267.Readiness.test_analytics_unchanged) ... ok
+test_capture_tamper (test_readiness267.Readiness.test_capture_tamper) ... ok
+test_lock (test_readiness267.Readiness.test_lock) ... ok
+test_negative_label (test_readiness267.Readiness.test_negative_label) ... ok
+test_pending_other_snapshot (test_readiness267.Readiness.test_pending_other_snapshot) ... ok
+test_recovery (test_readiness267.Readiness.test_recovery) ... ok
+test_dedup (test_release.Release.test_dedup) ... ok
+test_evidence (test_release.Release.test_evidence) ... ok
+test_history (test_release.Release.test_history) ... ok
+test_json (test_release.Release.test_json) ... ok
+test_overlap (test_release.Release.test_overlap) ... ok
+test_snapshot (test_release.Release.test_snapshot) ... ok
+test_symlink (test_release.Release.test_symlink) ... ok
+test_tamper (test_release.Release.test_tamper) ... ok
+test_wal (test_release.Release.test_wal) ... ok
+test_applied_not_proof (test_reviewer.ReviewerTests.test_applied_not_proof) ... ok
+test_contradiction (test_reviewer.ReviewerTests.test_contradiction) ... ok
+test_fixture (test_reviewer.ReviewerTests.test_fixture) ... ok
+test_guardian (test_reviewer.ReviewerTests.test_guardian) ... ok
+test_missing_target (test_reviewer.ReviewerTests.test_missing_target) ... ok
+test_no_delta (test_reviewer.ReviewerTests.test_no_delta) ... ok
+test_no_mutation (test_reviewer.ReviewerTests.test_no_mutation) ... ok
+test_output_guard (test_reviewer.ReviewerTests.test_output_guard) ... ok
+test_protected (test_reviewer.ReviewerTests.test_protected) ... ok
+test_regression (test_reviewer.ReviewerTests.test_regression) ... ok
+test_unknown_field (test_reviewer.ReviewerTests.test_unknown_field) ... ok
+test_bad_count (test_sentinel.SentinelTests.test_bad_count) ... ok
+test_duplicate (test_sentinel.SentinelTests.test_duplicate) ... ok
+test_gap (test_sentinel.SentinelTests.test_gap) ... ok
+test_invalid (test_sentinel.SentinelTests.test_invalid) ... ok
+test_logs (test_sentinel.SentinelTests.test_logs) ... ok
+test_low_volume (test_sentinel.SentinelTests.test_low_volume) ... ok
+test_output (test_sentinel.SentinelTests.test_output) ... ok
+test_production (test_sentinel.SentinelTests.test_production) ... ok
+test_reproducible (test_sentinel.SentinelTests.test_reproducible) ... ok
+test_spikes (test_sentinel.SentinelTests.test_spikes) ... ok
+test_gap (test_shadow268.Shadow.test_gap) ... ok
+test_privacy (test_shadow268.Shadow.test_privacy) ... ok
+test_replay (test_shadow268.Shadow.test_replay) ... ok
+test_review (test_shadow268.Shadow.test_review) ... ok
+test_tamper (test_shadow268.Shadow.test_tamper) ... ok
+test_approval_replay_revoke (test_shadow269.Bridge.test_approval_replay_revoke) ... ok
+test_conflict (test_shadow269.Bridge.test_conflict) ... ok
+test_disabled (test_shadow269.Bridge.test_disabled) ... ok
+test_legacy_ignored (test_shadow269.Bridge.test_legacy_ignored) ... ok
+test_missing_evidence (test_shadow269.Bridge.test_missing_evidence) ... ok
+test_stale_input (test_shadow269.Bridge.test_stale_input) ... ok
+test_end_to_end (test_shadow270.Rehearsal.test_end_to_end) ... ok
+test_recovery (test_shadow270.Rehearsal.test_recovery) ... ok
+
+----------------------------------------------------------------------
+Ran 150 tests in 6.900s
+
+OK
+	Command being timed: "python3 -B -m unittest discover -s tests -v"
+	User time (seconds): 2.89
+	System time (seconds): 0.54
+	Percent of CPU this job got: 47%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:07.20
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 59112
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 37884
+	Voluntary context switches: 2422
+	Involuntary context switches: 197
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 69968
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

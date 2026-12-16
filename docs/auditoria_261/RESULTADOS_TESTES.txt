@@ -1,0 +1,96 @@
+RESULTADOS DOS TESTES — Auditoria Cúpula AI 2.6.1 (15/12/2026)
+Ambiente: Windows 11 (10.0.26300), Python 3.13.15, SQLite 3.50.4. Sem Linux/WSL/Docker disponível. coverage não instalado (cobertura NÃO medida).
+Execução sempre em cópia temporária isolada; originais com hash idêntico antes/depois.
+
+=== 1) Suíte original, sem alterações: python -m unittest discover -s tests -v
+Resultado: 78 testes, 53 ok, 2 falhas, 23 erros (~1,3 s).
+Causas: 17x 'Manifesto incompleto' (core.validate usa str(Path.relative_to) -> barra invertida no Windows); 2x UnicodeDecode/Encode (read_text/write_text sem encoding); 4x PermissionError (conexões SQLite não fechadas nos testes: 'with sqlite3.connect' não fecha); 1x symlink sem privilégio; 2x guarda de /opt/cupula não dispara (e os testes GRAVARAM em C:\opt\cupula — AUD-001).
+
+ERROR: test_fixture (test_analytics.Analytics.test_fixture)
+ERROR: test_correlation (test_core.CoreTests.test_correlation)
+ERROR: test_manifest (test_core.CoreTests.test_manifest)
+ERROR: test_run_and_repeat (test_core.CoreTests.test_run_and_repeat)
+ERROR: test_determinism (test_exporter.ExporterTests.test_determinism)
+ERROR: test_extra_file (test_exporter.ExporterTests.test_extra_file)
+ERROR: test_links (test_exporter.ExporterTests.test_links)
+ERROR: test_no_overwrite (test_exporter.ExporterTests.test_no_overwrite)
+ERROR: test_privacy (test_exporter.ExporterTests.test_privacy)
+ERROR: test_roundtrip (test_exporter.ExporterTests.test_roundtrip)
+ERROR: test_tamper_rehashed (test_exporter.ExporterTests.test_tamper_rehashed)
+ERROR: test_wrong_key (test_exporter.ExporterTests.test_wrong_key)
+ERROR: test_atomic_failure (test_hardening.HardeningTests.test_atomic_failure)
+ERROR: test_links (test_hardening.HardeningTests.test_links)
+ERROR: test_roundtrip (test_hardening.HardeningTests.test_roundtrip)
+ERROR: test_schema (test_hardening.HardeningTests.test_schema)
+ERROR: test_tamper (test_hardening.HardeningTests.test_tamper)
+ERROR: test_wrong_key (test_hardening.HardeningTests.test_wrong_key)
+ERROR: test_dedup (test_release.Release.test_dedup)
+ERROR: test_evidence (test_release.Release.test_evidence)
+ERROR: test_history (test_release.Release.test_history)
+ERROR: test_snapshot (test_release.Release.test_snapshot)
+ERROR: test_symlink (test_release.Release.test_symlink)
+FAIL: test_production_output (test_exporter.ExporterTests.test_production_output)
+FAIL: test_production (test_sentinel.SentinelTests.test_production)
+Ran 78 tests in 0.987s
+FAILED (failures=2, errors=23)
+
+=== 2) Mesma suíte com shim em memória (só troca relative_to por as_posix em core.validate) + PYTHONUTF8=1 (testes_adicionais/run_shim.py)
+Resultado: 78 testes, 69 ok, 4 falhas, 5 erros.
+Restantes: guarda /opt/cupula (2, Windows), test_core.test_tamper (artefato do shim: o patch de core.checked não alcança a função substituída), test_run_and_repeat (CRLF: open('x') em modo texto grava \r\n e a comparação lê bytes), PermissionError de SQLite não fechado (3), symlink (1).
+ERROR: test_run_and_repeat (test_core.CoreTests.test_run_and_repeat)
+ERROR: test_dedup (test_release.Release.test_dedup)
+ERROR: test_evidence (test_release.Release.test_evidence)
+ERROR: test_history (test_release.Release.test_history)
+ERROR: test_symlink (test_release.Release.test_symlink)
+FAIL: test_output_guard (test_core.CoreTests.test_output_guard)
+FAIL: test_tamper (test_core.CoreTests.test_tamper)
+FAIL: test_production_output (test_exporter.ExporterTests.test_production_output)
+FAIL: test_production (test_sentinel.SentinelTests.test_production)
+Ran 78 tests in 3.094s
+FAILED (failures=4, errors=5)
+
+Conclusão: a afirmação '78 testes aprovados' NÃO foi reproduzida neste ambiente; as falhas restantes são de portabilidade/higiene dos testes, não de lógica, e provavelmente passam em Linux (não verificado).
+
+=== 3) Testes independentes adicionais (testes_adicionais/testes_extra.py, x09b.py, equiv.py) — resultados brutos em resultado_testes_extra.json
+X01_ABA_historico_por_execucao: [1, 2, 2]
+X02_incidentes_tip_28000: [["leitura_tip", "confirmado_humano", "corrigida_a_mao"]]
+X03_incidentes_36061_apos_reclassificar: [["confirmado_humano", "corrigida_a_mao"], ["suspeito", "divergente"]]
+X04_casos_relatorio_vs_banco: [7, 6]
+X05_status_caso_36050_relatorio: ["confirmado"]
+X05_status_caso_36050_banco: [["proposto"]]
+X06_log_multiplo: [[{"status": "green", "placar": "7 (ao vivo)"}, {"status": "red", "placar": "6 (final"}]]
+X07_guardian: "ValueError: Out of range float values are not JSON compliant: nan"
+X07_reviewer: "ValueError: Out of range float values are not JSON compliant: nan"
+X07_snapshot_json_nan: "sem erro"
+X08_ambas_sem_campos: []
+X08_tipo_inexistente: []
+X08_combo_multiesporte_sem_esporte: [["campo_ausente", "media"]]
+X08_texto_roubos_em_outra_parte: [["stat_texto", "alta"]]
+X08_handicap_texto_1tempo_ft: [["periodo_texto", "alta"]]
+X08_soccer_quarto_texto: []
+X08_basquete_quarto_errado_sem_texto: [["quarto_invalido", "media"]]
+X08_tenis_set_invalido: []
+X08_handicap_string: [["numero_invalido", "media"]]
+X09_validate_rows_track_pii: "recusado field"
+X09_validate_rows_div_pii: "ACEITO"
+X09_validate_rows_tips_pii: "ACEITO"
+X09_projecao_exporter_track: ["aposta", "descricao", "jogo", "leitura", "mercado", "outras", "usuario"]
+X09_selection_leitura: {"jogador": "Rua Ficticia 123", "pernas": [{"jogador": "a@b.test"}]}
+X09_sanitize: ["1º tempo", "2 periodo"]
+X09_token_colisao_int_str: true
+X10_lock_obsoleto: "FileExistsError"
+X11_persistente_alertas_dias: ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]
+X11_mad_zero_5pct: [["2026-12-08", "media"]]
+X11_baixo_volume_20_consultas_5_erros: [["2026-12-08", "alta", 0.25]]
+X11_dia_sem_consultas: ["dados_insuficientes"]
+X11_bool: "contagem inválida"
+X11_contaminacao_baseline: [["2026-12-08", 0.02], ["2026-12-16", 0.02]]
+X12_tips: {"stake": "7.5", "lucro": "-0.12", "roi": "-1.6", "dd": "2.00", "sem_data": 0}
+X12_track: {"stake": "400.0", "lucro": "515.00", "roi": "128.75", "dd": "None", "sem_data": 1}
+X12_track_meio: ["45.0", "-50", "0", "None"]
+X12_tip_odd_1: "0"
+X12_track_negativo: {"stake_invalida": 1}
+X12_usuario_no_relatorio: ["U1", "U2"]
+X13_core_arquivos: ["core.db", "core.json", "core.md"]
+X14_snapshot_dup_nan: "ACEITO: {\"odd\": 1.5, \"status\": \"green\"}"
+X09b: validate_rows ACEITA PII sintética em track (aposta/jogo/descricao/mercado/casa/leitura/outras), em chaves/exemplos de cupula_mercados_novos e em privado.mudar.jogador.

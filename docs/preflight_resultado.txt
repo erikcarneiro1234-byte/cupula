@@ -1,0 +1,136 @@
+
+=== SISTEMA ===
+Linux 7.0.0-1013-oracle aarch64
+NAME="Ubuntu"
+VERSION_ID="24.04"
+ 23:55:58 up 28 days, 14:51,  2 users,  load average: 1.35, 1.63, 1.87
+
+=== RECURSOS ===
+4
+               total        used        free      shared  buff/cache   available
+Mem:           23972        4841       12143           7        7309       19131
+Swap:              0           0           0
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+ 2  0      0 12434672 142796 7341896    0    0     0  2856 5186   14 31  1 67  0  0  0
+ 1  0      0 12438992 142796 7341908    0    0     0   388 6836 6914 29  1 71  0  0  0
+ 1  0      0 12442504 142796 7341900    0    0     0    20 8240 8914 29  1 70  0  0  0
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1        96G  7.5G   89G   8% /
+/dev/sda1        96G  7.5G   89G   8% /
+/dev/sda1        96G  7.5G   89G   8% /
+Filesystem       Inodes  IUsed    IFree IUse% Mounted on
+/dev/sda1      12976128 219307 12756821    2% /
+/dev/sda1      12976128 219307 12756821    2% /
+/dev/sda1      12976128 219307 12756821    2% /
+
+=== REQUISITOS ===
+Python: 3.12.3
+SQLite: 3.45.1
+Python OK: True
+SQLite OK: True
+systemd 255 (255.4-1ubuntu8.18)
+
+=== SERVICOS ===
+
+--- cupula ---
+MainPID=4182900
+NRestarts=0
+MemoryCurrent=2944933888
+TasksCurrent=68
+User=ubuntu
+Group=
+LoadState=loaded
+ActiveState=active
+SubState=running
+
+--- cupula-track ---
+MainPID=4182901
+NRestarts=0
+MemoryCurrent=869277696
+TasksCurrent=14
+User=ubuntu
+Group=
+LoadState=loaded
+ActiveState=active
+SubState=running
+
+--- cupula-oddscup ---
+MainPID=4182489
+NRestarts=0
+MemoryCurrent=153890816
+TasksCurrent=1
+User=ubuntu
+Group=
+LoadState=loaded
+ActiveState=active
+SubState=running
+
+--- caddy ---
+MainPID=2167758
+NRestarts=0
+MemoryCurrent=15020032
+TasksCurrent=10
+User=caddy
+Group=caddy
+LoadState=loaded
+ActiveState=active
+SubState=running
+
+--- cupula-ai-web ---
+MainPID=0
+NRestarts=0
+MemoryCurrent=[not set]
+TasksCurrent=[not set]
+User=
+Group=
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+
+--- cupula-ai-telegram ---
+MainPID=0
+NRestarts=0
+MemoryCurrent=[not set]
+TasksCurrent=[not set]
+User=
+Group=
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+
+--- cupula-ai-worker ---
+MainPID=0
+NRestarts=0
+MemoryCurrent=[not set]
+TasksCurrent=[not set]
+User=
+Group=
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+
+=== PORTA_8765 ===
+
+=== CAMINHOS_E_PERMISSOES ===
+drwxr-xr-x ubuntu:ubuntu 12288 bytes /opt/cupula
+Ausente ou inacessivel: /opt/cupula-ai-staging
+Ausente ou inacessivel: /var/lib/cupula-ai-staging
+Ausente ou inacessivel: /etc/cupula-ai
+-rw-r--r-- ubuntu:ubuntu 18247680 bytes /opt/cupula/cupula_tips.db
+-rw-r--r-- ubuntu:ubuntu 10371072 bytes /opt/cupula/cupula_track.db
+-rw-r--r-- ubuntu:ubuntu 824032 bytes /opt/cupula/cupula_tips.db-wal
+-rw-r--r-- ubuntu:ubuntu 2575032 bytes /opt/cupula/cupula_track.db-wal
+-rw-r--r-- ubuntu:ubuntu 32768 bytes /opt/cupula/cupula_tips.db-shm
+-rw-r--r-- ubuntu:ubuntu 32768 bytes /opt/cupula/cupula_track.db-shm
+
+=== USUARIO_DEDICADO ===
+
+=== BATIMENTOS ===
+/opt/cupula/batimento.txt | mtime=2026-12-14 23:56:00.629605912 -0300 | bytes=19
+/opt/cupula/oddscup_dados.json | mtime=2026-12-14 23:55:55.470532422 -0300 | bytes=1617895
+
+=== RELOGIO ===
+2026-12-15T02:56:00Z
+
+Fim da inspeção. Nenhuma instalação ou alteração solicitada.
