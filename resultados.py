@@ -5012,8 +5012,12 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
             mesma = mesma or (tip.get("tipo") == "jogador" and outra.get("tipo") == "jogador" and outra.get("stat") == tip.get("stat")
                               and outra.get("lado") == tip.get("lado") and outra.get("linha") == tip.get("linha")
                               and _mesmo_nome(outra.get("jogador") or "", tip.get("jogador") or ""))
+            # 16/12 (dono: "planilha tudo, mesmo repetida em outra casa: pega na Velvet e completa na Betaro, só passa R$50
+            # em cada"): superodd em OUTRA casa é aposta nova, não cópia
+            outra_casa = (tip.get("superodd") or outra.get("superodd")) and tip.get("casa") and outra.get("casa") \
+                and _norm(tip["casa"]).replace(" ", "") != _norm(outra["casa"]).replace(" ", "")
             if outra["tipster"] == tipster and abs((datetime.fromisoformat(outra["recebida"]) - rec).total_seconds()) < 12 * 3600 \
-                    and mesma:
+                    and mesma and not outra_casa:
                 COPIAS[f"{tipster}:{str(msg_id).split('#')[0]}"] = f"{outra['tipster']}:{outra['msg_id']}"
                 log.info(f"Resultados: {tipster}:{msg_id} = {outra['tipster']}:{outra['msg_id']} (mesma tip de novo): não duplica")
                 # 10/12 (dono: 👍 na superodd repetida não planilhou; o Track roda em outro serviço e não vê o COPIAS):
