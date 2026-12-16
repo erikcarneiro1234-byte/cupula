@@ -248,6 +248,7 @@ def _liga_pequena(sel, pedido, aceito):
     log.info(f"Aposta auto: Cloudbet aceitou US$ {aceito:.2f} de {pedido:.2f} em {liga}: liga pequena, não aposto mais nela")
 
 
+CB_SEM_PROPS = True  # 16/12 19h40 (dono: "pode pausar, deixa só mercado normal, handicap etc"): sem props na Cloudbet
 CB_TRAVA_PROPS_H = 24  # 16/12: a Cloudbet recusou 49 props da NBA seguidas (LIABILITY_LIMIT_EXCEEDED, nenhuma aceita)
 
 
@@ -269,8 +270,8 @@ def _travar_props():
 
 def cb_liga_motivo(sel):
     """Motivo para não apostar na Cloudbet por liga pequena (None = pode)."""
-    if "player_props" in str(sel.get("marketUrl")) and _props_travadas():
-        return f"a Cloudbet não aceita props de jogador nesta conta (limite de risco); pausado por {CB_TRAVA_PROPS_H} h"
+    if "player_props" in str(sel.get("marketUrl")) and (CB_SEM_PROPS or _props_travadas()):
+        return "props de jogador na Cloudbet desligadas (limite de risco da conta)"
     if sel.get("liga") and sel["liga"] in _ligas_pequenas():
         return f"liga pequena na Cloudbet ({sel.get('liga_nome') or sel['liga']}: já aceitou pouco)"
     if sel.get("max_usd") and float(sel["max_usd"]) < CB_MAX_MIN:
