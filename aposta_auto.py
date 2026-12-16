@@ -101,6 +101,32 @@ def _mesmo_jogador(a, b):
     return pa == pb or (pa[-1] == pb[-1] and pa[0][0] == pb[0][0])
 
 
+ODD_MIN = 1.60  # 16/12 (dono: "pegue somente odds acima de 1.60; ontem pegou uma 1.20"): odd da casa (Golazo: antes da comissão)
+_LES = {"t": 0.0, "d": {}}
+
+
+def duvida(jogador):
+    """16/12 (dono: "se o jogador for DÚVIDA não pegue a aposta, nem na Golazo nem na Cloudbet"): status do jogador no
+    relatório oficial de lesões da NBA (o mesmo que o AutoTracker mostra) se for Fora/Improvável/Dúvida; senão None.
+    Sem o relatório (token vencido, site fora): não bloqueia."""
+    if not jogador:
+        return None
+    if time.time() - _LES["t"] > 300:
+        _LES["t"] = time.time()
+        try:
+            import autotracker as AT
+            r = requests.get("https://api.autotracker.app.br/nba/injury-report", params={"horas": 36}, timeout=20,
+                             headers={"Authorization": f"Bearer {AT._token()}", "User-Agent": "Mozilla/5.0"})
+            r.raise_for_status()
+            _LES["d"] = {_norm(j.get("jogador") or ""): j.get("status_pt") or j.get("status")
+                         for g in r.json().get("jogos") or [] for tm in g.get("times") or [] for j in tm.get("jogadores") or []
+                         if j.get("status") in ("Out", "Doubtful", "Questionable")}
+        except Exception as ex:
+            log.error(f"Aposta auto: relatório de lesões falhou ({type(ex).__name__}: {ex})")
+    n = _norm(jogador)
+    return _LES["d"].get(n) or next((v for k, v in _LES["d"].items() if _mesmo_jogador(k, n)), None)
+
+
 def _brl_por_usd():
     import cupula
     return cupula.reais_por_usdc()
@@ -116,7 +142,7 @@ def _cb_selecao(tip, eid):
     sp = (d.get("sport") or {}).get("key", "").replace("-", "_")  # o site diz "ice-hockey"; os mercados, "ice_hockey"
     home, away = (d.get("home") or {}).get("name", ""), (d.get("away") or {}).get("name", "")
     tipo, per = tip.get("tipo"), tip.get("periodo") or "ft"
-    if per != "ft":
+    if per != "ft" and not (per == "1t" and sp == "basketball" and tipo in ("handicap", "total")):
         return None, f"período {per} ainda não suportado"
     mks = d["markets"]
 
@@ -153,11 +179,15 @@ def _cb_selecao(tip, eid):
         if not lado or tip.get("handicap") is None:
             return None, "não sei qual time da tip é o da casa/fora"
         chave = {"basketball": "basketball.handicap", "ice_hockey": "ice_hockey.handicap", "soccer": "soccer.asian_handicap"}.get(sp)
+        if per == "1t":  # 16/12: handicap do 1º tempo do basquete (AutoTracker)
+            chave = "basketball.handicap_period_first_half"
         # a Cloudbet põe no params o handicap do MANDANTE: visitante = -params
         alvo = [s for s in sels(chave) if s["outcome"] == lado and par(s, "handicap") is not None
                 and abs((par(s, "handicap") if lado == "home" else -par(s, "handicap")) - tip["handicap"]) < 0.01] if chave else []
     elif tipo == "total":
         chave = {"basketball": "basketball.totals", "ice_hockey": "ice_hockey.totals", "soccer": "soccer.total_goals"}.get(sp)
+        if per == "1t":
+            chave = "basketball.total_period_first_half"
         alvo = [s for s in sels(chave) if s["outcome"] == tip.get("lado") and par(s, "total") is not None
                 and abs(par(s, "total") - tip["linha"]) < 0.01] if chave else []
     else:
@@ -416,7 +446,11 @@ def _uma(chave, t):
     gid = _link_id(t, casa) or (_gz_achar(t) if casa == "Golazo" else None)  # 16/12: sem link, acha pelos times
     if not gid:
         return _anotar(chave, **base, status="pulada", motivo=f"tip sem link da {casa}")
+    if t.get("tipo") == "jogador" and (st := duvida(t.get("jogador"))):
+        return _anotar(chave, **base, status="pulada", motivo=f"jogador {st} no relatório de lesões")
     sel, motivo = (_cb_selecao if casa == "Cloudbet" else _gz_selecao)(t, gid)
+    if sel and sel["odd"] < ODD_MIN - 1e-9:
+        return _anotar(chave, **base, status="pulada", motivo=f"odd {sel['odd']:g} abaixo de {ODD_MIN:g}")
     if not sel:
         _anotar(chave, **base, status="sem_mercado", motivo=motivo)
         return _avisar(chave, base, None, motivo)

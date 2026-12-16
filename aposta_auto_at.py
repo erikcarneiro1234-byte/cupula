@@ -33,6 +33,8 @@ PASTA = Path(__file__).resolve().parent
 ESTADO = PASTA / "aposta_auto_at_estado.json"
 REGISTRO = PASTA / "aposta_auto_at.json"
 CASA_FEED = "golazo44"
+CASAS_FEED = {"golazo44": "Golazo", "cloudbet": "Cloudbet"}  # 16/12 (dono): Cloudbet também, no mesmo filtro
+ODD_MIN = 1.60  # 16/12 (dono): só odd acima de 1.60 (ontem pegou Kris Murray @1.26)
 EV_MIN = 0.02        # EV na odd líquida (depois da comissão)
 EV_MAX_FEED = 0.10
 SHARPS_MIN = 2
@@ -85,6 +87,11 @@ def _anotar(chave, **dados):
 
 
 # ---------------------------------------------------------------- contas
+def _liq(casa, odd):
+    """Odd que paga de verdade: Golazo tira a comissão; Cloudbet paga a odd cheia."""
+    return liquida(odd) if casa == "Golazo" else float(odd)
+
+
 def liquida(odd):
     return A._odd_liquida("Golazo", odd)
 
@@ -148,12 +155,29 @@ def leitura(i):
     """O feed -> leitura no formato das tips (o Track liquida sozinho). None = mercado que ainda não monto."""
     esp = ESPORTE.get(i.get("esporte"))
     times = [x.strip() for x in str(i.get("jogo") or "").split(" x ")]
+    casa = CASAS_FEED.get(i.get("casa"))
     ch, lado, u = i.get("chave") or [], i.get("lado"), _url(i)
-    if not esp or len(times) != 2 or not ch or not u:
+    if not esp or len(times) != 2 or not ch or not casa or (casa == "Golazo" and not u):
         return None
-    base = {"esporte": esp, "times": times, "periodo": "ft", "odd": None, "unidades": None, "casa": "Golazo",
+    base = {"esporte": esp, "times": times, "periodo": "ft", "odd": None, "unidades": None, "casa": casa,
             "alternativas": [], "status": "aberta", "texto": "", "tipster": "AutoTracker", "msg_id": 0,
             "repetida_de": None, "inicio": i.get("inicio")}
+    if casa == "Cloudbet":  # 16/12: pela chave do feed (o handicap da chave é o do mandante)
+        per = "1t" if str(ch[0]).endswith("_1h") else "ft"
+        if per == "1t" and esp != "basketball":
+            return None
+        if ch[0] in ("total", "total_1h") and lado in ("over", "under") and len(ch) > 1:
+            return dict(base, tipo="total", lado=lado, linha=float(ch[1]), periodo=per)
+        if ch[0] in ("ah", "ah_1h") and lado in ("home", "away") and len(ch) > 1:
+            return dict(base, tipo="handicap", time=times[0 if lado == "home" else 1],
+                        handicap=float(ch[1]) if lado == "home" else -float(ch[1]), periodo=per)
+        if ch[0] == "prop" and len(ch) >= 4 and lado in ("over", "under") and i.get("esporte") in PROP_ESPORTES:
+            stat = STAT_FEED.get(str(ch[1]))
+            jog = str(i.get("aposta_top") or "").split(" — ")[0].strip(" -")
+            if not stat or not jog or stat not in (A.CB_STAT.get(esp) or {}):
+                return None
+            return dict(base, tipo="jogador", jogador=jog, candidatos=[jog], stat=stat, lado=lado, linha=float(ch[3]))
+        return None
     if ch[0] == "total" and lado in ("over", "under") and u[1] == "total":
         return dict(base, tipo="total", lado=lado, linha=float(ch[1]))
     if ch[0] == "ah" and lado in ("home", "away") and u[1] == "spread" and u[3] is not None:
@@ -220,7 +244,7 @@ def rodar(itens=None):
     if itens is None:
         import autotracker as AT
         itens = (AT.oportunidades() or {}).get("itens") or []
-    cand = [i for i in itens if i.get("casa") == CASA_FEED]
+    cand = [i for i in itens if i.get("casa") in CASAS_FEED]
     cand.sort(key=lambda i: -(i.get("ev") or 0))
     reg = registro()
     feitos = {x.get("mercado_id") for x in reg.values() if x.get("status") in ("apostada", "simulada")}
@@ -237,22 +261,31 @@ def _uma(i, reg, feitos, chimpa):
     if mid in feitos or _boa(i):
         return
     lt = leitura(i)
-    if not lt or not _url(i):
+    casa = CASAS_FEED.get(i.get("casa"))
+    if not lt or (casa == "Golazo" and not _url(i)):
         return
-    # 1ª conta pelo feed (sem chamar a Golazo): na odd do feed, depois da comissão, ainda tem EV?
-    if liquida(i["odd"]) / i["justa"] - 1 < EV_MIN:
+    if float(i["odd"]) < ODD_MIN - 1e-9:  # 16/12 (dono): só odd acima de 1.60
         return
-    sel, motivo = selecao(i)
-    if not sel:
+    # 1ª conta pelo feed (sem chamar a casa): na odd do feed, depois da comissão, ainda tem EV?
+    if _liq(casa, i["odd"]) / i["justa"] - 1 < EV_MIN:
+        return
+    if lt.get("tipo") == "jogador" and A.duvida(lt.get("jogador")):  # 16/12 (dono): jogador DÚVIDA/fora = não pega
+        return
+    if casa == "Cloudbet":
+        sel, motivo = A._cb_selecao(lt, i.get("evento_id"))
+    else:
+        sel, motivo = selecao(i)
+    if not sel or sel["odd"] < ODD_MIN - 1e-9:
         return
     chave = sel["id_selecao"]
     if chave in chimpa or (reg.get(chave) or {}).get("status") in ("apostada", "simulada", "recusada"):
         return
     justa = float(i["justa"])
-    odd_min = round(bruta_para(justa * (1 + EV_MIN)), 4)  # abaixo disso, sem os 2% de EV líquido
+    # abaixo disso, sem os 2% de EV líquido
+    odd_min = round(bruta_para(justa * (1 + EV_MIN)) if casa == "Golazo" else justa * (1 + EV_MIN), 4)
     if sel["odd"] < odd_min - 1e-9:
         return
-    odd_liq = liquida(sel["odd"])
+    odd_liq = _liq(casa, sel["odd"])
     un = unidades(odd_liq, justa)
     if un < U_MIN:
         return
@@ -260,13 +293,13 @@ def _uma(i, reg, feitos, chimpa):
     cot = A._brl_por_usd()
     valor_brl = round(un * A.UNIDADE_BRL, 2)
     valor_usd = round(valor_brl / cot, 2)
-    disp = A._gz_disponivel_usd(sel, odd_min)
+    disp = A._gz_disponivel_usd(sel, odd_min) if casa == "Golazo" else float(sel.get("max_usd") or 0)
     extra = f" (liquidez: só US$ {disp:.2f})" if disp < valor_usd else ""
     valor_usd = round(min(valor_usd, disp), 2)
     if valor_usd < USD_MIN:
         return
     sharps = ", ".join(f"{s.get('nome')}" for s in (i.get("sharps") or [])[:4])
-    dados = {"origem": "AutoTracker", "casa": "Golazo", "mercado_id": mid, "id_selecao": chave, "modo": m,
+    dados = {"origem": "AutoTracker", "casa": casa, "mercado_id": mid, "id_selecao": chave, "modo": m,
              "quando": datetime.now().isoformat(timespec="seconds"), "jogo": i.get("jogo"), "liga": i.get("liga"),
              "mercado": i.get("mercado"), "inicio": i.get("inicio"), "odd_feed": i.get("odd"), "justa": justa,
              "ev_feed": i.get("ev"), "odd_casa": sel["odd"], "odd_real": round(odd_liq, 4), "odd_min": odd_min,
@@ -276,13 +309,13 @@ def _uma(i, reg, feitos, chimpa):
     if m != "real":
         _anotar(chave, **dados, status="simulada")
         return _avisar(dados, None, extra)
-    saldo = A._gz_saldo()
+    saldo = A._gz_saldo() if casa == "Golazo" else A._cb_saldo()
     if saldo < USD_MIN:
         _anotar(chave, **dados, status="sem_saldo")
         feitos.discard(mid)
         return
     valor_usd = round(min(valor_usd, saldo), 2)
-    res = A._gz_apostar(sel, valor_usd, odd_min)
+    res = (A._gz_apostar if casa == "Golazo" else A._cb_apostar)(sel, valor_usd, odd_min)
     if res.get("ok"):
         dados.update(stake_usd=res["stake_usd"], odd_final=res["odd"], bet_id=res.get("bet_id"), ref=res.get("ref"),
                      apostada_em=datetime.now().isoformat(timespec="seconds"))
@@ -299,8 +332,10 @@ def _avisar(d, motivo, extra="", feita=False):
         import privado
         cab = "🤖" if d.get("modo") == "real" else "🧪 SIMULAÇÃO"
         f = lambda v: f"{v:.2f}".replace(".", ",")
-        linhas = [f"{cab} <b>Golazo</b> · AutoTracker", f"{d.get('mercado')}",
-                  f"Justa @{f(d['justa'])} · Golazo @{f(d['odd_casa'])} (paga @{f(d['odd_real'])} sem a comissão) · "
+        casa = d.get("casa") or "Golazo"
+        paga = f" (paga @{f(d['odd_real'])} sem a comissão)" if casa == "Golazo" else ""
+        linhas = [f"{cab} <b>{casa}</b> · AutoTracker", f"{d.get('mercado')}",
+                  f"Justa @{f(d['justa'])} · {casa} @{f(d['odd_casa'])}{paga} · "
                   f"EV {d['ev_liq'] * 100:.1f}% · {d['unidades']:g}u".replace(".", ",")]
         if motivo:
             linhas.append(f"⏭️ Não apostei: {motivo}")
@@ -310,7 +345,7 @@ def _avisar(d, motivo, extra="", feita=False):
             linhas.append(f"Apostaria R$ {f(d['valor_usd'] * d['cotacao'])} (US$ {f(d['valor_usd'])}){extra}")
         linhas.append(f"<i>{d.get('jogo')} · {d.get('liga')}</i>" + (f"\nSharps: {d['sharps']}" if d.get("sharps") else ""))
         mid = privado.enviar("\n".join(linhas), silencioso=not feita,
-                             links=[("📌 Ver na Golazo", d.get("link"))] if d.get("link") else None)
+                             links=[(f"📌 Ver na {casa}", d.get("link"))] if d.get("link") else None)
         if feita:
             privado.fixar(mid)  # 16/12 (dono): aposta feita pela API fica fixada no AUTOMAÇÃO
     except Exception as ex:
@@ -335,10 +370,10 @@ def planilhar(chave):
         T._da_tip(b, lt)
         if lt.get("tipo") == "jogador":  # 16/12 (dono): a aposta mostra a estatística ("Jack Eichel – Chutes ao gol Over 3.5")
             b["aposta"] = b.get("descricao") or b.get("aposta")
-        b.update(casa="Golazo", odd=round(float(x["odd_final"]), 4), valor=round(usd * cot, 2), usd=round(usd, 2),
+        b.update(casa=x.get("casa") or "Golazo", odd=round(float(x["odd_final"]), 4), valor=round(usd * cot, 2), usd=round(usd, 2),
                  cotacao=round(cot, 4), tipster=T.nome_tipster(us, "AutoTracker"), leitura=lt,
                  jogo=x.get("jogo") or b.get("jogo"), inicio=x.get("inicio") or b.get("inicio"),
-                 obs=f"🤖 Golazo {x.get('bet_id') or ''} · AutoTracker justa {x['justa']:g}".strip())
+                 obs=f"🤖 {x.get('casa') or 'Golazo'} {x.get('bet_id') or ''} · AutoTracker justa {x['justa']:g}".strip())
         d["seq"] += 1
         i = str(d["seq"])
         d["apostas"][i] = b
