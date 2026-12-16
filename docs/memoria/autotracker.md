@@ -153,6 +153,8 @@ Pinna" (caso: Velvet, Jokic Assistências Mais 7.5 saiu "Justa: não achei"). `_
 - ⚠️ ERRO MEU 16/12: o 1º "planilhei" gravou num banco de TESTE — o script estava em /tmp/s/at, que tem cópias de
   resultados.py/autotracker.py, e o Python importa da pasta do script (o cupula_tips.db foi criado lá). Script que GRAVA:
   pasta só com ele (ex. /tmp/s/plan) e confira `R._banco().db == /opt/cupula/cupula_tips.db` antes.
+- autolidas (Claude das não lidas) também lê HT/FT ("Intervalo/final do jogo: 1/1", "PSG HT e FT") = combo vencedor 1t +
+  final; Lemos 38106 registrada (rotina ensinar-mercados, 16/12 noite). Lemos "X ind vale Nu" segue fora (regra antiga).
 - Múltipla da superodd (`_registrar_combo`) saía sem casa: agora o _planilhar põe a casa da superodd.
 - Como achar o nº do post de uma superodd: o post sai pelo BOT (cupula._api); para ler um post antigo, `forwardMessage` para o
   grupo do dono "🔔 Avisos de odd" (-1005679784116) com disable_notification e `deleteMessage` logo em seguida (script /tmp/s/at/fw.py).
