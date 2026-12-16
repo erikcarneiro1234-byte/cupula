@@ -549,7 +549,7 @@ LIMITE_SUPERODD_BRL = 50.0  # o quanto a casa deixa apostar na superodd (aposta 
 
 
 def _u_limite():
-    """07/12: unidade virou R$100 -> superodd de limite R$50 = 0,5u (era 1u com a unidade de R$50)."""
+    """Superodd de limite R$50 em u: 1u com a unidade de R$50 (desde 16/12/2026); 0,5u de 07/12 a 15/12 (unidade R$100)."""
     return round(LIMITE_SUPERODD_BRL / cupula.UNIDADE_BRL, 2)
 
 

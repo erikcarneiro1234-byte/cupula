@@ -2,7 +2,7 @@
 
 O cupula.py (conta do dono) olha a cada minuto os últimos posts do canal e passa para cá os que têm a reação 👍 DELE
 (curtidas()). Post curtido = aposta pendente no Track do dono com a casa, o jogo, o mercado, a odd e a stake do post
-("🛑 2,17%" = 2,17u; unidade do dono = R$100). A conferência automática vem da leitura do texto (track_print, igual às
+("🛑 2,17%" = 2,17u; unidade do dono = a do Track, R$50 desde 16/12/2026). A conferência automática vem da leitura do texto (track_print, igual às
 apostas planilhadas antes de o mercado ser ensinado). Tirou o 👍 e a aposta ainda está pendente -> exclui.
 """
 import json
@@ -110,7 +110,7 @@ def _criar(post_id, texto, link_post, tipster=TIPSTER):
     with T._trava:
         d = T._ler()
         us = d["usuarios"].get(DONO) or {}
-        unidade = float(us.get("unidade") or 100)
+        unidade = float(us.get("unidade") or 50)
         tipster = T.nome_tipster(us, tipster)  # nome no padrão do dono ("Caçador Futebol" -> "Cac fut")
         b = {"usuario": DONO, "tip": None, "origem": "peixe", "criada": T._agora(), "mao": ["valor"], "status": "pendente",
              "unidade": unidade, "jogo": p["jogo"], "mercado": p["mercado"], "aposta": p["aposta"],

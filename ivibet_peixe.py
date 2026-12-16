@@ -135,7 +135,7 @@ def _brl(v):
 
 
 UNIDADE = {"Peixe Girino": 10.0}  # R$ de 1u NO POST de cada canal: o Girino escreve com 1u = R$10, os outros R$100
-UNIDADE_DONO = 100.0  # a do dono é sempre R$100 (08/12: "MANTEM 100"): Girino R$10,80 = 1,08u = R$108
+UNIDADE_DONO = 50.0  # a do dono: R$50 desde 16/12/2026 (era R$100, 08/12 "MANTEM 100"): Girino R$10,80 = 1,08u = R$54
 
 
 def _unidades(texto, nome):
@@ -410,7 +410,7 @@ def _marcar(chave, **campos):
 
 def curtir(x):
     """Reação do dono no chat do Track. 👍 num aviso Ivibet do Peixe -> aposta no Track dele (casa Ivibet, odd da Ivibet,
-    stake = u do post x R$100); tirar o 👍 -> exclui (se ainda pendente). True = era um aviso nosso."""
+    stake = u do post x UNIDADE_DONO); tirar o 👍 -> exclui (se ainda pendente). True = era um aviso nosso."""
     import cartao
     if str((x.get("user") or {}).get("id")) != DONO or x["chat"]["id"] not in (int(DONO), cartao.AVISOS):
         return False

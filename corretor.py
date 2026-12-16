@@ -319,7 +319,7 @@ tipo (vencedor, total, time_total, handicap, ambas, escanteios, cartoes, handica
 periodo (ft, 1t, 2t...), lado (over/under), linha, time (o time da aposta; em estat_time sem time = do jogo), handicap,
 estat (estat_time: {estat}), jogador + stat (jogador: {stat}), pernas (combo: lista de seleções no mesmo formato),
 odd, unidades (u), casa, status, placar, pl_u (lucro em u).
-Unidade do dono = R$100. Odd de múltipla = produto das odds das seleções.
+Unidade do dono = R$50 (desde 16/12/2026). Odd de múltipla = produto das odds das seleções.
 Apostas do Track: jogo, mercado, aposta, casa, odd, valor (R$), status (pendente, green, red, devolvida, meio_green,
 meio_red), tip (chave da tip ligada: o resultado vem dela), leitura (aposta de print: mesmo formato de tip).
 Nunca invente: se não achou ou não entendeu, pergunte."""

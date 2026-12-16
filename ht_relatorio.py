@@ -335,7 +335,7 @@ AO_VIVO_STAKE = "https://stake.com/pt/sports/live/soccer"
 AO_VIVO_1WIN = "https://1win.io/betting/live"
 
 
-REAL_POR_U = 100  # padrão do usuário (27/11): tip a 1% = R$100 na tripla
+REAL_POR_U = 50  # unidade do dono: tip a 1% = R$50 na tripla desde 16/12/2026 (era R$100, 27/11)
 ODDS_PROTECAO = (2.0, 2.2, 2.5)
 
 

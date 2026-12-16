@@ -10,7 +10,7 @@ Pedido do dono em 15/12/2026: as tips de **Chimpa Chasing** e **Cobaias do Chimp
 não entra porque precisa de VPN.
 
 - Módulo `aposta_auto.py`, chamado em `cupula._conferir_e_avisar` (depois da 2ª leitura; tip `divergente` é pulada).
-- **1u = R$50** só para estas apostas. `UNIDADE_BRL` do resto continua 100.
+- **1u = R$50** só para estas apostas. Desde 16/12 a unidade geral (`cupula.UNIDADE_BRL`) também é R$50.
 - Sem valor máximo ("pega todas que der, enquanto tiver saldo"). Odd da casa agora ≥ odd da tip. Só antes do jogo.
 - Tip com mais de 30 min é ignorada. A mesma seleção nos dois tópicos não duplica.
 - Modo em `aposta_auto_estado.json`; o padrão é **simulação**, com aviso "apostaria…" no privado.
