@@ -580,6 +580,20 @@ def _u_limite():
     return round(LIMITE_SUPERODD_BRL / cupula.UNIDADE_BRL, 2)
 
 
+def _tip_htft(texto, jogo, esporte):
+    """16/12 (Betou, dono: "ta lendo nada"): "Intervalo/final do jogo: 1/1" (intervalo/final) = 2 pernas do mesmo jogo:
+    resultado do 1º tempo (1 = casa vence, X = empate, 2 = fora vence) E resultado final. Liquida como combo."""
+    m = re.fullmatch(r"(?i)\s*(?:resultado\s+)?intervalo\s*/\s*final(?:\s+do\s+jogo)?\s*:\s*([12x])\s*/\s*([12x])\s*", texto or "")
+    times = [x.strip() for x in re.split(r"\s+[xX]\s+|\s+vs\.?\s+|\s+@\s+", jogo or "") if x.strip()]
+    if not m or len(times) != 2:
+        return None
+    base = {"esporte": _ESP.get(esporte) or "soccer", "times": times}
+    def perna(c, per):
+        c = c.lower()
+        return dict(base, periodo=per, tipo="empate") if c == "x" else dict(base, periodo=per, tipo="vencedor", time=times[int(c) - 1])
+    return [perna(m.group(1), "1t"), perna(m.group(2), "ft")]
+
+
 def _tip_num_time(texto, jogo, esporte):
     """10/12 (Velvet Golden Boost, dono: "não leu"): o time vem como NÚMERO (1 = casa, 2 = fora):
     "Handicap: 2 (+0,5)" -> handicap asiático do time 2; "1 - Total de Gols: Mais de 1,5" -> gols do time 1."""
@@ -641,8 +655,12 @@ def _planilhar(o, mid, recebida):
     pernas_src = o.get("pernas") or []
     if not pernas_src:
         return
-    tips = []
+    tips, odds_p = [], []
     for p in pernas_src:
+        if dupla := _tip_htft(p.get("texto", ""), jogo, esp):  # 16/12 "Intervalo/final do jogo: 1/1" = 2 pernas
+            tips += dupla
+            odds_p += [None, None]
+            continue
         t = _tip_99play(p.get("texto", ""), jogo, esp) or _tip_num_time(p.get("texto", ""), jogo, esp) \
             or _tip_geral(p.get("texto", ""), jogo, esp)
         if not t or (t["tipo"] in ("total", "time_total") and (t.get("linha") is None or t.get("lado") is None)) \
@@ -656,6 +674,7 @@ def _planilhar(o, mid, recebida):
                 pass
             return
         tips.append(t)
+        odds_p.append(p.get("odd"))
     recebida = recebida or datetime.now(timezone.utc).isoformat(timespec="seconds")
     # texto descritivo (o registrar exige texto não-vazio; NÃO pode conter "super odd" nem "limite R$", que disparam travas)
     desc = f"{jogo} · " + " + ".join((p.get("texto") or "") for p in pernas_src)
@@ -664,8 +683,8 @@ def _planilhar(o, mid, recebida):
                    superodd=True)  # 09/12: só a superodd (Golden Boost) da 99play vai no padrão de 5 contas
         R.registrar("Envios Cúpula", mid, desc, "", recebida, tip_pronta=tip)
     else:
-        for t, p in zip(tips, pernas_src):
-            t["odd"] = p.get("odd")
+        for t, od in zip(tips, odds_p):
+            t["odd"] = od
             t.setdefault("periodo", "ft")
             t["superodd"] = True
         R._registrar_combo("Envios Cúpula", str(mid), tips, _u_limite(), o.get("odd"), desc, recebida)
