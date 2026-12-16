@@ -5203,7 +5203,7 @@ def _alternativas_lista(texto, principal=None, odd=None):
             if not pedaco:
                 continue
             m = re.fullmatch(r"([A-Za-z0-9][\w.\- ]{0,24}?)\s*(?:\(([^)@]{1,60})\))?\s*(?:@\s*(\d+(?:[.,]\d+)?))?"
-                             r"\s*(?:\(\s*(\d+(?:[.,]\d+)?)\s*u\s*\))?", pedaco)
+                             r"\s*(?:\(\s*(\d+(?:[.,]\d+)?)\s*u\b[^)]{0,60}\))?", pedaco)  # 16/12: "(2,15u, com substituição)"
             if not m or not (m.group(3) or clones) or not m.group(3) and not re.match(r"[A-Z0-9]", m.group(1)):
                 continue
             o = _num(m.group(3)) if m.group(3) else odd
