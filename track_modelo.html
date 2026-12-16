@@ -619,7 +619,7 @@ function contas(b) {
 function celular(l) {
   $("lista").replaceChildren(...l.slice(0, mostrar).map(b => {
     const e = EMO[b.esporte] || "", it = el("div", "item" + (sel.has(b.id) ? " sel" : "") + (e ? " com-esp" : "")), a = el("div", "a"), m = el("div");
-    m.append(el("b", "", b.aposta), el("small", "", [b.mercado, b.jogo].filter(Boolean).join(" · ")), el("small", "", (e ? e + " " : "") + [b.inicio ? quando(b.quando) : "⚠️ sem data", b.casa || "⚠️ sem casa", b.tipster].filter(Boolean).join(" · ")));
+    m.append(el("b", "", (b.robo && aba !== "rob" ? "🤖 " : "") + b.aposta), el("small", "", [b.mercado, b.jogo].filter(Boolean).join(" · ")), el("small", "", (e ? e + " " : "") + [b.inicio ? quando(b.quando) : "⚠️ sem data", b.casa || "⚠️ sem casa", b.tipster].filter(Boolean).join(" · ")));
     if (e) { const g = el("span", "esp-g", e); g.title = ESP[b.esporte] || ""; g.setAttribute("aria-hidden", "true"); it.append(g); }
     a.append(caixa(b), m); const p = el("div", "b"), f = el("div", "fim");
     p.append(seletor(b), el("span", "", (b.valor ? rs(b.valor) : "⚠️ sem stake") + " @ " + (odd(b.odd) || "?")));
@@ -669,7 +669,9 @@ function analise(l) {
 function pinta() {
   if (!D || editando) return;
   /* 15/12: aba 🤖 Robô = só as apostas feitas sozinhas (aposta_auto.py, 1u = R$50); as outras abas ficam sem elas */
-  AP = aba === "viv" || aba === "ban" ? TODAS : TODAS.filter(b => !!b.robo === (aba === "rob"));  // ao vivo e bancas: todas (o saldo das casas conta as do robô)
+  // ao vivo e bancas: todas (o saldo das casas conta as do robô); 16/12 (dono: "senão não sei como está o meu dia"):
+  // Atualizar também mostra as do robô (com o 🤖); Dashboard e Análise seguem só as manuais
+  AP = aba === "viv" || aba === "ban" || aba === "atu" ? TODAS : TODAS.filter(b => !!b.robo === (aba === "rob"));
   $("sub").textContent = aba === "rob" ? `${D.nome || ""} · 🤖 apostas automáticas · 1u = ${rsR(50)}` : `${D.nome || ""} · 1u = ${D.unidade ? rsR(D.unidade) : "não definida"}`;
   $("aRob").className = aba === "rob" ? "on" : "";
   $("aAtu").className = aba === "atu" ? "on" : ""; $("aAna").className = aba === "ana" ? "on" : ""; $("aDash").className = aba === "dash" ? "on" : ""; $("sDash").hidden = aba !== "dash"; $("aBan").className = aba === "ban" ? "on" : ""; $("sBan").hidden = aba !== "ban"; $("aViv").className = aba === "viv" ? "on" : ""; $("aJog").className = aba === "jog" ? "on" : ""; $("sJog").hidden = aba !== "jog";
