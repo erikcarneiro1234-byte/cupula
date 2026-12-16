@@ -473,7 +473,8 @@ def resolver(ref, it):
         novas = [t for k, t in r._ler()["tips"].items() if k not in antes and (k == nome or k.startswith(nome + "#"))]
         if novas:  # 12/12 (dono): o aviso da Ivibet (e o de outras casas) também nas tips lidas aqui (Lucxs Props)
             import threading
-            for f in (__import__("ivibet").checar, __import__("autotracker").outras_casas):
+            # 16/12 (dono: Lemos Maluach @3,08 lida aqui não foi apostada): a aposta automática também
+            for f in (__import__("ivibet").checar, __import__("autotracker").outras_casas, __import__("aposta_auto").checar):
                 threading.Thread(target=f, args=(it["tipster"], mid), daemon=True).start()
         auto["fim"] = True
         _anotar(ref, auto=auto)
