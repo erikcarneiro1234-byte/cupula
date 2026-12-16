@@ -59,3 +59,4 @@ Pedido do dono: as oportunidades EV+ do AutoTracker na Golazo (casa `golazo44` n
   jogo+mercado, senão lado de lá, senão os 2 lados da Golazo); "autotracker status" mostra a média.
   Medição manual 16/12 13h (45 abertas): odd pega vs odd de agora na Golazo -0,4% (16 de 39 melhores) = zero a zero.
   Dono NÃO quis contar Novig/ProphetX/Kalshi/Polymarket como sharp (evita falso EV+).
+- 16/12 16h (dono): NÃO apostar em liga pequena na Cloudbet. Pula se o limite geral < US$40 (CB_MAX_MIN) ou se a liga está em cloudbet_ligas_pequenas.json (entra sozinha quando a Cloudbet aceita < 50% do pedido). Começou com LNA suíça e Eurocup. Avisos mostram "Pedi US$ X, só aceitou Y" quando aceita < 90%.
