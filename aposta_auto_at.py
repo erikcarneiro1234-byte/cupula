@@ -23,7 +23,7 @@ import math
 import re
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import aposta_auto as A
@@ -143,6 +143,101 @@ def _boa(i):
     except (TypeError, ValueError):
         pass
     return None
+
+
+def _justa(i):
+    try:
+        return float(i.get("justa_esp") or i["justa"])
+    except (TypeError, ValueError):
+        return float(i["justa"])
+
+
+# ---------------------------------------------------------------- CLV (opção C, 16/12)
+FECH_MIN = 10  # nos últimos 10 min antes do jogo: grava a justa de fechamento (a última vista fica)
+
+
+def _fechamento(itens):
+    """Justa de FECHAMENTO de cada aposta feita: a das casas afiadas no feed do AutoTracker (mesmo mercado e lado, em
+    qualquer casa; ou o lado de lá), senão o meio dos dois lados no livro da Golazo. CLV = odd que paga / justa final - 1
+    (positivo = pegamos melhor que o mercado fechou = aposta boa de verdade, ganhe ou perca)."""
+    agora = datetime.now(timezone.utc)
+    pend = []
+    for k, x in registro().items():
+        if x.get("status") != "apostada":
+            continue
+        try:
+            ini = datetime.fromisoformat(str(x.get("inicio")).replace("Z", "+00:00"))
+        except Exception:
+            continue
+        if timedelta(0) < ini - agora <= timedelta(minutes=FECH_MIN):
+            pend.append((k, x))
+    if not pend:
+        return
+    por_grupo, por_texto = {}, {}
+    for i in itens:
+        if i.get("justa"):
+            por_grupo.setdefault(i.get("grupo"), float(i["justa"]))
+            por_texto.setdefault((i.get("jogo"), i.get("mercado")), float(i["justa"]))
+    for k, x in pend:
+        j, fonte = None, None
+        g = x.get("grupo") or ""
+        if g and g in por_grupo:
+            j, fonte = por_grupo[g], "AutoTracker"
+        elif (x.get("jogo"), x.get("mercado")) in por_texto:
+            j, fonte = por_texto[(x.get("jogo"), x.get("mercado"))], "AutoTracker"
+        elif g:
+            lado = g.rsplit("|", 1)[-1]
+            outro = {"over": "under", "under": "over", "home": "away", "away": "home"}.get(lado)
+            jo = por_grupo.get(g.rsplit("|", 1)[0] + "|" + outro) if outro else None
+            if jo and jo > 1:
+                j, fonte = 1 / (1 - 1 / jo), "AutoTracker (lado de lá)"
+        if j is None and k.startswith("gz|"):
+            try:
+                j, fonte = _justa_golazo(k), "Golazo (2 lados)"
+            except Exception:
+                j = None
+        if not j:
+            continue
+        clv = round(float(x.get("odd_real") or _liq(x.get("casa") or "Golazo", x["odd_final"])) / j - 1, 4)
+        _anotar(k, justa_fech=round(j, 4), clv=clv, clv_fonte=fonte, clv_em=agora.isoformat(timespec="seconds"))
+
+
+def _justa_golazo(k):
+    _, gid, typ, side, num = k.split("|")
+    num = None if num == "None" else float(num)
+    d = A._gz("GET", "/exchange/getSingleOrderbook", params={"gameID": gid})
+    g = d.get("game") or {}
+    j = next((y for y in [g] + list(d.get("propGames") or []) if y.get("id") == gid), None)
+    if not j:
+        return None
+    if typ == "total":
+        meu, outro = A._gz_ofertas(j.get(side), num), A._gz_ofertas(j.get("under" if side == "over" else "over"), num)
+    elif typ == "spread":
+        ha = {p.get("id"): p.get("homeAway") for p in g.get("participants") or []}.get(side)
+        oh = "away" if ha == "home" else "home"
+        meu, outro = A._gz_ofertas(g.get(f"{ha}Spreads"), num), A._gz_ofertas(g.get(f"{oh}Spreads"), -num if num is not None else None)
+    elif typ == "moneyline":
+        ha = {p.get("id"): p.get("homeAway") for p in g.get("participants") or []}.get(side)
+        oh = "away" if ha == "home" else "home"
+        meu, outro = A._gz_ofertas(g.get(f"{ha}Moneylines"), None), A._gz_ofertas(g.get(f"{oh}Moneylines"), None)
+    else:
+        return None
+    melhor = lambda of: max([A._decimal(o["odds"]) for o in of if o.get("odds") is not None and (o.get("sumUntaken") or 0) > 0] or [0])
+    a, b = melhor(meu), melhor(outro)
+    if a <= 1 or b <= 1:
+        return None
+    return (1 / a + 1 / b) / (1 / a)
+
+
+def resumo_clv():
+    r = [x for x in registro().values() if x.get("status") == "apostada" and x.get("clv") is not None]
+    if not r:
+        return "📏 CLV: ainda nenhuma aposta medida no fechamento."
+    import statistics as st
+    c = [x["clv"] for x in r]
+    pos = sum(v > 0 for v in c)
+    return (f"📏 CLV ({len(c)} apostas medidas no fechamento): média <b>{st.mean(c) * 100:+.2f}%</b> · "
+            f"{pos} melhores que o fechamento, {len(c) - pos} piores").replace(".", ",")
 
 
 def _url(i):
@@ -344,6 +439,10 @@ def rodar(itens=None):
     if itens is None:
         import autotracker as AT
         itens = (AT.oportunidades() or {}).get("itens") or []
+    try:
+        _fechamento(itens)
+    except Exception as ex:
+        log.error(f"Aposta auto AutoTracker: fechamento/CLV falhou ({type(ex).__name__}: {ex})")
     cand = [i for i in itens if i.get("casa") in CASAS_FEED]
     cand.sort(key=lambda i: -(i.get("ev") or 0))
     reg = registro()
@@ -367,7 +466,9 @@ def _uma(i, reg, feitos, chimpa):
     if float(i["odd"]) < ODD_MIN - 1e-9:  # 16/12 (dono): só odd acima de 1.60
         return
     # 1ª conta pelo feed (sem chamar a casa): na odd do feed, depois da comissão, ainda tem EV?
-    if _liq(casa, i["odd"]) / i["justa"] - 1 < EV_MIN:
+    # 16/12 (dono, opção A): vale a justa ESPERADA ("justa_esp": o AutoTracker desconta o valor que costuma sumir até o
+    # jogo, ~78% fica em props 6-12 h antes). Sem ela, a justa de agora.
+    if _liq(casa, i["odd"]) / _justa(i) - 1 < EV_MIN:
         return
     if lt.get("tipo") == "jogador" and A.duvida(lt.get("jogador")):  # 16/12 (dono): jogador DÚVIDA/fora = não pega
         return
@@ -380,7 +481,7 @@ def _uma(i, reg, feitos, chimpa):
     chave = sel["id_selecao"]
     if chave in chimpa or (reg.get(chave) or {}).get("status") in ("apostada", "simulada", "recusada"):
         return
-    justa = float(i["justa"])
+    justa = _justa(i)
     # abaixo disso, sem os 2% de EV líquido
     odd_min = round(bruta_para(justa * (1 + EV_MIN)) if casa == "Golazo" else justa * (1 + EV_MIN), 4)
     if sel["odd"] < odd_min - 1e-9:
@@ -402,7 +503,8 @@ def _uma(i, reg, feitos, chimpa):
     dados = {"origem": "AutoTracker", "casa": casa, "mercado_id": mid, "id_selecao": chave, "modo": m,
              "quando": datetime.now().isoformat(timespec="seconds"), "jogo": i.get("jogo"), "liga": i.get("liga"),
              "mercado": i.get("mercado"), "inicio": i.get("inicio"), "odd_feed": i.get("odd"), "justa": justa,
-             "ev_feed": i.get("ev"), "odd_casa": sel["odd"], "odd_real": round(odd_liq, 4), "odd_min": odd_min,
+             "ev_feed": i.get("ev"), "ev_esp": i.get("ev_esp"), "justa_agora": i.get("justa"), "grupo": i.get("grupo"),
+             "odd_casa": sel["odd"], "odd_real": round(odd_liq, 4), "odd_min": odd_min,
              "ev_liq": round(odd_liq / justa - 1, 4), "unidades": un, "valor_brl": valor_brl, "valor_usd": valor_usd,
              "cotacao": round(cot, 4), "liquidez_usd": round(disp, 2), "sharps": sharps, "leitura": lt, "link": i.get("url")}
     feitos.add(mid)
@@ -518,5 +620,5 @@ def comando(n):
     total = sum(x.get("stake_usd", 0) * x.get("cotacao", 0) for x in feitas)
     nome = {"real": "LIGADO (real)", "simulacao": "SIMULAÇÃO", "desligado": "DESLIGADO"}.get(modo(), modo())
     return (f"🤖 AutoTracker → Golazo: <b>{nome}</b>\nHoje: " + (", ".join(f"{k} {v}" for k, v in sorted(cont.items())) or "nada")
-            + (f"\nApostado hoje: R$ {total:.2f} em {len(feitas)}" if feitas else "")
+            + (f"\nApostado hoje: R$ {total:.2f} em {len(feitas)}" if feitas else "") + "\n" + resumo_clv()
             + "\nComandos: autotracker on · autotracker off · autotracker teste")
