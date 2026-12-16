@@ -471,26 +471,39 @@ def _uma(i, reg, feitos, chimpa):
     # jogo, ~78% fica em props 6-12 h antes). Sem ela, a justa de agora.
     if _liq(casa, i["odd"]) / _justa(i) - 1 < EV_MIN:
         return
-    if lt.get("tipo") == "jogador" and A.duvida(lt.get("jogador")):  # 16/12 (dono): jogador DÚVIDA/fora = não pega
-        return
+    if lt.get("tipo") == "jogador" and (st := A.duvida(lt.get("jogador"))):  # 16/12 (dono): DÚVIDA/fora = não pega
+        return _falhou(i, casa, f"jogador {st} no relatório de lesões", tenta=False)
     if casa == "Cloudbet":
         sel, motivo = cb_selecao(i, lt)
     else:
         sel, motivo = selecao(i)
-    if not sel or sel["odd"] < ODD_MIN - 1e-9:
-        return
+    if not sel:
+        return _falhou(i, casa, motivo or f"mercado não achado na {casa}")
+    if sel["odd"] < ODD_MIN - 1e-9:
+        return _falhou(i, casa, f"{casa} paga só @{sel['odd']:g} agora (abaixo de {ODD_MIN:g})")
     chave = sel["id_selecao"]
-    if chave in chimpa or (reg.get(chave) or {}).get("status") in ("apostada", "simulada", "recusada"):
+    if chave in chimpa:
         return
+    x = reg.get(chave) or {}
+    if x.get("status") in ("apostada", "simulada"):
+        return
+    if x.get("status") == "recusada":  # 16/12 (dono): "fill and kill has no matches" etc. = tenta de novo depois de 5 min
+        if not A._retentavel(x):
+            return
+        try:
+            if datetime.now() - datetime.fromisoformat(str(x.get("quando"))) < timedelta(minutes=A.RETENTAR_MIN):
+                return
+        except Exception:
+            return
     justa = _justa(i)
     # abaixo disso, sem os 2% de EV líquido
     odd_min = round(bruta_para(justa * (1 + EV_MIN)) if casa == "Golazo" else justa * (1 + EV_MIN), 4)
     if sel["odd"] < odd_min - 1e-9:
-        return
+        return _falhou(i, casa, f"{casa} paga @{sel['odd']:g} agora, sem os 2% de valor (precisa de @{odd_min:g})")
     odd_liq = _liq(casa, sel["odd"])
     un = unidades(odd_liq, justa)
     if un < U_MIN:
-        return
+        return _falhou(i, casa, f"stake pequena demais ({un:g}u)")
     m = modo()
     cot = A._brl_por_usd()
     valor_brl = round(un * A.UNIDADE_BRL, 2)
@@ -499,7 +512,7 @@ def _uma(i, reg, feitos, chimpa):
     extra = f" (liquidez: só US$ {disp:.2f})" if disp < valor_usd else ""
     valor_usd = round(min(valor_usd, disp), 2)
     if valor_usd < USD_MIN:
-        return
+        return _falhou(i, casa, f"pouca liquidez na {casa} nessa odd (US$ {disp:.2f})")
     sharps = ", ".join(f"{s.get('nome')}" for s in (i.get("sharps") or [])[:4])
     dados = {"origem": "AutoTracker", "casa": casa, "mercado_id": mid, "id_selecao": chave, "modo": m,
              "quando": datetime.now().isoformat(timespec="seconds"), "jogo": i.get("jogo"), "liga": i.get("liga"),
@@ -516,7 +529,7 @@ def _uma(i, reg, feitos, chimpa):
     if saldo < USD_MIN:
         _anotar(chave, **dados, status="sem_saldo")
         feitos.discard(mid)
-        return
+        return _falhou(i, casa, f"sem saldo na {casa} (US$ {saldo:.2f})")
     valor_usd = round(min(valor_usd, saldo), 2)
     res = (A._gz_apostar if casa == "Golazo" else A._cb_apostar)(sel, valor_usd, odd_min)
     if res.get("ok"):
@@ -528,6 +541,31 @@ def _uma(i, reg, feitos, chimpa):
     _anotar(chave, **dados, status="recusada", motivo=res.get("motivo"))
     feitos.discard(mid)
     log.info(f"Aposta auto AutoTracker {chave}: recusada ({res.get('motivo')})")
+    _falhou(i, casa, f"{casa} recusou: {res.get('motivo')}", tenta=A._retentavel({"status": "recusada", "motivo": res.get("motivo")}))
+
+
+# 16/12 (dono: "quero saber toda vez que tenta pegar e não dá"): o feed tinha valor, o robô foi à casa e não deu -> avisa
+# UMA vez por mercado (o laço confere o feed a cada minuto e tenta de novo sozinho enquanto o AutoTracker mostrar a linha)
+_avisadas = set()
+
+
+def _falhou(i, casa, motivo, tenta=True):
+    mid = _mercado_id(i)
+    if mid in _avisadas or modo() == "desligado":
+        return
+    _avisadas.add(mid)
+    try:
+        import privado
+        f = lambda v: f"{float(v):.2f}".replace(".", ",")
+        linhas = [f"🤖 <b>{casa}</b> · AutoTracker", f"{i.get('mercado')}",
+                  f"Feed: @{f(i['odd'])} · justa @{f(_justa(i))}", f"⏭️ Não apostei: {motivo}"]
+        if tenta:
+            linhas.append("🔄 Tento de novo a cada minuto enquanto o AutoTracker mostrar a linha")
+        linhas.append(f"<i>{i.get('jogo')} · {i.get('liga')}</i>")
+        privado.enviar("\n".join(linhas), silencioso=True,
+                       links=[(f"📌 Ver na {casa}", i.get("url"))] if i.get("url") else None)
+    except Exception as ex:
+        log.error(f"Aposta auto AutoTracker: aviso de falha falhou ({type(ex).__name__}: {ex})")
 
 
 def _avisar(d, motivo, extra="", feita=False):
