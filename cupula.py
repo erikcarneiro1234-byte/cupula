@@ -1926,6 +1926,10 @@ def escutar():
 def rever():
     """Chamado pelo bot a cada minuto: tips cujo mercado estava fechado são conferidas de novo a cada 5 min
     (até 3 h depois da tip)."""
+    try:  # 16/12: aposta automática tenta de novo o que pode ter mudado (odd baixa, sem oferta, sem valor)
+        __import__("aposta_auto").retentar()
+    except Exception as ex:
+        log.error(f"Aposta auto: nova tentativa falhou ({ex})")
     agora = datetime.now()
     for oid, o in list(_ler()["ofertas"].items()):
         if o.get("status") != "aguardando":

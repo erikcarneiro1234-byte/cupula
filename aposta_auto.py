@@ -20,7 +20,7 @@ import threading
 import time
 import unicodedata
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
@@ -489,7 +489,69 @@ def checar(tipster, msg_id):
             _anotar(chave, status="erro", motivo=f"{type(ex).__name__}: {str(ex)[:160]}")
 
 
-def _uma(chave, t):
+def _pular(chave, base, motivo):
+    """16/12 (dono: "quero saber toda vez que tenta pegar e não dá"): toda tip pulada também avisa."""
+    _anotar(chave, **base, status="pulada", motivo=motivo)
+    return _avisar(chave, base, None, motivo)
+
+
+# ---------------------------------------------------------------- tentar de novo (16/12)
+# Dono: Sensabaugh Under 15.5 @2,22 -> no minuto da tip a Golazo só tinha @1,29 (a de 2,22 foi pega) e 15 min depois voltou
+# @2,21. O que pode mudar (odd baixa, sem oferta, sem valor, "fill and kill has no matches") é tentado de novo a cada
+# RETENTAR_MIN min por até RETENTAR_H h (e só antes do jogo). Só o 1º "não apostei" avisa; a aposta feita avisa sempre.
+RETENTAR_MIN = 5
+RETENTAR_H = 3
+_quieto = threading.local()
+
+
+def _retentavel(x):
+    st, mo = (x or {}).get("status"), str((x or {}).get("motivo") or "")
+    return (st == "sem_valor" or (st == "pulada" and mo.startswith("odd ")) or (st == "sem_mercado" and "sem oferta" in mo)
+            or (st == "recusada" and bool(re.search(r"no matches|fill and kill", mo, re.I))))
+
+
+def retentar():
+    """Chamado a cada minuto pelo bot (cupula.rever)."""
+    if modo() == "desligado":
+        return
+    import resultados
+    import seguro
+    agora, tips = datetime.now(), None
+    for chave, x in list(_registro().items()):
+        if not _retentavel(x):
+            continue
+        try:
+            primeira = datetime.fromisoformat(str(x.get("primeira") or x.get("quando")))
+            ultima = datetime.fromisoformat(str(x.get("quando")))
+        except Exception:
+            continue
+        if primeira.tzinfo or agora - primeira > timedelta(hours=RETENTAR_H) or agora - ultima < timedelta(minutes=RETENTAR_MIN):
+            continue
+        tips = tips if tips is not None else resultados._ler()["tips"]
+        t = tips.get(chave)
+        if not t:
+            continue
+        with _trava:
+            r = _registro()
+            velho = r.get(chave)
+            if not _retentavel(velho):
+                continue
+            r.pop(chave)
+            seguro.gravar_json(REGISTRO, r, ensure_ascii=False, indent=1)
+        _quieto.v = True
+        try:
+            _uma(chave, t, de_novo=True)
+        except Exception as ex:
+            log.error(f"Aposta auto {chave}: nova tentativa falhou ({type(ex).__name__}: {ex})")
+        finally:
+            _quieto.v = False
+        if chave in _registro():
+            _anotar(chave, primeira=velho.get("primeira") or velho.get("quando"), tentativas=(velho.get("tentativas") or 1) + 1)
+        else:
+            _anotar(chave, **velho)
+
+
+def _uma(chave, t, de_novo=False):
     import resultados
     casa = CASAS.get(str(t.get("casa") or "").lower().replace(" ", ""))
     if not casa or t.get("status") != "aberta" or t.get("divergente") or not t.get("tipo"):
@@ -504,25 +566,25 @@ def _uma(chave, t):
     try:
         recebida = datetime.fromisoformat(str(t.get("recebida")).replace("Z", "+00:00"))
         agora = datetime.now(timezone.utc) if recebida.tzinfo else datetime.now()
-        if (agora - recebida).total_seconds() > JANELA_MIN * 60:
-            return _anotar(chave, **base, status="pulada", motivo="tip antiga (bot atrasado)")
+        if not de_novo and (agora - recebida).total_seconds() > JANELA_MIN * 60:
+            return _pular(chave, base, "tip antiga (bot atrasado)")
     except Exception:
         pass
     if not t.get("odd") or not t.get("unidades"):
-        return _anotar(chave, **base, status="pulada", motivo="tip sem odd ou unidades")
+        return _pular(chave, base, "tip sem odd ou unidades")
     gid = _link_id(t, casa) or (_gz_achar(t) if casa == "Golazo" else None)  # 16/12: sem link, acha pelos times
     if not gid:
-        return _anotar(chave, **base, status="pulada", motivo=f"tip sem link da {casa}")
+        return _pular(chave, base, f"tip sem link da {casa}")
     if t.get("tipo") == "jogador" and (st := duvida(t.get("jogador"))):
-        return _anotar(chave, **base, status="pulada", motivo=f"jogador {st} no relatório de lesões")
+        return _pular(chave, base, f"jogador {st} no relatório de lesões")
     sel, motivo = (_cb_selecao if casa == "Cloudbet" else _gz_selecao)(t, gid)
     if sel and sel["odd"] < ODD_MIN - 1e-9:
-        return _anotar(chave, **base, status="pulada", motivo=f"odd {sel['odd']:g} abaixo de {ODD_MIN:g}")
+        return _pular(chave, base, f"odd {sel['odd']:g} abaixo de {ODD_MIN:g}")
     if not sel:
         _anotar(chave, **base, status="sem_mercado", motivo=motivo)
         return _avisar(chave, base, None, motivo)
     if _ja_comecou(sel.get("inicio")):
-        return _anotar(chave, **base, status="pulada", motivo="jogo já começou")
+        return _pular(chave, base, "jogo já começou")
     with _trava:
         dup = next((k for k, x in _registro().items() if x.get("id_selecao") == sel["id_selecao"]
                     and x.get("status") in ("apostada", "simulada")), None)
@@ -590,8 +652,12 @@ def _avisar(chave, d, sel, motivo, extra="", feita=False):
         import privado
         cab = {"real": "🤖", "simulacao": "🧪 SIMULAÇÃO"}.get(d.get("modo"), "🤖")
         linhas = [f"{cab} <b>{d.get('casa')}</b> · {d.get('tipster')}", f"{d.get('tip')} · tip @{d.get('odd_tip'):g} · {(d.get('unidades_tip') or d.get('unidades')):g}u"]
+        if motivo and getattr(_quieto, "v", False):
+            return  # nova tentativa que ainda não deu: não repete o aviso
         if motivo:
             linhas.append(f"⏭️ Não apostei: {motivo}")
+            if _retentavel(_registro().get(chave)):
+                linhas.append(f"🔄 Tento de novo a cada {RETENTAR_MIN} min (até {RETENTAR_H} h, antes do jogo)")
         elif feita:
             brl = d["stake_usd"] * d.get("cotacao", 0)
             linhas.append(f"✅ Apostado R$ {brl:.2f} (US$ {d['stake_usd']:.2f}) @{d['odd_final']:g}{extra}")
