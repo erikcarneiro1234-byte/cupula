@@ -148,7 +148,11 @@ Pinna" (caso: Velvet, Jokic Assistências Mais 7.5 saiu "Justa: não achei"). `_
 - Leitor (`_tip_99play`/`_tip_geral`) agora entende: "Marcador - Nome (ABB): Qualq. Altura" (= gol a qualquer momento, G over 0.5),
   "Multi-gols: 1-4" (tipo NOVO `faixa_gols` com gols_min/gols_max, liquidado pelo placar em `_liquidar_placar`/`_resultado_bruto`),
   "Total (mais/menos) Chutes 2 (incluindo Prorrogação): Mais de X" (chutes do time 2) e handicap de quarto de linha no futebol (-2,25).
-- Planilhadas à mão: 37702 (Dembélé), 37998 (CR7), 37999 (multi-gols), 38002 (chutes Bournemouth), 38015 (Atlético -2,25).
-  38004/38005/38013 = mesma aposta de outra casa (não duplica, como sempre).
+- Planilhadas à mão (11:15): 37702 (Dembélé), 37999 (multi-gols), 38015 (Atlético -2,25), 38098 (Intervalo/final 1/1 = combo
+  1º tempo + final, `_tip_htft`); 37998/38013 viraram cópia da 38099 (CR7 Betou) e 38002/38004 da 38105.
+- ⚠️ ERRO MEU 16/12: o 1º "planilhei" gravou num banco de TESTE — o script estava em /tmp/s/at, que tem cópias de
+  resultados.py/autotracker.py, e o Python importa da pasta do script (o cupula_tips.db foi criado lá). Script que GRAVA:
+  pasta só com ele (ex. /tmp/s/plan) e confira `R._banco().db == /opt/cupula/cupula_tips.db` antes.
+- Múltipla da superodd (`_registrar_combo`) saía sem casa: agora o _planilhar põe a casa da superodd.
 - Como achar o nº do post de uma superodd: o post sai pelo BOT (cupula._api); para ler um post antigo, `forwardMessage` para o
   grupo do dono "🔔 Avisos de odd" (-1005679784116) com disable_notification e `deleteMessage` logo em seguida (script /tmp/s/at/fw.py).
