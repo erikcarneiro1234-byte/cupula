@@ -127,6 +127,17 @@ def duvida(jogador):
     return _LES["d"].get(n) or next((v for k, v in _LES["d"].items() if _mesmo_jogador(k, n)), None)
 
 
+def saldo_txt(casa):
+    """16/12 (dono: "avisar em cada aposta quanto de saldo eu ainda tenho"): saldo na casa depois da aposta."""
+    try:
+        usd = _gz_saldo() if casa == "Golazo" else _cb_saldo()
+        brl = usd * _brl_por_usd()
+        return (f"💰 Saldo na {casa}: R$ {brl:.2f} (US$ {usd:.2f})".replace(".", ",")
+                + (" ⚠️ acabando" if usd < 20 else ""))
+    except Exception as ex:
+        return f"💰 Saldo na {casa}: não consegui ler ({type(ex).__name__})"
+
+
 def _brl_por_usd():
     import cupula
     return cupula.reais_por_usdc()
@@ -528,6 +539,7 @@ def _avisar(chave, d, sel, motivo, extra="", feita=False):
         elif feita:
             brl = d["stake_usd"] * d.get("cotacao", 0)
             linhas.append(f"✅ Apostado R$ {brl:.2f} (US$ {d['stake_usd']:.2f}) @{d['odd_final']:g}{extra}")
+            linhas.append(saldo_txt(d.get("casa")))
         else:
             linhas.append(f"Apostaria R$ {d['valor_brl']:.2f} (US$ {d['valor_usd']:.2f}) @{d['odd_casa']:g}{extra}")
         if d.get("jogo"):

@@ -441,6 +441,7 @@ def _avisar(d, motivo, extra="", feita=False):
             linhas.append(f"⏭️ Não apostei: {motivo}")
         elif feita:
             linhas.append(f"✅ Apostado R$ {f(d['stake_usd'] * d['cotacao'])} (US$ {f(d['stake_usd'])}) @{f(d['odd_final'])}{extra}")
+            linhas.append(A.saldo_txt(casa))
         else:
             linhas.append(f"Apostaria R$ {f(d['valor_usd'] * d['cotacao'])} (US$ {f(d['valor_usd'])}){extra}")
         linhas.append(f"<i>{d.get('jogo')} · {d.get('liga')}</i>" + (f"\nSharps: {d['sharps']}" if d.get("sharps") else ""))
