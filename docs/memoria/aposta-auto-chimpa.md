@@ -39,3 +39,4 @@ Pedido do dono: as oportunidades EV+ do AutoTracker na Golazo (casa `golazo44` n
 - Só mercados que liquidam sozinhos: total, handicap (spread) e props de basquete/hóquei. Props de NFL ficam de fora.
 - No Track: aba 🤖 Robô, `robo="at:<id_selecao>"`, `tip=None`, `leitura` montada do feed (sem IA), tipster "AutoTracker".
 - Exemplo do dono: Tennessee Martin +7.5 @2,15 (líquida 2,127) justa 2,057 = EV 3,4% = 0,75u (igual ao painel dele).
+- REGRA DO DONO (16/12): **NUNCA** pegar aposta com o MAX da Pinnacle em vermelho no AutoTracker (ex.: MAX $300) = pouca liquidez. Feito: Pinnacle com limite < US$500 (`PINNA_LIMITE_MIN`) = pula; também tira do "confiável" do OddsCup (`autotracker.limite_pinnacle`). O feed não marca o vermelho: US$500 apareceu cinza, US$300 vermelho.

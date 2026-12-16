@@ -38,6 +38,7 @@ EV_MAX_FEED = 0.10
 SHARPS_MIN = 2
 CONF_MIN = 1
 FRESCOR_H = 6
+PINNA_LIMITE_MIN = 500  # 16/12 (dono): MAX da Pinnacle em vermelho (ex.: $300) = pouca liquidez -> NUNCA pegar
 ANTES_MIN = 10       # jogo a menos de 10 min: não aposta
 KELLY_FRACAO = 0.25
 U_MIN = 0.1          # menos que isso não vale a ordem
@@ -123,6 +124,9 @@ def _boa(i):
         return "confiança 0"
     if i.get("suspeito"):
         return "suspeita"
+    lim = AT.limite_pinnacle(i)
+    if lim is not None and lim < PINNA_LIMITE_MIN:
+        return f"Pinnacle MAX ${lim:g} (pouca liquidez)"
     visto = i.get("t_soft") or i.get("desde")
     try:
         if visto and (time.time() - float(visto)) / 3600 > FRESCOR_H:
@@ -305,7 +309,10 @@ def _avisar(d, motivo, extra="", feita=False):
         else:
             linhas.append(f"Apostaria R$ {f(d['valor_usd'] * d['cotacao'])} (US$ {f(d['valor_usd'])}){extra}")
         linhas.append(f"<i>{d.get('jogo')} · {d.get('liga')}</i>" + (f"\nSharps: {d['sharps']}" if d.get("sharps") else ""))
-        privado.enviar("\n".join(linhas), silencioso=not feita)
+        mid = privado.enviar("\n".join(linhas), silencioso=not feita,
+                             links=[("📌 Ver na Golazo", d.get("link"))] if d.get("link") else None)
+        if feita:
+            privado.fixar(mid)  # 16/12 (dono): aposta feita pela API fica fixada no AUTOMAÇÃO
     except Exception as ex:
         log.error(f"Aposta auto AutoTracker: aviso falhou ({type(ex).__name__}: {ex})")
 
@@ -350,6 +357,12 @@ def comando(n):
     acao = n.split()[-1] if n.split()[-1] in ("on", "off", "ligar", "desligar", "teste", "simulacao") else "status"
     if acao in ("on", "ligar"):
         mudar_modo("real")
+        with _trava:  # 16/12: o que só foi simulado não trava a aposta de verdade (ex.: Tennessee Martin +7.5)
+            r = {k: x for k, x in registro().items() if x.get("status") != "simulada"}
+            tmp = REGISTRO.with_suffix(".tmp")
+            tmp.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(REGISTRO)
+        _ultima["t"] = 0.0
         return ("🤖 <b>AutoTracker → Golazo LIGADO (dinheiro de verdade)</b>\nEV líquido ≥ 2% · ¼ Kelly · 1u = R$50 · "
                 "uma por mercado em cada jogo.\nPara parar: <b>autotracker off</b>")
     if acao in ("off", "desligar"):

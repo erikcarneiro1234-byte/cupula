@@ -29,6 +29,20 @@ SHARPS_MIN = 2      # casas sharp DE VERDADE (fora mercado de previsão) pra con
 CONF_MIN = 1        # confiança 0 = o próprio AutoTracker não confia; fica fora do padrão
 FRESCOR_H = 6       # oferta vista há mais de X h: o preço provavelmente já foi embora
 STAKE_MAX = None    # sem teto (03/12: o Erik quer ver o stake cheio; odd bugada já sai do "só confiáveis" pelo EV_MAX)
+PINNA_LIMITE_MIN = 500  # 16/12 (dono): MAX da Pinnacle abaixo disso (vermelho no AutoTracker) = pouca liquidez, não confiar
+
+
+def limite_pinnacle(i):
+    """MAX da Pinnacle na oportunidade do feed (US$) ou None."""
+    for s in i.get("sharps") or []:
+        if _e_pinnacle(s.get("nome")) and s.get("limite") is not None:
+            try:
+                return float(s["limite"])
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
 PREVISAO = ("polymarket", "kalshi", "prophet", "novig")  # mercados de previsão: linha fina, inflam o EV
 ARQ = cupula.PASTA / "autotracker_99play.json"
 EMOJI = {"futebol": "⚽", "basquete": "🏀", "hoquei": "🏒", "tenis": "🎾", "volei": "🏐", "fut_americano": "🏈"}
@@ -213,6 +227,9 @@ def linhas_painel():
             motivos.append("oferta velha")
         if i.get("suspeito"):
             motivos.append("suspeita")
+        lim_p = limite_pinnacle(i)
+        if lim_p is not None and lim_p < PINNA_LIMITE_MIN:
+            motivos.append(f"Pinnacle MAX ${lim_p:g} (pouca liquidez)")
         confiavel = not motivos
 
         linhas.append({
