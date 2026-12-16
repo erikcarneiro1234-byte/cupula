@@ -52,3 +52,10 @@ Pedido do dono: as oportunidades EV+ do AutoTracker na Golazo (casa `golazo44` n
   que o Track confere (`leitura` + `cb_selecao` genérico pelos mercados da Cloudbet). Fora: quartos, períodos do hóquei,
   sets, handicap de mapas, escanteios, tênis de mesa/dardos.
 - Golazo: comissão faz o EV do feed cair ~1,2 ponto (ex. Troy 2,11% no feed = 0,9% líquido -> não pega).
+- 16/12 13h45 (dono escolheu A e C; stake NÃO muda: "já estou sendo conservador, banca é maior"):
+  A = EV pela `justa_esp` do feed (o AutoTracker desconta o valor que some até o jogo; props 6-12 h retêm ~78%). Na hora,
+  das 4 que passariam, 0 passaram -> volume cai muito.
+  C = CLV no fechamento: nos 10 min antes do jogo grava justa_fech/clv no aposta_auto_at.json (feed pelo `grupo`, senão
+  jogo+mercado, senão lado de lá, senão os 2 lados da Golazo); "autotracker status" mostra a média.
+  Medição manual 16/12 13h (45 abertas): odd pega vs odd de agora na Golazo -0,4% (16 de 39 melhores) = zero a zero.
+  Dono NÃO quis contar Novig/ProphetX/Kalshi/Polymarket como sharp (evita falso EV+).
