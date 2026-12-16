@@ -358,6 +358,8 @@ _STAT_N = [
     (r"assist\w*", "AST"), (r"rebot\w*|rebounds?", "REB"), (r"roub\w*|steals?", "STL"),
     (r"tocos?|bloqueios?|blocks?", "BLK"), (r"defesas?|saves?", "SV"),
     (r"pontos?\b|points?\b|\bpts\b", "PTS"), (r"\bgols?\b|goals?|marcar", "G"),
+    # 16/12 Betaro/Velvet/Betou "Faltas Pessoais Cometidas": no basquete = PF (ESPN); no futebol vira FC/FS abaixo
+    (r"faltas? sofridas?|fouls? (?:drawn|suffered)", "FS"), (r"faltas?|fouls?", "PF"),
 ]
 
 
@@ -453,6 +455,10 @@ def _tip_99play(texto, jogo, esporte):
         resto = t.replace(nome_j, " ")
         # gol OU assistência = stat "GA" (gols + assistências; o liquidador soma, 07/12)
         stat = "GA" if re.search(r"marcar ou dar assist|gols? ou assist|goals? or assist", resto) else _stat_n(resto)
+        if stat == "PF" and esp != "basketball":
+            stat = "FC"  # futebol: faltas cometidas
+        if stat == "FS" and esp == "basketball":
+            stat = None
         if stat:
             nome = " ".join(w.capitalize() if w.islower() else w for w in nome_j.split())
             orig = re.search(re.escape(nome_j), _sem_acento(bruto), re.I)  # mantém a grafia original do nome
