@@ -72,7 +72,13 @@ def _padrao(chave, texto):
         ln.append(f"🏷️ <b>{odd:g}</b>" + (f"  (tip @{t['odd']:g})" if t.get("odd") and abs(t["odd"] - odd) > 1e-9 else ""))
     st = None if not m else re.search(r"(?:Apostar|→)\s*<b>(\d+(?:,\d+)?u)</b>", texto)  # stake do aviso (sem casa na tip)
     if st or t.get("unidades"):
-        ln.append(f"💰 <b>{st.group(1) if st else format(t['unidades'], 'g') + 'u'}</b>")
+        u_txt = st.group(1) if st else format(t['unidades'], 'g') + 'u'
+        try:  # 16/12 (dono): o valor em reais da unidade dele junto, como no aviso do Peixe ("0,67u (R$ 33,50)")
+            import cupula
+            rs = f" (R$ {float(u_txt[:-1].replace(',', '.')) * cupula.UNIDADE_BRL:.2f})".replace(".", ",")
+        except Exception:
+            rs = ""
+        ln.append(f"💰 <b>{u_txt}</b>{rs}")
     ini = (t.get("vinculo") or {}).get("inicio") or t.get("inicio")
     try:
         d = datetime.fromisoformat(str(ini).replace("Z", "+00:00"))

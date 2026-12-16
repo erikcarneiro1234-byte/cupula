@@ -408,7 +408,9 @@ def _stake(t, odd=None):
     u = unidades(t, odd)
     if not u:
         return ""
-    return f"💰 Apostar <b>{_fmt_u(u)}u</b>" + (" (calculadora do Lucxs nessa odd)" if _calc(t) else "") + "\n"
+    import cupula  # 16/12 (dono): o valor em reais da unidade dele junto ("Vale 0,67u (R$ 33,50)")
+    rs = f"{float(u) * cupula.UNIDADE_BRL:.2f}".replace(".", ",")
+    return f"💰 Apostar <b>{_fmt_u(u)}u</b> (R$ {rs})" + (" — calculadora do Lucxs nessa odd" if _calc(t) else "") + "\n"
 
 
 def _avisar(chave, t, a):
