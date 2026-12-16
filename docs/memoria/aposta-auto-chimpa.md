@@ -27,3 +27,15 @@ Mapeamento:
 - Ainda não cobertos: períodos (1T/HT), 1x2 de futebol na Golazo, dnb fora do futebol.
 
 Ver também [[sem-aposta-automatica]] (combinado antigo da Cloudbet) e [[golazo-ev]].
+
+## AutoTracker -> Golazo (16/12/2026)
+Pedido do dono: as oportunidades EV+ do AutoTracker na Golazo (casa `golazo44` no feed) também viram aposta sozinha.
+- `aposta_auto_at.py`, chamado no laço do OddsCup (serviço **cupula-oddscup**), a cada 60 s.
+- Modo próprio em `aposta_auto_at_estado.json`, padrão **simulação**. Comandos no AUTOMAÇÃO: `autotracker on/off/teste`
+  (só o dono liga o real). Registro em `aposta_auto_at.json`.
+- Filtro: ≥2 sharps de verdade (Pinnacle não obrigatória), odd não caindo, confiança ≥1, não suspeita, ≤6 h, EV do feed ≤10%,
+  jogo a ≥10 min. **EV recalculado na odd líquida** (comissão 1%) ≥ 2%; stake ¼ Kelly ×100 u (1u = R$50), arred. 0,05u.
+  Ordem fillAndKill com odd mínima = a que ainda dá 2% líquido. Uma aposta por mercado em cada jogo; não repete o Chimpa.
+- Só mercados que liquidam sozinhos: total, handicap (spread) e props de basquete/hóquei. Props de NFL ficam de fora.
+- No Track: aba 🤖 Robô, `robo="at:<id_selecao>"`, `tip=None`, `leitura` montada do feed (sem IA), tipster "AutoTracker".
+- Exemplo do dono: Tennessee Martin +7.5 @2,15 (líquida 2,127) justa 2,057 = EV 3,4% = 0,75u (igual ao painel dele).
