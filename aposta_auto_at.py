@@ -481,6 +481,8 @@ def _uma(i, reg, feitos, chimpa):
         return _falhou(i, casa, motivo or f"mercado não achado na {casa}")
     if sel["odd"] < ODD_MIN - 1e-9:
         return _falhou(i, casa, f"{casa} paga só @{sel['odd']:g} agora (abaixo de {ODD_MIN:g})")
+    if casa == "Cloudbet" and A.cb_liga_motivo(sel):  # liga pequena ou props travadas: em silêncio
+        return
     chave = sel["id_selecao"]
     if chave in chimpa:
         return

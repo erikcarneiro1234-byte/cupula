@@ -248,8 +248,29 @@ def _liga_pequena(sel, pedido, aceito):
     log.info(f"Aposta auto: Cloudbet aceitou US$ {aceito:.2f} de {pedido:.2f} em {liga}: liga pequena, não aposto mais nela")
 
 
+CB_TRAVA_PROPS_H = 24  # 16/12: a Cloudbet recusou 49 props da NBA seguidas (LIABILITY_LIMIT_EXCEEDED, nenhuma aceita)
+
+
+def _props_travadas():
+    try:
+        ate = datetime.fromisoformat(str(_ligas_pequenas().get("_props_ate")))
+        return datetime.now() < ate
+    except Exception:
+        return False
+
+
+def _travar_props():
+    with _trava:
+        d = _ligas_pequenas()
+        d["_props_ate"] = (datetime.now() + timedelta(hours=CB_TRAVA_PROPS_H)).isoformat(timespec="seconds")
+        LIGAS_PEQUENAS.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    log.info(f"Aposta auto: Cloudbet não aceita props de jogador nesta conta (limite de risco); pauso props por {CB_TRAVA_PROPS_H} h")
+
+
 def cb_liga_motivo(sel):
     """Motivo para não apostar na Cloudbet por liga pequena (None = pode)."""
+    if "player_props" in str(sel.get("marketUrl")) and _props_travadas():
+        return f"a Cloudbet não aceita props de jogador nesta conta (limite de risco); pausado por {CB_TRAVA_PROPS_H} h"
     if sel.get("liga") and sel["liga"] in _ligas_pequenas():
         return f"liga pequena na Cloudbet ({sel.get('liga_nome') or sel['liga']}: já aceitou pouco)"
     if sel.get("max_usd") and float(sel["max_usd"]) < CB_MAX_MIN:
@@ -264,6 +285,8 @@ def _cb_apostar(sel, valor_usd, odd_min):
     res = _cb_apostar_ja(sel, valor_usd, odd_min)
     if res.get("ok"):
         _liga_pequena(sel, valor_usd, float(res.get("stake_usd") or 0))
+    elif "LIABILITY_LIMIT" in str(res.get("motivo")) and "player_props" in str(sel.get("marketUrl")):
+        _travar_props()
     return res
 
 
