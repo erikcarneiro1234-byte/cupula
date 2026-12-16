@@ -580,6 +580,22 @@ def _u_limite():
     return round(LIMITE_SUPERODD_BRL / cupula.UNIDADE_BRL, 2)
 
 
+def _tip_corrida(texto, jogo, esporte):
+    """16/12 (Velvet): "1° tempo - corrida aos 3 escanteios: Atlético de Madrid" = o time chega primeiro a 3 escanteios."""
+    m = re.fullmatch(r"(?i)\s*(?:(1|2)\s*[°ºo]?\s*tempo\s*-\s*)?corrida\s+(?:aos|até|para)\s+(\d+)\s+escanteios?\s*:\s*(.+?)\s*", texto or "")
+    times = [x.strip() for x in re.split(r"\s+[xX]\s+|\s+vs\.?\s+", jogo or "") if x.strip()]
+    if not m or len(times) != 2 or m.group(1) == "2":
+        return None
+    import resultados as R
+    alvo = m.group(3)
+    time_ = next((t for t in times if R._norm(t) == R._norm(alvo)), None) or \
+        next((t for t in times if R._norm(alvo) in R._norm(t) or R._norm(t) in R._norm(alvo)), None)
+    if not time_:
+        return None
+    return {"esporte": _ESP.get(esporte) or "soccer", "times": times, "tipo": "corrida_esc", "time": time_,
+            "n": int(m.group(2)), "periodo": "1t" if m.group(1) else "ft"}
+
+
 def _tip_htft(texto, jogo, esporte):
     """16/12 (Betou, dono: "ta lendo nada"): "Intervalo/final do jogo: 1/1" (intervalo/final) = 2 pernas do mesmo jogo:
     resultado do 1º tempo (1 = casa vence, X = empate, 2 = fora vence) E resultado final. Liquida como combo."""
@@ -657,6 +673,10 @@ def _planilhar(o, mid, recebida):
         return
     tips, odds_p = [], []
     for p in pernas_src:
+        if corr := _tip_corrida(p.get("texto", ""), jogo, esp):  # 16/12 "corrida aos 3 escanteios"
+            tips.append(corr)
+            odds_p.append(p.get("odd"))
+            continue
         if dupla := _tip_htft(p.get("texto", ""), jogo, esp):  # 16/12 "Intervalo/final do jogo: 1/1" = 2 pernas
             tips += dupla
             odds_p += [None, None]

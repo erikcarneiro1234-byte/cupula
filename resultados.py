@@ -7656,7 +7656,7 @@ def _cantos_cartoes_1t(tip):
     r = requests.get(f"https://local-global.flashscore.ninja/2/x/feed/df_st_1_{jogo['id']}",
                      headers={"User-Agent": H365["User-Agent"], "x-fsign": "SW9D1eZo"}, timeout=25)
     tipo = tip["tipo"]
-    escanteio = tipo in ("escanteios", "handicap_escanteios", "escanteios_1x2")
+    escanteio = tipo in ("escanteios", "handicap_escanteios", "escanteios_1x2", "corrida_esc")
     sds = ("16",) if escanteio else ("23",) if tip.get("amarelos") or tipo == "handicap_cartoes" else ("23", "22")
     nome = "escanteios" if escanteio else "cartões"
     val = {}
@@ -7690,6 +7690,15 @@ def _cantos_cartoes_1t(tip):
             if ganhou(*am) != r1 or ganhou(am[0] + 2 * vm[0], am[1] + 2 * vm[1]) != r1:
                 return "conferir", txt + " (teve cartão vermelho: confira a regra da casa)"
         return r1, txt
+    if tipo == "corrida_esc":
+        # 16/12 superodd Velvet "1° tempo - corrida aos 3 escanteios: Atlético": quem chega primeiro a N escanteios. Pelo
+        # total decide quando só um time chegou (ou o time apostado não chegou); os dois chegaram = a ordem decide: conferir
+        meu, outro = (h, a) if alvo_casa else (a, h)
+        if meu < tip["n"]:
+            return -1, txt
+        if outro < tip["n"]:
+            return 1, txt
+        return "conferir", txt + f" (os dois chegaram a {tip['n']}: confira quem chegou primeiro)"
     if tipo in ("handicap_escanteios", "handicap_cartoes"):
         dif = (h - a) if alvo_casa else (a - h)
         if tip.get("europeu") and dif + tip["handicap"] == 0:
@@ -8159,7 +8168,7 @@ def _resultado_bruto(tip):
     if tip.get("tipo") == "jogador" and tip.get("stat") in STATS_365_SO:
         tip["_fonte"] = "365scores"
         return _jogador_365(tip)
-    if tip.get("tipo") in ("escanteios_1x2", "cartoes_1x2") or             tip.get("periodo") == "1t" and tip.get("tipo") in ("escanteios", "cartoes", "handicap_escanteios", "handicap_cartoes"):
+    if tip.get("tipo") in ("escanteios_1x2", "cartoes_1x2", "corrida_esc") or             tip.get("periodo") == "1t" and tip.get("tipo") in ("escanteios", "cartoes", "handicap_escanteios", "handicap_cartoes"):
         tip["_fonte"] = "Flashscore"  # 365scores/ESPN contam o jogo inteiro
         return _cantos_cartoes_1t(tip)
     if tip.get("esporte") == "mma" and tip.get("tipo") != "combo":  # múltipla de luta: cada seleção pelo caminho dela
@@ -8432,6 +8441,7 @@ def descricao(t):
         "escanteios": f"Escanteios{' – ' + t['time'] if t.get('time') else ''}{linha}{per}",
         "cartoes": f"Cartões{' amarelos' if t.get('amarelos') else ''}{' – ' + t['time'] if t.get('time') else ''}{linha}{per}",
         "ambas": f"Ambas marcam: {'Sim' if t.get('sim', True) else 'Não'}{per}",
+        "corrida_esc": f"Corrida aos {t.get('n')} escanteios: {t.get('time') or ''}{per}",
         "faixa_gols": f"Gols{' – ' + t['time'] if t.get('time') else ''}: entre {t.get('gols_min')} e {t.get('gols_max')}{per}",
         "par_impar": f"Gols{' – ' + t['time'] if t.get('time') else ''}: {'par' if t.get('par') else 'ímpar'}{per}",
         "empate": f"Empate{per}", "vencedor": f"Vencedor{' do mapa ' + str(t['mapa']) if t.get('mapa') else ''}: {t.get('time') or ''}{per}",

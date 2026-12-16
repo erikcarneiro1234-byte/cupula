@@ -333,6 +333,8 @@ def planilhar(chave):
         b = {"usuario": A.DONO, "tip": None, "robo": f"at:{chave}", "origem": "autotracker", "criada": x["apostada_em"],
              "mao": ["valor", "odd", "casa"], "status": "pendente", "unidade": A.UNIDADE_BRL}
         T._da_tip(b, lt)
+        if lt.get("tipo") == "jogador":  # 16/12 (dono): a aposta mostra a estatística ("Jack Eichel – Chutes ao gol Over 3.5")
+            b["aposta"] = b.get("descricao") or b.get("aposta")
         b.update(casa="Golazo", odd=round(float(x["odd_final"]), 4), valor=round(usd * cot, 2), usd=round(usd, 2),
                  cotacao=round(cot, 4), tipster=T.nome_tipster(us, "AutoTracker"), leitura=lt,
                  jogo=x.get("jogo") or b.get("jogo"), inicio=x.get("inicio") or b.get("inicio"),
