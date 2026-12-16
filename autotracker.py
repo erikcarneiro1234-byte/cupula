@@ -688,6 +688,13 @@ def _planilhar(o, mid, recebida):
             t.setdefault("periodo", "ft")
             t["superodd"] = True
         R._registrar_combo("Envios Cúpula", str(mid), tips, _u_limite(), o.get("odd"), desc, recebida)
+        # 16/12: a múltipla saía sem casa (o texto não diz a casa) e o 👍 no Track pedia a casa: põe a casa da superodd
+        with cupula._trava:
+            d = R._ler()
+            t = d["tips"].get(f"Envios Cúpula:{mid}")
+            if t and not t.get("casa"):
+                t.update(casa=o.get("casa") or "99play", superodd=True)
+                R._gravar(d)
     log.info(f"AutoTracker: superodd {o.get('id')} planilhada em Envios Cúpula:{mid} @{o.get('odd')}")
 
 
