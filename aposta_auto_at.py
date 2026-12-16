@@ -1,0 +1,371 @@
+"""Aposta automática pelo AutoTracker na Golazo (16/12/2026, pedido do dono: "linke o AUTOTRACKER ao nosso bot da golazo,
+lá chega muita aposta boa e com valor, desse jeito podemos apostar sozinho por conta da API lá também").
+
+Roda no laço do OddsCup (serviço cupula-oddscup, que já puxa o feed do AutoTracker a cada ~15 s). A cada ~60 s:
+  1. pega as oportunidades da casa golazo44 no feed;
+  2. filtro de confiança: >= 2 sharps de verdade (fora mercado de previsão), odd não caindo, confiança >= 1, não suspeita,
+     oferta vista há <= 6 h, EV do feed <= 10% (acima disso quase sempre é linha errada), jogo começa em >= 10 min;
+  3. só mercados que o Track sabe liquidar sozinho: total, handicap e props de jogador de basquete/hóquei;
+  4. confere a odd AGORA no livro da Golazo e refaz a conta na odd que ela PAGA (já sem a comissão de 1%):
+     EV líquido >= 2%; stake = 1/4 Kelly x 100 em u (1u = R$50), arredondado a 0,05u;
+  5. uma aposta por mercado em cada jogo (não empilha Under 135 + Under 135,5 + Under 136); nem repete o que o Chimpa já pegou.
+
+Modos (aposta_auto_at_estado.json; comandos no privado do AUTOMAÇÃO, tratados em aposta_auto.comando):
+  "autotracker teste" -> SIMULAÇÃO (padrão): avisa "apostaria ..." no privado, não aposta
+  "autotracker on"    -> REAL
+  "autotracker off"   -> desligado
+Só o dono liga o real (o Claude nunca muda o modo sozinho). Aposta feita -> Track do dono, aba 🤖 Robô, com a leitura
+montada do próprio feed (liquida sozinha, sem gastar IA).
+"""
+import json
+import logging
+import math
+import re
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import aposta_auto as A
+
+log = logging.getLogger("cupula")
+PASTA = Path(__file__).resolve().parent
+ESTADO = PASTA / "aposta_auto_at_estado.json"
+REGISTRO = PASTA / "aposta_auto_at.json"
+CASA_FEED = "golazo44"
+EV_MIN = 0.02        # EV na odd líquida (depois da comissão)
+EV_MAX_FEED = 0.10
+SHARPS_MIN = 2
+CONF_MIN = 1
+FRESCOR_H = 6
+ANTES_MIN = 10       # jogo a menos de 10 min: não aposta
+KELLY_FRACAO = 0.25
+U_MIN = 0.1          # menos que isso não vale a ordem
+USD_MIN = 1.0
+INTERVALO = 60
+ESPORTE = {"basquete": "basketball", "hoquei": "hockey", "fut_americano": "football"}
+PROP_ESPORTES = {"basquete", "hoquei"}
+STAT_FEED = {"pontos": "PTS", "rebotes": "REB", "assistencias": "AST", "tocos": "BLK", "roubos": "STL", "roubadas": "STL",
+             "cestas_3": "3PM", "triplos": "3PM", "tres": "3PM", "pra": "PRA", "pts_reb_ast": "PRA", "pts_reb": "PR",
+             "pts_ast": "PA", "reb_ast": "RA", "pontos_rebotes": "PR", "pontos_assistencias": "PA",
+             "rebotes_assistencias": "RA", "pontos_rebotes_assistencias": "PRA", "chutes_gol": "SOG", "gols": "G",
+             "defesas": "SV"}
+_trava = threading.Lock()
+_ultima = {"t": 0.0}
+
+
+# ---------------------------------------------------------------- estado / registro
+def modo():
+    try:
+        return json.loads(ESTADO.read_text(encoding="utf-8")).get("modo", "simulacao")
+    except Exception:
+        return "simulacao"
+
+
+def mudar_modo(novo):
+    ESTADO.write_text(json.dumps({"modo": novo, "desde": datetime.now().isoformat(timespec="seconds")}), encoding="utf-8")
+    log.info(f"Aposta auto AutoTracker: modo -> {novo}")
+
+
+def registro():
+    try:
+        return json.loads(REGISTRO.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _anotar(chave, **dados):
+    with _trava:
+        r = registro()
+        r.setdefault(chave, {}).update(dados)
+        tmp = REGISTRO.with_suffix(".tmp")
+        tmp.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(REGISTRO)
+
+
+# ---------------------------------------------------------------- contas
+def liquida(odd):
+    return A._odd_liquida("Golazo", odd)
+
+
+def bruta_para(liq):
+    """Odd da Golazo (antes da comissão) que paga 'liq' de verdade."""
+    return 1 + (liq - 1) * (1 + A.GZ_COMISSAO) / (1 - A.GZ_COMISSAO)
+
+
+def unidades(odd_liq, justa):
+    p = 1 / justa
+    f = (odd_liq * p - 1) / (odd_liq - 1)
+    return math.floor(max(0.0, f * KELLY_FRACAO * 100) * 20 + 1e-9) / 20
+
+
+# ---------------------------------------------------------------- feed -> seleção
+def _boa(i):
+    """Motivo para NÃO apostar (None = passa no filtro de confiança)."""
+    try:
+        ini = datetime.fromisoformat(str(i.get("inicio")).replace("Z", "+00:00"))
+    except Exception:
+        return "sem horário"
+    if (ini - datetime.now(timezone.utc)).total_seconds() < ANTES_MIN * 60:
+        return "jogo começa já"
+    if not i.get("odd") or not i.get("justa") or i.get("ev") is None:
+        return "sem odd/justa"
+    if i["ev"] > EV_MAX_FEED:
+        return "EV alto demais (linha suspeita)"
+    import autotracker as AT
+    bons = [s for s in i.get("sharps") or [] if not AT._previsao(s.get("nome"))
+            and (s.get("odd") or s.get("justa") or s.get("odds"))]
+    if len(bons) < SHARPS_MIN:
+        return f"só {len(bons)} sharp"
+    if AT._tendencia(i.get("tendencia")) == "caindo":
+        return "odd caindo"
+    if i.get("confianca") is not None and i["confianca"] < CONF_MIN:
+        return "confiança 0"
+    if i.get("suspeito"):
+        return "suspeita"
+    visto = i.get("t_soft") or i.get("desde")
+    try:
+        if visto and (time.time() - float(visto)) / 3600 > FRESCOR_H:
+            return "oferta velha"
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def _url(i):
+    q = dict(re.findall(r"[?&](\w+)=([^&#]+)", i.get("url") or ""))
+    try:
+        return q["game"], q["market"], q["side"], (float(q["line"]) if q.get("line") not in (None, "") else None)
+    except (KeyError, ValueError):
+        return None
+
+
+def leitura(i):
+    """O feed -> leitura no formato das tips (o Track liquida sozinho). None = mercado que ainda não monto."""
+    esp = ESPORTE.get(i.get("esporte"))
+    times = [x.strip() for x in str(i.get("jogo") or "").split(" x ")]
+    ch, lado, u = i.get("chave") or [], i.get("lado"), _url(i)
+    if not esp or len(times) != 2 or not ch or not u:
+        return None
+    base = {"esporte": esp, "times": times, "periodo": "ft", "odd": None, "unidades": None, "casa": "Golazo",
+            "alternativas": [], "status": "aberta", "texto": "", "tipster": "AutoTracker", "msg_id": 0,
+            "repetida_de": None, "inicio": i.get("inicio")}
+    if ch[0] == "total" and lado in ("over", "under") and u[1] == "total":
+        return dict(base, tipo="total", lado=lado, linha=float(ch[1]))
+    if ch[0] == "ah" and lado in ("home", "away") and u[1] == "spread" and u[3] is not None:
+        return dict(base, tipo="handicap", time=times[0 if lado == "home" else 1], handicap=u[3])
+    if ch[0] == "prop" and len(ch) >= 4 and lado in ("over", "under") and i.get("esporte") in PROP_ESPORTES:
+        stat = STAT_FEED.get(str(ch[1]))
+        if not stat or stat not in A.GZ_STAT:
+            return None
+        jog = str(i.get("aposta_top") or "").split(" — ")[0].strip(" -")
+        if not jog:
+            return None
+        return dict(base, tipo="jogador", jogador=jog, candidatos=[jog], stat=stat, lado=lado, linha=float(ch[3]))
+    return None
+
+
+def _mercado_id(i):
+    """Um mercado por jogo: o total, o handicap, cada prop (jogador + stat)."""
+    ch = i.get("chave") or []
+    return f"{i.get('evento_id')}|{ch[0] if ch else '?'}|{ch[2] if ch and ch[0] == 'prop' and len(ch) > 2 else ''}" + \
+           f"|{ch[1] if ch and ch[0] == 'prop' else ''}"
+
+
+def selecao(i):
+    """Confere no livro da Golazo agora: (sel no formato do aposta_auto, motivo)."""
+    gid, mercado, lado, linha = _url(i)
+    d = A._gz("GET", "/exchange/getSingleOrderbook", params={"gameID": i.get("evento_id") or gid})
+    g = d.get("game") or {}
+    jogos = [g] + list(d.get("propGames") or [])
+    jogo = next((x for x in jogos if x.get("id") == gid), None)
+    if not jogo:
+        d = A._gz("GET", "/exchange/getSingleOrderbook", params={"gameID": gid})
+        g = d.get("game") or {}
+        jogo = g if g.get("id") == gid else None
+    if not jogo:
+        return None, "jogo não achado na Golazo"
+    if mercado == "total":
+        ofertas = A._gz_ofertas(jogo.get(lado), linha)
+        ordem = {"type": "total", "side": lado, "number": linha}
+    elif mercado == "spread":
+        parts = {p.get("homeAway"): p for p in g.get("participants") or []}
+        pid = (parts.get(lado) or {}).get("id")
+        if not pid:
+            return None, "time não achado na Golazo"
+        ofertas = A._gz_ofertas(g.get(f"{lado}Spreads"), linha)
+        ordem = {"type": "spread", "side": pid, "number": linha}
+    else:
+        return None, f"mercado {mercado} ainda não"
+    boas = [o for o in ofertas if o.get("odds") is not None and (o.get("sumUntaken") or 0) > 0]
+    if not boas:
+        return None, "sem oferta agora"
+    melhor = max(A._decimal(o["odds"]) for o in boas)
+    return {"casa": "Golazo", "gameID": jogo.get("id"), "ordem": ordem, "odd": round(melhor, 4),
+            "ofertas": [(round(A._decimal(o["odds"]), 4), o.get("sumUntaken")) for o in sorted(boas, key=lambda o: -A._decimal(o["odds"]))],
+            "inicio": g.get("start") or i.get("inicio"), "jogo": i.get("jogo"),
+            "id_selecao": f"gz|{jogo.get('id')}|{ordem['type']}|{ordem['side']}|{ordem.get('number')}"}, None
+
+
+# ---------------------------------------------------------------- laço
+def rodar(itens=None):
+    """Chamado pelo laço do OddsCup; roda no máximo a cada INTERVALO s."""
+    if modo() == "desligado" or time.time() - _ultima["t"] < INTERVALO:
+        return
+    _ultima["t"] = time.time()
+    if itens is None:
+        import autotracker as AT
+        itens = (AT.oportunidades() or {}).get("itens") or []
+    cand = [i for i in itens if i.get("casa") == CASA_FEED]
+    cand.sort(key=lambda i: -(i.get("ev") or 0))
+    reg = registro()
+    feitos = {x.get("mercado_id") for x in reg.values() if x.get("status") in ("apostada", "simulada")}
+    chimpa = {x.get("id_selecao") for x in A._registro().values() if x.get("status") in ("apostada", "simulada")}
+    for i in cand:
+        try:
+            _uma(i, reg, feitos, chimpa)
+        except Exception as ex:
+            log.error(f"Aposta auto AutoTracker {i.get('mercado')}: {type(ex).__name__}: {ex}")
+
+
+def _uma(i, reg, feitos, chimpa):
+    mid = _mercado_id(i)
+    if mid in feitos or _boa(i):
+        return
+    lt = leitura(i)
+    if not lt or not _url(i):
+        return
+    # 1ª conta pelo feed (sem chamar a Golazo): na odd do feed, depois da comissão, ainda tem EV?
+    if liquida(i["odd"]) / i["justa"] - 1 < EV_MIN:
+        return
+    sel, motivo = selecao(i)
+    if not sel:
+        return
+    chave = sel["id_selecao"]
+    if chave in chimpa or (reg.get(chave) or {}).get("status") in ("apostada", "simulada", "recusada"):
+        return
+    justa = float(i["justa"])
+    odd_min = round(bruta_para(justa * (1 + EV_MIN)), 4)  # abaixo disso, sem os 2% de EV líquido
+    if sel["odd"] < odd_min - 1e-9:
+        return
+    odd_liq = liquida(sel["odd"])
+    un = unidades(odd_liq, justa)
+    if un < U_MIN:
+        return
+    m = modo()
+    cot = A._brl_por_usd()
+    valor_brl = round(un * A.UNIDADE_BRL, 2)
+    valor_usd = round(valor_brl / cot, 2)
+    disp = A._gz_disponivel_usd(sel, odd_min)
+    extra = f" (liquidez: só US$ {disp:.2f})" if disp < valor_usd else ""
+    valor_usd = round(min(valor_usd, disp), 2)
+    if valor_usd < USD_MIN:
+        return
+    sharps = ", ".join(f"{s.get('nome')}" for s in (i.get("sharps") or [])[:4])
+    dados = {"origem": "AutoTracker", "casa": "Golazo", "mercado_id": mid, "id_selecao": chave, "modo": m,
+             "quando": datetime.now().isoformat(timespec="seconds"), "jogo": i.get("jogo"), "liga": i.get("liga"),
+             "mercado": i.get("mercado"), "inicio": i.get("inicio"), "odd_feed": i.get("odd"), "justa": justa,
+             "ev_feed": i.get("ev"), "odd_casa": sel["odd"], "odd_real": round(odd_liq, 4), "odd_min": odd_min,
+             "ev_liq": round(odd_liq / justa - 1, 4), "unidades": un, "valor_brl": valor_brl, "valor_usd": valor_usd,
+             "cotacao": round(cot, 4), "liquidez_usd": round(disp, 2), "sharps": sharps, "leitura": lt, "link": i.get("url")}
+    feitos.add(mid)
+    if m != "real":
+        _anotar(chave, **dados, status="simulada")
+        return _avisar(dados, None, extra)
+    saldo = A._gz_saldo()
+    if saldo < USD_MIN:
+        _anotar(chave, **dados, status="sem_saldo")
+        feitos.discard(mid)
+        return
+    valor_usd = round(min(valor_usd, saldo), 2)
+    res = A._gz_apostar(sel, valor_usd, odd_min)
+    if res.get("ok"):
+        dados.update(stake_usd=res["stake_usd"], odd_final=res["odd"], bet_id=res.get("bet_id"), ref=res.get("ref"),
+                     apostada_em=datetime.now().isoformat(timespec="seconds"))
+        _anotar(chave, **dados, status="apostada")
+        planilhar(chave)
+        return _avisar(dados, None, extra, feita=True)
+    _anotar(chave, **dados, status="recusada", motivo=res.get("motivo"))
+    feitos.discard(mid)
+    log.info(f"Aposta auto AutoTracker {chave}: recusada ({res.get('motivo')})")
+
+
+def _avisar(d, motivo, extra="", feita=False):
+    try:
+        import privado
+        cab = "🤖" if d.get("modo") == "real" else "🧪 SIMULAÇÃO"
+        f = lambda v: f"{v:.2f}".replace(".", ",")
+        linhas = [f"{cab} <b>Golazo</b> · AutoTracker", f"{d.get('mercado')}",
+                  f"Justa @{f(d['justa'])} · Golazo @{f(d['odd_casa'])} (paga @{f(d['odd_real'])} sem a comissão) · "
+                  f"EV {d['ev_liq'] * 100:.1f}% · {d['unidades']:g}u".replace(".", ",")]
+        if motivo:
+            linhas.append(f"⏭️ Não apostei: {motivo}")
+        elif feita:
+            linhas.append(f"✅ Apostado R$ {f(d['stake_usd'] * d['cotacao'])} (US$ {f(d['stake_usd'])}) @{f(d['odd_final'])}{extra}")
+        else:
+            linhas.append(f"Apostaria R$ {f(d['valor_usd'] * d['cotacao'])} (US$ {f(d['valor_usd'])}){extra}")
+        linhas.append(f"<i>{d.get('jogo')} · {d.get('liga')}</i>" + (f"\nSharps: {d['sharps']}" if d.get("sharps") else ""))
+        privado.enviar("\n".join(linhas), silencioso=not feita)
+    except Exception as ex:
+        log.error(f"Aposta auto AutoTracker: aviso falhou ({type(ex).__name__}: {ex})")
+
+
+# ---------------------------------------------------------------- Track (aba 🤖 Robô)
+def planilhar(chave):
+    import track as T
+    x = registro().get(chave) or {}
+    if x.get("status") != "apostada" or x.get("track"):
+        return x.get("track")
+    lt = dict(x["leitura"], odd=float(x["odd_final"]), unidades=x["unidades"])
+    with T._trava:
+        d = T._ler()
+        us = d["usuarios"].get(A.DONO)
+        if not us:
+            return None
+        cot, usd = float(x["cotacao"]), float(x["stake_usd"])
+        b = {"usuario": A.DONO, "tip": None, "robo": f"at:{chave}", "origem": "autotracker", "criada": x["apostada_em"],
+             "mao": ["valor", "odd", "casa"], "status": "pendente", "unidade": A.UNIDADE_BRL}
+        T._da_tip(b, lt)
+        b.update(casa="Golazo", odd=round(float(x["odd_final"]), 4), valor=round(usd * cot, 2), usd=round(usd, 2),
+                 cotacao=round(cot, 4), tipster=T.nome_tipster(us, "AutoTracker"), leitura=lt,
+                 jogo=x.get("jogo") or b.get("jogo"), inicio=x.get("inicio") or b.get("inicio"),
+                 obs=f"🤖 Golazo {x.get('bet_id') or ''} · AutoTracker justa {x['justa']:g}".strip())
+        d["seq"] += 1
+        i = str(d["seq"])
+        d["apostas"][i] = b
+        T._gravar(d)
+    _anotar(chave, track=i)
+    try:
+        __import__("track_print")._data_depois(i)  # liga ao jogo nas fontes (ao vivo do painel / liquidação)
+    except Exception as ex:
+        log.error(f"Aposta auto AutoTracker: vínculo da aposta {i} falhou ({type(ex).__name__}: {ex})")
+    log.info(f"Aposta auto AutoTracker {chave}: no Track (aposta {i})")
+    return i
+
+
+# ---------------------------------------------------------------- comandos (chamado por aposta_auto.comando)
+def comando(n):
+    if not re.fullmatch(r"(?:auto ?tracker|at)(?: (on|off|ligar|desligar|teste|simulacao|status))?", n):
+        return None
+    acao = n.split()[-1] if n.split()[-1] in ("on", "off", "ligar", "desligar", "teste", "simulacao") else "status"
+    if acao in ("on", "ligar"):
+        mudar_modo("real")
+        return ("🤖 <b>AutoTracker → Golazo LIGADO (dinheiro de verdade)</b>\nEV líquido ≥ 2% · ¼ Kelly · 1u = R$50 · "
+                "uma por mercado em cada jogo.\nPara parar: <b>autotracker off</b>")
+    if acao in ("off", "desligar"):
+        mudar_modo("desligado")
+        return "⏹️ AutoTracker → Golazo DESLIGADO."
+    if acao in ("teste", "simulacao"):
+        mudar_modo("simulacao")
+        return "🧪 AutoTracker → Golazo em SIMULAÇÃO: aviso o que apostaria, sem apostar."
+    hoje = datetime.now().strftime("%Y-%m-%d")
+    r = [x for x in registro().values() if str(x.get("quando", "")).startswith(hoje)]
+    cont = {}
+    for x in r:
+        cont[x.get("status")] = cont.get(x.get("status"), 0) + 1
+    feitas = [x for x in r if x.get("status") == "apostada"]
+    total = sum(x.get("stake_usd", 0) * x.get("cotacao", 0) for x in feitas)
+    nome = {"real": "LIGADO (real)", "simulacao": "SIMULAÇÃO", "desligado": "DESLIGADO"}.get(modo(), modo())
+    return (f"🤖 AutoTracker → Golazo: <b>{nome}</b>\nHoje: " + (", ".join(f"{k} {v}" for k, v in sorted(cont.items())) or "nada")
+            + (f"\nApostado hoje: R$ {total:.2f} em {len(feitas)}" if feitas else "")
+            + "\nComandos: autotracker on · autotracker off · autotracker teste")

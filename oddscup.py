@@ -1164,6 +1164,11 @@ def _laco():
             autotracker.postar_99play()  # superodds novas da 99play no Envios Cúpula (seu próprio controle de 60 s)
         except Exception as ex:
             log.error(f"AutoTracker: postar_99play falhou ({type(ex).__name__}: {ex})")
+        try:
+            import aposta_auto_at
+            aposta_auto_at.rodar()  # 16/12: AutoTracker -> aposta na Golazo pela API (simulação até o dono ligar)
+        except Exception as ex:
+            log.error(f"Aposta auto AutoTracker: falhou ({type(ex).__name__}: {ex})")
         alvo = 15 if FONTE == "autotracker" else 10  # o feed do AutoTracker é grande (~20 MB): não puxa mais que ~1x/15 s
         time.sleep(max(PAUSA, alvo - (time.time() - t)))
 

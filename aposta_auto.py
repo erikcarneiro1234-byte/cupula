@@ -523,6 +523,12 @@ def _curtir(t):
 # ---------------------------------------------------------------- comandos no privado
 def comando(texto):
     n = _norm(texto)
+    try:  # 16/12: "autotracker on/off/teste" = aposta automática pelo AutoTracker na Golazo (aposta_auto_at.py)
+        r = __import__("aposta_auto_at").comando(n)
+        if r:
+            return r
+    except Exception as ex:
+        log.error(f"Aposta auto AutoTracker: comando falhou ({type(ex).__name__}: {ex})")
     if not re.fullmatch(r"apostas?(?: auto(?:matica)?)?(?: (on|off|ligar|desligar|teste|simulacao|status))?", n):
         return None
     acao = n.split()[-1] if n.split()[-1] in ("on", "off", "ligar", "desligar", "teste", "simulacao") else "status"
