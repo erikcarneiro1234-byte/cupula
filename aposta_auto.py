@@ -261,7 +261,7 @@ def _props_travadas():
 
 
 def _travar_props():
-    with _trava:
+    with _trava:  # (se falhar, o chamador segue: a aposta já foi tratada)
         d = _ligas_pequenas()
         d["_props_ate"] = (datetime.now() + timedelta(hours=CB_TRAVA_PROPS_H)).isoformat(timespec="seconds")
         LIGAS_PEQUENAS.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -285,7 +285,10 @@ def _cb_apostar(sel, valor_usd, odd_min):
         return {"ok": False, "motivo": motivo}
     res = _cb_apostar_ja(sel, valor_usd, odd_min)
     if res.get("ok"):
-        _liga_pequena(sel, valor_usd, float(res.get("stake_usd") or 0))
+        try:  # 16/12: um erro aqui (arquivo sem permissão) fazia a aposta FEITA virar "não feita" e o robô tentar de novo
+            _liga_pequena(sel, valor_usd, float(res.get("stake_usd") or 0))
+        except Exception as ex:
+            log.error(f"Aposta auto: lista de ligas pequenas falhou ({type(ex).__name__}: {ex})")
     elif "LIABILITY_LIMIT" in str(res.get("motivo")) and "player_props" in str(sel.get("marketUrl")):
         _travar_props()
     return res
