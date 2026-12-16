@@ -46,7 +46,9 @@ KELLY_FRACAO = 0.25
 U_MIN = 0.1          # menos que isso não vale a ordem
 USD_MIN = 1.0
 INTERVALO = 60
-ESPORTE = {"basquete": "basketball", "hoquei": "hockey", "fut_americano": "football"}
+ESPORTE = {"basquete": "basketball", "hoquei": "hockey", "fut_americano": "football", "futebol": "soccer",
+           "tenis": "tennis", "volei": "volleyball", "handebol": "handball", "beisebol": "baseball",
+           "esports": "esports"}  # 16/12: todos os esportes (tênis de mesa/dardos: o Track não confere)
 PROP_ESPORTES = {"basquete", "hoquei"}
 STAT_FEED = {"pontos": "PTS", "rebotes": "REB", "assistencias": "AST", "tocos": "BLK", "roubos": "STL", "roubadas": "STL",
              "cestas_3": "3PM", "triplos": "3PM", "tres": "3PM", "pra": "PRA", "pts_reb_ast": "PRA", "pts_reb": "PR",
@@ -152,7 +154,10 @@ def _url(i):
 
 
 def leitura(i):
-    """O feed -> leitura no formato das tips (o Track liquida sozinho). None = mercado que ainda não monto."""
+    """O feed -> leitura no formato das tips (o Track liquida sozinho). None = mercado que ainda não monto.
+    16/12 (dono: "pode ensinar ele a apostar em tudo, tudo que há valor"): vencedor (com empate no futebol e mapa no
+    esports), handicap, total, total do time e ambas marcam, jogo inteiro e 1º tempo (basquete/futebol), em todos os
+    esportes que o Track confere; props de jogador como antes."""
     esp = ESPORTE.get(i.get("esporte"))
     times = [x.strip() for x in str(i.get("jogo") or "").split(" x ")]
     casa = CASAS_FEED.get(i.get("casa"))
@@ -162,35 +167,123 @@ def leitura(i):
     base = {"esporte": esp, "times": times, "periodo": "ft", "odd": None, "unidades": None, "casa": casa,
             "alternativas": [], "status": "aberta", "texto": "", "tipster": "AutoTracker", "msg_id": 0,
             "repetida_de": None, "inicio": i.get("inicio")}
-    if casa == "Cloudbet":  # 16/12: pela chave do feed (o handicap da chave é o do mandante)
-        per = "1t" if str(ch[0]).endswith("_1h") else "ft"
-        if per == "1t" and esp != "basketball":
+    fam = str(ch[0])
+    if fam == "prop":
+        if len(ch) < 4 or lado not in ("over", "under") or i.get("esporte") not in PROP_ESPORTES:
             return None
-        if ch[0] in ("total", "total_1h") and lado in ("over", "under") and len(ch) > 1:
-            return dict(base, tipo="total", lado=lado, linha=float(ch[1]), periodo=per)
-        if ch[0] in ("ah", "ah_1h") and lado in ("home", "away") and len(ch) > 1:
-            return dict(base, tipo="handicap", time=times[0 if lado == "home" else 1],
-                        handicap=float(ch[1]) if lado == "home" else -float(ch[1]), periodo=per)
-        if ch[0] == "prop" and len(ch) >= 4 and lado in ("over", "under") and i.get("esporte") in PROP_ESPORTES:
-            stat = STAT_FEED.get(str(ch[1]))
-            jog = str(i.get("aposta_top") or "").split(" — ")[0].strip(" -")
-            if not stat or not jog or stat not in (A.CB_STAT.get(esp) or {}):
-                return None
-            return dict(base, tipo="jogador", jogador=jog, candidatos=[jog], stat=stat, lado=lado, linha=float(ch[3]))
-        return None
-    if ch[0] == "total" and lado in ("over", "under") and u[1] == "total":
-        return dict(base, tipo="total", lado=lado, linha=float(ch[1]))
-    if ch[0] == "ah" and lado in ("home", "away") and u[1] == "spread" and u[3] is not None:
-        return dict(base, tipo="handicap", time=times[0 if lado == "home" else 1], handicap=u[3])
-    if ch[0] == "prop" and len(ch) >= 4 and lado in ("over", "under") and i.get("esporte") in PROP_ESPORTES:
         stat = STAT_FEED.get(str(ch[1]))
-        if not stat or stat not in A.GZ_STAT:
-            return None
         jog = str(i.get("aposta_top") or "").split(" — ")[0].strip(" -")
-        if not jog:
+        tabela = A.GZ_STAT if casa == "Golazo" else (A.CB_STAT.get(esp) or {})
+        if not stat or not jog or stat not in tabela:
             return None
         return dict(base, tipo="jogador", jogador=jog, candidatos=[jog], stat=stat, lado=lado, linha=float(ch[3]))
+    m = re.fullmatch(r"(ml[23]?|ah|total|tt_home|tt_away|btts)(?:_(1h|rt|map(\d)))?", fam)
+    if not m:
+        return None  # quarto, período do hóquei, set, mapas, escanteios: o Track ainda não confere com certeza
+    f, suf = m.group(1), m.group(2)
+    per, mapa = "ft", None
+    if suf == "1h":
+        if esp not in ("basketball", "soccer"):
+            return None
+        per = "1t"
+    elif suf == "rt" and esp != "soccer":  # tempo normal: no futebol é o padrão; no hóquei (sem prorrogação) não
+        return None
+    elif suf and suf.startswith("map"):
+        if esp != "esports" or f not in ("ml", "ml2"):
+            return None
+        mapa = int(m.group(3))
+    if casa == "Golazo" and (per != "ft" or mapa or f in ("tt_home", "tt_away", "btts") or esp == "soccer" and f.startswith("ml")):
+        return None  # a Golazo só tem vencedor, handicap e total do jogo
+    b = dict(base, periodo=per)
+    lin = float(ch[1]) if len(ch) > 1 and ch[1] is not None else None
+    if f.startswith("ml"):
+        if esp == "soccer" and f != "ml3":
+            return None  # futebol: só o 1x2
+        if lado == "draw":
+            return dict(b, tipo="empate") if f == "ml3" else None
+        if lado not in ("home", "away"):
+            return None
+        t = dict(b, tipo="vencedor", time=times[0 if lado == "home" else 1])
+        return dict(t, mapa=mapa) if mapa else t
+    if f == "ah" and lado in ("home", "away") and lin is not None:
+        h = u[3] if casa == "Golazo" and u and u[3] is not None else (lin if lado == "home" else -lin)
+        return dict(b, tipo="handicap", time=times[0 if lado == "home" else 1], handicap=float(h))
+    if f == "total" and lado in ("over", "under") and lin is not None:
+        return dict(b, tipo="total", lado=lado, linha=lin)
+    if f in ("tt_home", "tt_away") and lado in ("over", "under") and lin is not None:
+        return dict(b, tipo="time_total", time=times[0 if f == "tt_home" else 1], lado=lado, linha=lin)
+    if f == "btts" and lado in ("yes", "no"):
+        return dict(b, tipo="ambas", sim=lado == "yes")
     return None
+
+
+def cb_selecao(i, lt):
+    """16/12: a seleção na Cloudbet para qualquer mercado do feed: acha o mercado pela família (vencedor, handicap,
+    total, total do time, ambas), o lado e a linha da chave. (seleção, motivo)."""
+    if lt.get("tipo") == "jogador":
+        return A._cb_selecao(lt, i.get("evento_id"))
+    import cupula
+    d = cupula._detalhe(i.get("evento_id"))
+    mks = d.get("markets") or {}
+    if not mks:
+        return None, "jogo não encontrado na Cloudbet"
+    sp = (d.get("sport") or {}).get("key", "").replace("-", "_")
+    ch = i.get("chave") or []
+    f = re.match(r"(ml[23]?|ah|total|tt_home|tt_away|btts)", str(ch[0])).group(1)
+    um = lt.get("periodo") == "1t"
+    mapa = lt.get("mapa")
+    fh = ["{}_period_first_half", "1st_half_{}"]
+    if f.startswith("ml"):
+        nomes = (["1st_half_1x2", "1x2_period_first_half"] if um else ["map_winner"] if mapa else
+                 ["match_odds", "1x2"] if f == "ml3" else ["moneyline", "winner", "match_odds"])
+        lados, params = ({"home": "home", "away": "away", "draw": "draw"}[i["lado"]],), {}
+    elif f == "ah":
+        nomes = ["handicap_period_first_half", "asian_handicap_period_first_half"] if um else \
+            ["handicap", "asian_handicap", "game_handicap"]
+        lados, params = (i["lado"],), {"handicap": float(ch[1])}
+    elif f == "total":
+        nomes = ["total_period_first_half", "total_goals_period_first_half"] if um else \
+            ["totals", "total_goals", "total_games", "total_points"]
+        lados, params = (i["lado"],), {"total": float(ch[1])}
+    elif f in ("tt_home", "tt_away"):
+        if um:
+            return None, "total do time no 1º tempo ainda não"
+        nomes = ["team_totals", "team_total_goals", "team_total_games", "team_total_points"]
+        lados, params = (i["lado"],), {"total": float(ch[1]), "team": "home" if f == "tt_home" else "away"}
+    else:
+        nomes = ["both_teams_to_score_period_first_half"] if um else ["both_teams_to_score"]
+        lados, params = (i["lado"],), {}
+
+    def par(s, nome):
+        m = re.search(rf"(?:^|&){nome}=([^&]+)", s.get("params") or "")
+        return m.group(1) if m else None
+
+    for n in nomes:
+        mk = mks.get(f"{sp}.{n}")
+        if not mk:
+            continue
+        for chave_sub, sub in (mk.get("submarkets") or {}).items():
+            # jogo inteiro: só o submercado do jogo (não set/quarto/mapa); 1º tempo já está no nome do mercado
+            if mapa:
+                if f"period=map{mapa}" not in chave_sub:
+                    continue
+            elif not um and re.search(r"period=(?!ft\b|ot\b|match\b|default\b)", chave_sub) and "period=ft" not in chave_sub:
+                continue
+            for s in sub.get("selections") or []:
+                if s.get("outcome") not in lados:
+                    continue
+                ok = True
+                for k, v in params.items():
+                    pv = par(s, k)
+                    ok = ok and pv is not None and (abs(float(pv) - v) < 0.01 if isinstance(v, float) else pv == v)
+                if not ok:
+                    continue
+                if s.get("status") != "SELECTION_ENABLED" or not s.get("price"):
+                    return None, "mercado fechado na Cloudbet agora"
+                return {"casa": "Cloudbet", "evento": d["id"], "marketUrl": s["marketUrl"], "odd": float(s["price"]),
+                        "max_usd": float(s.get("maxStake") or 0), "inicio": d.get("cutoffTime"), "jogo": d.get("name"),
+                        "id_selecao": f"cb|{d['id']}|{s['marketUrl']}"}, None
+    return None, "seleção não achada na Cloudbet"
 
 
 def _mercado_id(i):
@@ -223,6 +316,13 @@ def selecao(i):
             return None, "time não achado na Golazo"
         ofertas = A._gz_ofertas(g.get(f"{lado}Spreads"), linha)
         ordem = {"type": "spread", "side": pid, "number": linha}
+    elif mercado in ("moneyline", "ml"):  # 16/12: vencedor
+        parts = {p.get("homeAway"): p for p in g.get("participants") or []}
+        pid = (parts.get(lado) or {}).get("id")
+        if not pid:
+            return None, "time não achado na Golazo"
+        ofertas = A._gz_ofertas(g.get(f"{lado}Moneylines"), None)
+        ordem = {"type": "moneyline", "side": pid}
     else:
         return None, f"mercado {mercado} ainda não"
     boas = [o for o in ofertas if o.get("odds") is not None and (o.get("sumUntaken") or 0) > 0]
@@ -272,7 +372,7 @@ def _uma(i, reg, feitos, chimpa):
     if lt.get("tipo") == "jogador" and A.duvida(lt.get("jogador")):  # 16/12 (dono): jogador DÚVIDA/fora = não pega
         return
     if casa == "Cloudbet":
-        sel, motivo = A._cb_selecao(lt, i.get("evento_id"))
+        sel, motivo = cb_selecao(i, lt)
     else:
         sel, motivo = selecao(i)
     if not sel or sel["odd"] < ODD_MIN - 1e-9:
