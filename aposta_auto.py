@@ -468,7 +468,13 @@ def _avisar(chave, d, sel, motivo, extra="", feita=False):
             linhas.append(f"Apostaria R$ {d['valor_brl']:.2f} (US$ {d['valor_usd']:.2f}) @{d['odd_casa']:g}{extra}")
         if d.get("jogo"):
             linhas.append(f"<i>{d['jogo']}</i>")
-        privado.enviar("\n".join(linhas), silencioso=bool(motivo))
+        import resultados
+        tip = resultados._ler()["tips"].get(chave)
+        bt = ((resultados.botao_tip(tip).get("reply_markup") or {}).get("inline_keyboard") or [[{}]])[0][0]
+        links = [(bt["text"], bt["url"])] if bt.get("url") else None  # 16/12: "📌 Ver a tip", igual aos resultados
+        mid = privado.enviar("\n".join(linhas), silencioso=bool(motivo), links=links)
+        if feita:
+            privado.fixar(mid)  # 16/12 (dono): aposta feita pela API fica fixada no AUTOMAÇÃO
     except Exception as ex:
         log.error(f"Aposta auto {chave}: aviso falhou ({type(ex).__name__}: {ex})")
 

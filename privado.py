@@ -53,7 +53,7 @@ BOTOES_PENDENTE = [[("✅ Green", "g"), ("❌ Red", "r"), ("↩️ Devolvida", "
 BOTOES_NAO_LIDA = [[("🙈 Não é aposta (ignorar)", "ignorar")]]
 
 
-def enviar(texto, item=None, responder_a=None, silencioso=False, botoes=None):
+def enviar(texto, item=None, responder_a=None, silencioso=False, botoes=None, links=None):
     """Manda no seu privado pelo AUTOMAÇÃO; 'item' fica guardado para quando você responder a esta mensagem.
     (No privado o número da mensagem é um para o bot e outro para você: a resposta é ligada pelo código "ref #...".)"""
     ref = None
@@ -67,6 +67,8 @@ def enviar(texto, item=None, responder_a=None, silencioso=False, botoes=None):
     if botoes and ref:  # botões (04/11): o clique chega no bot do PC, que repassa para cá (FILA_BOTOES)
         dados["reply_markup"] = {"inline_keyboard": [[{"text": t, "callback_data": f"pv:{ref}:{a}"} for t, a in linha]
                                                      for linha in botoes]}
+    elif links:  # 16/12: botões de link [(texto, url), ...] (ex.: "📌 Ver a tip" do aviso de aposta automática)
+        dados["reply_markup"] = {"inline_keyboard": [[{"text": t, "url": u}] for t, u in links if u]}
     resp = requests.post(f"https://api.telegram.org/bot{_token()}/sendMessage", json=dados, timeout=25).json()
     if not resp.get("ok"):
         raise RuntimeError(f"AUTOMAÇÃO: {resp.get('description')}")
@@ -76,6 +78,15 @@ def enviar(texto, item=None, responder_a=None, silencioso=False, botoes=None):
             e["msgs"][ref] = item
             _gravar(e)
     return resp["result"]["message_id"]
+
+
+def fixar(msg_id):
+    """16/12 (dono): fixa a mensagem no privado do AUTOMAÇÃO (aposta feita pela API, igual aos avisos Ivibet no Track)."""
+    try:
+        requests.post(f"https://api.telegram.org/bot{_token()}/pinChatMessage", timeout=25,
+                      json={"chat_id": cupula._env("TELEGRAM_CHAT_ID"), "message_id": msg_id, "disable_notification": True})
+    except Exception as ex:
+        cupula.log.error(f"AUTOMAÇÃO: fixar {msg_id} falhou ({type(ex).__name__}: {ex})")
 
 
 def enviar_arquivo(caminho, legenda):
