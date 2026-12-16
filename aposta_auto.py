@@ -127,6 +127,16 @@ def duvida(jogador):
     return _LES["d"].get(n) or next((v for k, v in _LES["d"].items() if _mesmo_jogador(k, n)), None)
 
 
+def parcial_txt(d):
+    """16/12 (dono: "como apostou só 5,78 se valia bem mais?"): a casa aceitou só parte do valor pedido (a Cloudbet
+    aceita parcial: o limite da conta naquele jogo/mercado é menor que o limite geral que ela mostra)."""
+    pedido, feito = float(d.get("valor_usd") or 0), float(d.get("stake_usd") or 0)
+    if pedido > 0 and feito < pedido * 0.9:
+        return (f"⚠️ Pedi US$ {pedido:.2f}, a {d.get('casa')} só aceitou US$ {feito:.2f} "
+                f"(limite da conta nesse jogo)").replace(".", ",")
+    return ""
+
+
 def saldo_txt(casa):
     """16/12 (dono: "avisar em cada aposta quanto de saldo eu ainda tenho"): saldo na casa depois da aposta."""
     try:
@@ -541,6 +551,7 @@ def _avisar(chave, d, sel, motivo, extra="", feita=False):
         elif feita:
             brl = d["stake_usd"] * d.get("cotacao", 0)
             linhas.append(f"✅ Apostado R$ {brl:.2f} (US$ {d['stake_usd']:.2f}) @{d['odd_final']:g}{extra}")
+            linhas.append(parcial_txt(d))
             linhas.append(saldo_txt(d.get("casa")))
         else:
             linhas.append(f"Apostaria R$ {d['valor_brl']:.2f} (US$ {d['valor_usd']:.2f}) @{d['odd_casa']:g}{extra}")
@@ -550,7 +561,7 @@ def _avisar(chave, d, sel, motivo, extra="", feita=False):
         tip = resultados._ler()["tips"].get(chave)
         bt = ((resultados.botao_tip(tip).get("reply_markup") or {}).get("inline_keyboard") or [[{}]])[0][0]
         links = [(bt["text"], bt["url"])] if bt.get("url") else None  # 16/12: "📌 Ver a tip", igual aos resultados
-        mid = privado.enviar("\n".join(linhas), silencioso=bool(motivo), links=links)
+        mid = privado.enviar("\n".join(x for x in linhas if x), silencioso=bool(motivo), links=links)
         if feita:
             privado.fixar(mid)  # 16/12 (dono): aposta feita pela API fica fixada no AUTOMAÇÃO
     except Exception as ex:

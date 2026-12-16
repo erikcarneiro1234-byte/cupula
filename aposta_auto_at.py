@@ -543,11 +543,12 @@ def _avisar(d, motivo, extra="", feita=False):
             linhas.append(f"⏭️ Não apostei: {motivo}")
         elif feita:
             linhas.append(f"✅ Apostado R$ {f(d['stake_usd'] * d['cotacao'])} (US$ {f(d['stake_usd'])}) @{f(d['odd_final'])}{extra}")
+            linhas.append(A.parcial_txt(d))
             linhas.append(A.saldo_txt(casa))
         else:
             linhas.append(f"Apostaria R$ {f(d['valor_usd'] * d['cotacao'])} (US$ {f(d['valor_usd'])}){extra}")
         linhas.append(f"<i>{d.get('jogo')} · {d.get('liga')}</i>" + (f"\nSharps: {d['sharps']}" if d.get("sharps") else ""))
-        mid = privado.enviar("\n".join(linhas), silencioso=not feita,
+        mid = privado.enviar("\n".join(x for x in linhas if x), silencioso=not feita,
                              links=[(f"📌 Ver na {casa}", d.get("link"))] if d.get("link") else None)
         if feita:
             privado.fixar(mid)  # 16/12 (dono): aposta feita pela API fica fixada no AUTOMAÇÃO
