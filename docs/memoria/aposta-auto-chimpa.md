@@ -42,3 +42,13 @@ Pedido do dono: as oportunidades EV+ do AutoTracker na Golazo (casa `golazo44` n
 - REGRA DO DONO (16/12): **NUNCA** pegar aposta com o MAX da Pinnacle em vermelho no AutoTracker (ex.: MAX $300) = pouca liquidez. Feito: Pinnacle com limite < US$500 (`PINNA_LIMITE_MIN`) = pula; também tira do "confiável" do OddsCup (`autotracker.limite_pinnacle`). O feed não marca o vermelho: US$500 apareceu cinza, US$300 vermelho.
 - 16/12 (dono): também **Lemos, Padovan All Sports e Padovan NBANFL**, só as tips da **Golazo** (`TIPSTERS_GOLAZO`). Eles mandam print sem link: `_gz_achar` acha o jogo pelos 2 times na listagem da Golazo (golazo_ev._jogos_golazo, só jogo principal). "Min: @X" do Lemos = odd mínima. Aviso de aposta feita tem "📌 Ver a tip" e fica fixado no AUTOMAÇÃO.
 - PENDENTE (combinado 16/12): EV mínimo fica em 2% (`aposta_auto_at.EV_MIN`). Quando o `aposta_auto_at.json` tiver ~100 apostas "apostada", conferir o CLV (odd pega x justa/fechamento da Pinnacle no início do jogo) e o resultado por faixa de EV; se as de 2–3% baterem o fechamento com folga, propor ao dono baixar para 1,5%. Não mudar sem ele.
+
+## 16/12/2026 — regras novas do dono (robôs AutoTracker e Chimpa)
+- Só odd >= 1.60 (odd da casa; Golazo antes da comissão). Ontem o robô pegou Kris Murray @1.26 e o dono não queria.
+- Jogador Fora/Improvável/Dúvida = não aposta (`aposta_auto.duvida`, relatório de lesões NBA do AutoTracker:
+  GET api.autotracker.app.br/nba/injury-report?horas=36 com o token; cache 5 min; sem relatório não bloqueia).
+- Robô AutoTracker também na Cloudbet (`CASAS_FEED`), mesmo filtro; e "aposta em tudo que há valor": vencedor/1x2/empate,
+  vencedor de mapa (esports), handicap, total, total do time, ambas marcam, 1º tempo (basquete/futebol), todos os esportes
+  que o Track confere (`leitura` + `cb_selecao` genérico pelos mercados da Cloudbet). Fora: quartos, períodos do hóquei,
+  sets, handicap de mapas, escanteios, tênis de mesa/dardos.
+- Golazo: comissão faz o EV do feed cair ~1,2 ponto (ex. Troy 2,11% no feed = 0,9% líquido -> não pega).
