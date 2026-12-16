@@ -5020,6 +5020,7 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
                     and mesma and not outra_casa:
                 COPIAS[f"{tipster}:{str(msg_id).split('#')[0]}"] = f"{outra['tipster']}:{outra['msg_id']}"
                 log.info(f"Resultados: {tipster}:{msg_id} = {outra['tipster']}:{outra['msg_id']} (mesma tip de novo): não duplica")
+                _marcar_registrada(tipster, msg_id)  # 16/12 (dono): a repetida também ganha o 👾 (está no painel, como cópia)
                 # 10/12 (dono: 👍 na superodd repetida não planilhou; o Track roda em outro serviço e não vê o COPIAS):
                 # guarda na tip original a mensagem repetida, com a casa e a odd dela
                 cop = {"msg": str(msg_id).split('#')[0], "casa": tip.get("casa"), "odd": tip.get("odd")}
