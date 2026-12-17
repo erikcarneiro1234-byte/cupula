@@ -985,8 +985,12 @@ GOLDEN_SCAN = {  # casa -> (API de promoções, integração, link (ev = id do j
     # (a mesma integração da Velvet; conferido no navegador). A Betou usa mesmo o caminho sem sufixo.
     "Betaro": ("https://betarobet.com/sports-native-api-apuesterapido4/api/v2/promotions", "apuesterapido4",
                "https://betarobet.com/sports#/event/{ev}", "betaro"),
+    # 17/12 (dono: "essa casa também tem odds golden"): mesma Altenar; os boosts são dela (Real Ávila: Trunfobet +3,5 gols
+    # 1,31 -> 1,50, a Betaro tinha outros 4), no caminho sem sufixo
+    "Trunfobet": ("https://trunfopt.com/sports-native-api/api/v2/promotions", "trunfopt",
+                  "https://trunfopt.com/sports#/event/{ev}", "trunfo"),
 }
-SO_GOLDEN = ("Velvet Spin", "Betou", "Betaro")  # nessas casas só vai Golden Boost (turbinada comum limita a conta)
+SO_GOLDEN = ("Velvet Spin", "Betou", "Betaro", "Trunfobet")  # nessas casas só vai Golden Boost (turbinada comum limita a conta)
 GOLDEN_POR_RODADA = 15  # jogos consultados por rodada (1/min) por casa; cada jogo é reconsultado a cada 10 min
 _golden = {}  # casa -> {"mapa": (quando, [ids]), "ev": {id: (quando, [itens])}}
 _HDR = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
