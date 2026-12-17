@@ -133,6 +133,20 @@ def gravar_historico(u, apostas):
 
 def _gravar(d):
     for b in d["apostas"].values():  # quando foi liquidada ("Últimas liquidadas" do painel); mudou o resultado = hora nova
+        # 16/12 (dono): um nome só por casa, venha a aposta de onde vier (print, 👍, painel, robôs): "TrunfoBet"/"Trunfo" ->
+        # Trunfobet, "ODDSTURBO" -> Oddsturbo, "Copa Win" -> CopaWin
+        if b.get("casa") and (c := casa_padrao(b["casa"])) in CASAS_UNICAS and c != b["casa"]:
+            b["casa"] = c
+    # 17/12 (dono: "padronizar o nome das casas"): as BANCAS também, um nome por casa ("TrunfoBet"/"Trunfopt" -> Trunfobet,
+    # "br365" -> Br365, "Chute da sorte" -> ChuteDaSorte); com duas da mesma casa fica a configurada por último
+    for us in d.get("usuarios", {}).values():
+        bs = us.get("bancas") or {}
+        if not bs or all(casa_padrao(k) == k for k in bs):
+            continue
+        novas = {}
+        for k, v in sorted(bs.items(), key=lambda kv: str((kv[1] or {}).get("desde") or "")):
+            novas[casa_padrao(k) or k] = v
+        us["bancas"] = novas
         if b["status"] == "pendente":
             b.pop("liquidada", None)
             b.pop("liq_status", None)
@@ -330,7 +344,11 @@ def grupo_na_tip(chave, status):
 APELIDOS_CASA = {"finta": "Fintabet", "fintawin": "Fintabet", "bingoemcasa": "BingoEmCasa", "bingo": "BingoEmCasa",
                  "betonlineag": "Betonline", "betonline": "Betonline", "velvet": "Velvetspin", "bcgame": "BC.Game", "stakecom": "Stake",
                  "cloud": "Cloudbet", "cldbt": "Cloudbet", "copa": "CopaWin", "99": "99play", "br365": "br365", "golazo44": "Golazo",
-                 "chutedasorte": "ChuteDaSorte", "brchutedasorte": "ChuteDaSorte", "ivibetwins": "Ivibet"}  # 14/12 (dono: "puxa como ChutedaSorte")
+                 "chutedasorte": "ChuteDaSorte", "brchutedasorte": "ChuteDaSorte", "ivibetwins": "Ivibet",  # 14/12 (dono: "puxa como ChutedaSorte")
+                 # 16/12 (dono): "trunfo, trunfobet, trunfo bet / oddsturbo / copawin, copa win é tudo a mesma coisa"
+                 "trunfo": "Trunfobet", "trunfobet": "Trunfobet", "trunfopt": "Trunfobet", "trunfobetpt": "Trunfobet",
+                 "oddsturbo": "Oddsturbo", "copawin": "CopaWin"}
+CASAS_UNICAS = {"Trunfobet", "Oddsturbo", "CopaWin"}  # casas com nome forçado ao gravar (_gravar)
 
 
 def casa_padrao(nome):
