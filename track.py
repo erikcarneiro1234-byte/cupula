@@ -137,6 +137,11 @@ def _gravar(d):
         # Trunfobet, "ODDSTURBO" -> Oddsturbo, "Copa Win" -> CopaWin
         if b.get("casa") and (c := casa_padrao(b["casa"])) and c != b["casa"]:  # 17/12: todas (Mystake/MyStake, Velvet Spin...)
             b["casa"] = c
+        if b["status"] == "pendente":
+            b.pop("liquidada", None)
+            b.pop("liq_status", None)
+        elif b.get("liq_status") != b["status"]:
+            b["liquidada"], b["liq_status"] = _agora(), b["status"]
     # 17/12 (dono: "padronizar o nome das casas"): as BANCAS também, um nome por casa ("TrunfoBet"/"Trunfopt" -> Trunfobet,
     # "br365" -> Br365, "Chute da sorte" -> ChuteDaSorte); com duas da mesma casa fica a configurada por último
     for us in d.get("usuarios", {}).values():
@@ -147,11 +152,6 @@ def _gravar(d):
         for k, v in sorted(bs.items(), key=lambda kv: str((kv[1] or {}).get("desde") or "")):
             novas[casa_padrao(k) or k] = v
         us["bancas"] = novas
-        if b["status"] == "pendente":
-            b.pop("liquidada", None)
-            b.pop("liq_status", None)
-        elif b.get("liq_status") != b["status"]:
-            b["liquidada"], b["liq_status"] = _agora(), b["status"]
     if BANCO_TRACK:  # grava só as apostas que mudaram
         _banco().gravar(d)
     else:

@@ -1119,7 +1119,7 @@ $("bUni").onclick = () => { if (modo === "rs" && !D.unidade) return avisa("Defin
 $("aAna").onclick = () => { aba = "ana"; if (per === "criadas" || per === "hoje") per = "tudo"; pinta(); };
 $("bNova").onclick = () => abrir(null); $("bCsv").onclick = exportar; $("bMais").onclick = () => { mostrar += 200; pinta(); };
 [["", "Todos os status"], ["liq", "⚡ Últimas liquidadas"], ...ST, ["falta", "⚠️ Falta dado"]].forEach(([k, n]) => { const o = el("option", "", n); o.value = k; $("fst").append(o); });
-$("fst").onchange = () => { fst = $("fst").value; pinta(); }; $("busca").oninput = () => { mostrar = 100; pinta(); }; $("d1").onchange = $("d2").onchange = pinta;
+$("fst").onchange = () => { fst = $("fst").value; if (fst === "liq") { ordem = ["", -1]; mostrar = 100; } pinta(); }; $("busca").oninput = () => { mostrar = 100; pinta(); }; $("d1").onchange = $("d2").onchange = pinta;
 $("bConta").onclick = () => { $("cUn").value = D.unidade ? dec(D.unidade, 2) : ""; $("eCo").textContent = ""; $("dCo").showModal(); };
 $("cFecha").onclick = () => $("dCo").close();
 $("cSalva").onclick = async () => { try { recebe(await api("unidade", {valor:$("cUn").value})); $("dCo").close(); avisa("Unidade salva"); } catch (e) { $("eCo").textContent = e.message; } };
