@@ -65,7 +65,9 @@ INSTRUCOES = ("Você lê o PRINT de um bilhete de aposta esportiva e devolve JSO
               "contam a partir da data informada). situacao: 'ganha'/'perdida'/'devolvida' só se o print mostrar isso claramente (escrito Ganhou/Perdeu/Won/Lost/Green/Red, "
               "valor pago); o ✓/check ao lado da seleção é só a marca da escolha, NÃO é ganha.\n"
               "selecoes: a mesma aposta na forma estruturada; se algum mercado não couber nos tipos, use tipo 'sem_suporte' nele.\n"
-              "\"Over/Acima/Mais\" = over; \"Under/Abaixo/Menos\" = under; \"3+\" = over 2.5; \"marca a qualquer momento\" = "
+              # 17/12 (Track 11460 'Linha asiática de gols' 'Mais de 3.5, 4.0' saía sem_suporte)
+              "\"Over/Acima/Mais\" = over; \"Under/Abaixo/Menos\" = under; \"3+\" = over 2.5; linha asiática dupla "
+              "(\"Linha asiática de gols\" 'Mais de 3.5, 4.0') = tipo total com linha = a média das duas (over 3.75); \"marca a qualquer momento\" = "
               "jogador G over 0.5. \"Marcará de fora da área\" = stat G_FORA, \"de cabeça\" = G_CAB, \"de pênalti\" = G_PEN (é GOL "
               "de um jeito, NÃO chute; over 0.5); \"de falta\" = tipo 'sem_suporte'. \"times\" = sempre os 2 times do jogo daquela seleção.\n"
               # 11/12 (MyStake no Caçador): escanteios do 1º tempo saíam "sem_suporte"
