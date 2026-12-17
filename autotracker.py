@@ -985,9 +985,10 @@ GOLDEN_SCAN = {  # casa -> (API de promoções, integração, link (ev = id do j
     # (a mesma integração da Velvet; conferido no navegador). A Betou usa mesmo o caminho sem sufixo.
     "Betaro": ("https://betarobet.com/sports-native-api-apuesterapido4/api/v2/promotions", "apuesterapido4",
                "https://betarobet.com/sports#/event/{ev}", "betaro"),
-    # 17/12 (dono: "essa casa também tem odds golden"): mesma Altenar; os boosts são dela (Real Ávila: Trunfobet +3,5 gols
-    # 1,31 -> 1,50, a Betaro tinha outros 4), no caminho sem sufixo
-    "Trunfobet": ("https://trunfopt.com/sports-native-api/api/v2/promotions", "trunfopt",
+    # 17/12 (dono: "essa casa também tem odds golden"): mesma Altenar. 13h (dono: "chegaram na trunfo e não apitou"): aqui a
+    # integração CONTA: o site usa 24games2 (pt.ctech.site, a mesma da br365: os boosts são os mesmos). Com outra integração
+    # a API devolve os do 24games1 (de outra casa) -> as 6 primeiras postadas às 12h16 não eram da Trunfobet
+    "Trunfobet": ("https://trunfopt.com/sports-native-api/api/v2/promotions", "24games2",
                   "https://trunfopt.com/sports#/event/{ev}", "trunfo"),
 }
 SO_GOLDEN = ("Velvet Spin", "Betou", "Betaro", "Trunfobet")  # nessas casas só vai Golden Boost (turbinada comum limita a conta)
