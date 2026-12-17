@@ -421,6 +421,9 @@ _jogos_cache = {"t": 0.0, "jogos": []}
 def _gz_achar(tip):
     """16/12: tip da Golazo sem link (Lemos/Padovan mandam print): acha o jogo pelos 2 times (e o esporte)."""
     times = [x for x in tip.get("times") or [] if x]
+    if len(times) != 2:  # 17/12 (Padovan, print do livro da Golazo): "17 dez 20:10 - Dallas Mavericks @ Philadelphia 76ers"
+        m = re.search(r"\d{1,2}:\d{2}\s*-\s*([^|@\n]+?)\s+(?:@|vs\.?|x)\s+([^|\n]+?)\s*(?:\||\n|$)", tip.get("texto") or "")
+        times = [m.group(1).strip(), m.group(2).strip()] if m else []
     if len(times) != 2:
         return None
     if time.time() - _jogos_cache["t"] > 60:
@@ -534,7 +537,8 @@ _quieto = threading.local()
 def _retentavel(x):
     st, mo = (x or {}).get("status"), str((x or {}).get("motivo") or "")
     return (st == "sem_valor" or (st == "pulada" and mo.startswith("odd ")) or (st == "sem_mercado" and "sem oferta" in mo)
-            or (st == "recusada" and bool(re.search(r"no matches|fill and kill", mo, re.I))))
+            or (st == "recusada" and bool(re.search(r"no matches|fill and kill", mo, re.I)))
+            or (st == "pulada" and mo.startswith("tip sem link")))  # 17/12: o jogo pode aparecer depois na Golazo
 
 
 def retentar():
