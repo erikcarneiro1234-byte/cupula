@@ -16,8 +16,8 @@ for papel in ["Erik","Destino"]:
             s.Encoding.DER,s.PublicFormat.SubjectPublicKeyInfo)
     ident = "".join(chr(97+int(c,16)) for c in hashlib.sha256(chave).hexdigest()[:32])
     origens["chrome-extension://"+ident+"/"] = papel
-    arq.write_text(json.dumps(dict(manifest_version=3,name="Abas Cúpula - "+papel,version="1.1.2",
-        content_scripts=[dict(matches=["https://"+p+d+"/*" for d in DOMINIOS if DOMINIOS[d]=="99play"
+    arq.write_text(json.dumps(dict(manifest_version=3,name="Abas Cúpula - "+papel,version="1.2.0",
+        content_scripts=[dict(matches=["https://"+p+d+"/*" for d in DOMINIOS
                                       for p in ("","www.")],js=["destaque.js"])],
         key=base64.b64encode(chave).decode(),background={"service_worker":"worker.js"},
         permissions=["nativeMessaging","alarms","scripting"],action={"default_title":"Abas Cúpula"},

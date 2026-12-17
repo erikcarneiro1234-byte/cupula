@@ -4,25 +4,76 @@
   globalThis.__cupulaDestaque=true;
   const origem = chrome.runtime.getManifest().name.endsWith('Erik');
   const seletor = 'article,[role="article"]';
+  const botoes='button,[role="button"]';
+  const slug=location.hostname.replace(/^www\./,'').split('.')[0];
+  const casa=({trunfopt:'trunfobet',betarobet:'betaro'})[slug] || slug;
   const normal = s => s.normalize('NFKC').toLowerCase().replace(/(\d),(?=\d)/g,'$1.')
     .replace(/\s+/g,' ').trim();
   function jogo() {
     const id = location.hash.match(/^#\/(?:sport\/\d+\/(?:category\/\d+\/championship\/\d+\/)?)?event\/(\d{1,16})\/?$/);
-    return /^\/sports\/?$/.test(location.pathname) && id ? '99play:'+id[1] : '';
+    return /^\/sports\/?$/.test(location.pathname) && id ? casa+':'+id[1] : '';
+  }
+  function regiao(el) {
+    const titulo=el.querySelector?.('#match-offers-title,h1,h2,h3,h4,h5,h6,[role="heading"]');
+    return titulo && /super\s*odds? (da|desta) partida/i.test(titulo.textContent);
+  }
+  function estado(b) {
+    const texto=normal(b.textContent);
+    if (/^no bilhete/.test(texto)) return true;
+    if (/^adicionar/.test(texto)) return false;
+    const valor=b.getAttribute?.('aria-pressed') ?? b.getAttribute?.('aria-checked');
+    return valor==='true'?true:valor==='false'?false:null;
+  }
+  function nomeCartao(el,b) {
+    const partes=[];
+    function ler(n) {
+      if (n===b && b!==el) return;
+      if (n.nodeType===3) {
+        const txt=normal(n.nodeValue);
+        if(txt) partes.push(txt);
+      } else if (!['STYLE','SVG','SCRIPT'].includes(n.tagName?.toUpperCase())) {
+        for(const filho of n.childNodes || []) ler(filho);
+      }
+    }
+    ler(el);
+    if (el===b) {
+      // Na Velvet as duas últimas cotações fazem parte do botão.
+      for(let i=0;i<2 && /^\d+\.\d+$/.test(partes.at(-1));i++) partes.pop();
+    }
+    return partes.join(' ');
   }
   function cartoes() {
     const lista = [];
     for (const el of document.querySelectorAll(seletor)) {
-      if (!el.getClientRects().length || !/super\s*odd/i.test(el.textContent)) continue;
-      const controles = [...el.querySelectorAll('button,[role="button"]')].filter(b=>
-        /^(adicionar|no bilhete)$/.test(normal(b.textContent)));
+      if (!el.getClientRects().length) continue;
+      const controles = [...el.querySelectorAll(botoes)].filter(b=>
+        /^(adicionar|no bilhete)/.test(normal(b.textContent)));
       if (controles.length!==1) continue;
+      if (!/super\s*odd/i.test(el.textContent) && !emOfertas(el)) continue;
       const itens = [...el.querySelectorAll('li,[role="listitem"]')]
         .map(li=>normal(li.innerText || li.textContent)).filter(Boolean);
+      if (!itens.length) itens.push(nomeCartao(el,controles[0]));
       if (!itens.length || itens.some(x=>x.length<6 || x.length>500)) continue;
-      lista.push({el, nome:JSON.stringify(itens), selecionado:normal(controles[0].textContent)==='no bilhete'});
+      lista.push({el, nome:JSON.stringify(itens), selecionado:estado(controles[0])});
+    }
+    if (casa!=='99play') {
+      for(const b of document.querySelectorAll('button[aria-pressed],[role="button"][aria-pressed],button[aria-checked]')) {
+        if(!b.getClientRects().length || lista.some(c=>c.el.contains(b)) || !emOfertas(b)) continue;
+        const nome=nomeCartao(b,b);
+        if(nome.length>=6 && nome.length<=500 && estado(b)!==null)
+          lista.push({el:b,nome:JSON.stringify([nome]),selecionado:estado(b)});
+      }
     }
     return lista;
+  }
+  function emOfertas(el) {
+    const area=el.closest('section,[role="region"],[aria-labelledby="match-offers-title"]');
+    if (area && regiao(area)) return true;
+    for(let p=el.parentElement;p && p!==document.body;p=p.parentElement) {
+      if (p.querySelectorAll('article,button').length>70) break;
+      if (regiao(p)) return true;
+    }
+    return false;
   }
   async function resumo(nome) {
     const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(nome));
@@ -32,7 +83,7 @@
     let versao=0;
     document.addEventListener('click',async e=>{
       const key=jogo();
-      if (!key || !e.isTrusted || !e.target.closest(seletor)) return;
+      if (!key || !e.isTrusted || !e.target.closest(seletor+','+botoes)) return;
       const alvo=cartoes().find(c=>c.el.contains(e.target));
       if (!alvo) return;
       const atual=++versao;
@@ -42,7 +93,7 @@
         const iguais=cartoes().filter(c=>c.nome===alvo.nome);
         if (iguais.length!==1 || iguais[0].selecionado===alvo.selecionado) continue;
         const marca=iguais[0].selecionado ? await resumo(alvo.nome) : '';
-        if (atual===versao && jogo()===key) chrome.runtime.sendMessage({marca}).catch(()=>{});
+        if (atual===versao && jogo()===key) chrome.runtime.sendMessage({marca,key}).catch(()=>{});
         return;
       }
     },true);

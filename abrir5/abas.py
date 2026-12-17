@@ -8,7 +8,7 @@ LOCAL = Path(os.environ["LOCALAPPDATA"]) / "CupulaAbas"
 SESSAO = LOCAL / "telegram.bin"
 CASAS = {"99play": ["99play.io","99play.me"], "br365":["br365.io"],
          "velvetspin":["velvetspin.io","velvetspin.fun"], "betou":["betou.fun"],
-         "betaro":["betarobet.com"]}
+         "betaro":["betarobet.com"], "trunfobet":["trunfopt.com"]}
 DOMINIOS = {d: c for c, lista in CASAS.items() for d in lista}
 TOPICO = 53
 
@@ -114,21 +114,37 @@ def receber():
     return json.loads(sys.stdin.buffer.read(n))
 
 
-def publicar(db, alvo):
+def endereco(alvo, link):
+    casa, numero, host = alvo
+    if casa=="trunfobet" and evento(link)==alvo:
+        u=urlsplit(link)
+        busca="?bt-path=%2Fbets" if u.query.lower() in ("bt-path=%2fbets","bt-path=/bets") else ""
+        return f"https://{host}/sports{busca}#{u.fragment}"
+    return f"https://{host}/sports#/event/{numero}"
+
+
+def publicar(db, alvo, link=""):
     casa, numero, host = alvo
     with db:
         db.execute("DELETE FROM avisos WHERE momento < ?",(time.time()-90,))
+        if casa=="trunfobet":
+            db.execute("CREATE TABLE IF NOT EXISTS rotas_trunfo(numero PRIMARY KEY,rota)")
+            db.execute("DELETE FROM rotas_trunfo WHERE numero NOT IN (SELECT numero FROM avisos WHERE casa='trunfobet')")
+            db.execute("INSERT OR REPLACE INTO rotas_trunfo VALUES(?,?)",(numero,endereco(alvo,link)))
         db.execute("INSERT OR IGNORE INTO avisos VALUES(?,?,?,?)",(casa,numero,host,time.time()))
 
 
 def marcar(db, alvo, marca, instante):
-    if alvo[0] != "99play" or not re.fullmatch(r"(?:[a-f0-9]{64})?",marca):
+    casa, numero, host = alvo
+    if (DOMINIOS.get(host)!=casa or not re.fullmatch("[0-9]{1,16}",numero)
+            or not re.fullmatch(r"(?:[a-f0-9]{64})?",marca)):
         return False
+    chave = numero if casa=="99play" else casa+":"+numero
     with db:
         db.execute("DELETE FROM marcas WHERE instante < ?", (time.time()-900,))
         db.execute("""INSERT INTO marcas VALUES(?,?,?) ON CONFLICT(numero) DO UPDATE SET
                    marca=excluded.marca, instante=excluded.instante WHERE excluded.instante>marcas.instante""",
-                   (alvo[1],marca,instante))
+                   (chave,marca,instante))
     return True
 
 
@@ -152,7 +168,7 @@ def iniciar():
             return
         if "marca" in pedido:
             instante = pedido["instante"]/1000
-            if abs(time.time()-instante)>60 or alvo[0]!="99play":
+            if abs(time.time()-instante)>60:
                 return
             recente = db.execute("SELECT 1 FROM avisos WHERE casa=? AND numero=? AND momento>?",
                                  (*alvo[:2], time.time()-900)).fetchone()
@@ -161,7 +177,7 @@ def iniciar():
                 return
             enviar({"status":"ok" if marcar(db,alvo,pedido["marca"],instante) else "erro"})
         elif asyncio.run(asyncio.wait_for(telegram(alvo), 20)):
-            publicar(db,alvo)
+            publicar(db,alvo,pedido["url"])
             enviar({"status":"ok"})
         else:
             enviar({"status":"sem aviso"})
@@ -180,11 +196,16 @@ def iniciar():
         for numero, marca, instante in db.execute("SELECT * FROM marcas WHERE instante>?",(time.time()-900,)).fetchall():
             if vistas.get(numero) != instante:
                 vistas[numero] = instante
-                enviar({"key":"99play:"+numero,"marca":marca,"ate":int((instante+900)*1000)})
+                chave = numero if ":" in numero else "99play:"+numero
+                enviar({"key":chave,"marca":marca,"ate":int((instante+900)*1000)})
         for casa, numero, host, t in db.execute("SELECT * FROM avisos WHERE momento>? ORDER BY momento",(inicio,)).fetchall():
             inicio = t
             if time.time()-t < 15 and DOMINIOS.get(host)==casa and re.fullmatch("[0-9]{1,16}",numero):
-                enviar({"url":f"https://{host}/sports#/event/{numero}"})
+                rota=""
+                if casa=="trunfobet":
+                    linha=db.execute("SELECT rota FROM rotas_trunfo WHERE numero=?",(numero,)).fetchone()
+                    rota=linha[0] if linha else ""
+                enviar({"url":endereco((casa,numero,host),rota)})
 
 
 if __name__ == "__main__":

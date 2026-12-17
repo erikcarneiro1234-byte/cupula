@@ -161,3 +161,9 @@ Pinna" (caso: Velvet, Jokic Assistências Mais 7.5 saiu "Justa: não achei"). `_
 - Múltipla da superodd (`_registrar_combo`) saía sem casa: agora o _planilhar põe a casa da superodd.
 - Como achar o nº do post de uma superodd: o post sai pelo BOT (cupula._api); para ler um post antigo, `forwardMessage` para o
   grupo do dono "🔔 Avisos de odd" (-1005679784116) com disable_notification e `deleteMessage` logo em seguida (script /tmp/s/at/fw.py).
+
+## Trunfobet no PC (17/12/2026)
+Abas Cúpula 1.1.3 reconhece trunfopt.com como Trunfobet. Os links curtos e completos do mesmo evento contam como uma aba. O filtro exige a mesma casa e evento no Envios Cúpula, pois a BR365 pode usar o mesmo número. Testado do Erik para Bianca, Nexell, Pedro e Edge. Apenas navegação.
+
+## Destaque local 1.2.0 (17/12/2026)
+Trunfobet, Betaro, Velvet Spin, Betou e BR365 usam o destaque visual do Erik. A chave distingue casa e número do evento. Mantida compatibilidade com as marcas antigas da 99Play. Só destaca seleção reconhecida no cartão, sem clicar nem preencher bilhetes. Versão carregada nos cinco perfis, quatro receptores ativos. Testado em simulação, falta conferir seleção real por casa.

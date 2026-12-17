@@ -3562,6 +3562,16 @@ def _entender_geral(texto, ocr=""):
             antes = re.split(r"\||\n|\s[x×]\s|\s-\s|[^\w\s().'-]", t[:m.start()])[-1]
             tip["time"] = (_time_citado(antes, tip["times"]) if antes.strip(" (") else None) or _time_citado(t, tip["times"])
             return tip
+        # 17/12 (Padovan 39994, dono: "isso aqui foi green, voce leu errado"): "AS Mónaco FC -2.5 cantos na 1ª parte" (Stake)
+        # = HANDICAP de escanteios do Mônaco, não Under 2.5 do jogo. Só com UM time logo antes do sinal (no Lemos o jogo vem
+        # antes: "Kopenhagen x Lugano +9.0 Cantos" = Over 9)
+        if tip.get("times") and (m := re.search(r"(?<![\w.])([+-]\s*\d+(?:[.,]\d+)?)\s*(?:cantos|escanteios|corners)\b", t, re.I)):
+            antes = re.split(r"[|\n·•]|\s[x×]\s|\bvs\.?\s", t[:m.start()])[-1]
+            if not re.search(r"\s[x×]\s|\bvs\b", t[max(0, m.start() - 80):m.start()].split("·")[-1].split("|")[-1], re.I) and \
+                    antes.strip() and (alvo_ := _time_citado(antes, tip["times"])):
+                tip["tipo"] = "handicap_" + tip["tipo"]
+                tip["handicap"], tip["time"] = _num(m.group(1).replace(" ", "")), alvo_
+                return tip
         tip["lado"], tip["linha"] = _linha_lado(t)
         if tip["tipo"] == "cartoes" and re.search(r"amarel|yellow", n):
             tip["amarelos"] = True  # "Cartões amarelos": o vermelho não conta

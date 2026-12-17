@@ -2,7 +2,8 @@
 const dominios = chrome.runtime.getManifest().host_permissions;
 const casas = Object.fromEntries(dominios.map(s => {
   const d = new URL(s).hostname.replace(/^www\./,'');
-  return [d, d.split('.')[0]];
+  const slug=d.split('.')[0];
+  return [d,({betarobet:'betaro',trunfopt:'trunfobet'})[slug] || slug];
 }));
 function evento(raw) {
   try {
@@ -10,7 +11,9 @@ function evento(raw) {
     const casa = casas[u.hostname.replace(/^www\./,'')];
     const m = u.hash.match(/^#\/(?:sport\/\d+\/(?:category\/\d+\/championship\/\d+\/)?)?event\/(\d{1,16})\/?$/);
     if (u.protocol==='https:' && !u.port && !u.username && !u.password && casa && /^\/sports\/?$/.test(u.pathname) && m)
-      return {key:casa+':'+m[1],url:u.origin+'/sports#/event/'+m[1]};
+      return {key:casa+':'+m[1],url:casa==='trunfobet'
+        ? u.origin+'/sports'+(/^\?bt-path=(%2f|\/)bets$/i.test(u.search)?'?bt-path=%2Fbets':'')+u.hash
+        : u.origin+'/sports#/event/'+m[1]};
   } catch {}
 }
 const recentes = new Map();
@@ -64,7 +67,7 @@ async function abrir(raw) {
 let canal;
 const marcas = new Map();
 async function preparar(tab) {
-  if(tab.incognito || !evento(tab.url)?.key.startsWith('99play:')) return;
+  if(tab.incognito || !evento(tab.url)) return;
   await chrome.scripting.executeScript({target:{tabId:tab.id},files:['destaque.js']});
 }
 async function entregar(tab,m) {
@@ -97,7 +100,7 @@ chrome.tabs.query({}).then(tabs=>Promise.allSettled(tabs.map(preparar)));
 function ligar() {
   canal = chrome.runtime.connectNative(host);
   canal.onMessage.addListener(m=>{if(m.pronto) selo(''); else if(m.url) abrir(m.url);
-    else if (m.key?.startsWith('99play:')) distribuir(m); else selo('!');});
+    else if (m.key && Object.values(casas).includes(m.key.split(':')[0])) distribuir(m); else selo('!');});
   canal.onDisconnect.addListener(()=>{
     void chrome.runtime.lastError;
     canal=null; selo('!');
@@ -106,8 +109,8 @@ function ligar() {
 }
 if(chrome.runtime.getManifest().name.endsWith('Erik')) {
   chrome.runtime.onMessage.addListener((m,sender)=>{
-    const item = evento(sender.url);
-    if (!item?.key.startsWith('99play:') || sender.tab?.incognito || sender.frameId!==0 ||
+    const item = evento(sender.tab?.url || sender.url);
+    if (!item || m.key!==item.key || sender.tab?.incognito || sender.frameId!==0 ||
         typeof m.marca!=='string' || !/^(?:[a-f0-9]{64})?$/.test(m.marca)) return;
     chrome.runtime.sendNativeMessage(host,{url:item.url,marca:m.marca,instante:Date.now()})
       .then(r=>selo(r.status==='ok' ? (m.marca?'ER':'') : '—')).catch(()=>selo('!'));
@@ -118,7 +121,7 @@ if(chrome.runtime.getManifest().name.endsWith('Erik')) {
   chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     if(sender.tab?.incognito || sender.frameId!==0) return;
     const item=evento(sender.tab?.url) || evento(sender.url);
-    if (!item?.key.startsWith('99play:')) return;
+    if (!item) return;
     if(m.consultar) reply(marcas.get(item.key) || null);
     if(['OK','0','2+','...',''].includes(m.sinal))
       chrome.action.setBadgeText({tabId:sender.tab.id,text:m.sinal});

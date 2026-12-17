@@ -1,21 +1,36 @@
 ﻿const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const script=fs.readFileSync(__dirname+'/destaque.js','utf8');
-function simular(origem){
+function simular(origem,hostname='99play.io'){
   const eventos={},saida=[],lista=[];
   const criar=nome=>{
     const botao={textContent:'Adicionar'};
     const el={textContent:'SUPER ODD 1.50',getClientRects:()=>[1],getBoundingClientRect:()=>({left:100,right:350,top:120,width:250,height:200}),
       scrollIntoView(){},contains:x=>x===botao,querySelectorAll:q=>q.startsWith('li')?[{innerText:nome}]:[botao],
       setAttribute(){el.marcado=true},removeAttribute(){el.marcado=false}};
+    const reg={querySelector:()=>({textContent:'SUPER ODDS DA PARTIDA'})};
+    el.closest=()=>reg;
     botao.closest=()=>el;
+    if(hostname==='betarobet.com'){
+      el.textContent=nome;
+      el.childNodes=[{nodeType:3,nodeValue:nome},botao];
+      botao.textContent='Adicionar 1,40 1,60';
+      el.querySelectorAll=q=>q.startsWith('li')?[]:[botao];
+    }
+    if(hostname==='velvetspin.io'){
+      el.childNodes=[nome,'1,40','1,60'].map(nodeValue=>({nodeType:3,nodeValue}));
+      el.textContent=nome+' 1,40 1,60';
+      el.getAttribute=()=>String(!!el.selecionado);
+      el.contains=x=>x===el;
+      el.botao=el;lista.push(el);return el;
+    }
     el.botao=botao;lista.push(el);return el;
   };
   const camada=[];
-  const doc={visibilityState:'visible',querySelectorAll:()=>lista,head:{append(){}},body:{append(...els){camada.push(...els)}},
+  const doc={visibilityState:'visible',querySelectorAll:q=>q.startsWith('article')?(hostname==='velvetspin.io'?[]:lista):q.startsWith('button')&&hostname==='velvetspin.io'?lista:[],head:{append(){}},body:{append(...els){camada.push(...els)}},
     createElement:()=>({setAttribute(){},style:{}}),addEventListener:(e,f)=>eventos[e]=f};
   const runtime={getManifest:()=>({name:origem?'Erik':'Destino'}),sendMessage:async m=>{saida.push(m)},
     onMessage:{addListener:f=>eventos.receber=f}};
-  vm.runInNewContext(script,{chrome:{extension:{},runtime},location:{hash:'#/event/123',pathname:'/sports'},
+  vm.runInNewContext(script,{chrome:{extension:{},runtime},location:{hostname,hash:'#/event/123',pathname:'/sports'},
     document:doc,window:doc,innerHeight:800,crypto:globalThis.crypto,TextEncoder,setTimeout,setInterval:f=>eventos.tick=f});
   return {criar,eventos,saida,camada};
 }
@@ -45,4 +60,20 @@ function simular(origem){
   assert.equal(j.camada[0].style.display,'block');
   assert.equal(j.camada[1].textContent,'★ ERIK');
   console.log('Destaque, mercado diferente, remoção e duplicidade OK');
+  for(const [dominio,casa] of Object.entries({'betarobet.com':'betaro','trunfopt.com':'trunfobet',
+    'betou.fun':'betou','br365.io':'br365','velvetspin.io':'velvetspin'})){
+    const origem=simular(true,dominio),destino=simular(false,dominio);
+    const escolhido=origem.criar(nome),correto=destino.criar(nome),errado=destino.criar('Outro mercado');
+    const p=origem.eventos.click({target:escolhido.botao,isTrusted:true});
+    if(casa==='velvetspin') escolhido.selecionado=true;
+    else escolhido.botao.textContent='No bilhete';
+    await p;
+    const aviso={...origem.saida.at(-1),ate:Date.now()+60000};
+    assert.equal(aviso.key,casa+':123');
+    destino.eventos.receber({...aviso,key:'99play:123'});
+    await destino.eventos.tick();assert.ok(!correto.marcado);
+    destino.eventos.receber(aviso);await destino.eventos.tick();
+    assert.ok(correto.marcado&&!errado.marcado,casa);
+    console.log(casa,'OK');
+  }
 })();

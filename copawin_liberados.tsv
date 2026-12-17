@@ -1,8 +1,5 @@
-7487508	2026-12-17T00:30:00+00:00	Bucaramanga	Santa Fe	Colômbia - Primeira A - Clausura - Playoffs
-7510831	2026-12-16T22:00:00+00:00	Coruripe	Sergipe	Mundo - Amistosos de Clubes
-7508588	2026-12-17T02:00:00+00:00	Alajuelense	Cartagines	Costa Rica - Primeira Divisão - Apertura - Playoffs
 7433708	2026-12-17T20:00:00+00:00	Crewe	Salford	Inglaterra - League Two
-7359683	2026-12-17T20:00:00+00:00	Fleetwood	Everton	Inglaterra - Efl Copa
+7359683	2026-12-17T20:00:00+00:00	Fleetwood	Everton	Inglaterra - Copa da Liga Inglesa
 7211616	2026-12-17T20:00:00+00:00	Ajax	Getafe	Conference League
 7487465	2026-12-17T20:00:00+00:00	Atalanta	Mjallby	Conference League
 7487466	2026-12-17T20:00:00+00:00	Borac Banja Luka	Riga FC	Conference League
@@ -21,32 +18,149 @@
 7210929	2026-12-17T20:00:00+00:00	Panathinaikos	Brighton	Conference League
 7487477	2026-12-17T20:00:00+00:00	Twente	Kairat Almaty	Conference League
 7487478	2026-12-17T20:00:00+00:00	Univ. Craiova	FC Copenhagen	Conference League
-7363795	2026-12-17T17:45:00+00:00	Excelsior 31	Nijmegen	Holanda - Knvb Beker
+7363795	2026-12-17T17:45:00+00:00	Excelsior 31	Nijmegen	Holanda - Copa da Holanda
 7508469	2026-12-17T17:00:00+00:00	Kongsvinger	HamKam	Noruega - Eliteserien
 7196977	2026-12-17T19:00:00+00:00	Wisla Plock	Lech Poznan	Polônia - Ekstraklasa
-7398207	2026-12-17T19:00:00+00:00	Leiria	FC Porto	Portugal - Taça De Portugal
-7398215	2026-12-17T20:45:00+00:00	Benfica	Tondela	Portugal - Taça De Portugal
-7464342	2026-12-17T14:45:00+00:00	Al Riyadh	Al Ittihad	Arábia Saudita - Saudi Profissional League
-7464343	2026-12-17T16:00:00+00:00	Al Hilal	Abha	Arábia Saudita - Saudi Profissional League
-7460668	2026-12-17T18:00:00+00:00	Andorra	Tenerife	Espanha - Copa Del Rey
-7460671	2026-12-17T18:00:00+00:00	Cadiz CF	Gijon	Espanha - Copa Del Rey
-7460676	2026-12-17T20:00:00+00:00	Granada CF	Ath Bilbao	Espanha - Copa Del Rey
-7460679	2026-12-17T20:00:00+00:00	Real Avila	Real Madrid	Espanha - Copa Del Rey
-7487070	2026-12-18T19:30:00+00:00	Verona	Cremonese	Itália - Série B
-7433627	2026-12-18T17:00:00+00:00	Kasimpasa	Fenerbahce	Turquia - Super Lig
-7433436	2026-12-18T17:00:00+00:00	Amedspor	Goztepe	Turquia - Super Lig
-7435470	2026-12-18T18:00:00+00:00	CFR Cluj	Corvinul	Romênia - Superliga
-7435471	2026-12-18T15:00:00+00:00	Farul Constanta	FC Arges	Romênia - Superliga
-7464369	2026-12-18T17:30:00+00:00	Frosinone	Lazio	Itália - Serie A
-7467798	2026-12-18T19:45:00+00:00	Lecce	Inter	Itália - Serie A
-7432459	2026-12-18T19:30:00+00:00	Bayern Munich	Werder Bremen	Alemanha - Bundesliga
-7432448	2026-12-18T19:00:00+00:00	Telstar	Willem II	Holanda - Eredivisie
-7464344	2026-12-18T13:00:00+00:00	Al Khaleej	Al Diriyah	Arábia Saudita - Saudi Profissional League
-7469143	2026-12-18T14:45:00+00:00	Al Taawon	Al Faisaly	Arábia Saudita - Saudi Profissional League
+7398207	2026-12-17T19:00:00+00:00	Leiria	FC Porto	Portugal - Taça de Portugal
+7398215	2026-12-17T20:45:00+00:00	Benfica	Tondela	Portugal - Taça de Portugal
+7464342	2026-12-17T14:45:00+00:00	Al Riyadh	Al Ittihad	Arábia Saudita - Saudi Pro League
+7464343	2026-12-17T16:00:00+00:00	Al Hilal	Abha	Arábia Saudita - Saudi Pro League
+7460668	2026-12-17T18:00:00+00:00	Andorra	Tenerife	Espanha - Copa del Rey
+7460671	2026-12-17T18:00:00+00:00	Cadiz CF	Gijon	Espanha - Copa del Rey
+7460676	2026-12-17T20:00:00+00:00	Granada CF	Ath Bilbao	Espanha - Copa del Rey
+7460679	2026-12-17T20:00:00+00:00	Real Avila	Real Madrid	Espanha - Copa del Rey
+7398195	2026-12-18T19:45:00+00:00	Antwerp	Leuven	Bélgica - Jupiler Pro League
 7398326	2026-12-18T17:00:00+00:00	Istra 1961	Osijek	Croácia - Hnl
 7486966	2026-12-18T20:00:00+00:00	West Brom	Sheffield Utd	Inglaterra - Championship
 7433699	2026-12-18T19:45:00+00:00	Cambridge Utd	Stevenage	Inglaterra - League One
-7433052	2026-12-18T17:30:00+00:00	Nurnberg	VfL Osnabruck	Alemanha - 2. Bundesliga
+7432459	2026-12-18T19:30:00+00:00	Bayern Munich	Werder Bremen	Alemanha - Bundesliga
 7433051	2026-12-18T17:30:00+00:00	Cottbus	Holstein Kiel	Alemanha - 2. Bundesliga
-7398195	2026-12-18T19:45:00+00:00	Antwerp	Leuven	Bélgica - Jupiler Pro League
+7433052	2026-12-18T17:30:00+00:00	Nurnberg	VfL Osnabruck	Alemanha - 2. Bundesliga
 7439182	2026-12-18T12:00:00+00:00	Hapoel Jerusalem	Hapoel Petah Tikva	Israel - Ligat Ha'Al
+7464369	2026-12-18T17:30:00+00:00	Frosinone	Lazio	Itália - Serie A
+7467798	2026-12-18T19:45:00+00:00	Lecce	Inter	Itália - Serie A
+7487070	2026-12-18T19:30:00+00:00	Verona	Cremonese	Itália - Série B
+7432448	2026-12-18T19:00:00+00:00	Telstar	Willem II	Holanda - Eredivisie
+7435471	2026-12-18T15:00:00+00:00	Farul Constanta	FC Arges	Romênia - Superliga
+7435470	2026-12-18T18:00:00+00:00	CFR Cluj	Corvinul	Romênia - Superliga
+7464344	2026-12-18T13:00:00+00:00	Al Khaleej	Al Diriyah	Arábia Saudita - Saudi Pro League
+7469143	2026-12-18T14:45:00+00:00	Al Taawon	Al Faisaly	Arábia Saudita - Saudi Pro League
+7433436	2026-12-18T17:00:00+00:00	Amedspor	Goztepe	Turquia - Super Lig
+7433627	2026-12-18T17:00:00+00:00	Kasimpasa	Fenerbahce	Turquia - Super Lig
+7510715	2026-12-18T21:00:00+00:00	Queretaro	Puebla	Mundo - Amistosos de Clubes
+7510166	2026-12-18T21:00:00+00:00	SER Caxias	Camboriu	Mundo - Amistosos de Clubes
+7487074	2026-12-19T14:00:00+00:00	Padova	Cesena	Itália - Série B
+7487071	2026-12-19T14:00:00+00:00	Benevento	Pisa	Itália - Série B
+7487072	2026-12-19T14:00:00+00:00	Carrarese	Avellino	Itália - Série B
+7487436	2026-12-19T14:00:00+00:00	L.R. Vicenza	Sudtirol	Itália - Série B
+7487438	2026-12-19T18:30:00+00:00	Ascoli	Modena	Itália - Série B
+7487073	2026-12-19T14:00:00+00:00	Juve Stabia	Mantova	Itália - Série B
+7487437	2026-12-19T16:15:00+00:00	Empoli	Sampdoria	Itália - Série B
+7466719	2026-12-19T10:30:00+00:00	Konyaspor	Eyupspor	Turquia - Super Lig
+7467840	2026-12-19T16:00:00+00:00	Galatasaray	Alanyaspor	Turquia - Super Lig
+7467104	2026-12-19T13:00:00+00:00	Basaksehir	Erzurumspor	Turquia - Super Lig
+7432601	2026-12-19T15:00:00+00:00	Dundee Utd	Kilmarnock	Escócia - Premiership
+7433307	2026-12-19T15:00:00+00:00	St. Mirren	Falkirk	Escócia - Premiership
+7432603	2026-12-19T15:00:00+00:00	Motherwell	Dundee FC	Escócia - Premiership
+7432602	2026-12-19T15:00:00+00:00	Hibernian	St Johnstone	Escócia - Premiership
+7467786	2026-12-19T17:30:00+00:00	Liverpool	Tottenham	Inglaterra - Premier League
+7467413	2026-12-19T15:00:00+00:00	Bournemouth	Coventry	Inglaterra - Premier League
+7467412	2026-12-19T12:30:00+00:00	Brentford	Newcastle	Inglaterra - Premier League
+7467415	2026-12-19T15:00:00+00:00	Manchester City	Hull	Inglaterra - Premier League
+7467414	2026-12-19T15:00:00+00:00	Leeds	Fulham	Inglaterra - Premier League
+7433306	2026-12-19T11:30:00+00:00	Sepsi Sf. Gheorghe	Csikszereda M. Ciuc	Romênia - Superliga
+7432667	2026-12-19T17:00:00+00:00	FC Botosani	FCSB	Romênia - Superliga
+7433305	2026-12-19T14:00:00+00:00	Petrolul	FC Voluntari	Romênia - Superliga
+7433325	2026-12-19T17:30:00+00:00	Asteras Tripolis	PAOK	Grécia - Super Liga
+7433326	2026-12-19T18:00:00+00:00	Kifisia	Atromitos	Grécia - Super Liga
+7432468	2026-12-19T15:00:00+00:00	Volos	Levadiakos	Grécia - Super Liga
+7468241	2026-12-19T14:00:00+00:00	Sassuolo	Parma	Itália - Serie A
+7468987	2026-12-19T17:00:00+00:00	AC Milan	Como	Itália - Serie A
+7469730	2026-12-19T19:45:00+00:00	AS Roma	Juventus	Itália - Serie A
+7467423	2026-12-19T14:30:00+00:00	Mainz	FC Koln	Alemanha - Bundesliga
+7467422	2026-12-19T14:30:00+00:00	Elversberg	Hamburger SV	Alemanha - Bundesliga
+7433049	2026-12-19T14:30:00+00:00	Bayer Leverkusen	Eintracht Frankfurt	Alemanha - Bundesliga
+7463297	2026-12-19T14:30:00+00:00	Augsburg	Paderborn	Alemanha - Bundesliga
+7467425	2026-12-19T17:30:00+00:00	RB Leipzig	Dortmund	Alemanha - Bundesliga
+7467066	2026-12-19T13:00:00+00:00	Sevilla	Racing Santander	Espanha - LaLiga
+7467434	2026-12-19T15:15:00+00:00	Valencia	Espanyol	Espanha - LaLiga
+7467802	2026-12-19T17:30:00+00:00	Osasuna	Villarreal	Espanha - LaLiga
+7468243	2026-12-19T20:00:00+00:00	Barcelona	Real Sociedad	Espanha - LaLiga
+7432779	2026-12-19T15:30:00+00:00	Excelsior	AZ Alkmaar	Holanda - Eredivisie
+7433289	2026-12-19T17:45:00+00:00	Sittard	Sparta Rotterdam	Holanda - Eredivisie
+7467440	2026-12-19T20:00:00+00:00	Utrecht	Heerenveen	Holanda - Eredivisie
+7397605	2026-12-19T11:30:00+00:00	Rudes	Gorica	Croácia - Hnl
+7399228	2026-12-19T17:00:00+00:00	Rijeka	Slaven Belupo	Croácia - Hnl
+7398327	2026-12-19T14:00:00+00:00	Varazdin	Lok. Zagreb	Croácia - Hnl
+7486978	2026-12-19T12:30:00+00:00	Watford	Bolton	Inglaterra - Championship
+7486967	2026-12-19T12:30:00+00:00	Birmingham	West Ham	Inglaterra - Championship
+7486968	2026-12-19T12:30:00+00:00	Bristol City	Cardiff	Inglaterra - Championship
+7486977	2026-12-19T12:30:00+00:00	Millwall	Charlton	Inglaterra - Championship
+7487393	2026-12-19T12:30:00+00:00	Swansea	Preston	Inglaterra - Championship
+7499397	2026-12-19T15:00:00+00:00	Southampton	Blackburn	Inglaterra - Championship
+7499396	2026-12-19T15:00:00+00:00	Norwich	Wolves	Inglaterra - Championship
+7499398	2026-12-19T15:00:00+00:00	Wrexham	QPR	Inglaterra - Championship
+7499160	2026-12-19T15:00:00+00:00	Middlesbrough	Portsmouth	Inglaterra - Championship
+7487394	2026-12-19T15:00:00+00:00	Burnley	Stoke	Inglaterra - Championship
+7487429	2026-12-19T15:00:00+00:00	Derby	Lincoln	Inglaterra - Championship
+7433701	2026-12-19T12:30:00+00:00	Sheffield Wed	Luton	Inglaterra - League One
+7469301	2026-12-19T15:00:00+00:00	Blackpool	Burton	Inglaterra - League One
+7487888	2026-12-19T15:00:00+00:00	Bromley	Bradford City	Inglaterra - League One
+7499400	2026-12-19T15:00:00+00:00	Plymouth	Mansfield	Inglaterra - League One
+7499401	2026-12-19T15:00:00+00:00	Reading	Leicester	Inglaterra - League One
+7499399	2026-12-19T15:00:00+00:00	Leyton Orient	Notts County	Inglaterra - League One
+7499404	2026-12-19T15:00:00+00:00	Wycombe	Doncaster	Inglaterra - League One
+7433702	2026-12-19T15:00:00+00:00	AFC Wimbledon	Oxford Utd	Inglaterra - League One
+7499403	2026-12-19T15:00:00+00:00	Wigan	Peterborough	Inglaterra - League One
+7433700	2026-12-19T12:30:00+00:00	Barnsley	Huddersfield	Inglaterra - League One
+7499402	2026-12-19T15:00:00+00:00	Stockport County	MK Dons	Inglaterra - League One
+7433709	2026-12-19T12:30:00+00:00	Northampton	Exeter	Inglaterra - League Two
+7433710	2026-12-19T15:00:00+00:00	Accrington	Chesterfield	Inglaterra - League Two
+7499408	2026-12-19T15:00:00+00:00	York City	Crawley	Inglaterra - League Two
+7433711	2026-12-19T15:00:00+00:00	Gillingham	Cheltenham	Inglaterra - League Two
+7433712	2026-12-19T15:00:00+00:00	Grimsby	Barnet	Inglaterra - League Two
+7499405	2026-12-19T15:00:00+00:00	Newport	Oldham	Inglaterra - League Two
+7469303	2026-12-19T15:00:00+00:00	Rochdale	Bristol Rovers	Inglaterra - League Two
+7499407	2026-12-19T15:00:00+00:00	Walsall	Shrewsbury	Inglaterra - League Two
+7499406	2026-12-19T15:00:00+00:00	Swindon	Tranmere	Inglaterra - League Two
+7469302	2026-12-19T15:00:00+00:00	Port Vale	Rotherham	Inglaterra - League Two
+7464419	2026-12-19T12:00:00+00:00	St. Pauli	Hertha Berlin	Alemanha - 2. Bundesliga
+7469154	2026-12-19T12:00:00+00:00	Karlsruher SC	SG Dynamo Dresden	Alemanha - 2. Bundesliga
+7464420	2026-12-19T12:00:00+00:00	Wolfsburg	Arminia Bielefeld	Alemanha - 2. Bundesliga
+7469155	2026-12-19T19:30:00+00:00	Bochum	Magdeburg	Alemanha - 2. Bundesliga
+7428746	2026-12-19T17:15:00+00:00	Cercle Brugge KSV	Waregem	Bélgica - Jupiler Pro League
+7431816	2026-12-19T19:45:00+00:00	Lommel SK	RAAL La Louviere	Bélgica - Jupiler Pro League
+7431769	2026-12-19T19:45:00+00:00	Charleroi	Genk	Bélgica - Jupiler Pro League
+7398536	2026-12-19T15:00:00+00:00	Beveren	KV Mechelen	Bélgica - Jupiler Pro League
+7398855	2026-12-19T17:00:00+00:00	Lausanne	St. Gallen	Suíça - Super Liga
+7398854	2026-12-19T17:00:00+00:00	Grasshoppers	Luzern	Suíça - Super Liga
+7432711	2026-12-19T19:30:00+00:00	Basel	Zurich	Suíça - Super Liga
+7483187	2026-12-19T06:00:00+00:00	Vissel Kobe	Yokohama F. Marinos	Japão - J1 League
+7469810	2026-12-19T05:00:00+00:00	Nagoya Grampus	Sanfrecce Hiroshima	Japão - J1 League
+7483184	2026-12-19T05:30:00+00:00	Avispa Fukuoka	Shimizu S-Pulse	Japão - J1 League
+7483185	2026-12-19T05:30:00+00:00	V-Varen Nagasaki	Urawa Reds	Japão - J1 League
+7469809	2026-12-19T05:00:00+00:00	Mito	FC Tokyo	Japão - J1 League
+7469807	2026-12-19T04:00:00+00:00	Chiba	Cerezo Osaka	Japão - J1 League
+7469808	2026-12-19T04:00:00+00:00	Kyoto	Okayama	Japão - J1 League
+7483186	2026-12-19T06:00:00+00:00	Kashima Antlers	Verdy	Japão - J1 League
+7499477	2026-12-19T07:00:00+00:00	Gamba Osaka	Machida	Japão - J1 League
+7499478	2026-12-19T07:00:00+00:00	Kawasaki Frontale	Kashiwa Reysol	Japão - J1 League
+7504980	2026-12-19T02:00:00+00:00	Vancouver Whitecaps	New England Revolution	EUA - MLS
+7470040	2026-12-19T13:00:00+00:00	Sabadell	Las Palmas	Espanha - LaLiga 2
+7470041	2026-12-19T15:15:00+00:00	Ceuta	Eibar	Espanha - LaLiga 2
+7470042	2026-12-19T17:30:00+00:00	Burgos CF	Girona	Espanha - LaLiga 2
+7486498	2026-12-19T20:00:00+00:00	Almeria	Valladolid	Espanha - LaLiga 2
+7398980	2026-12-19T12:30:00+00:00	Nyiregyhaza	Vasas	Hungria - Nb I.
+7431678	2026-12-19T15:00:00+00:00	Debrecen	Paks	Hungria - Nb I.
+7432519	2026-12-19T17:30:00+00:00	Ujpest	Ferencvaros	Hungria - Nb I.
+7453449	2026-12-19T16:00:00+00:00	Ironi Tiberias	Kiryat Shmona	Israel - Ligat Ha'Al
+7439184	2026-12-19T16:00:00+00:00	Maccabi Petah Tikva	Sakhnin	Israel - Ligat Ha'Al
+7439183	2026-12-19T13:00:00+00:00	Hapoel Tel Aviv	Hapoel Haifa	Israel - Ligat Ha'Al
+7462734	2026-12-19T17:30:00+00:00	Netanya	Beitar Jerusalem	Israel - Ligat Ha'Al
+7433443	2026-12-19T18:00:00+00:00	Alverca	Gil Vicente	Portugal - Liga Portugal
+7433622	2026-12-19T20:30:00+00:00	Arouca	Casa Pia	Portugal - Liga Portugal
+7441322	2026-12-19T17:00:00+00:00	Anorthosis	Apollon	Chipre - Cyprus League
+7441321	2026-12-19T15:00:00+00:00	Karmiotissa	Omonia 29th May	Chipre - Cyprus League
+7433429	2026-12-19T16:00:00+00:00	AmaZulu	Kruger United	África do Sul - Premiership
+7433428	2026-12-19T13:30:00+00:00	Sekhukhune	Golden Arrows	África do Sul - Premiership
+7433427	2026-12-19T13:30:00+00:00	Marumo Gallants	Kaizer Chiefs	África do Sul - Premiership

@@ -31,6 +31,23 @@ assert marcar(db,a,'a'*64,agora)
 assert marcar(db,a,'',agora+1)
 assert marcar(db,a,'a'*64,agora)
 assert not marcar(db,a,'invalido',agora+2)
-assert not marcar(db,('betaro','1','betarobet.com'),'a'*64,agora)
+assert not marcar(db,('betaro','1','trunfopt.com'),'a'*64,agora)
 assert db.execute('select marca from marcas').fetchone()[0]==''
+from abas import CASAS
+for casa,hosts in CASAS.items():
+    assert marcar(db,(casa,a[1],hosts[0]),'b'*64,agora+2)
+assert db.execute("select count(*) from marcas").fetchone()[0]==len(CASAS)
 print('Fila de destaques OK')
+from abas import endereco
+link='https://trunfopt.com/sports?bt-path=%2Fbets#/sport/67/category/522/championship/2980/event/18349077'
+curto='https://trunfopt.com/sports#/event/18349077'
+assert evento(curto)==evento(link)==('trunfobet','18349077','trunfopt.com')
+m.date=datetime.now(timezone.utc)
+m.raw_text="🔥 Super Odd · Trunfobet · 🥇 Golden Boost"
+m.entities=[S(url=curto)]
+assert confere(m,2,1,evento(link))
+assert not confere(m,2,1,evento(link+'1'))
+publicar(db,evento(link),link)
+assert db.execute('SELECT rota FROM rotas_trunfo').fetchone()[0]==link
+assert endereco(evento(link),link+'2')==curto
+print('Trunfobet OK')

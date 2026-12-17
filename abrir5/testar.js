@@ -1,7 +1,7 @@
 ﻿const assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs');
 const url='https://99play.me/sports#/event/12345678';
 let abas=[], novas=[], pedidos=[], ativadas=[];
-const chrome={runtime:{onMessage:{addListener(){}},getManifest:()=>({name:'Erik',host_permissions:['https://99play.me/*','https://99play.io/*','https://betarobet.com/*']}),
+const chrome={runtime:{onMessage:{addListener(){}},getManifest:()=>({name:'Erik',host_permissions:['https://99play.me/*','https://99play.io/*','https://betarobet.com/*','https://trunfopt.com/*']}),
 sendNativeMessage:async (host,m)=>{pedidos.push(m.url);return {status:'ok'}}},
 tabs:{query:async()=>abas,get:async id=>abas.find(t=>t.id===id),create:async a=>{novas.push(a);return {...a,id:3}},update:async(id,opt)=>ativadas.push([id,opt.active]),onUpdated:{addListener(){}},onCreated:{addListener(){}}},
 windows:{getAll:async()=>[{id:1}],get:async()=>({focused:true})},action:{setBadgeText(){}}};
@@ -44,5 +44,11 @@ vm.runInNewContext(fs.readFileSync(__dirname+'/worker.js','utf8').replace(/^\uFE
   await ctx.aoFocar(1);
   assert.deepEqual(ativadas.at(-1),[9,true]);
   assert.equal(novas.length,1);
+  const trunfo='https://trunfopt.com/sports?bt-path=%2Fbets#/sport/67/category/522/championship/2980/event/18349077';
+  const curto='https://trunfopt.com/sports#/event/18349077';
+  assert.equal(ctx.evento(trunfo).key,ctx.evento(curto).key);
+  assert.equal(ctx.evento(trunfo.replace('pt.com','pt.com.fake')),undefined);
+  await ctx.abrir(trunfo);await ctx.abrir(curto);
+  assert.equal(novas.length,2); assert.equal(novas[1].url,trunfo); assert.equal(novas[1].active,false);
   console.log('Abas OK');
 })();
