@@ -616,6 +616,19 @@ def _tip_htft(texto, jogo, esporte):
     return [perna(m.group(1), "1t"), perna(m.group(2), "ft")]
 
 
+def _tip_esc_janela(texto, jogo, esporte):
+    """17/12 (Velvet/Betaro Golden Boost; dono: "aprende sozinho"): "15 minutos - 1 total de escanteios batidos de 0:00 a
+    14:59: Mais de 0,5" = escanteios do time 1 (casa) até os 15 min. Sem o número do time = do jogo."""
+    m = re.fullmatch(r"(?i)\s*\d+\s*minutos\s*-\s*(?:([12])\s+)?total de escanteios(?: batidos)?\s+de\s+0?0:00\s+a\s+(\d+):59\s*:\s*"
+                     r"(mais|menos) de (\d+(?:[.,]\d+)?)\s*", texto or "")
+    times = [x.strip() for x in re.split(r"\s+[xX]\s+|\s+vs\.?\s+|\s+@\s+", jogo or "") if x.strip()]
+    if not m or len(times) != 2:
+        return None
+    return {"esporte": _ESP.get(esporte) or "soccer", "times": times, "tipo": "esc_janela", "periodo": "ft",
+            "time": times[int(m.group(1)) - 1] if m.group(1) else None, "ate_min": int(m.group(2)) + 1,
+            "lado": "over" if m.group(3).lower() == "mais" else "under", "linha": float(m.group(4).replace(",", "."))}
+
+
 def _tip_num_time(texto, jogo, esporte):
     """10/12 (Velvet Golden Boost, dono: "não leu"): o time vem como NÚMERO (1 = casa, 2 = fora):
     "Handicap: 2 (+0,5)" -> handicap asiático do time 2; "1 - Total de Gols: Mais de 1,5" -> gols do time 1."""
@@ -691,7 +704,8 @@ def _planilhar(o, mid, recebida):
             tips += dupla
             odds_p += [None, None]
             continue
-        t = _tip_99play(p.get("texto", ""), jogo, esp) or _tip_num_time(p.get("texto", ""), jogo, esp) \
+        t = _tip_esc_janela(p.get("texto", ""), jogo, esp) or _tip_99play(p.get("texto", ""), jogo, esp) \
+            or _tip_num_time(p.get("texto", ""), jogo, esp) \
             or _tip_geral(p.get("texto", ""), jogo, esp)
         if not t or (t["tipo"] in ("total", "time_total") and (t.get("linha") is None or t.get("lado") is None)) \
                 or (t["tipo"] == "jogador" and not (t.get("stat") and t.get("lado") and t.get("linha") is not None)):

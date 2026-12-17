@@ -143,7 +143,9 @@ CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudb
          "bc.game": "BC.Game", "bcgame": "BC.Game", "thunderpick": "Thunderpick", "gamdom": "Gamdom",
          "finta.win": "Fintabet", "fintabet": "Fintabet", "golazo": "Golazo", "oddsturbo": "Oddsturbo", "betonline": "Betonline", "betgreen": "Betgreen", "ingoem": "BingoEmCasa",
          # 02/12: link do Lemos "br365.io/sports?shareCode=..." ficava sem casa
-         "br365": "BR365", "futamina": "Futamina", "campeonbet": "Campeonbet", "betfury": "Betfury", "chutedasorte": "ChuteDaSorte", "ivi-betwins": "Ivibet", "ivibet": "Ivibet", "froggybet": "Froggybet", "froggy bet": "Froggybet"}
+         "br365": "BR365", "futamina": "Futamina", "campeonbet": "Campeonbet", "betfury": "Betfury", "chutedasorte": "ChuteDaSorte", "ivi-betwins": "Ivibet", "ivibet": "Ivibet", "froggybet": "Froggybet", "froggy bet": "Froggybet",
+         # 16/12 (dono: "padronizar o nome das casas"): trunfo / trunfobet / trunfo bet / trunfo.pt = Trunfobet; odds turbo; copa win
+         "trunfo": "Trunfobet", "odds turbo": "Oddsturbo", "copa win": "CopaWin"}
 NBA_TIMES = ["Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Hornets", "Chicago Bulls", "Cleveland Cavaliers",
              "Dallas Mavericks", "Denver Nuggets", "Detroit Pistons", "Golden State Warriors", "Houston Rockets", "Indiana Pacers",
              "LA Clippers", "Los Angeles Clippers", "Los Angeles Lakers", "Memphis Grizzlies", "Miami Heat", "Milwaukee Bucks",
@@ -1495,8 +1497,8 @@ def _perna_completa(p):
         return bool(p.get("time"))
     if tipo == "jogador":
         return bool(p.get("stat")) and p.get("lado") is not None and p.get("linha") is not None
-    return tipo in ("total", "time_total", "escanteios", "cartoes", "estat_time", "total_games") and p.get("lado") is not None \
-        and p.get("linha") is not None
+    return tipo in ("total", "time_total", "escanteios", "cartoes", "estat_time", "total_games", "esc_janela") \
+        and p.get("lado") is not None and p.get("linha") is not None
 
 
 def _bilhete_campeonbet(texto, ocr):
@@ -6582,6 +6584,51 @@ def _primeiro_cartao(tip, g, fim=True):
     return (1 if quem["id"] == alvo["id"] else -1), f"1º cartão: {quem['name']} aos {e.get('gameTimeDisplay')}"
 
 
+def _escanteios_janela(tip):
+    """17/12 (superodd Velvet/Betaro "15 minutos - 1 total de escanteios batidos de 0:00 a 14:59: Mais de 0,5"):
+    escanteios (do time, ou do jogo) até o minuto ate_min, pela narração da ESPN ("Corner, Al Hilal. Conceded by ...").
+    O minuto da ESPN é o "15'" de 14:00-14:59 -> conta os minutos 1..ate_min."""
+    caminho, e, resumo = _achar_jogo(tip)
+    if not e or "soccer" not in (caminho or ""):
+        return None
+    estado = e["status"]["type"].get("state")
+    if estado == "pre":
+        return None
+    resumo = resumo or _get(f"{ESPN}/{caminho}/summary", {"event": e["id"]}, validade=60)
+    narr = sorted(resumo.get("commentary") or [], key=lambda c: c.get("sequence") or 0)
+    if not narr:
+        return ("conferir", "ESPN sem narração do jogo") if estado == "post" else None
+    ate = int(tip.get("ate_min") or 15)
+
+    def minuto(c):
+        m = re.match(r"\s*(\d+)", (c.get("time") or {}).get("displayValue") or "")
+        return int(m.group(1)) if m else None
+    passou = estado == "post" or any((minuto(c) or 0) > ate for c in narr)
+    comps = e["competitions"][0].get("competitors") or []
+    nomes = [c["team"].get("displayName", "") for c in comps]
+    alvo = max(nomes, key=lambda n: _parecido(tip.get("time") or "", n)) if tip.get("time") and nomes else None
+    n = 0
+    for c in narr:
+        mm = re.match(r"\s*Corner,\s*(.+?)\.\s*Conceded", c.get("text") or "")
+        if not mm or (minuto(c) or 99) > ate:
+            continue
+        if alvo:
+            dono = max(nomes, key=lambda x: _parecido(mm.group(1), x))
+            if _parecido(mm.group(1), dono) < 0.6:
+                return "conferir", f"escanteio de '{mm.group(1)}' (não sei de qual time)"
+            if dono != alvo:
+                continue
+        n += 1
+    linha, lado = float(tip["linha"]), tip.get("lado")
+    if lado == "over" and n > linha:
+        return 1, f"{n} escanteio(s) até os {ate} min"
+    if not passou:
+        return None
+    if n == linha:
+        return 0, f"{n} escanteio(s) até os {ate} min"
+    return (1 if (n > linha) == (lado == "over") else -1), f"{n} escanteio(s) até os {ate} min"
+
+
 def _primeiro_escanteio(tip):
     """08/12 (superodd br365 "1º escanteio: Sevilla"): pela narração da ESPN ("Corner, Malaga. Conceded by ..."),
     em ordem. O 365scores não tem escanteio nos lances. Saiu o 1º = decidido; acabou sem escanteio = conferir."""
@@ -8134,6 +8181,9 @@ def _resultado_bruto(tip):
     if tip.get("tipo") == "primeiro_escanteio":  # 08/12: narração da ESPN
         tip["_fonte"] = "ESPN"
         return _primeiro_escanteio(tip)
+    if tip.get("tipo") == "esc_janela":  # 17/12: escanteios de 0:00 a X:59 (narração da ESPN)
+        tip["_fonte"] = "ESPN"
+        return _escanteios_janela(tip)
     if tip.get("tipo") in ("primeiro_gol", "primeiro_cartao", "gol_contra"):  # ordem/tipo dos lances: só o 365scores
         tip["_fonte"] = "365scores"
         r = _resultado365(tip)
@@ -8455,6 +8505,7 @@ def descricao(t):
         "classificar": f"{t.get('time') or ''} se classifica",
         "primeiro_cartao": f"Primeiro cartão: {t.get('time') or ''}",
         "primeiro_escanteio": f"Primeiro escanteio: {t.get('time') or ''}",
+        "esc_janela": f"Escanteios{' – ' + t['time'] if t.get('time') else ''} até os {t.get('ate_min')} min{linha}",
         "gol_contra": f"Gol contra no jogo: {'Sim' if t.get('sim') else 'Não'}",
         "vence_tempos": f"{t.get('time') or ''} vence " + ("um dos tempos" if t.get("um") else "os dois tempos"),
         "marca_tempos": f"{t.get('time') or ''} marca nos dois tempos: {'Não' if t.get('sim') is False else 'Sim'}",
