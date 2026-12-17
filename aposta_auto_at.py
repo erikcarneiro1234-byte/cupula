@@ -163,7 +163,7 @@ def _fechamento(itens):
     agora = datetime.now(timezone.utc)
     pend = []
     for k, x in registro().items():
-        if x.get("status") != "apostada":
+        if x.get("status") not in ("apostada", "simulada") or x.get("clv_fonte") == "Pinnacle":
             continue
         try:
             ini = datetime.fromisoformat(str(x.get("inicio")).replace("Z", "+00:00"))
@@ -180,8 +180,15 @@ def _fechamento(itens):
             por_texto.setdefault((i.get("jogo"), i.get("mercado")), float(i["justa"]))
     for k, x in pend:
         j, fonte = None, None
+        try:  # 17/12 (dono): a régua é a PINNACLE (o feed do AutoTracker só mostra o que ainda tem valor: CLV inflado)
+            j = _fair_pinnacle(x)
+            fonte = "Pinnacle" if j else None
+        except Exception as ex:
+            log.error(f"Aposta auto AutoTracker: Pinnacle no fechamento ({type(ex).__name__}: {ex})")
         g = x.get("grupo") or ""
-        if g and g in por_grupo:
+        if j:
+            pass
+        elif g and g in por_grupo:
             j, fonte = por_grupo[g], "AutoTracker"
         elif (x.get("jogo"), x.get("mercado")) in por_texto:
             j, fonte = por_texto[(x.get("jogo"), x.get("mercado"))], "AutoTracker"
@@ -198,8 +205,117 @@ def _fechamento(itens):
                 j = None
         if not j:
             continue
-        clv = round(float(x.get("odd_real") or _liq(x.get("casa") or "Golazo", x["odd_final"])) / j - 1, 4)
+        clv = round(float(x.get("odd_real") or _liq(x.get("casa") or "Golazo", x.get("odd_final") or x["odd_casa"])) / j - 1, 4)
         _anotar(k, justa_fech=round(j, 4), clv=clv, clv_fonte=fonte, clv_em=agora.isoformat(timespec="seconds"))
+
+
+# ---------------------------------------------------------------- Pinnacle (17/12)
+PINNA_ESP = {"basketball": "basketball", "basquete": "basketball", "hockey": "hockey", "hoquei": "hockey",
+             "soccer": "soccer", "futebol": "soccer", "football": "football", "fut_americano": "football"}
+PINNA_STAT = {"PTS": {"points"}, "REB": {"rebounds"}, "AST": {"assists"}, "PRA": {"pts rebs asts"},
+              "3PM": {"3 point fg", "threes made"}, "STL": {"steals"}, "BLK": {"blocked shots", "blocks"},
+              "PR": {"pts rebs", "points rebounds"}, "PA": {"pts asts", "points assists"},
+              "RA": {"rebs asts", "rebounds assists"}, "G": {"goals"}, "SOG": {"shots on goal"}, "SV": {"saves"},
+              "A": {"assists"}, "P": {"points"}}
+_pinna_cache = {}
+
+
+def _pinna(esporte):
+    import golazo_ev as GE
+    t, v = _pinna_cache.get(esporte, (0, None))
+    if time.time() - t > 120:
+        v = GE._pinnacle(esporte)
+        _pinna_cache[esporte] = (time.time(), v)
+    return v
+
+
+def _fair_pinnacle(x):
+    """Justa da Pinnacle (sem margem) para a aposta do registro: mesmo jogo, mercado, linha e lado; None se não achar."""
+    import golazo_ev as GE
+    import winnil as w
+    lt = x.get("leitura") or {}
+    esp = PINNA_ESP.get(str(lt.get("esporte") or ""))
+    if not esp:
+        return None
+    jogos, props, mk = _pinna(esp)
+    times = [t for t in re.split(r"\s+(?:x|v|vs|@)\s+", str(x.get("jogo") or ""), flags=re.I) if t]
+    if len(times) != 2:
+        return None
+    ini = datetime.fromisoformat(str(x.get("inicio")).replace("Z", "+00:00"))
+    m = None
+    for c in jogos:
+        if abs((GE._inicio(c["startTime"]) - ini).total_seconds()) > 5400:
+            continue
+        h, a = GE._casa_fora(c)
+        nh, na = w.norm(h), w.norm(a)
+        t1, t2 = w.norm(times[0]), w.norm(times[1])
+        if (w._par(t1, nh) and w._par(t2, na)) or (w._par(t1, na) and w._par(t2, nh)):
+            m = c
+            break
+    tipo, lado, linha = lt.get("tipo"), str(lt.get("lado") or "").lower(), lt.get("linha")
+
+    def dois(ps, meu):
+        out = [q for q in ps if q is not meu]
+        if len(out) != 1:
+            return None
+        return GE._fair([w.decimal(meu["price"]), w.decimal(out[0]["price"])])[0]
+
+    if tipo == "jogador":
+        alvo = PINNA_STAT.get(lt.get("stat"))
+        if not alvo:
+            return None
+        for p in props:
+            if m and p.get("parentId") not in (None, m["id"]):
+                continue
+            if abs((GE._inicio(p["startTime"]) - ini).total_seconds()) > 5400:
+                continue
+            d = p["special"].get("description") or ""
+            um = p.get("units") or ""
+            nome = d[: len(d) - len(um)].strip() if um and d.endswith(um) else d
+            nome = re.sub(r"\s+total\s*$", "", nome, flags=re.I)
+            if w.norm(nome) != w.norm(lt.get("jogador") or "") or GE._stat(um or d[len(nome):]) not in alvo:
+                continue
+            pid = {q.get("id"): q.get("name") for q in p.get("participants") or []}
+            for mm in mk.get(p["id"], []):
+                ps = [q for q in mm.get("prices") or [] if q.get("points") is not None and abs(q["points"] - float(linha)) < 1e-9]
+                meu = next((q for q in ps if str(pid.get(q.get("participantId"))).lower() == lado), None)
+                if meu:
+                    return dois(ps, meu)
+        return None
+    if not m:
+        return None
+    mercados = mk.get(m["id"], [])
+    if tipo in ("total",):
+        for mm in mercados:
+            if mm.get("type") != "total":
+                continue
+            ps = [q for q in mm.get("prices") or [] if q.get("points") is not None and abs(q["points"] - float(linha)) < 1e-9]
+            meu = next((q for q in ps if q.get("designation") == lado), None)
+            if meu:
+                return dois(ps, meu)
+        return None
+    h, a = GE._casa_fora(m)
+    time_ = w.norm(lt.get("time") or "")
+    desig = "home" if w._par(time_, w.norm(h)) else "away" if w._par(time_, w.norm(a)) else None
+    if not desig:
+        return None
+    if tipo == "handicap":
+        hc = float(lt.get("handicap") if lt.get("handicap") is not None else linha)
+        for mm in mercados:
+            if mm.get("type") != "spread":
+                continue
+            ps = {q.get("designation"): q for q in mm.get("prices") or []}
+            if desig in ps and abs((ps[desig].get("points") or 99) - hc) < 1e-9:
+                return dois(list(ps.values()), ps[desig])
+        return None
+    if tipo == "vencedor":
+        for mm in mercados:
+            if mm.get("type") == "moneyline":
+                ps = {q.get("designation"): q for q in mm.get("prices") or []}
+                if desig in ps:
+                    fs = GE._fair([w.decimal(q["price"]) for q in ps.values()])
+                    return dict(zip(ps.keys(), fs))[desig]
+    return None
 
 
 def _justa_golazo(k):
@@ -230,13 +346,14 @@ def _justa_golazo(k):
 
 
 def resumo_clv():
-    r = [x for x in registro().values() if x.get("status") == "apostada" and x.get("clv") is not None]
+    r = [x for x in registro().values() if x.get("status") in ("apostada", "simulada") and x.get("clv") is not None
+         and x.get("clv_fonte") == "Pinnacle"]  # 17/12: só a régua da Pinnacle (as outras inflavam)
     if not r:
         return "📏 CLV: ainda nenhuma aposta medida no fechamento."
     import statistics as st
     c = [x["clv"] for x in r]
     pos = sum(v > 0 for v in c)
-    return (f"📏 CLV ({len(c)} apostas medidas no fechamento): média <b>{st.mean(c) * 100:+.2f}%</b> · "
+    return (f"📏 CLV pela Pinnacle ({len(c)} apostas/simulações medidas no fechamento): média <b>{st.mean(c) * 100:+.2f}%</b> · "
             f"{pos} melhores que o fechamento, {len(c) - pos} piores").replace(".", ",")
 
 
