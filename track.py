@@ -502,11 +502,11 @@ def _texto(b):
 # 15/12 (dono, contas por perfil do navegador): Erik 99play/Betou/Betaro; Bianca Velvet/Betou/Betaro/99play;
 # Débora (perfis nexell e pedro) e Rafael (Edge) Velvet/Betaro/99play -> 99play 5, Velvet 4, Betaro 5, Betou 2, Br365 0
 CONTAS_CASAS = {"1358662817": {"99play": (5, 50.0), "velvetspin": (4, 50.0), "betaro": (5, 50.0), "betou": (2, 50.0),
-                               "br365": (3, 50.0)}}  # 15/12 (dono): "br365 tenho 3"
+                               "br365": (3, 50.0), "trunfobet": (4, 50.0)}}  # 15/12 (dono): "br365 tenho 3"; 17/12: "tenho 4 trunfobet"
 CONTAS_99 = {u: c["99play"] for u, c in CONTAS_CASAS.items()}  # (nome antigo)
 DESDE_CONTAS = "2026-12-08T16:50"  # apostas de antes ficam como estavam
 DESDE_CONTAS_OUTRAS = "2026-12-14T17:00"  # Velvet/Betaro/Br365: só as novas
-DESDE_CONTAS_CASA = {"betou": "2026-12-15T14:45", "br365": "2026-12-15T17:00"}  # casa que entrou depois: só as novas
+DESDE_CONTAS_CASA = {"betou": "2026-12-15T14:45", "br365": "2026-12-15T17:00", "trunfobet": "2026-12-17T12:00"}  # casa que entrou depois: só as novas
 
 
 def _contas(b):
