@@ -357,6 +357,114 @@ def resumo_clv():
             f"{pos} melhores que o fechamento, {len(c) - pos} piores").replace(".", ",")
 
 
+# ---------------------------------------------------------------- sombra (17/12)
+# Dono (17/12, vendo o painel do OddsHub de um amigo, que pega bem mais na Golazo): "pode montar essa medição do CLV".
+# Anota, SEM apostar, cada linha da Golazo do feed que o robô deixou passar (filtro de confiança ou EV < 2%), na odd
+# em que apareceu pela 1ª vez; nos 10 min antes do jogo mede o CLV pela Pinnacle. Mostra se afrouxar o filtro valeria.
+SOMBRA = PASTA / "aposta_auto_at_sombra.json"
+_trava_sombra = threading.Lock()
+
+
+def sombra():
+    try:
+        return json.loads(SOMBRA.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _gravar_sombra(r):
+    tmp = SOMBRA.with_suffix(".tmp")
+    tmp.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(SOMBRA)
+
+
+def _sombra(cand, feitos):
+    agora = datetime.now(timezone.utc)
+    novos = {}
+    for i in cand:
+        if CASAS_FEED.get(i.get("casa")) != "Golazo" or _mercado_id(i) in feitos or not _url(i):
+            continue
+        try:
+            if float(i["odd"]) < ODD_MIN - 1e-9 or not i.get("justa"):
+                continue
+            ini = datetime.fromisoformat(str(i.get("inicio")).replace("Z", "+00:00"))
+        except Exception:
+            continue
+        if ini <= agora:
+            continue
+        lt = leitura(i)
+        if not lt:
+            continue
+        _, _, lado, linha = _url(i)
+        k = f"sb|{_mercado_id(i)}|{lado}|{linha}"
+        ev = _liq("Golazo", i["odd"]) / _justa(i) - 1
+        novos[k] = {"jogo": i.get("jogo"), "mercado": i.get("mercado"), "liga": i.get("liga"), "inicio": i.get("inicio"),
+                    "odd": float(i["odd"]), "odd_real": round(_liq("Golazo", i["odd"]), 4), "justa_at": float(i["justa"]),
+                    "ev_at": round(ev, 4), "motivo": _boa(i) or ("EV < 2%" if ev < EV_MIN else "passava (robô tentou)"),
+                    "leitura": lt, "visto": agora.isoformat(timespec="seconds")}
+    if not novos:
+        return
+    with _trava_sombra:
+        r = sombra()
+        n = 0
+        for k, v in novos.items():
+            if k not in r:
+                r[k] = v
+                n += 1
+        if n:
+            limite = (agora - timedelta(days=21)).isoformat()
+            r = {k: v for k, v in r.items() if str(v.get("visto")) >= limite}
+            _gravar_sombra(r)
+
+
+def _fechamento_sombra():
+    agora = datetime.now(timezone.utc)
+    pend = []
+    for k, x in sombra().items():
+        if x.get("clv") is not None or x.get("sem_pinnacle"):
+            continue
+        try:
+            ini = datetime.fromisoformat(str(x.get("inicio")).replace("Z", "+00:00"))
+        except Exception:
+            continue
+        if timedelta(0) < ini - agora <= timedelta(minutes=FECH_MIN):
+            pend.append((k, x))
+    if not pend:
+        return
+    res = {}
+    for k, x in pend:
+        try:
+            j = _fair_pinnacle(x)
+        except Exception:
+            j = None
+        if j:
+            res[k] = {"justa_fech": round(j, 4), "clv": round(x["odd_real"] / j - 1, 4), "clv_em": agora.isoformat(timespec="seconds")}
+        elif (datetime.fromisoformat(str(x.get("inicio")).replace("Z", "+00:00")) - agora) < timedelta(minutes=2):
+            res[k] = {"sem_pinnacle": True}
+    if res:
+        with _trava_sombra:
+            r = sombra()
+            for k, v in res.items():
+                if k in r:
+                    r[k].update(v)
+            _gravar_sombra(r)
+
+
+def resumo_sombra():
+    r = [x for x in sombra().values() if x.get("clv") is not None]
+    if not r:
+        return "👻 Sombra (as que o robô não pega): ainda nenhuma medida no fechamento."
+    import statistics as st
+    faixas = [("EV < 0", lambda x: x["ev_at"] < 0), ("EV 0–2%", lambda x: 0 <= x["ev_at"] < EV_MIN),
+              ("EV ≥ 2% (barrada no filtro ou no livro)", lambda x: x["ev_at"] >= EV_MIN)]
+    linhas = [f"👻 Sombra pela Pinnacle ({len(r)} medidas, sem apostar):"]
+    for nome, f in faixas:
+        c = [x["clv"] for x in r if f(x)]
+        if c:
+            linhas.append(f"• {nome}: {len(c)} · CLV médio <b>{st.mean(c) * 100:+.2f}%</b> · {sum(v > 0 for v in c) * 100 // len(c)}% positivas")
+    return "\n".join(linhas).replace(".", ",")
+
+
 def _url(i):
     q = dict(re.findall(r"[?&](\w+)=([^&#]+)", i.get("url") or ""))
     try:
@@ -571,6 +679,11 @@ def rodar(itens=None):
             _uma(i, reg, feitos, chimpa)
         except Exception as ex:
             log.error(f"Aposta auto AutoTracker {i.get('mercado')}: {type(ex).__name__}: {ex}")
+    try:  # 17/12 (dono): CLV das que o robô NÃO pega (o que um bot mais otimista, tipo OddsHub, pegaria)
+        _sombra(cand, feitos)
+        _fechamento_sombra()
+    except Exception as ex:
+        log.error(f"Aposta auto AutoTracker: sombra falhou ({type(ex).__name__}: {ex})")
 
 
 def _uma(i, reg, feitos, chimpa):
@@ -779,5 +892,5 @@ def comando(n):
     total = sum(x.get("stake_usd", 0) * x.get("cotacao", 0) for x in feitas)
     nome = {"real": "LIGADO (real)", "simulacao": "SIMULAÇÃO", "desligado": "DESLIGADO"}.get(modo(), modo())
     return (f"🤖 AutoTracker → Golazo: <b>{nome}</b>\nHoje: " + (", ".join(f"{k} {v}" for k, v in sorted(cont.items())) or "nada")
-            + (f"\nApostado hoje: R$ {total:.2f} em {len(feitas)}" if feitas else "") + "\n" + resumo_clv()
+            + (f"\nApostado hoje: R$ {total:.2f} em {len(feitas)}" if feitas else "") + "\n" + resumo_clv() + "\n" + resumo_sombra()
             + "\nComandos: autotracker on · autotracker off · autotracker teste")
