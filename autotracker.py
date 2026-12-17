@@ -408,6 +408,15 @@ def _tip_99play(texto, jogo, esporte):
     if (m_ := re.fullmatch(r"multi-?\s*gols?\s*:\s*(\d+)\s*-\s*(\d+)", t)) and periodo == "ft" and esp == "soccer" and times:
         return {"times": times, "esporte": esp, "periodo": "ft", "tipo": "faixa_gols",
                 "gols_min": int(m_.group(1)), "gols_max": int(m_.group(2))}
+    # 17/12 Velvet/Betaro "Ajax multi-gols: 1-3" = gols do TIME (Ajax) entre 1 e 3; o nome tem que ser de um time só do jogo
+    if (m_ := re.fullmatch(r"(.+?)\s+multi-?\s*gols?\s*:\s*(\d+)\s*-\s*(\d+)", t)) and periodo == "ft" and esp == "soccer" \
+            and len(times) == 2:
+        nome = m_.group(1).strip()
+        achados = [x for x in times if _nl(x) == nome or (len(nome) >= 4 and (nome in _nl(x) or _nl(x) in nome))]
+        if len(achados) != 1:
+            return None
+        return {"times": times, "esporte": esp, "periodo": "ft", "tipo": "faixa_gols", "time": achados[0],
+                "gols_min": int(m_.group(2)), "gols_max": int(m_.group(3))}
     if re.search(r"\s+e\s+(?:ambas|total|mais|menos)|ambas .* ou total|chance dupla e|1x2 e|& |\bmulti|exat|impar|par\b|"
                  r"intervalo/|/final|escala|corrida|faixa|alcance|handicap europeu|handicap 1x2|\(\d+:\d+\)", t):
         return None  # combinados, placar/gols exatos, ímpar/par, faixas, handicap europeu: fora
@@ -1207,7 +1216,7 @@ def _justa_pinnacle(o):
             return None, None, (_pinna.get("fora") or {}).get(esp) or "jogo não está na Pinnacle"
         justa = 1.0
         for p in o.get("pernas") or []:
-            mg = re.search(r"multi[\s-]*gols?\s*:?\s*(\d+)\s*(?:-|–|a|até)\s*(\d+)\s*$", p.get("texto") or "", re.I)
+            mg = re.match(r"\s*multi[\s-]*gols?\s*:?\s*(\d+)\s*(?:-|–|a|até)\s*(\d+)\s*$", p.get("texto") or "", re.I)  # 17/12 só do jogo
             if mg and esp == "soccer" and not re.search(r"tempo|half", p.get("texto") or "", re.I):
                 f = _justa_faixa_gols(OC, e, int(mg.group(1)), int(mg.group(2)))
                 if not f:
