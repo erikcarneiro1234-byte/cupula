@@ -621,9 +621,13 @@ def _tip_num_time(texto, jogo, esporte):
     "Handicap: 2 (+0,5)" -> handicap asiático do time 2; "1 - Total de Gols: Mais de 1,5" -> gols do time 1."""
     bruto = " ".join((texto or "").split())
     times = [x.strip() for x in re.split(r"\s+[xX]\s+|\s+vs\.?\s+|\s+@\s+", jogo or "") if x.strip()]
+    periodo = "ft"
+    # 17/12 (Velvet/Betaro Golden Boost, dono: "leia"): "1° tempo - 2 total: Mais de 1,5" = gols do time 2 no 1º tempo
+    if m := re.fullmatch(r"(?i)1\s*[°ºo]?\s*tempo\s*-\s*([12])\s*-?\s*total(?: de gols)?\s*:\s*((?:mais|menos) de \d+(?:[.,]\d+)?)", bruto):
+        bruto, periodo = f"{m.group(1)} - Total de Gols: {m.group(2)}", "1t"
     if len(times) != 2 or re.search(r"(?i)tempo|half|escanteio|cart|chute", bruto):
         return None
-    base = {"esporte": _ESP.get(esporte) or "soccer", "times": times, "periodo": "ft"}
+    base = {"esporte": _ESP.get(esporte) or "soccer", "times": times, "periodo": periodo}
     if m := re.fullmatch(r"(?i)handicap\s*:\s*([12])\s*\(\s*([+-]?\d+(?:[.,]\d+)?)\s*\)", bruto):
         return dict(base, tipo="handicap", time=times[int(m.group(1)) - 1], handicap=float(m.group(2).replace(",", ".")))
     if m := re.fullmatch(r"(?i)([12])\s*-\s*total de gols\s*:\s*(mais|menos) de (\d+(?:[.,]\d+)?)", bruto):
