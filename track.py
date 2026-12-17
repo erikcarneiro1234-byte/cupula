@@ -135,7 +135,7 @@ def _gravar(d):
     for b in d["apostas"].values():  # quando foi liquidada ("Últimas liquidadas" do painel); mudou o resultado = hora nova
         # 16/12 (dono): um nome só por casa, venha a aposta de onde vier (print, 👍, painel, robôs): "TrunfoBet"/"Trunfo" ->
         # Trunfobet, "ODDSTURBO" -> Oddsturbo, "Copa Win" -> CopaWin
-        if b.get("casa") and (c := casa_padrao(b["casa"])) in CASAS_UNICAS and c != b["casa"]:
+        if b.get("casa") and (c := casa_padrao(b["casa"])) and c != b["casa"]:  # 17/12: todas (Mystake/MyStake, Velvet Spin...)
             b["casa"] = c
     # 17/12 (dono: "padronizar o nome das casas"): as BANCAS também, um nome por casa ("TrunfoBet"/"Trunfopt" -> Trunfobet,
     # "br365" -> Br365, "Chute da sorte" -> ChuteDaSorte); com duas da mesma casa fica a configurada por último
