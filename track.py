@@ -351,11 +351,22 @@ APELIDOS_CASA = {"finta": "Fintabet", "fintawin": "Fintabet", "bingoemcasa": "Bi
 CASAS_UNICAS = {"Trunfobet", "Oddsturbo", "CopaWin"}  # casas com nome forçado ao gravar (_gravar)
 
 
+_casa_cache = {}  # 17/12 (dono: "demora MUITO pra atualizar"): o _gravar passa por TODAS as apostas (11 mil) e cada
+# casa_padrao custava ~0,1 ms -> 1,2 s com a trava presa a cada gravação. Nome -> nome padrão, guardado (limpa se crescer).
+
+
 def casa_padrao(nome):
     """Sempre com a 1ª letra maiúscula (30/11, pedido do usuário: "lowvig" -> "Lowvig").
     """
+    if isinstance(nome, str) and nome in _casa_cache:
+        return _casa_cache[nome]
     c = _casa_padrao(nome)
-    return c[:1].upper() + c[1:] if c else c
+    c = c[:1].upper() + c[1:] if c else c
+    if isinstance(nome, str):
+        if len(_casa_cache) > 5000:
+            _casa_cache.clear()
+        _casa_cache[nome] = c
+    return c
 
 
 def _casa_padrao(nome):

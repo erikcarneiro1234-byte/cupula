@@ -160,9 +160,9 @@ def _recibos(ids):
         for i in ids[:40]:
             with T._trava:
                 d = T._ler()
-                b = d["apostas"].get(i)
-                if b and b.get("msg"):
-                    T._recibo(d, i)
+            b = d["apostas"].get(i)
+            if b and b.get("msg"):  # 17/12: o Telegram FORA da trava (só edita o recibo; não grava nada)
+                T._recibo(d, i)
     if ids:
         threading.Thread(target=faz, daemon=True).start()
 
