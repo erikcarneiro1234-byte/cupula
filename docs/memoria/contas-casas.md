@@ -14,5 +14,6 @@ Desde 15/12/2026 (dono):
 
 Contagem no Track (track.CONTAS_CASAS, R$50 por conta, superodd = contas × 50): 99play 5, Velvet 4, Betaro 5,
 Betou 2; Br365 saiu (era 3). Antes (14/12): 99play 5, Velvet 1, Betaro 2, Br365 3.
+- 17/12 (dono: "tenho 4 trunfobet"): Trunfobet 4 contas (superodds Golden Boost da Trunfobet desde 17/12 12h; track.CONTAS_CASAS).
 "99" = sempre 99play (dono, 15/12: "99 é sempre 99play"); a lista repetia a 99play. 99play = 5 contas (uma por perfil).
 Relacionado: [[feedback-valor-do-print]], [[sistema-apostas]].
