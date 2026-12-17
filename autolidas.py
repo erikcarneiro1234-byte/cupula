@@ -70,9 +70,10 @@ _SEL = {"type": "object", "additionalProperties": False, "properties": {
     "handicap": _ou_nulo("number"), "sim": _ou_nulo("boolean"), "amarelos": _ou_nulo("boolean"),
     "com_empate": _ou_nulo("boolean"), "periodo": {"type": "string", "enum": ["ft", "1t"]},
     "quarto": _ou_nulo("integer"), "europeu": _ou_nulo("boolean"),
-    "gols_time": _ou_nulo("integer"), "gols_outro": _ou_nulo("integer")},
+    "gols_time": _ou_nulo("integer"), "gols_outro": _ou_nulo("integer"),
+    "placares": _ou_nulo("string", description="placar_exato com VÁRIOS placares na mesma aposta, gols do time-do adversário")},
     "required": ["tipo", "esporte", "times", "time", "jogador", "stat", "estat", "lado", "linha", "handicap", "sim", "amarelos",
-                 "com_empate", "periodo", "quarto", "europeu", "gols_time", "gols_outro"]}
+                 "com_empate", "periodo", "quarto", "europeu", "gols_time", "gols_outro", "placares"]}
 ESQUEMA = {"type": "object", "additionalProperties": False, "properties": {
     "situacao": {"type": "string", "enum": ["aposta", "nao_e_aposta", "repetida", "duvida"]},
     "motivo": {"type": "string", "description": "uma frase curta"},
@@ -89,7 +90,7 @@ situacao:
 - "repetida": é a mesma aposta de uma das "tips recentes" do mesmo tipster (ou só muda a casa/odd dela).
 - "duvida": parece aposta e não dá para ter certeza, ou algum mercado é "sem_suporte".
 Regras: unidade = R$50. "1,25u" ou "1,25%" = 1.25. "Limite da casa: aposte até R$X" / "só passa X reais": unidades = min(unidade, X/50). Odd: a da legenda com @ ("@1,85") se houver (número solto na legenda junto do link, sem @, é a odd justa: ignore), senão a do print (a do botão / odd total do bilhete; nunca a riscada). Kalshi/Polymarket: odd = payout ÷ custo. "ODD_BOTAO" no OCR = odd da aposta. Uma múltipla = UMA aposta com várias selecoes e a odd do bilhete; apostas separadas na mesma mensagem = vários itens em "apostas" ("só na dupla" = só a múltipla). "Over/Acima/Mais" = over; "Under/Abaixo/Menos" = under; "3+" ou "3 ou mais" = over 2.5; "marca a qualquer momento" = jogador G over 0.5; Lucxs "macacada com os craques do dia" (jogadores com "nota", "bate pênalti", sem mercado escrito) = múltipla de jogador G over 0.5 (marca gol a qualquer momento) de cada um; duplo-duplo DD / triplo-duplo TD over 0.5. Copie os nomes como no print, mas desfaça nome de time traduzido ao pé da letra pela 1win ("Bodo/Brilho" = Bodo/Glimt, "Nápoles" = Napoli, "Cidade de Ipswich" = Ipswich Town) e complete nome cortado só se for óbvio; em múltipla, cada seleção com o SEU jogo; "times" sempre os 2 times do jogo se aparecerem ([] só em aposta de jogador).
-tipo: jogador (jogador, stat, lado, linha) | total (do jogo: gols/pontos) | time_total (time) | vencedor (time) | dnb = empate anula (time) | chance_dupla (time, com_empate=true para "time ou empate") | handicap (time, handicap, asiático ou de pontos) | ambas (sim) | empate | escanteios (total do jogo, ou do time se time) | handicap_escanteios | escanteios_1x2 (time com mais) | cartoes (total do jogo, ou do time se time: "TOTAL DE CARTÕES — QPR" / "Cartões do QPR" = time QPR; amarelos=true se o mercado diz "amarelos") | handicap_cartoes | cartoes_1x2 (time com mais cartões) | estat_time (total de uma estatística, do jogo se time=null) | estat_1x2 (time com mais) | estat_handicap (time, handicap da estatística) | primeiro_gol (time) | total_sets | total_games | handicap_games | placar_exato (time = o vencedor ou o 1º time se empate; gols_time e gols_outro = gols/sets dele e do adversário: "Minas 3-0" = time Minas, 3, 0) | gol_contra (sim: "Gol contra: Sim/Não") | vence_tempos (time: "Vence os dois tempos", futebol) | marca_tempos (time, sim: "Benfica para marcar em ambos os tempos: Sim" / "Benfica marca nos dois tempos" = sim true) | pag_antecipado (time: "Pagamento Antecipado com 1 Gol", Betaro) | classificar (time: "Palmeiras para qualificar" / "Palmeiras classifica" / "Para se qualificar: Palmeiras" = o time passa de fase no mata-mata, contando prorrogação e pênaltis). Betaro e bilhetes no mesmo estilo: o número grande ACIMA do mercado é a seleção do 1x2 — "1" = o 1º time do jogo (casa), "2" = o 2º time (visitante), "X" = empate; ponha esse time em time.
+tipo: jogador (jogador, stat, lado, linha) | total (do jogo: gols/pontos) | time_total (time) | vencedor (time) | dnb = empate anula (time) | chance_dupla (time, com_empate=true para "time ou empate") | handicap (time, handicap, asiático ou de pontos) | ambas (sim) | empate | escanteios (total do jogo, ou do time se time) | handicap_escanteios | escanteios_1x2 (time com mais) | cartoes (total do jogo, ou do time se time: "TOTAL DE CARTÕES — QPR" / "Cartões do QPR" = time QPR; amarelos=true se o mercado diz "amarelos") | handicap_cartoes | cartoes_1x2 (time com mais cartões) | estat_time (total de uma estatística, do jogo se time=null) | estat_1x2 (time com mais) | estat_handicap (time, handicap da estatística) | primeiro_gol (time) | total_sets | total_games | handicap_games | placar_exato (time = o vencedor ou o 1º time se empate; gols_time e gols_outro = gols/sets dele e do adversário: "Minas 3-0" = time Minas, 3, 0; VÁRIOS placares numa aposta só ("Multiresultados: 0:4, 0:5 ou 0:6" do jogo A x B) = time A (o 1º do jogo, gols no formato casa:fora), placares="0-4, 0-5, 0-6" (gols do time-do adversário), gols_time/gols_outro do 1º placar; senão placares=null) | gol_contra (sim: "Gol contra: Sim/Não") | vence_tempos (time: "Vence os dois tempos", futebol) | marca_tempos (time, sim: "Benfica para marcar em ambos os tempos: Sim" / "Benfica marca nos dois tempos" = sim true) | pag_antecipado (time: "Pagamento Antecipado com 1 Gol", Betaro) | classificar (time: "Palmeiras para qualificar" / "Palmeiras classifica" / "Para se qualificar: Palmeiras" = o time passa de fase no mata-mata, contando prorrogação e pênaltis). Betaro e bilhetes no mesmo estilo: o número grande ACIMA do mercado é a seleção do 1x2 — "1" = o 1º time do jogo (casa), "2" = o 2º time (visitante), "X" = empate; ponha esse time em time.
 "1x2 e ambas marcam: Time e Sim/Não" = DUAS selecoes do mesmo jogo: vencedor (ou empate) + ambas. "Intervalo/final do jogo: 1/1" (HT/FT, "Time HT e FT") = DUAS selecoes do mesmo jogo: resultado do 1º tempo (vencedor do time, ou empate se X, periodo "1t") + resultado final (periodo "ft"); 1 = 1º time do jogo, 2 = 2º time, X = empate. "Margem da vitória: Time por N+" = handicap do time -(N-0.5) ("por 4+" = -3.5); margem exata ("por 2") = "sem_suporte".
 quarto (1-4): mercado de UM quarto no basquete/futebol americano, ou de UM PERÍODO no hóquei (1-3: "Total de gols do Time X - 3º período" = time_total com quarto 3) ("Total do 1º quarto" = total com quarto 1; "1º quarto 1x2: Empate" = empate com quarto 1; "Total de pontos do time X - 1º quarto" = time_total com quarto 1). europeu=true: handicap europeu / 3 vias ("Time (+1)" em "Resultado com handicap (3 vias)").
 estat (só estat_*): 3 chutes/finalizações (todas), 4 chutes no gol, 12 faltas, 9 impedimentos, 147 chutes de fora da área, 146 de dentro, 51 desarmes, 23 defesas do goleiro, 14 tiros de meta, 15 laterais.
@@ -351,6 +352,11 @@ def _valida(s):
         if not time_ or s.get("gols_time") is None or s.get("gols_outro") is None:
             return None
         p.update(time=time_, gols_time=s["gols_time"], gols_outro=s["gols_outro"])
+        if s.get("placares"):  # 17/12 Padovan 39810 "Multiresultados: 0:4, 0:5 ou 0:6"
+            pl = [tuple(int(x) for x in m) for m in re.findall(r"(\d{1,2})\s*[-x:]\s*(\d{1,2})", s["placares"])]
+            if len(pl) < 2 or len(set(pl)) != len(pl) or (s["gols_time"], s["gols_outro"]) not in pl:
+                return None
+            p["placares"] = [list(x) for x in pl]
     return p
 
 
@@ -376,7 +382,8 @@ def _chave(tips):
     def perna(p):
         return (p["tipo"], r._norm(p.get("jogador") or ""), p.get("stat"), p.get("estat"), p.get("lado"), p.get("linha"),
                 p.get("handicap"), p.get("sim"), bool(p.get("amarelos")), p["periodo"], r._norm(p.get("time") or ""),
-                tuple(sorted(r._norm(x) for x in p.get("times") or [])))
+                tuple(sorted(r._norm(x) for x in p.get("times") or [])), p.get("gols_time"), p.get("gols_outro"),
+                str(sorted(p.get("placares") or [])))
     return [(sorted(map(str, map(perna, t.get("pernas") or [t]))), t["odd"], t["unidades"]) for t in tips]
 
 

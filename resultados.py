@@ -7250,6 +7250,8 @@ def _liquidar_placar(tip, placar, txt):
     if tipo == "vencedor":
         return (1 if placar[alvo] > placar[outro] else -1), txt
     if tipo == "placar_exato":  # "Minas 3-0" (sets/gols do time da aposta x do adversário), 27/11 Oca 21202
+        if tip.get("placares"):  # 17/12 Padovan 39810 Br365 "Multiresultados: 0:4, 0:5 ou 0:6": ganha se der qualquer um
+            return (1 if [placar[alvo], placar[outro]] in [[float(a), float(b)] for a, b in tip["placares"]] else -1), txt
         return (1 if (placar[alvo], placar[outro]) == (tip.get("gols_time"), tip.get("gols_outro")) else -1), txt
     if tipo == "time_total":
         return _liquidar(tip.get("lado"), tip.get("linha"), placar[alvo]), txt
@@ -8530,7 +8532,8 @@ def descricao(t):
         "handicap_games": f"Handicap de games {t.get('time') or ''} {t.get('handicap', 0):+g}",
         "rounds": f"Total de rounds{linha}",
         "rebaixamento": f"{t.get('time') or ''} rebaixado ({t.get('liga_nome') or t.get('liga') or ''}): {'Sim' if t.get('sim', True) else 'Não'}",
-        "placar_exato": f"Resultado exato: {t.get('time') or ''} {t.get('gols_time', '?')}-{t.get('gols_outro', '?')}",
+        "placar_exato": f"Resultado exato: {t.get('time') or ''} " + (" ou ".join(f"{a}-{b}" for a, b in t["placares"]) if t.get("placares")
+                                                                       else f"{t.get('gols_time', '?')}-{t.get('gols_outro', '?')}"),
         "vence_round": f"{t.get('time') or ''} vence" + (f" por {' / '.join(t['metodo']) if isinstance(t['metodo'], list) else t['metodo']}"
                                                          if t.get("metodo") else "") + f" no round {t.get('round')}",
     }.get(tipo, (t.get("texto") or "")[:80])
