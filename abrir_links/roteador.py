@@ -16,8 +16,13 @@ NO_JANELA = 0x08000000  # CREATE_NO_WINDOW
 
 
 def _eh_stake(url):
+    """Links que vão para o Mimic: Stake e (17/12) 1win com os espelhos (1win.com/.io/.lat, 1wiksm.life, 1wpdjb.com...)."""
     host = (urlparse(url).hostname or "").lower()
-    return host == "stake.com" or host.endswith(".stake.com") or bool(re.fullmatch(r"(?:www\.)?stake\.[a-z.]+", host))
+    if host.startswith("www."):
+        host = host[4:]
+    if host == "stake.com" or host.endswith(".stake.com") or re.fullmatch(r"stake\.[a-z.]+", host):
+        return True
+    return bool(re.fullmatch(r"(?:[a-z0-9-]+\.)*(?:1win\.[a-z.]+|1w[a-z]{3,6}\.[a-z]{2,6}|r1w[a-z]{3,6}\.[a-z]{2,6})", host))
 
 
 def _perfis_mimic():
@@ -55,7 +60,7 @@ def abrir(url):
             subprocess.Popen([exe, f"--user-data-dir={pasta}", url], creationflags=NO_JANELA)
             return
         _copiar(url)
-        _avisar("Link da Stake: nenhum perfil do Mimic está aberto.\n\n"
+        _avisar("Link da Stake/1win: nenhum perfil do Mimic está aberto.\n\n"
                 "Abra o perfil no Multilogin e cole o link (já está copiado).")
         return
     subprocess.Popen([CHROME, "--single-argument", url])
