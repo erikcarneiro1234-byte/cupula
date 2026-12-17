@@ -148,6 +148,9 @@ Pinna" (caso: Velvet, Jokic Assistências Mais 7.5 saiu "Justa: não achei"). `_
 - Leitor (`_tip_99play`/`_tip_geral`) agora entende: "Marcador - Nome (ABB): Qualq. Altura" (= gol a qualquer momento, G over 0.5),
   "Multi-gols: 1-4" (tipo NOVO `faixa_gols` com gols_min/gols_max, liquidado pelo placar em `_liquidar_placar`/`_resultado_bruto`),
   "Total (mais/menos) Chutes 2 (incluindo Prorrogação): Mais de X" (chutes do time 2) e handicap de quarto de linha no futebol (-2,25).
+- 17/12: "Ajax multi-gols: 1-3" = `faixa_gols` com `time` (gols SÓ do Ajax entre 1 e 3); o nome antes de "multi-gols" tem
+  que bater com um time só do jogo. A justa da faixa (Pinnacle) só vale para "Multi-gols" do jogo (texto começa com "multi").
+  O AutoTracker roda no serviço `cupula-oddscup` (o atualizar_servidor.sh faz try-restart dele).
 - Planilhadas à mão (11:15): 37702 (Dembélé), 37999 (multi-gols), 38015 (Atlético -2,25), 38098 (Intervalo/final 1/1 = combo
   1º tempo + final, `_tip_htft`); 37998/38013 viraram cópia da 38099 (CR7 Betou) e 38002/38004 da 38105.
 - ⚠️ ERRO MEU 16/12: o 1º "planilhei" gravou num banco de TESTE — o script estava em /tmp/s/at, que tem cópias de
