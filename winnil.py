@@ -102,7 +102,9 @@ def link(m):
 
 
 _BASE = re.compile(r"\bu-?\d\d\b|\bwomen\b|\breserves?\b|\(w\)| w$")
-_BASE_OK = ("sub", " u1", " u2", " w", "women", "fem", "reserv", " ii", " b ")
+# 18/12: era uma lista de pedaços (" w" casava com Werder, Warriors, Wrexham, Wolves, West Ham, Wizards... -> o jogo
+# "virava" feminino/reserva e não achava a Pinnacle: "jogo não está na Pinnacle"). Agora só palavra inteira.
+_BASE_OK = re.compile(r"\bsub\b|\bsub-?\d|\bu-?1\d\b|\bu-?2\d\b|\bw\b|\(w\)|\bwomen|\bfem|\breserv|\bii\b|\bb\b")
 
 
 # ---- odds ----
@@ -402,7 +404,7 @@ def montar(agora, ate=None):
         a, b = e.get("home_team") or "", e.get("away_team") or ""
         na, nb = norm(a), norm(b)
         nome = f"{a} x {b}"
-        base_ok = any(x in nome.lower() for x in _BASE_OK)
+        base_ok = bool(_BASE_OK.search(nome.lower()))
         try:  # a CopaWin às vezes erra o DIA do jogo (29/11); a hora vale -> o mais perto na hora do dia (até 3 h)
             casa = datetime.fromisoformat(e["commence_time"]).astimezone(BRT)
         except Exception:

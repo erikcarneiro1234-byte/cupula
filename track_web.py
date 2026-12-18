@@ -283,10 +283,19 @@ def _esperar(u, v, hh=None):
     # 28/11 (bot do Telegram lento): antes remontava a planilha inteira a cada 5 s SEGURANDO a trava das gravações (a do
     # Bika leva 0,8 s e tem 23 MB) -> cada alteração pelo bot esperava a fila. Agora só remonta quando houve gravação e
     # fora da trava; a cada 20 s remonta de qualquer jeito (o que muda sem gravar, ex.: cotação).
+    # 18/12 (dono: "tá demorando muito pra aparecer no painel depois que chega no bot"): aposta gravada por OUTRO serviço
+    # (leitor/likes no cupula) não mexia no contador deste processo -> só aparecia na remontagem de 20 s. Agora o sinal
+    # inclui a versão do banco (consulta leve), conferida a cada 1 s.
     fim = time.time() + 25
     feito, quando = None, 0
+
+    def sinal():
+        try:
+            return (T.GRAVACOES[0], T._banco().versao() if T.BANCO_TRACK else 0)
+        except Exception:
+            return (T.GRAVACOES[0], 0)
     while True:
-        g = T.GRAVACOES[0]
+        g = sinal()
         if g != feito or time.time() - quando > 20:
             j = _planilha(T._ler(), u, hh)
             feito, quando = g, time.time()
@@ -295,8 +304,8 @@ def _esperar(u, v, hh=None):
         if time.time() >= fim:
             return {"v": j["v"], "b": j["b"]}  # nada mudou: não manda a planilha de novo
         with T._mudou:
-            if T.GRAVACOES[0] == g:
-                T._mudou.wait(min(5, max(0.1, fim - time.time())))
+            if T.GRAVACOES[0] == g[0]:
+                T._mudou.wait(min(1, max(0.1, fim - time.time())))
 
 
 def _acao(u, nome, p):

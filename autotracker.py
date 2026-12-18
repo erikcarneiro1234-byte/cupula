@@ -577,7 +577,7 @@ def _tip_99play(texto, jogo, esporte):
         # de UM time (time escrito no mercado) também valem — resultados confere escanteios/cartoes com "time"
         if re.search(r"escanteio|canto|corner", mer):
             return dict(base, tipo="escanteios", lado=lado_v, linha=linha, **({"time": dono} if dono else {}))
-        if re.search(r"cart(?:ao|oes)|cards?", mer):
+        if re.search(r"cart(?:ao|oes)|\bcards?\b", mer):  # 18/12: "\b" ("Cardiff - Total de Gols" virava cartões)
             return dict(base, tipo="cartoes", lado=lado_v, linha=linha, **({"time": dono} if dono else {}))
         if dono:
             return dict(base, tipo="time_total", time=dono, lado=lado_v, linha=linha)

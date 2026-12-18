@@ -135,7 +135,7 @@ def _par_evento(idx, esporte, a, b, inicio, janela=3 * 3600, liga=""):
     reserva/sub-21/feminino (30/11: Crusaders x Carrick da Bingo ligou com o da Reserve League e deu EV falso de 18%)."""
     na0, nb0 = w.norm(a), w.norm(b)
     na, nb = _sem_cidade(na0, nb0)
-    base_fonte = bool(w._BASE.search(f"{a} {b} {liga}".lower())) or any(x in f" {a} {b} {liga} ".lower() for x in w._BASE_OK)
+    base_fonte = bool(w._BASE.search(f"{a} {b} {liga}".lower())) or bool(w._BASE_OK.search(f" {a} {b} {liga} ".lower()))
     melhor = None
     for e in idx.get(esporte) or []:
         dif = abs((e["inicio"] - inicio).total_seconds())
