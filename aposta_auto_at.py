@@ -4,7 +4,8 @@ lá chega muita aposta boa e com valor, desse jeito podemos apostar sozinho por 
 Roda no laço do OddsCup (serviço cupula-oddscup, que já puxa o feed do AutoTracker a cada ~15 s). A cada ~60 s:
   1. pega as oportunidades da casa golazo44 no feed;
   2. filtro de confiança: >= 2 sharps de verdade (fora mercado de previsão), odd não caindo, confiança >= 1, não suspeita,
-     oferta vista há <= 6 h, EV do feed <= 10% (acima disso quase sempre é linha errada), jogo começa em >= 10 min;
+     oferta vista há <= 6 h, EV do feed <= 10% (acima disso quase sempre é linha errada), jogo começa em >= 3 min;
+     prop de jogador só nas últimas 4 h antes do jogo (18/12);
   3. só mercados que o Track sabe liquidar sozinho: total, handicap e props de jogador de basquete/hóquei;
   4. confere a odd AGORA no livro da Golazo e refaz a conta na odd que ela PAGA (já sem a comissão de 1%):
      EV líquido >= 2%; stake = 1/4 Kelly x 100 em u (1u = R$50), arredondado a 0,05u;
@@ -42,6 +43,7 @@ CONF_MIN = 1
 FRESCOR_H = 6
 PINNA_LIMITE_MIN = 500  # 16/12 (dono): MAX da Pinnacle em vermelho (ex.: $300) = pouca liquidez -> NUNCA pegar
 ANTES_MIN = 3        # jogo a menos de 3 min: não aposta (17/12, dono: era 10)
+PROP_ANTES_H = 4     # 18/12 (dono): prop de jogador só até 4 h antes do jogo (mais cedo o valor some: CLV -7% com 12h+)
 KELLY_FRACAO = 0.25
 U_MIN = 0.1          # menos que isso não vale a ordem
 USD_MIN = 1.0
@@ -118,6 +120,8 @@ def _boa(i):
         return "sem horário"
     if (ini - datetime.now(timezone.utc)).total_seconds() < ANTES_MIN * 60:
         return "jogo começa já"
+    if (i.get("chave") or [None])[0] == "prop" and (ini - datetime.now(timezone.utc)).total_seconds() > PROP_ANTES_H * 3600:
+        return f"prop: só a partir de {PROP_ANTES_H} h antes do jogo"
     if not i.get("odd") or not i.get("justa") or i.get("ev") is None:
         return "sem odd/justa"
     if i["ev"] > EV_MAX_FEED:
