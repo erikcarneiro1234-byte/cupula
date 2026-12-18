@@ -61,7 +61,9 @@ def _chaves(t, times):
 
 def _ler_com(modelo, t):
     import autolidas as A
-    resp = A.api_json(modelo, A.INSTRUCOES, _conteudo(t), A.ESQUEMA)
+    # 18/12 (dono: "pq nao consegue pegar na hora?"): o Haiku levou 57 s numa tip do Chimpa e o robô esperou; a odd caiu de
+    # 2,1 para 1,89. Normal é ~7 s: passou de 15 s = "não decidiu" e segue com a leitura das regras (igual a hoje).
+    resp = A.api_json(modelo, A.INSTRUCOES, _conteudo(t), A.ESQUEMA, prazo=15)
     if not resp or resp.get("situacao") != "aposta":
         return None, (resp or {}).get("situacao") or "sem resposta"
     lidas = []

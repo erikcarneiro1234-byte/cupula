@@ -6858,7 +6858,7 @@ def _resultado365(tip):
     if not g:
         return None
     g = _get(f"{S365}/game/?{P365}&gameId={g['id']}", None, validade=120)["game"]
-    if tip.get("quarto") and tip.get("tipo") in ("total", "time_total", "handicap", "vencedor", "empate"):
+    if tip.get("quarto") and tip.get("tipo") in ("total", "time_total", "handicap", "vencedor", "empate", "dnb"):
         # 14/12 (dono: "isso é no 2° periodo"): aposta de UM período (hóquei P1-P3) / quarto (basquete Q1-Q4): só o
         # placar daquele período, decidido quando o período seguinte começa (ou o jogo acaba); Over que passou e Under
         # que estourou dentro do período já decidem
@@ -8189,10 +8189,10 @@ def _resultado_bruto(tip):
     # (27/11: quarto também no futebol americano — "Total do 1º quarto", "1º quarto 1x2: Empate")
     # (29/11: total do TIME num quarto do basquete — "Total de pontos do time da casa - 1º quarto")
     quarto = tip.get("quarto") if tip.get("esporte") in ("basketball", "football", "hockey") and \
-        tip.get("tipo") in ("handicap", "total", "vencedor", "empate", "time_total") else None
+        tip.get("tipo") in ("handicap", "total", "vencedor", "empate", "time_total", "dnb") else None  # dnb: 18/12 Track 11949
     # futebol americano: quarto (também total do TIME no quarto) e total do time no 1º tempo (1º + 2º quartos), 27/11
     q_nfl = [tip["quarto"]] if tip.get("esporte") == "football" and tip.get("quarto") and \
-        tip.get("tipo") in ("handicap", "total", "vencedor", "empate", "time_total") else \
+        tip.get("tipo") in ("handicap", "total", "vencedor", "empate", "time_total", "dnb") else \
         [1, 2] if tip.get("esporte") == "football" and tip.get("periodo") == "1t" and tip.get("tipo") == "time_total" else None
     if q_nfl:  # placar de cada quarto pela ESPN (linescores)
         caminho, e, _ = _achar_jogo(tip)

@@ -283,6 +283,19 @@ def _leitura(a, casa, odd):
                 and len(s_.get("times") or []) == 2:
             s_["time"] = s_["times"][int(nt.group(1)) - 1]
             T.log.info(f"Track print: '{nt.group(0)}' = do time {nt.group(1)} ({s_['time']})")
+    # 18/12 Track 11942 (Betano "Múltipla (Total de pontos / 1ª metade - Total de pontos)"): o total do 1º TEMPO do basquete
+    # vinha "sem_suporte" com periodo "ft". Parte da aposta com "1ª metade/1º tempo" + mais/menos + linha = total do 1º tempo
+    partes = [x.strip() for x in str(a.get("aposta") or "").split(" / ")]
+    sels = a.get("selecoes") or []
+    if len(partes) == len(sels):
+        for s_, parte in zip(sels, partes):
+            if s_ and s_.get("tipo") == "sem_suporte" and s_.get("esporte") == "basketball" and \
+                    len(s_.get("times") or []) == 2 and not s_.get("time") and not s_.get("jogador") and \
+                    s_.get("lado") in ("over", "under") and s_.get("linha") is not None and \
+                    re.fullmatch(r"(?:1\s*[ªaº°]\s*metade|1\s*[ºo°]\s*tempo|primeiro tempo|1st half)\s*-\s*(?:mais|menos) de\s*\d+(?:[.,]\d+)?",
+                                 parte, re.I):
+                s_.update(tipo="total", periodo="1t")
+                T.log.info(f"Track print: '{parte}' = total do 1º tempo")
     pernas = [A._valida(s) for s in a.get("selecoes") or []]
     if not pernas or None in pernas:
         return None

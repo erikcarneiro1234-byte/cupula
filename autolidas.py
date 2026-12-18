@@ -172,7 +172,7 @@ def _cliente_api():
     return _api["cliente"]
 
 
-def api_json(modelo, instrucoes, conteudo, esquema, esforco=None):
+def api_json(modelo, instrucoes, conteudo, esquema, esforco=None, prazo=None):
     """JSON do esquema lido pela API direto, ou None (erro, recusa, sem crédito)."""
     if time.time() < _chave_ruim[0]:
         return None
@@ -186,6 +186,8 @@ def api_json(modelo, instrucoes, conteudo, esquema, esforco=None):
         sistema = (instrucoes + "\n\nResponda SOMENTE com um objeto JSON (sem texto antes/depois, sem ```) que siga este JSON "
                    "Schema (todos os campos de required presentes; o que não se aplica = null):\n"
                    + json.dumps(esquema, ensure_ascii=False, separators=(",", ":")))
+        if prazo:  # 18/12: 2ª leitura com prazo curto (o robô de apostas espera por ela)
+            cli = cli.with_options(timeout=prazo, max_retries=0)
         resp = cli.messages.create(model=modelo, max_tokens=16000,
                                    system=[{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}],
                                    messages=[{"role": "user", "content": conteudo}], **extra)
@@ -341,7 +343,7 @@ def _valida(s):
     # resultado exato ("Minas 3-0")
     if s.get("quarto"):
         if s["esporte"] not in ("basketball", "football", "hockey") or not 1 <= s["quarto"] <= (3 if s["esporte"] == "hockey" else 4) or \
-                t not in ("total", "vencedor", "handicap", "empate", "time_total"):
+                t not in ("total", "vencedor", "handicap", "empate", "time_total", "dnb"):  # 18/12 Track 11949 "2º quarto - Empate não tem aposta"
             return None
         p["quarto"] = s["quarto"]
     if s.get("europeu"):
