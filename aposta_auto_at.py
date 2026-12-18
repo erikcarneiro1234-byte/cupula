@@ -458,7 +458,10 @@ def _fechamento_sombra():
 
 
 def resumo_sombra():
-    r = [x for x in sombra().values() if x.get("clv") is not None]
+    # 18/12 (dono perguntou das 8 "barradas"): 2 delas o robô APOSTOU (Peterka, Trabzonspor): a sombra anotou na mesma
+    # volta, antes da aposta. Mercado que o robô apostou não é sombra.
+    apostados = {x.get("mercado_id") for x in registro().values() if x.get("status") in ("apostada", "simulada")}
+    r = [x for k, x in sombra().items() if x.get("clv") is not None and k[3:].rsplit("|", 2)[0] not in apostados]
     if not r:
         return "👻 Sombra (as que o robô não pega): ainda nenhuma medida no fechamento."
     import statistics as st
