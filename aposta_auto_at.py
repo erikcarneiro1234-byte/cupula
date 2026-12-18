@@ -41,7 +41,7 @@ SHARPS_MIN = 2
 CONF_MIN = 1
 FRESCOR_H = 6
 PINNA_LIMITE_MIN = 500  # 16/12 (dono): MAX da Pinnacle em vermelho (ex.: $300) = pouca liquidez -> NUNCA pegar
-ANTES_MIN = 10       # jogo a menos de 10 min: não aposta
+ANTES_MIN = 3        # jogo a menos de 3 min: não aposta (17/12, dono: era 10)
 KELLY_FRACAO = 0.25
 U_MIN = 0.1          # menos que isso não vale a ordem
 USD_MIN = 1.0
