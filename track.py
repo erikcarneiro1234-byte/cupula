@@ -393,8 +393,9 @@ def valor_dinheiro(texto):
     return _num(t)
 
 
-def mov_banca(d, u, tipo, casa, valor, obs=None, moeda=None):
-    """Depósito / saque / saldo de uma casa (Bancas do painel). saldo = o saldo real de agora: recomeça a conta dali."""
+def mov_banca(d, u, tipo, casa, valor, obs=None, moeda=None, conta=None):
+    """Depósito / saque / saldo de uma casa (Bancas do painel). saldo = o saldo real de agora: recomeça a conta dali.
+    conta (18/12): id de uma das contas da pessoa nessa casa (contas_acao) -> o lançamento/saldo é DAQUELA conta."""
     us = d["usuarios"][u]
     if tipo == "wallet":  # carteira cripto (MetaMask), em dólar: só o saldo de agora, com o histórico
         if valor is None or valor < 0 or valor > 1e8:
@@ -419,13 +420,92 @@ def mov_banca(d, u, tipo, casa, valor, obs=None, moeda=None):
     casa = existentes.get(casa.lower(), casa)
     atual = (us.get("bancas") or {}).get(casa) or {}
     moeda = "USD" if (moeda or atual.get("moeda")) == "USD" else "BRL"  # casa em dólar: tudo dela em dólar (Cloudbet, Kalshi...)
+    if conta:
+        if not any(c["id"] == conta for c in contas_da_casa(us, casa)):
+            raise ValueError("conta não encontrada")
     if tipo == "saldo":
+        if conta:  # saldo real DESTA conta: a conta dela recomeça daqui (a da casa continua a mesma)
+            atual_c = ((us.get("bancas_conta") or {}).get(casa) or {}).get(conta) or {}
+            moeda_c = "USD" if (moeda or atual_c.get("moeda") or atual.get("moeda")) == "USD" else "BRL"
+            us.setdefault("bancas_conta", {}).setdefault(casa, {})[conta] = {"inicial": round(valor, 2), "desde": _agora(), "moeda": moeda_c}
+            return casa
         us.setdefault("bancas", {})[casa] = {"inicial": round(valor, 2), "desde": _agora(), "moeda": moeda}
         return casa
     us.setdefault("movs", []).append({"id": secrets.token_hex(4), "casa": casa, "tipo": tipo, "valor": round(valor, 2), "moeda": moeda,
-                                      "cot": dolar() if moeda == "USD" else None,
+                                      "cot": dolar() if moeda == "USD" else None, **({"conta": conta} if conta else {}),
                                       "quando": _agora(), "obs": " ".join(str(obs or "").split())[:80] or None})
     return casa
+
+
+# ---- contas na mesma casa (18/12, dono: "tenho 5 contas em algumas casas, queria controlar o saldo de cada uma", igual ao
+# SharkTrack): us["contas"] = {casa: [{id, nome, cor, ativa, fav}]}. Cada aposta/depósito/saque pode dizer de qual conta é
+# ("conta" = id; aposta em N contas = "conta_lista"); sem dizer = a conta ★ (favorita) da casa.
+CORES_CONTA = ["#94a3b8", "#ef4444", "#22c55e", "#f59e0b", "#3b82f6", "#a855f7", "#ec4899", "#14b8a6", "#f97316", "#84cc16"]
+
+
+def contas_da_casa(us, casa):
+    """Contas cadastradas da pessoa nessa casa (a grafia da casa não importa: "99play" = "99Play")."""
+    k = re.sub(r"[^a-z0-9]", "", str(casa or "").lower())
+    for c, lista in (us.get("contas") or {}).items():
+        if re.sub(r"[^a-z0-9]", "", c.lower()) == k:
+            return lista
+    return []
+
+
+def contas_acao(d, u, p):
+    """Painel > Bancas > Contas nas casas: acao = nova | renomear | favorita | ativa | apagar."""
+    us = d["usuarios"][u]
+    acao = p.get("acao")
+    casa = (casa_padrao(p.get("casa")) or "").strip()[:40]
+    if not casa:
+        raise ValueError("Escolha a casa")
+    todas = us.setdefault("contas", {})
+    chave = next((c for c in todas if re.sub(r"[^a-z0-9]", "", c.lower()) == re.sub(r"[^a-z0-9]", "", casa.lower())), casa)
+    lista = todas.setdefault(chave, [])
+    nome = " ".join(str(p.get("nome") or "").split())[:30]
+    if acao == "nova":
+        if not nome:
+            raise ValueError("Dê um apelido para a conta")
+        if any(c["nome"].lower() == nome.lower() for c in lista):
+            raise ValueError("Já existe uma conta com esse apelido nessa casa")
+        if len(lista) >= 20:
+            raise ValueError("Máximo de 20 contas por casa")
+        lista.append({"id": secrets.token_hex(3), "nome": nome, "cor": CORES_CONTA[len(lista) % len(CORES_CONTA)],
+                      "ativa": True, "fav": not lista})
+        return chave
+    c = next((x for x in lista if x["id"] == p.get("id")), None)
+    if not c:
+        raise ValueError("Conta não encontrada")
+    if acao == "renomear":
+        if not nome:
+            raise ValueError("Dê um apelido para a conta")
+        if any(x is not c and x["nome"].lower() == nome.lower() for x in lista):
+            raise ValueError("Já existe uma conta com esse apelido nessa casa")
+        c["nome"] = nome
+    elif acao == "favorita":  # a ★ é a conta das apostas/lançamentos que não dizem a conta
+        for x in lista:
+            x["fav"] = x is c
+        c["ativa"] = True
+    elif acao == "ativa":
+        c["ativa"] = not c.get("ativa", True)
+        if not c["ativa"] and c.get("fav"):
+            outra = next((x for x in lista if x.get("ativa", True)), None)
+            if not outra:
+                raise ValueError("Tem que sobrar uma conta ativa")
+            c["fav"], outra["fav"] = False, True
+    elif acao == "apagar":
+        lista.remove(c)
+        if c.get("fav") and lista:
+            (next((x for x in lista if x.get("ativa", True)), lista[0]))["fav"] = True
+        (us.get("bancas_conta") or {}).get(chave, {}).pop(c["id"], None)
+        for m in us.get("movs") or []:  # os lançamentos dela passam para a ★
+            if m.get("conta") == c["id"]:
+                m.pop("conta")
+        if not lista:
+            todas.pop(chave)
+    else:
+        raise ValueError("Ação desconhecida")
+    return chave
 
 
 def link_tip(chave):
@@ -500,6 +580,8 @@ def _texto(b):
         linhas.append(f"💰 Retorno potencial: {_rs(b['valor'] * b['odd'])}")
     if b.get("tipster"):
         linhas.append(f"🗣 {e(b['tipster'])}")
+    if b.get("unidade_de") and b.get("unidade"):  # 18/12: unidade própria desse tipster
+        linhas.append(f"📏 Unidade do {e(b['unidade_de'].title())}: {_rs(b['unidade'])}")
     lucro = _lucro(b)
     if lucro is not None and not b.get("excluida"):
         linhas.append(f"📊 <b>{'+' if lucro > 0 else '-' if lucro < 0 else ''}{_rs(abs(lucro))}</b>")
@@ -512,8 +594,8 @@ def _texto(b):
 # valor padrão = contas x R$50; muda pelo bot ou pelo painel)
 # 15/12 (dono, contas por perfil do navegador): Erik 99play/Betou/Betaro; Bianca Velvet/Betou/Betaro/99play;
 # Débora (perfis nexell e pedro) e Rafael (Edge) Velvet/Betaro/99play -> 99play 5, Velvet 4, Betaro 5, Betou 2, Br365 0
-CONTAS_CASAS = {"1358662817": {"99play": (4, 50.0), "velvetspin": (4, 50.0), "betaro": (5, 50.0), "betou": (2, 50.0),
-                               "br365": (3, 50.0), "trunfobet": (5, 50.0)}}  # 15/12 (dono): "br365 tenho 3"; 17/12: "tenho 5 trunfobets agora", "só 4 contas da 99 agora"
+CONTAS_CASAS = {"1358662817": {"99play": (5, 50.0), "velvetspin": (4, 50.0), "betaro": (5, 50.0), "betou": (2, 50.0),
+                               "br365": (3, 50.0), "trunfobet": (5, 50.0)}}  # 15/12 (dono): "br365 tenho 3"; 17/12: "tenho 5 trunfobets agora", "só 4 contas da 99 agora"; 18/12: "tenho 5 contas da 99 agora"
 CONTAS_99 = {u: c["99play"] for u, c in CONTAS_CASAS.items()}  # (nome antigo)
 DESDE_CONTAS = "2026-12-08T16:50"  # apostas de antes ficam como estavam
 DESDE_CONTAS_OUTRAS = "2026-12-14T17:00"  # Velvet/Betaro/Br365: só as novas
@@ -658,15 +740,60 @@ def _recibo(d, i, parte=None):
 
 # ---------------------------------------------------------------- 👍
 # 12/12 (dono): unidade própria por grupo, só para ele: no Lucxs Props ("Anytime + PROPS") R$50 em vez de R$100
-UNIDADE_POR_TIPSTER = {"1358662817": {"lucxs props": 50.0}}  # (tópico "Lucxs Tips VIP - Anytime + PROPS" ou "Lucxs PROPS")
+# 18/12 (pedido de membro, "igual no Shark"): cada pessoa tem a SUA lista us["unidade_tipster"] = {"lucxs props": 50.0}, que ela
+# edita pelo painel (Conta) ou pelo bot (/unidade lucxs 50). A regra do dono foi para a lista dele; esta constante fica vazia.
+UNIDADE_POR_TIPSTER = {}
+
+
+def _palavras(s):
+    import unicodedata
+    s = unicodedata.normalize("NFD", str(s or "")).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9 ]", " ", s).split()
+
+
+def regra_tipster(us, u, tipster):
+    """(nome da regra, unidade) da pessoa para esse tipster, ou None. Vale a regra cujas palavras estão TODAS no nome do
+    tipster; com mais de uma, a mais específica ("lucxs props" ganha de "lucxs")."""
+    tp = set(_palavras(tipster))
+    regras = {**(UNIDADE_POR_TIPSTER.get(u) or {}), **((us or {}).get("unidade_tipster") or {})}
+    boas = [(len(_palavras(k)), k, v) for k, v in regras.items() if _palavras(k) and set(_palavras(k)) <= tp and v]
+    if not boas:
+        return None
+    _, k, v = max(boas)
+    return k, float(v)
 
 
 def _unidade_tip(d, u, t):
-    tp = re.sub(r"[^a-z0-9 ]", " ", str((t or {}).get("tipster") or "").lower())
-    for chave, v in (UNIDADE_POR_TIPSTER.get(u) or {}).items():
-        if all(p in tp.split() for p in chave.split()):
-            return v
-    return d["usuarios"][u]["unidade"]
+    r = regra_tipster(d["usuarios"][u], u, (t or {}).get("tipster"))
+    return r[1] if r else d["usuarios"][u]["unidade"]
+
+
+def unidade_tipster(us, tipster, valor):
+    """Liga (valor) ou desliga (valor None) a unidade própria de um tipster. Devolve o nome guardado (minúsculo, sem acento).
+    Vale para as próximas apostas: as já planilhadas guardam a unidade com que entraram."""
+    nome = " ".join(_palavras(tipster))[:40]
+    if not nome:
+        raise ValueError("Diga o tipster (ex.: Lucxs)")
+    regras = us.setdefault("unidade_tipster", {})
+    if valor is None:
+        if nome not in regras:
+            raise ValueError(f"Não há unidade própria para {nome}")
+        regras.pop(nome)
+        return nome
+    if not 0.01 <= float(valor) <= 1e6:
+        raise ValueError("Valor inválido")
+    regras[nome] = round(float(valor), 2)
+    return nome
+
+
+def texto_unidades(us):
+    regras = us.get("unidade_tipster") or {}
+    base = f"Sua unidade: <b>{_rs(us['unidade'])}</b>" if us.get("unidade") else "Sua unidade ainda não foi definida (/unidade 100)."
+    if not regras:
+        return base + "\nNenhum tipster com unidade própria.\n\nPara um grupo usar outra unidade: <code>/unidade lucxs 50</code>"
+    linhas = [f"• {html.escape(k.title())}: <b>{_rs(v)}</b>" for k, v in sorted(regras.items())]
+    return (base + "\n\n📏 <b>Unidade por tipster</b>\n" + "\n".join(linhas) +
+            "\n\nMudar: <code>/unidade lucxs 50</code> · voltar ao normal: <code>/unidade lucxs</code>")
 
 
 def _casas_da_tip(t):
@@ -698,6 +825,8 @@ def _criar(d, u, chave, t, origem=None):
     i = str(d["seq"])
     b = d["apostas"][i] = {"usuario": u, "tip": chave, "criada": _agora(), "mao": [], "status": "pendente",
                            "unidade": _unidade_tip(d, u, t)}
+    if rg := regra_tipster(d["usuarios"][u], u, (t or {}).get("tipster")):
+        b["unidade_de"] = rg[0]
     _da_tip(b, t, d["usuarios"][u])
     _contas_padrao(b)
     if (casas := _casas_da_tip(t)) and len(casas) > 1:
@@ -841,7 +970,9 @@ def _curtir_outras(d, u, msg, antes, agora, x):
         d["seq"] += 1
         i = str(d["seq"])
         b = d["apostas"][i] = {"usuario": u, "tip": chave, "criada": _agora(), "mao": [], "status": "pendente",
-                               "unidade": d["usuarios"][u]["unidade"]}
+                               "unidade": _unidade_tip(d, u, t)}
+        if rg := regra_tipster(d["usuarios"][u], u, (t or {}).get("tipster")):
+            b["unidade_de"] = rg[0]
         _da_tip(b, t, d["usuarios"][u])
         b["outras"], b["outras_aviso"] = linhas, msg
         _outra_casa(d, i, 0)
@@ -1045,6 +1176,7 @@ AJUDA = ("Dê 👍 numa tip da Cúpula e ela entra na sua planilha: só dê 👍
          "📷 Aposta de outro grupo: mande o print aqui com a legenda\n<i>1ª linha: casa\n2ª linha: tipster\n"
          "3ª linha (opcional): valor (R$ ou US$) ou unidades</i>\n\n"
          "/tutorial – como funciona, em 3 passos\n/resumo – seu dia até agora e o mês\n/resumodiario – liga/desliga o resumo das 9h\n/pendentes – apostas em aberto\n/unidade 50 – valor da sua unidade\n"
+         "/unidade lucxs 50 – unidade própria de um tipster · /unidades – ver a lista\n"
          "/painel – sua planilha completa, no navegador\n/sair – desconecta o painel de todos os aparelhos\n"
          "/recibo – liga/desliga o recibo de cada aposta\n"
          "/deposito stake 300 · /saque stake 200 · /saldo stake 1500 – controle de cada casa (em dólar: /saldo cloudbet US$ 300)\n"
@@ -1149,6 +1281,21 @@ def _texto_recebido(m):
         elif cmd == "/recibo":
             us["recibo"] = not us.get("recibo", True)
             _mandar(u, "🔔 Recibos ligados." if us["recibo"] else "🔕 Recibos desligados (só aviso se faltar casa, odd ou valor).")
+        elif cmd == "/unidades" or (cmd == "/unidade" and re.search(r"[A-Za-zÀ-ú]", resto or "")):
+            # 18/12: unidade por tipster. "/unidade lucxs 50" liga · "/unidade lucxs" (ou "lucxs normal") volta ao normal
+            m = re.fullmatch(r"(.+?)\s+(?:r\$\s*)?(\d+(?:[.,]\d+)?)", (resto or "").strip(), re.I)
+            try:
+                if cmd == "/unidades" or not resto:
+                    pass
+                elif m and _num(m.group(2)):
+                    nome = unidade_tipster(us, m.group(1), _num(m.group(2)))
+                    _mandar(u, f"✅ {html.escape(nome.title())}: unidade <b>{_rs(_num(m.group(2)))}</b> nas próximas tips dele.")
+                else:
+                    nome = unidade_tipster(us, re.sub(r"\s+(normal|padr[aã]o|tirar|remover)$", "", resto.strip(), flags=re.I), None)
+                    _mandar(u, f"✅ {html.escape(nome.title())} volta a usar a sua unidade normal.")
+            except ValueError as ex:
+                _mandar(u, f"⚠️ {html.escape(str(ex))}")
+            _mandar(u, texto_unidades(us))
         elif cmd == "/unidade" and _num(resto):
             _unidade(d, u, _num(resto))
         elif cmd.startswith("/") or u not in _digitando:
@@ -1356,7 +1503,7 @@ def vigiar():
     try:
         _api("setMyCommands", commands=[{"command": c, "description": t} for c, t in (
             ("painel", "Sua planilha completa"), ("tutorial", "Como funciona, em 3 passos"), ("resumo", "Seu dia até agora e o mês"), ("resumodiario", "Liga/desliga o resumo das 9h"), ("pendentes", "Apostas em aberto"),
-            ("unidade", "Valor da sua unidade"), ("recibo", "Liga/desliga os recibos"), ("deposito", "Depósito numa casa"), ("saque", "Saque de uma casa"), ("saldo", "Saldo real de uma casa"), ("wallet", "Saldo da wallet (US$)"), ("sair", "Desconectar o painel"))])
+            ("unidade", "Valor da sua unidade"), ("unidades", "Unidade por tipster"), ("recibo", "Liga/desliga os recibos"), ("deposito", "Depósito numa casa"), ("saque", "Saque de uma casa"), ("saldo", "Saldo real de uma casa"), ("wallet", "Saldo da wallet (US$)"), ("sair", "Desconectar o painel"))])
     except Exception as ex:
         log.error(f"Track: {ex}")
     threading.Thread(target=_laco_tips, daemon=True).start()

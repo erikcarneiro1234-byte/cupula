@@ -23,7 +23,8 @@ CODIGO_SEG = 600
 LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 STATUS = set(T.NOME_STATUS)
 CAMPOS = ("inicio", "criada", "jogo", "mercado", "aposta", "descricao", "casa", "tipster", "esporte", "valor", "odd", "status",
-          "recebido", "obs", "unidade", "liquidada", "usd", "cotacao", "robo")  # robo: 15/12 aba 🤖 Robô (aposta_auto.py)
+          "recebido", "obs", "unidade", "liquidada", "usd", "cotacao", "robo",
+          "conta", "conta_lista", "unidade_de")  # 18/12: de qual conta da casa é a aposta (vazio = a ★ da casa)  # robo: 15/12 aba 🤖 Robô (aposta_auto.py)
 _codigos = {}  # código -> (usuário, validade)
 _desfazer = {}  # usuário -> {id: aposta antes da última edição}
 _erros = []  # horários dos códigos errados (freio contra tentativa e erro)
@@ -117,6 +118,8 @@ def _validar(campo, v):
             return datetime.strptime(str(v)[:16], "%Y-%m-%dT%H:%M").replace(tzinfo=T.BRT).isoformat()
         except ValueError:
             raise Invalido("Data inválida") from None
+    if campo == "conta":  # id de uma conta da pessoa na casa ("" = a ★); a casa é conferida no _mexer
+        return str(v or "")[:12]
     if campo in ("jogo", "mercado", "aposta", "casa", "tipster", "esporte", "obs"):
         return _texto(v, campo, tam=300 if campo == "obs" else 160)
     raise Invalido("Campo desconhecido")
@@ -130,6 +133,16 @@ def _mexer(b, mud, us=None):
         novo["casa"] = T.casa_padrao(novo["casa"])
     if novo.get("tipster"):  # 08/12: "caçador" = "Caçador" (mesma grafia, 1ª letra maiúscula)
         novo["tipster"] = T.nome_tipster(us, novo["tipster"])
+    if "conta" in novo:
+        if novo["conta"] and not any(x["id"] == novo["conta"] for x in T.contas_da_casa(us or {}, novo.get("casa") or b.get("casa"))):
+            raise Invalido("Essa conta não é dessa casa")
+        if not novo["conta"]:  # "" = volta para a ★ da casa
+            novo.pop("conta")
+            b.pop("conta", None)
+        b.pop("conta_lista", None)  # escolheu UMA conta: deixa de dividir entre várias
+    elif "casa" in novo and b.get("conta"):
+        b.pop("conta", None)  # mudou a casa: a conta era da casa antiga
+        b.pop("conta_lista", None)
     for c, v in novo.items():
         if c == "valor":
             if v is None or not T.por_valor(b, v):
@@ -192,7 +205,9 @@ def _planilha(d, u, hh_tem=None):
     us = d["usuarios"][u]
     minhas = [_linha(i, b) for i, b in d["apostas"].items() if b["usuario"] == u and not b.get("excluida")]
     j = {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas,
-         "bancas": us.get("bancas") or {}, "banco": us.get("banco"), "wallet": us.get("wallet"), "wallet_auto": bool(us.get("wallet_end")), "wallet_hist": (us.get("wallet_hist") or [])[-60:], "movs": us.get("movs") or [], "dolar": T._dolar.get(max(T._dolar)) if T._dolar else None}
+         "bancas": us.get("bancas") or {}, "contas": us.get("contas") or {}, "bancas_conta": us.get("bancas_conta") or {},
+         "unidade_tipster": us.get("unidade_tipster") or {},
+         "banco": us.get("banco"), "wallet": us.get("wallet"), "wallet_auto": bool(us.get("wallet_end")), "wallet_hist": (us.get("wallet_hist") or [])[-60:], "movs": us.get("movs") or [], "dolar": T._dolar.get(max(T._dolar)) if T._dolar else None}
     j["b"] = _pagina()
     hl, hh = _historico(u)
     j["v"] = _hash(json.dumps(j, sort_keys=True) + hh)[:16]
@@ -361,9 +376,23 @@ def _acao(u, nome, p):
         elif nome == "banca":
             try:
                 T.mov_banca(d, u, p.get("tipo"), p.get("casa"), (T.valor_dinheiro(p.get("valor")) if T.valor_dinheiro(p.get("valor")) is not None else _numero(p.get("valor"), "Valor", 0, True)), p.get("obs"),
-                            moeda=p.get("moeda"))
+                            moeda=p.get("moeda"), conta=str(p.get("conta") or "")[:12] or None)
             except ValueError:
                 raise Invalido("Confira a casa e o valor") from None
+        elif nome == "conta":  # 18/12: contas na mesma casa (nova / renomear / favorita / ativa / apagar)
+            try:
+                T.contas_acao(d, u, p)
+            except ValueError as ex:
+                raise Invalido(str(ex)) from None
+        elif nome == "conta_lista":  # aposta dividida entre várias contas da casa (ex.: 99play em 4 contas)
+            for i in ids:
+                b = d["apostas"][i]
+                validas = {x["id"] for x in T.contas_da_casa(d["usuarios"][u], b.get("casa"))}
+                lista = [str(x) for x in (p.get("lista") or []) if str(x) in validas]
+                if not lista:
+                    raise Invalido("Escolha pelo menos uma conta")
+                b["conta_lista"] = list(dict.fromkeys(lista))
+                b.pop("conta", None)
         elif nome == "banca_apagar":
             us = d["usuarios"][u]
             if p.get("mov"):
@@ -371,6 +400,12 @@ def _acao(u, nome, p):
             elif p.get("casa"):
                 (us.get("bancas") or {}).pop(str(p["casa"]), None)
                 us["movs"] = [m for m in us.get("movs") or [] if m["casa"] != p["casa"]]
+        elif nome == "unidade_tipster":  # 18/12: unidade própria de um tipster (valor vazio = volta ao normal)
+            try:
+                v = p.get("valor")
+                T.unidade_tipster(d["usuarios"][u], p.get("tipster"), None if v in (None, "") else _numero(v, "Unidade", 0.01, True))
+            except ValueError as ex:
+                raise Invalido(str(ex)) from None
         elif nome == "unidade":
             d["usuarios"][u]["unidade"] = _numero(p.get("valor"), "Unidade", 0.01, True)
         elif nome == "sair_de_tudo":

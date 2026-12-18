@@ -267,6 +267,22 @@
   .bc .ln.antes { font-size:11.5px; opacity:.75; } .bc .ln.antes b { color:var(--suave); font-weight:500; }
   .bc .ac .btn.dep { background:var(--fverde); border-color:transparent; color:var(--verde); } .bc .ac .btn.saq { background:var(--fverm); border-color:transparent; color:var(--vermelho); }
   .bc .ln.proj { border-top:1px dashed var(--borda); padding-top:6px; margin-top:2px; }
+  /* 18/12: contas na mesma casa */
+  .bc .contas { border-top:1px dashed var(--borda); margin-top:8px; padding-top:6px; display:grid; gap:4px; }
+  .bc .contas .tit { font-weight:700; color:var(--texto); }
+  .ct { display:grid; grid-template-columns:1fr auto auto; align-items:center; gap:8px; font-size:12.5px; padding:3px 0; }
+  .ct.off { opacity:.55; } .ct .esq { min-width:0; } .ct small { display:block; color:var(--suave); font-size:11px; }
+  .ct b { font-variant-numeric:tabular-nums; } .ct b.r { color:var(--vermelho); }
+  .nm { display:inline-flex; align-items:center; gap:6px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .nm .ren { font-size:11px; opacity:.55; font-weight:400; }
+  .pto { width:10px; height:10px; border-radius:50%; flex:none; display:inline-block; }
+  .acs { display:inline-flex; gap:4px; }
+  .btn.mini { padding:3px 9px; font-size:13px; min-width:30px; } .btn.mini.fav { color:#f59e0b; }
+  .gcontas { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); gap:12px; margin-top:12px; }
+  .gc { border:1px solid var(--borda); border-radius:12px; padding:12px; display:grid; gap:8px; }
+  .gch { display:flex; justify-content:space-between; align-items:center; gap:8px; } .gch small { color:var(--suave); }
+  .gcl { display:grid; grid-template-columns:1fr auto auto; align-items:center; gap:8px; border:1px solid var(--borda); border-radius:10px; padding:8px 10px; }
+  .pill.on { background:rgba(34,197,94,.14); color:#16a34a; border:0; cursor:pointer; } .pill.off { background:rgba(148,163,184,.18); color:var(--suave); border:0; cursor:pointer; }
   .movs .it { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-top:1px solid var(--borda); font-size:13px; align-items:center; } .movs .it:first-child { border:0; }
   .movs .it small { color:var(--suave); display:block; }
   .entrar { max-width:400px; margin:12vh auto 0; text-align:center; }
@@ -356,6 +372,10 @@
 <dialog id="dAp"><form id="fAp"><h2 id="tAp"></h2><div class="grade" id="gAp"></div><div class="erro" id="eAp" role="alert"></div><div class="pe" id="pAp"></div></form></dialog>
 <dialog id="dCo"><h2>Conta</h2>
   <div class="grade"><label class="cheio">Valor de 1 unidade (R$) — vale para as próximas apostas<input class="campo" id="cUn" inputmode="decimal"></label></div>
+  <h3 style="font-size:14px;margin:14px 0 4px">📏 Unidade por tipster</h3>
+  <div class="dica" style="margin:0 0 8px">Um grupo com unidade diferente da sua (ex.: Lucxs a R$ 50 e o resto a R$ 100). Vale para as próximas tips dele; as já planilhadas não mudam. Pelo bot: /unidade lucxs 50.</div>
+  <div id="cUT"></div>
+  <div class="grade" style="grid-template-columns:1fr 110px auto;align-items:end"><label>Tipster<input class="campo" id="cUTn" list="lTip" maxlength="40" placeholder="ex.: Lucxs"></label><label>Unidade (R$)<input class="campo" id="cUTv" inputmode="decimal" placeholder="50"></label><button class="btn" id="cUTadd" type="button">Adicionar</button></div>
   <div class="erro" id="eCo" role="alert"></div>
   <div class="pe"><button class="btn perigo" id="cTodos">Sair de todos os aparelhos</button><button class="btn" id="cSair">Sair</button><button class="btn" id="cFecha">Fechar</button><button class="btn prim" id="cSalva">Salvar</button></div>
 </dialog>
@@ -761,7 +781,7 @@ function bancas() {
         /* lançamentos de ANTES da última correção do saldo (26/11 Bika: 4 depósitos e o card dizia +R$ 0,00): já estão dentro do saldo corrigido */
         if (i === 3 && (x.depA || x.saqA)) { const n = el("div", "ln antes"); n.append(el("span", "", `Antes de corrigir o saldo (${quando(x.desde).slice(0, 16)})`), el("b", "", [x.depA ? "+" + m(x.depA) : "", x.saqA ? "-" + m(x.saqA) : ""].filter(Boolean).join(" / "))); n.title = "Já estão somados no saldo inicial (o saldo que você corrigiu)"; c.append(n); } });
     const ac = el("div", "ac"); [["+ Depósito", "deposito"], ["− Saque", "saque"], [x.ini == null ? "Informar saldo" : "Corrigir saldo", "saldo"]].forEach(([t, tp]) => { const b = el("button", "btn" + (tp === "deposito" ? " dep" : tp === "saque" ? " saq" : ""), t); b.onclick = () => movBanca(tp, x.casa, x.moeda); ac.append(b); });
-    c.append(ac); G.append(c); });
+    c.append(ac); contasNoCard(c, x); G.append(c); });
   if (semC.length) { const vb = el("button", "btn", verSem ? "Esconder as casas sem saldo informado" : `Ver mais ${semC.length} casa${semC.length === 1 ? "" : "s"} sem saldo informado (só histórico)`); vb.onclick = () => { verSem = !verSem; pinta(); }; const vw = el("div", "ac"); vw.style.gridColumn = "1 / -1"; vw.append(vb); G.append(vw); }
   const M = bloco("Transações", "Depósitos, saques, aportes e retiradas, os mais recentes primeiro. Toque no ✕ para apagar um lançamento errado."), ML = el("div", "movs");
   const NM = {deposito:"💰 Depósito", saque:"💸 Saque", aporte:"➕ Aporte", retirada:"➖ Retirada"};
@@ -771,13 +791,13 @@ function bancas() {
     d.append(el("b", sai ? "neg" : "pos", (sai ? "-" : "+") + (dol ? usd(m.valor) : rs(m.valor * k()))), " ", x); i.append(e, d); ML.append(i); });
   if (!MV.length) ML.append(el("div", "vazio", "Nenhuma transação lançada."));
   M.append(ML); const T1 = el("h2", "", "Fluxo de " + new Date().toLocaleDateString("pt-BR", {month:"long"})); T1.style.cssText = "font-size:14px;margin:4px 0 8px";
-  S.replaceChildren(K, T1, FL, top, G, M); M.style.marginTop = "14px";
+  S.replaceChildren(K, T1, FL, top, G, gerContas(), M); M.style.marginTop = "14px";
 }
 /* cor fixa de cada casa (a mesma em todo lugar); as conhecidas com a cor da marca */
 const CORES_CASA = {cloudbet:"#2f6fed", copawin:"#16a34a", "99play":"#e11d48", stake:"#1f8f5f", "1win":"#2563eb", kalshi:"#0ea5a3", bingoemcasa:"#d97706", br365:"#7c3aed",
   futamina:"#db2777", betonline:"#dc2626", legendz:"#9333ea", velvetspin:"#be185d", polymarket:"#3b5bdb", fintabet:"#ea580c", shuffle:"#6d28d9", betazo:"#0891b2", "bcgame":"#15803d", gamdom:"#65a30d"};
 function corCasa(n) { const k = sem(n).replace(/[^a-z0-9]/g, ""); if (CORES_CASA[k]) return CORES_CASA[k]; let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 60% 45%)`; }
-function movBanca(tipo, casa, moeda) {
+function movBanca(tipo, casa, moeda, conta) {
   const dol = moeda === "USD";
   const doBanco = ["banco", "aporte", "retirada", "wallet"].includes(tipo);
   $("bT").textContent = {deposito:"Depósito", saque:"Saque", saldo:"Saldo real da casa", banco:"Saldo do banco", aporte:"Aporte no banco", retirada:"Retirada do banco", wallet:"Saldo da wallet (MetaMask)"}[tipo]; $("eBan").textContent = "";
@@ -786,8 +806,78 @@ function movBanca(tipo, casa, moeda) {
   $("bMoeda").parentElement.hidden = tipo !== "saldo"; $("bMoeda").value = dol ? "USD" : "BRL";
   const rot = () => $("bVrot").firstChild.textContent = (tipo === "saldo" ? $("bMoeda").value === "USD" : dol) ? "Valor (US$)" : "Valor (R$)"; $("bMoeda").onchange = rot; rot();
   $("bDica").textContent = tipo === "wallet" ? "O total da carteira em dólar, como a MetaMask mostra agora. Fica guardado o histórico de cada atualização." : tipo === "banco" ? "Quanto da banca está fora das casas agora (conta, pix...). Daqui em diante: aportes e retiradas mudam o banco; depósito numa casa sai dele e saque volta." : tipo === "saldo" ? "O saldo que a casa mostra agora (o dinheiro das apostas em aberto já saiu dele). A conta dela recomeça daqui. Casa em dólar: tudo dela fica em dólar." : "";
-  $("fBan").onsubmit = async e => { e.preventDefault(); try { recebe(await api("banca", {tipo, casa:$("bCasa").value, valor:$("bValor").value, obs:$("bObs").value, moeda:tipo === "saldo" ? $("bMoeda").value : moeda})); $("dBan").close(); avisa("Anotado"); } catch (x) { $("eBan").textContent = x.message; } };
+  $("fBan").onsubmit = async e => { e.preventDefault(); try { recebe(await api("banca", {tipo, casa:$("bCasa").value, valor:$("bValor").value, obs:$("bObs").value, moeda:tipo === "saldo" ? $("bMoeda").value : moeda, conta:conta ? conta.id : ""})); $("dBan").close(); avisa("Anotado"); } catch (x) { $("eBan").textContent = x.message; } };
+  if (conta) { $("bT").textContent = {deposito:"Depósito", saque:"Saque", saldo:"Saldo real"}[tipo] + " · " + casa + " · " + conta.nome; if (tipo === "saldo") $("bDica").textContent = "O saldo que essa conta mostra agora (o dinheiro das apostas em aberto já saiu dele). A conta dela recomeça daqui."; }
   $("dBan").showModal(); (casa || doBanco ? $("bValor") : $("bCasa")).focus();
+}
+/* ---------- contas na mesma casa (18/12, igual ao SharkTrack: "tenho 5 contas em algumas casas") ----------
+   D.contas = {casa: [{id, nome, cor, ativa, fav}]}; aposta: conta (id) ou conta_lista (dividida); sem nada = a ★ da casa;
+   aposta em N contas (b.contas, ex. 99play) = as N primeiras contas ativas, a ★ primeiro. */
+const chC = s => sem(s).replace(/[^a-z0-9]/g, "");
+function contasDe(casa) { const k = chC(casa); for (const [c, l] of Object.entries(D.contas || {})) if (chC(c) === k) return l; return []; }
+function bancaConta(casa, id) { const k = chC(casa); for (const [c, o] of Object.entries(D.bancas_conta || {})) if (chC(c) === k) return o[id] || null; return null; }
+function contasDaAposta(b) {
+  const T = contasDe(b.casa); if (!T.length) return [];
+  if (b.conta_lista && b.conta_lista.length) { const l = b.conta_lista.filter(i => T.some(c => c.id === i)); if (l.length) return l; }
+  if (b.conta && T.some(c => c.id === b.conta)) return [b.conta];
+  const at = T.filter(c => c.ativa !== false).sort((x, y) => (y.fav ? 1 : 0) - (x.fav ? 1 : 0));
+  if (b.contas > 1) return at.slice(0, b.contas).map(c => c.id);
+  return [(T.find(c => c.fav) || at[0] || T[0]).id];
+}
+/* saldo de cada conta = saldo informado da conta + depósitos − saques + o que as apostas dela fizeram (mesma conta do card da casa) */
+function statsContas(x) {
+  const T = contasDe(x.casa); if (!T.length) return null;
+  const dol = x.moeda === "USD", hoje = D.dolar || 0, fav = (T.find(c => c.fav) || T[0]).id;
+  const S = new Map(T.map(c => { const bc = bancaConta(x.casa, c.id); return [c.id, {c, ini:bc ? bc.inicial : null, desde:bc ? bc.desde : null, dep:0, saq:0, mov:0, jogo:0, nj:0, lu:0, n:0}]; }));
+  (D.movs || []).forEach(m => { if (m.casa === "Banco" || chC(m.casa) !== chC(x.casa)) return; const a = S.get(m.conta) || S.get(fav);
+    if (a.desde && m.quando < a.desde) return; a[m.tipo === "saque" ? "saq" : "dep"] += m.valor; });
+  AP.forEach(b => { if (chC(b.casa) !== chC(x.casa)) return; const ids = contasDaAposta(b), n = ids.length || 1, cot = b.cotacao || hoje, f = dol ? (cot ? 1 / cot : 0) : 1;
+    const st = (dol && b.usd ? b.usd : (b.valorR || 0) * f) / n, lu = b.lucroR == null ? null : b.lucroR * f / n, fim = b.liquidada || b.criada;
+    ids.forEach(i => { const a = S.get(i); if (!a) return; const antes = a.desde && b.criada < a.desde;
+      if (b.status === "pendente") { a.jogo += st; a.nj++; if (!antes) a.mov -= st; return; }
+      if (lu == null || (a.desde && fim < a.desde)) return; a.lu += lu; a.n++; a.mov += lu + (antes ? st : 0); }); });
+  S.forEach(a => a.saldo = a.ini == null ? null : a.ini + a.dep - a.saq + a.mov);
+  return [...S.values()];
+}
+function contasNoCard(c, x) {
+  const L = statsContas(x); if (!L) return; const dol = x.moeda === "USD", k = modo === "u" ? 1 / (D.unidade || 1) : 1;
+  const m = v => dol ? "US$ " + dec(Math.abs(v), 2).replace(/^/, v < -.004 ? "-" : "") : rs(v * k);
+  const B = el("div", "contas"); B.append(el("div", "ln tit", `Contas (${L.length})`));
+  const comSaldo = L.filter(a => a.saldo != null);
+  L.forEach(a => { const l = el("div", "ct" + (a.c.ativa === false ? " off" : "")), nm = el("span", "nm"), pt = el("i", "pto"); pt.style.background = a.c.cor;
+    nm.append(pt, a.c.nome + (a.c.fav ? " ★" : "") + (a.c.ativa === false ? " (inativa)" : ""), el("span", "ren", "✎"));
+    nm.title = "Toque para trocar o apelido"; nm.style.cursor = "pointer"; nm.setAttribute("role", "button");
+    nm.onclick = () => { const n = prompt(`Apelido da ${a.c.nome} na ${x.casa}`, a.c.nome); if (n && n.trim() && n.trim() !== a.c.nome) contaFaz({acao:"renomear", casa:x.casa, id:a.c.id, nome:n.trim()}, "Apelido trocado"); };
+    const v = el("b", a.saldo == null ? "" : a.saldo < -.004 ? "r" : "", a.saldo == null ? "sem saldo" : m(a.saldo));
+    const sub = el("small", "", (a.nj ? `${a.nj} em jogo (${m(a.jogo)})` : "") + (a.n ? (a.nj ? " · " : "") + `${a.n} decididas` : ""));
+    const ac = el("span", "acs"); [["+", "deposito", "Depósito"], ["−", "saque", "Saque"], ["✎", "saldo", a.saldo == null ? "Informar saldo" : "Corrigir saldo"]].forEach(([t, tp, ti]) => {
+      const bt = el("button", "btn mini", t); bt.title = ti; bt.setAttribute("aria-label", ti + " da conta " + a.c.nome); bt.onclick = () => movBanca(tp, x.casa, x.moeda, a.c); ac.append(bt); });
+    const e = el("div", "esq"); e.append(nm, sub); l.append(e, v, ac); B.append(l); });
+  if (comSaldo.length) { const l = el("div", "ln"); l.append(el("span", "", `Soma das contas (${comSaldo.length} com saldo)`), el("b", "", m(comSaldo.reduce((z, a) => z + a.saldo, 0)))); B.append(l); }
+  c.append(B);
+}
+async function contaFaz(corpo, ok) { return faz("conta", corpo, ok); }
+function gerContas() {
+  const b = bloco("Contas nas casas", "Tem mais de uma conta na mesma casa? Cadastre apelidos e escolha em qual conta cada aposta, depósito ou saque entra. Sem escolher, vale a conta ★ da casa. Aposta em várias contas (ex.: 99play em 4 contas) é dividida igualmente entre elas.");
+  const nv = el("button", "btn prim", "+ Adicionar conta"); nv.onclick = () => novaConta(""); b.append(nv);
+  const W = el("div", "gcontas");
+  Object.entries(D.contas || {}).sort((a, c) => a[0].localeCompare(c[0])).forEach(([casa, l]) => {
+    const cx = el("div", "gc"), h = el("div", "gch"), t = el("div"); t.append(el("b", "", casa), el("small", "", ` ${l.length} conta${l.length === 1 ? "" : "s"}`));
+    const mais = el("button", "btn", "+ Conta"); mais.onclick = () => novaConta(casa); h.append(t, mais); cx.append(h);
+    l.forEach(c => { const r = el("div", "gcl"), pt = el("i", "pto"); pt.style.background = c.cor; const nm = el("span", "nm"); nm.append(pt, c.nome);
+      const pl = el("button", "pill " + (c.ativa === false ? "off" : "on"), c.ativa === false ? "Inativa" : "Ativa"); pl.title = "Ativar/desativar"; pl.onclick = () => contaFaz({acao:"ativa", casa, id:c.id}, "Conta " + (c.ativa === false ? "ativada" : "desativada"));
+      const st = el("button", "btn mini" + (c.fav ? " fav" : ""), c.fav ? "★" : "☆"); st.title = "Conta padrão (★)"; st.onclick = () => c.fav || contaFaz({acao:"favorita", casa, id:c.id}, c.nome + " é a ★ da casa");
+      const ed = el("button", "btn mini", "✎"); ed.title = "Renomear"; ed.onclick = () => { const n = prompt("Novo apelido da conta", c.nome); if (n && n.trim() && n.trim() !== c.nome) contaFaz({acao:"renomear", casa, id:c.id, nome:n.trim()}, "Renomeada"); };
+      const ap = el("button", "btn mini perigo", "🗑"); ap.title = "Apagar"; ap.onclick = () => { if (confirm(`Apagar a conta ${c.nome} da ${casa}? Os lançamentos e apostas dela passam para a conta ★.`)) contaFaz({acao:"apagar", casa, id:c.id}, "Conta apagada"); };
+      const ac = el("span", "acs"); ac.append(st, ed, ap); r.append(nm, pl, ac); cx.append(r); });
+    W.append(cx); });
+  if (!Object.keys(D.contas || {}).length) W.append(el("div", "vazio", "Nenhuma conta cadastrada. Cadastre só nas casas em que você tem mais de uma conta."));
+  b.append(W); b.style.marginTop = "14px"; return b;
+}
+function novaConta(casa) {
+  if (!casa) { casa = prompt("Em qual casa? (ex.: 99play, Trunfobet, Velvetspin)"); if (!casa || !casa.trim()) return; casa = casa.trim(); }
+  const n = prompt(`Apelido da conta na ${casa} (ex.: eu, Bianca, Pedro)`); if (!n || !n.trim()) return;
+  contaFaz({acao:"nova", casa, nome:n.trim()}, `Conta ${n.trim()} criada na ${casa}`);
 }
 /* ---------- dashboard ---------- */
 const NS = "http://www.w3.org/2000/svg";
@@ -1073,16 +1163,25 @@ function editarMassa(ids) {
   $("dMas").showModal();
 }
 /* ---------- janela da aposta ---------- */
-const FORM = [["jogo","Partida","cheio"],["mercado","Mercado"],["aposta","Aposta *"],["odd","Odd *"],["valor","Stake (R$ ou US$ 10) *"],["casa","Casa"],["tipster","Tipster"],["inicio","Data da partida"],["esporte","Esporte"],["status","Status"],["recebido","Cashout recebido (R$)"],["obs","Observação","cheio"]];
+const FORM = [["jogo","Partida","cheio"],["mercado","Mercado"],["aposta","Aposta *"],["odd","Odd *"],["valor","Stake (R$ ou US$ 10) *"],["casa","Casa"],["tipster","Tipster"],["inicio","Data da partida"],["esporte","Esporte"],["status","Status"],["recebido","Cashout recebido (R$)"],["conta","Conta da casa"],["obs","Observação","cheio"]];
 function abrir(b) {
   $("tAp").textContent = b ? "Editar aposta" : "Nova aposta"; $("eAp").textContent = ""; const inp = {}, ini = {};
   $("gAp").replaceChildren(...FORM.map(([k, n, c]) => {
     const lb = el("label", c || "", n); let i;
-    if (k === "status" || k === "esporte") { i = el("select", "campo"); (k === "status" ? ST : [["", "—"], ...Object.entries(ESP)]).forEach(([v, t]) => { const o = el("option", "", t); o.value = v; i.append(o); }); }
+    if (k === "conta") { i = el("select", "campo"); }
+    else if (k === "status" || k === "esporte") { i = el("select", "campo"); (k === "status" ? ST : [["", "—"], ...Object.entries(ESP)]).forEach(([v, t]) => { const o = el("option", "", t); o.value = v; i.append(o); }); }
     else { i = el("input", "campo"); if (k === "inicio") i.type = "datetime-local"; if (["odd", "valor", "recebido"].includes(k)) i.inputMode = "decimal"; if (k === "casa") i.setAttribute("list", "lCasa"); if (k === "tipster") i.setAttribute("list", "lTip"); }
     const v = b ? (k === "valor" ? b.valorR : b[k]) : null; i.value = k === "inicio" ? paraInput(v) : k === "odd" ? odd(v) : k === "valor" || k === "recebido" ? (v != null ? dec(v, 2) : "") : k === "status" ? v || "pendente" : v || "";
     inp[k] = i; ini[k] = i.value; lb.append(i); if (k === "valor" && b && b.usd) lb.append(el("div", "dica", cambio(b))); return lb; }));
   const mostra = () => inp.recebido.parentElement.hidden = inp.status.value !== "cashout"; inp.status.onchange = mostra; mostra();
+  /* conta: as contas da casa digitada; "" = a ★. Aposta dividida em várias contas aparece como "dividida" (escolher uma acaba a divisão) */
+  const contasSel = () => { const l = contasDe(inp.casa.value), s = inp.conta, atual = s.value; s.parentElement.hidden = !l.length; if (!l.length) return;
+    const div = b && chC(inp.casa.value) === chC(b.casa) ? contasDaAposta(b) : [];
+    const op = (v, t) => { const o = el("option", "", t); o.value = v; return o; };
+    s.replaceChildren(op("", div.length > 1 ? `Dividida entre ${div.length} contas (${div.map(i => (l.find(c => c.id === i) || {}).nome).join(", ")})` : `★ ${(l.find(c => c.fav) || l[0]).nome} (padrão)`), ...l.map(c => op(c.id, c.nome + (c.fav ? " ★" : "") + (c.ativa === false ? " (inativa)" : ""))));
+    s.value = l.some(c => c.id === atual) ? atual : ""; };
+  inp.conta.value = ""; if (b && b.conta && !(b.conta_lista && b.conta_lista.length)) { contasSel(); inp.conta.value = b.conta; } contasSel(); ini.conta = inp.conta.value;
+  inp.casa.addEventListener("change", contasSel); inp.casa.addEventListener("input", contasSel);
   const pe = $("pAp"); pe.replaceChildren();
   if (b) { const x = el("button", "btn perigo", "Excluir"); x.type = "button"; x.onclick = () => { $("dAp").close(); excluir([b.id]); }; pe.append(x); }
   const f = el("button", "btn", "Cancelar"); f.type = "button"; f.onclick = () => $("dAp").close(); const s = el("button", "btn prim", b ? "Salvar" : "Adicionar"); pe.append(f, s);
@@ -1120,7 +1219,21 @@ $("aAna").onclick = () => { aba = "ana"; if (per === "criadas" || per === "hoje"
 $("bNova").onclick = () => abrir(null); $("bCsv").onclick = exportar; $("bMais").onclick = () => { mostrar += 200; pinta(); };
 [["", "Todos os status"], ["liq", "⚡ Últimas liquidadas"], ...ST, ["falta", "⚠️ Falta dado"]].forEach(([k, n]) => { const o = el("option", "", n); o.value = k; $("fst").append(o); });
 $("fst").onchange = () => { fst = $("fst").value; if (fst === "liq") { ordem = ["", -1]; mostrar = 100; } pinta(); }; $("busca").oninput = () => { mostrar = 100; pinta(); }; $("d1").onchange = $("d2").onchange = pinta;
-$("bConta").onclick = () => { $("cUn").value = D.unidade ? dec(D.unidade, 2) : ""; $("eCo").textContent = ""; $("dCo").showModal(); };
+$("bConta").onclick = () => { $("cUn").value = D.unidade ? dec(D.unidade, 2) : ""; $("eCo").textContent = ""; pintaUT(); $("dCo").showModal(); };
+/* 18/12: unidade por tipster (D.unidade_tipster = {"lucxs props": 50}) */
+function pintaUT() {
+  const R = Object.entries(D.unidade_tipster || {}).sort((a, b) => a[0].localeCompare(b[0])), C = $("cUT");
+  if (!R.length) { C.replaceChildren(el("div", "dica", "Nenhum tipster com unidade própria: todos usam a sua unidade.")); return; }
+  C.replaceChildren(...R.map(([k, v]) => { const l = el("div", "gcl"), nm = el("span", "nm", k.replace(/\b\w/g, c => c.toUpperCase()));
+    const ed = el("button", "btn mini", "✎"); ed.type = "button"; ed.title = "Mudar"; ed.onclick = () => { const n = prompt(`Unidade do ${k} (R$)`, dec(v, 2)); if (n && lerNum(n) > 0) salvaUT(k, n); };
+    const ap = el("button", "btn mini perigo", "🗑"); ap.type = "button"; ap.title = "Voltar à unidade normal"; ap.onclick = () => salvaUT(k, "");
+    const ac = el("span", "acs"); ac.append(ed, ap); l.append(nm, el("b", "", rsR(v)), ac); return l; }));
+}
+async function salvaUT(tipster, valor) {
+  try { recebe(await api("unidade_tipster", {tipster, valor})); pintaUT(); $("eCo").textContent = ""; avisa(valor === "" ? `${tipster}: volta à unidade normal` : "Unidade do tipster salva"); }
+  catch (e) { $("eCo").textContent = e.message; }
+}
+$("cUTadd").onclick = () => { const n = $("cUTn").value.trim(), v = $("cUTv").value.trim(); if (!n || !(lerNum(v) > 0)) { $("eCo").textContent = "Diga o tipster e a unidade (ex.: Lucxs, 50)"; return; } salvaUT(n, v).then(() => { $("cUTn").value = ""; $("cUTv").value = ""; }); };
 $("cFecha").onclick = () => $("dCo").close();
 $("cSalva").onclick = async () => { try { recebe(await api("unidade", {valor:$("cUn").value})); $("dCo").close(); avisa("Unidade salva"); } catch (e) { $("eCo").textContent = e.message; } };
 $("cSair").onclick = async () => { $("dCo").close(); try { await api("sair"); } catch (e) {} chave.por(""); mostraLogin(); };
