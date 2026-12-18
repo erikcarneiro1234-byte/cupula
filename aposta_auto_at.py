@@ -683,11 +683,123 @@ def rodar(itens=None):
             _uma(i, reg, feitos, chimpa)
         except Exception as ex:
             log.error(f"Aposta auto AutoTracker {i.get('mercado')}: {type(ex).__name__}: {ex}")
+    try:
+        _avisos_lesao()
+    except Exception as ex:
+        log.error(f"Aposta auto AutoTracker: avisos de lesão falharam ({type(ex).__name__}: {ex})")
     try:  # 17/12 (dono): CLV das que o robô NÃO pega (o que um bot mais otimista, tipo OddsHub, pegaria)
         _sombra(cand, feitos)
         _fechamento_sombra()
     except Exception as ex:
         log.error(f"Aposta auto AutoTracker: sombra falhou ({type(ex).__name__}: {ex})")
+
+
+# ---------------------------------------------------------------- notícias de lesão da NBA (18/12)
+# Dono: "isso muda muito as odds ... se sai notícia que algum jogador machucou ou tá fora, altera demais".
+# Fonte: relatório oficial da NBA + notícias (Underdog NBA) pelo AutoTracker, com a hora de cada mudança.
+#  1. trava: mudou o status de QUALQUER jogador do jogo nos últimos NOTICIA_MIN min -> não aposta agora (o mercado ainda
+#     está se ajustando; a Golazo demora mais que a Pinnacle); o laço tenta de novo a cada minuto;
+#  2. aviso: aposta já feita e, DEPOIS dela, alguém do jogo virou Fora/Dúvida -> avisa no AUTOMAÇÃO (uma vez por jogador).
+NOTICIA_MIN = 30
+_RUINS = {"Out": "Fora", "Doubtful": "Improvável", "Questionable": "Dúvida"}
+_LESOES = {"t": 0.0, "jogos": []}
+
+
+def _apelido(t):
+    return re.sub(r"[^a-z0-9]", "", str(t or "").lower().split()[-1]) if str(t or "").strip() else ""
+
+
+def _lesoes():
+    """[{"inicio": dt, "apelidos": {...}, "mudancas": [(quando dt, jogador, status, status_pt, anterior_pt, time)]}]"""
+    if time.time() - _LESOES["t"] < 120:
+        return _LESOES["jogos"]
+    _LESOES["t"] = time.time()
+    try:
+        import requests
+        import autotracker as AT
+        r = requests.get("https://api.autotracker.app.br/nba/injury-report", params={"horas": 36}, timeout=20,
+                         headers={"Authorization": f"Bearer {AT._token()}", "User-Agent": "Mozilla/5.0"})
+        r.raise_for_status()
+        d = r.json()
+        dt = lambda s: datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+        jogos, time_de = [], {}
+        for g in d.get("jogos") or []:
+            j = {"inicio": dt(g["inicio"]), "apelidos": {_apelido(t.get("time")) for t in g.get("times") or []}, "mudancas": []}
+            for t in g.get("times") or []:
+                for p in t.get("jogadores") or []:
+                    time_de[p.get("chave")] = j
+                    if p.get("mudou_em"):
+                        j["mudancas"].append((dt(p["mudou_em"]), p.get("jogador"), p.get("status"), p.get("status_pt"),
+                                              p.get("anterior_pt"), t.get("time")))
+            jogos.append(j)
+        for n in d.get("noticias") or []:  # notícia (Underdog) costuma sair antes do relatório oficial
+            j = time_de.get(n.get("chave"))
+            if j and n.get("em"):
+                j["mudancas"].append((dt(n["em"]), n.get("jogador"), n.get("status"), n.get("status_pt"), None,
+                                      f"notícia: {n.get('autor') or ''}".strip()))
+        _LESOES["jogos"] = jogos
+    except Exception as ex:
+        log.error(f"Aposta auto AutoTracker: relatório de lesões falhou ({type(ex).__name__}: {ex})")
+    return _LESOES["jogos"]
+
+
+def _jogo_nba(jogo, inicio):
+    try:
+        ini = datetime.fromisoformat(str(inicio).replace("Z", "+00:00"))
+    except Exception:
+        return None
+    times = {_apelido(t) for t in re.split(r"\s+(?:x|v|vs|@)\s+", str(jogo or ""), flags=re.I) if t.strip()}
+    return next((g for g in _lesoes() if abs((g["inicio"] - ini).total_seconds()) <= 3600 and len(times & g["apelidos"]) == 2), None)
+
+
+def _noticia_fresca(i):
+    """Motivo para esperar (status de alguém do jogo mudou há pouco) ou None. Só NBA (é o relatório que temos)."""
+    if i.get("esporte") != "basquete":
+        return None
+    g = _jogo_nba(i.get("jogo"), i.get("inicio"))
+    if not g:
+        return None
+    limite = datetime.now(timezone.utc) - timedelta(minutes=NOTICIA_MIN)
+    novas = sorted((m for m in g["mudancas"] if m[0] >= limite), reverse=True)
+    if novas:
+        q, jog, _, st, _, _ = novas[0]
+        return f"notícia de lesão no jogo há {int((datetime.now(timezone.utc) - q).total_seconds() // 60)} min ({jog}: {st})"
+    return None
+
+
+def _avisos_lesao():
+    """Aposta feita (ainda antes do jogo) e, depois dela, alguém do jogo virou Fora/Improvável/Dúvida -> avisa uma vez."""
+    agora = datetime.now(timezone.utc)
+    for k, x in registro().items():
+        if x.get("status") != "apostada" or (x.get("leitura") or {}).get("esporte") != "basketball":
+            continue
+        try:
+            ini = datetime.fromisoformat(str(x["inicio"]).replace("Z", "+00:00"))
+            feita = datetime.fromisoformat(x["apostada_em"]).astimezone(timezone.utc)
+        except Exception:
+            continue
+        if ini < agora or ini - agora > timedelta(hours=36):
+            continue
+        g = _jogo_nba(x.get("jogo"), x.get("inicio"))
+        if not g:
+            continue
+        ja = set(x.get("avisos_lesao") or [])
+        novos = [m for m in sorted(g["mudancas"]) if m[0] > feita and m[2] in _RUINS and f"{m[1]}|{m[2]}" not in ja]
+        if not novos:
+            continue
+        try:
+            import privado
+            linhas = ["🚑 <b>Notícia de lesão depois da aposta</b> · AutoTracker", f"{x.get('mercado')} @{x.get('odd_final')}"]
+            for q, jog, st, st_pt, ant, tm in novos:
+                linhas.append(f"• {jog} ({tm}): <b>{st_pt or _RUINS.get(st, st)}</b>" + (f" (era {ant})" if ant else "")
+                              + f" · {q.astimezone(timezone(timedelta(hours=-3))).strftime('%H:%M')}")
+            linhas.append("Na Golazo não dá para cancelar aposta já casada: é só para você saber.")
+            linhas.append(f"<i>{x.get('jogo')}</i>")
+            privado.enviar("\n".join(linhas), silencioso=False)
+        except Exception as ex:
+            log.error(f"Aposta auto AutoTracker: aviso de lesão falhou ({type(ex).__name__}: {ex})")
+            continue
+        _anotar(k, avisos_lesao=sorted(ja | {f"{m[1]}|{m[2]}" for m in novos}))
 
 
 POR_MERCADO = 2  # 17/12 (dono): até 2 apostas no mesmo mercado do jogo (linhas diferentes; antes 1)
@@ -727,6 +839,11 @@ def _uma(i, reg, feitos, chimpa):
     # 16/12 (dono, opção A): vale a justa ESPERADA ("justa_esp": o AutoTracker desconta o valor que costuma sumir até o
     # jogo, ~78% fica em props 6-12 h antes). Sem ela, a justa de agora.
     if _liq(casa, i["odd"]) / _justa(i) - 1 < EV_MIN:
+        return
+    if nf := _noticia_fresca(i):  # 18/12 (dono): o mercado ainda está se ajustando à notícia -> espera (tenta a cada min)
+        if mid not in _esperando:
+            _esperando.add(mid)
+            log.info(f"Aposta auto AutoTracker: esperando {i.get('jogo')} | {i.get('mercado')}: {nf}")
         return
     if lt.get("tipo") == "jogador" and (st := A.duvida(lt.get("jogador"))):  # 16/12 (dono): DÚVIDA/fora = não pega
         return _falhou(i, casa, f"jogador {st} no relatório de lesões", tenta=False)
@@ -806,6 +923,7 @@ def _uma(i, reg, feitos, chimpa):
 # 16/12 (dono: "quero saber toda vez que tenta pegar e não dá"): o feed tinha valor, o robô foi à casa e não deu -> avisa
 # UMA vez por mercado (o laço confere o feed a cada minuto e tenta de novo sozinho enquanto o AutoTracker mostrar a linha)
 _avisadas = set()
+_esperando = set()  # 18/12: mercados esperando a notícia de lesão assentar (log uma vez)
 
 
 def _falhou(i, casa, motivo, tenta=True):
