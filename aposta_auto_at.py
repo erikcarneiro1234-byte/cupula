@@ -847,66 +847,47 @@ def _impacto(lt, ferido):
                 meus.append(((dia, j["casa"]), eu))
     if not dele or not time_dele:
         return None
+    # 18/12 (dono: "consegue deixar isso mais resumido? mto texto"): 1 linha curta por lesionado
     jogou = [v for v in dele.values() if _min(v) > 0]
     mmin = sum(_min(v) for v in jogou) / len(jogou) if jogou else 0
-    mpts = sum(_num(v, "PTS") for v in jogou) / len(jogou) if jogou else 0
-    peso = "titular importante" if mmin >= 28 else "rotação" if mmin >= 18 else "pouco usado" if jogou else "nem vinha jogando"
-    linhas = [f"   {ferido}: {mmin:.0f} min e {mpts:.1f} pts por jogo ({len(jogou)} jogos, {peso})".replace(".", ",")]
-    if not time_meu or not stat or stat not in _STAT_BM:
-        return "\n".join(linhas)
+    partes = [f"{mmin:.0f} min/jogo" if jogou else "não vinha jogando"]
+    if not time_meu:
+        return " · ".join(partes)
     mesmo = time_meu == time_dele
-    soma = lambda st: sum(_num(st, c) for c in _STAT_BM[stat])
-    com = [(soma(st), _min(st)) for kk, st in meus if kk in dele and _min(dele[kk]) > 0]
-    sem = [(soma(st), _min(st)) for kk, st in meus if not (kk in dele and _min(dele[kk]) > 0)]
-    med = lambda l: (sum(a for a, _ in l) / len(l), sum(b for _, b in l) / len(l)) if l else None
-    if mesmo:
-        linhas.append(f"   É companheiro do {jog} ({time_meu}): sem ele, sobram minutos e arremessos")
-    else:
-        linhas.append(f"   É do time adversário ({time_dele}): efeito pequeno no {jog}")
-    mc, ms = med(com), med(sem)
-    if mesmo and mc and ms and len(sem) >= 1:
-        linhas.append(f"   {jog} ({stat}): {mc[0]:.1f} com ele ({mc[1]:.0f} min, {len(com)} j) x {ms[0]:.1f} sem ele ({ms[1]:.0f} min, {len(sem)} j)".replace(".", ","))
-    elif mc:
-        linhas.append(f"   {jog} ({stat}): média {mc[0]:.1f} em {mc[1]:.0f} min ({len(com)} jogos)".replace(".", ","))
-    return "\n".join(linhas)
+    partes.append("companheiro" if mesmo else "adversário")
+    if mesmo and stat in _STAT_BM:
+        soma = lambda st: sum(_num(st, c) for c in _STAT_BM[stat])
+        com = [soma(st) for kk, st in meus if kk in dele and _min(dele[kk]) > 0]
+        sem = [soma(st) for kk, st in meus if not (kk in dele and _min(dele[kk]) > 0)]
+        if com and sem:
+            partes.append(f"{stat} do nosso: {sum(com) / len(com):.1f} com ele x {sum(sem) / len(sem):.1f} sem")
+    return " · ".join(partes).replace(".", ",")
 
 
 def _enviar_aviso_lesao(k, x, novos, g):
     try:
         lt = x.get("leitura") or {}
         lado = str(lt.get("lado") or "").lower()
-        linhas = ["🚑 <b>Notícia de lesão depois da aposta</b> · AutoTracker", f"{x.get('mercado')} @{x.get('odd_final')}"]
-        efeitos = []
+        f2 = lambda v: f"{float(v):.2f}".replace(".", ",")
+        linhas = [f"🚑 <b>{x.get('mercado')}</b> @{f2(x.get('odd_final'))}"]
+        bom = False
         for q, jog, st, st_pt, ant, tm in novos:
-            linhas.append(f"• <b>{jog}</b>: {st_pt or _RUINS.get(st, st)}" + (f" (era {ant})" if ant else "")
-                          + f" · {q.astimezone(timezone(timedelta(hours=-3))).strftime('%H:%M')} · {tm}")
+            t = None
             if lt.get("tipo") == "jogador":
                 try:
                     t = _impacto(lt, jog)
                 except Exception as ex:
-                    t = None
                     log.error(f"Aposta auto AutoTracker: impacto de {jog} falhou ({type(ex).__name__}: {ex})")
-                if t:
-                    linhas.append(t)
-                    if "companheiro" in t and "nem vinha jogando" not in t and "pouco usado" not in t:
-                        efeitos.append(+1)
-        if efeitos and lado in ("over", "mais", "under", "menos"):
-            bom = lado in ("over", "mais")
-            linhas.append(("👍 Em tese <b>bom</b> para a aposta (Mais: mais minutos/arremessos para o nosso jogador)" if bom
-                           else "👎 Em tese <b>ruim</b> para a aposta (Menos: o nosso jogador tende a produzir mais)"))
-        try:  # o que o mercado já fez: a odd do NOSSO lado na Golazo agora x a que pegamos (caiu = mercado veio para o nosso lado)
-            o_agora = _justa_golazo(k, so_lado=True) if k.startswith("gz|") else None
-        except Exception:
-            o_agora = None
-        if o_agora:
-            pegamos = float(x["odd_final"])
-            v = pegamos / o_agora - 1
-            linhas.append(f"📊 Golazo agora paga @{o_agora:.2f} no nosso lado (pegamos @{pegamos:.2f}) → "
-                          + ("o mercado <b>veio a nosso favor</b>" if v > 0.02 else
-                             "o mercado <b>foi contra</b> a aposta" if v < -0.02 else "quase sem mudança"))
-        else:
-            linhas.append("📊 Golazo: sem oferta agora do nosso lado para comparar")
-        linhas.append("Na Golazo não dá para cancelar aposta já casada: é só para você saber.")
+            linhas.append(f"• {jog}: <b>{(st_pt or _RUINS.get(st, st)).lower()}</b>" + (f" · {t}" if t else ""))
+            if t and "companheiro" in t and "não vinha" not in t:
+                try:
+                    bom = bom or float(t.split(" min")[0]) >= 18
+                except ValueError:
+                    pass
+        if bom and lado in ("over", "mais", "under", "menos"):
+            linhas.append("👍 Em tese bom pra nós" if lado in ("over", "mais") else "👎 Em tese ruim pra nós")
+        # 18/12 (dono: "tu disse que a aposta ta pagando 1.54 agora mas nao ta"): a odd "agora" lida do livro da Golazo
+        # saiu errada (site: 2,76). Fora até eu entender como a Golazo mostra o "mercado agora".
         linhas.append(f"<i>{x.get('jogo')}</i>")
         import privado
         privado.enviar("\n".join(linhas), silencioso=False)

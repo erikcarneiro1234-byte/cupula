@@ -1022,6 +1022,14 @@ def _golden_boosts(casa):
     for k in [k for k in g["ev"] if k not in evs]:  # jogo que saiu do mapa (começou/acabou o boost)
         g["ev"].pop(k, None)
     mudou = [ev for ev in evs if ev not in g["ev"] or antes.get(ev) != cont.get(ev)]
+    for ev in mudou:
+        g.setdefault("mudou_em", {})[ev] = agora
+    # 18/12 (dono: "pq nao postou a do gianis na trunfo também? sempre tem na trunfo e na br365 a mesma aposta"): a Trunfobet
+    # usa os boosts da br365 (24games2), mas o Giannis entrou num jogo que ela já tinha consultado -> saiu 15 min depois.
+    # Jogo que mudou na br365 é reconsultado na hora nas casas da mesma integração.
+    for c2, g2 in _golden.items():
+        if c2 != casa and GOLDEN_SCAN.get(c2, ("", ""))[1] == integ:
+            mudou += [ev for ev in evs if ev not in mudou and g2.get("mudou_em", {}).get(ev, 0) > g["ev"].get(ev, (0.0, []))[0]]
     velhos = sorted((ev for ev in evs if ev not in mudou and agora - g["ev"].get(ev, (0.0, []))[0] > 600),
                     key=lambda ev: g["ev"].get(ev, (0.0, []))[0])[:GOLDEN_POR_RODADA]
     pend = mudou + velhos
