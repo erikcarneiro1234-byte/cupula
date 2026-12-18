@@ -7998,10 +7998,86 @@ def _resultado(tip):
     TRAVA (26/11 Besiktas x Hapoel Beer Sheva, jogo INTERROMPIDO: o 365scores deu "encerrado" com placar -1 x -1 e saíram
     dois RED no grupo): placar negativo nunca é resultado -> espera."""
     res = _resultado_bruto(tip)
+    if tip.get("tipo") == "jogador" and tip.get("esporte") == "basketball" and not tip.get("quarto") and \
+            (res is None or (isinstance(res[0], (int, float)) and "ao vivo" not in str(res[1]))):
+        try:
+            res = _com_bmonster(tip, res)
+        except Exception as ex:
+            log.error(f"Resultados: Basketball Monster falhou ({type(ex).__name__}: {ex})")
     if res and isinstance(res[0], (int, float)) and re.search(r"(?<![\w.])-\d+(?:[.,]\d+)?\s*x\s*-?\d|placar\s*-\d|x\s*-\d", str(res[1])):
         log.info(f"Resultados: placar negativo ({str(res[1])[:80]}): jogo sem resultado ainda, espero")
         return None
     return res
+
+
+def _bmonster(tip):
+    """(fração, texto) da prop da NBA pelo Basketball Monster com o jogo TERMINADO; None se não achou/não terminou."""
+    import bmonster
+    dias = []
+    for d in _dias(tip):
+        try:
+            x = bmonster.dia_eua(d.isoformat() if hasattr(d, "isoformat") else d)
+        except Exception:
+            continue
+        for dd in (x, x - timedelta(days=1), x + timedelta(days=1)):
+            if dd not in dias:
+                dias.append(dd)
+    g, st = None, None
+    for nome in [tip["jogador"], *(tip.get("candidatos") or [])]:
+        g, st = bmonster.stats_jogador(nome, dias[:3], _mesmo_nome, tip.get("times"))
+        if st:
+            break
+    if not st or not g.get("final"):
+        return None
+    if st.get("MIN") in ("0", "", "0:00", "00:00", None):
+        return 0, "jogador não jogou (devolvida)"
+    valor = _valor_stat(st, tip["stat"])
+    if valor is None:
+        return None
+    return _liquidar(tip["lado"], tip["linha"], valor), f"{valor:g}"
+
+
+def _com_bmonster(tip, res):
+    """17/12 (dono: "pode ligar como fonte reserva"): Basketball Monster nas props da NBA.
+    - sem resultado pela ESPN/365scores (fora do ar, bloqueio) e o BM tem o jogo terminado: vale o BM;
+    - ESPN e BM decidiram diferente (a ESPN corrige estatística depois: 16/12 Derrick Jones Jr. 0 -> 1 toco): desempata
+      com o 365scores; sem desempate, espera (até 8 h depois do início; aí vale a ESPN, como antes)."""
+    bm = _bmonster(tip)
+    if bm is None:
+        return res
+    if res is None:
+        log.info(f"Resultados: {tip.get('jogador')} {tip.get('stat')} pelo Basketball Monster (outras fontes sem resultado)")
+        tip["_fonte"] = "Basketball Monster"
+        return bm
+    if bm[0] == res[0]:
+        tip["_fonte"] = f"{tip.get('_fonte') or 'ESPN'} + Basketball Monster"
+        return res
+    fonte = tip.get("_fonte") or "ESPN"
+    r3 = None
+    if "365" not in fonte:
+        try:
+            r3 = _jogador_365_basquete(dict(tip))
+        except Exception:
+            r3 = None
+    if r3 and isinstance(r3[0], (int, float)) and "ao vivo" not in str(r3[1]):
+        if r3[0] == bm[0]:
+            log.info(f"Resultados: {tip.get('jogador')} {tip.get('stat')}: {fonte} {res[1]} x Basketball Monster {bm[1]} "
+                     f"(365scores {r3[1]}) -> vale o Basketball Monster")
+            tip["_fonte"] = "Basketball Monster + 365scores"
+            return bm[0], f"{bm[1]} (Basketball Monster e 365scores; {fonte} dizia {res[1]})"
+        if r3[0] == res[0]:
+            tip["_fonte"] = f"{fonte} + 365scores"
+            return res
+    try:
+        ini = datetime.fromisoformat(str(tip.get("inicio") or tip.get("recebida")).replace("Z", "+00:00"))
+        ini = ini if ini.tzinfo else ini.replace(tzinfo=timezone(timedelta(hours=-3)))
+        velho = datetime.now(timezone.utc) - ini > timedelta(hours=8)
+    except Exception:
+        velho = True
+    if velho:
+        return res
+    log.info(f"Resultados: {tip.get('jogador')} {tip.get('stat')}: {fonte} {res[1]} x Basketball Monster {bm[1]}: espero as fontes baterem")
+    return None
 
 
 GOL_JEITO = {"G_CAB": (r"\bheader\b|\bheaded\b", "de cabeça"),
