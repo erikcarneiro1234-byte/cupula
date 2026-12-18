@@ -1164,6 +1164,29 @@ def _pinna_extras():
     return _pinna_x["d"]
 
 
+_pinna_tt = {}  # esporte -> (quando, {(matchupId, "home"/"away"): {linha: (over, under)}})
+_SPORT_ID = {"basketball": 4, "football": 15}
+
+
+def _pinna_totais_time(esp):
+    """18/12 (dono: "tem certeza que não tem a linha na pinna?" — Bucks Mais de 105,5): totais de TIME da Pinnacle no
+    basquete/futebol americano (antes só no futebol). Cache de 90 s."""
+    c = _pinna_tt.get(esp)
+    if c and time.time() - c[0] < 90:
+        return c[1]
+    import winnil as w
+    tt = {}
+    for mk in w._get(f"{w.API}/sports/{_SPORT_ID[esp]}/markets/straight?primaryOnly=false"):
+        if mk.get("type") != "team_total" or mk.get("period") != 0 or mk.get("side") not in ("home", "away"):
+            continue
+        d = {q.get("designation"): q for q in mk.get("prices") or [] if q.get("price") is not None}
+        if "over" in d and "under" in d and d["over"].get("points") is not None:
+            tt.setdefault((mk.get("matchupId"), mk["side"]), {})[float(d["over"]["points"])] = \
+                (w.decimal(d["over"]["price"]), w.decimal(d["under"]["price"]))
+    _pinna_tt[esp] = (time.time(), tt)
+    return tt
+
+
 def _justa_pinna_extra(e, inv, t, times):
     """Justa Pinnacle (power, igual à extensão) de ambas marcam / primeiro gol / escanteios / total de time (futebol)."""
     import winnil as w
@@ -1253,6 +1276,12 @@ def _justa_pinnacle(o):
                     f = OC._fair(e, "Handicap", lado, t["handicap"]) or \
                         _justa_prog_handicap(e.get("spread") or {}, t["handicap"], lado,
                                              dp=PROG_DP["handicap"] if esp == "basketball" else None)
+                elif t["tipo"] == "time_total" and esp in _SPORT_ID and t.get("time") in times:
+                    lado = "home" if t["time"] == times[0] else "away"
+                    if inv:
+                        lado = "away" if lado == "home" else "home"
+                    f = _justa_prog_par(_pinna_totais_time(esp).get((e["id"], lado)) or {}, t["linha"], t["lado"],
+                                        dp=PROG_DP["time_total"] if esp == "basketball" else None, longe=True)
                 elif esp == "soccer" and t["tipo"] in ("ambas", "primeiro_gol", "escanteios", "time_total"):
                     f = _justa_pinna_extra(e, inv, t, times)
             elif t and esp == "soccer" and t["tipo"] == "ambas":  # ambas marcam do 1º tempo
@@ -1330,10 +1359,10 @@ def _justa_faixa_gols(OC, e, a, b):
 # inclinação das 2 mais próximas; com 1 linha só, Poisson (contagem: gols, escanteios, stats de jogador) ou Normal
 # (total/handicap de basquete, desvio PROG_DP). A justa sai marcada "estimada por progressão de linha".
 _PROG = {"usou": False}
-PROG_DP = {"total": 13.0, "handicap": 12.0}  # NBA: desvio do total de pontos e da margem final
+PROG_DP = {"total": 13.0, "handicap": 12.0, "time_total": 11.0}  # NBA: desvio do total de pontos, da margem final e dos pontos de um time
 
 
-def _progressao(pontos, linha, contagem=False, dp=None):
+def _progressao(pontos, linha, contagem=False, dp=None, longe=False):
     """P(Over `linha`) a partir de [(linha, P(Over) justa)]. None = não dá pra deduzir com segurança."""
     import math
     pts = sorted({round(float(x), 2): pr for x, pr in pontos if pr and 0.005 < pr < 0.995}.items())
@@ -1353,8 +1382,14 @@ def _progressao(pontos, linha, contagem=False, dp=None):
         (x0, p0), (x1, p1) = (pts[-2], pts[-1]) if acima == [] else (pts[0], pts[1])
         perto = pts[-1][0] if acima == [] else pts[0][0]
         if abs(linha - perto) > max(abs(x1 - x0), 1.0) + 1e-9 or lg(p1) >= lg(p0):
-            return None
-        r = inv(lg(p0) + (lg(p1) - lg(p0)) * (linha - x0) / (x1 - x0))
+            if not (longe and dp and abs(linha - perto) <= 6):
+                return None
+            # 18/12 total de time da NBA (Bucks Mais de 105,5 com a Pinnacle de 108,5 a 112,5): Normal pela linha mais perto
+            x0, p0 = (pts[-1] if acima == [] else pts[0])
+            mu = x0 - _norm_inv(1 - p0) * dp
+            r = 1 - 0.5 * (1 + math.erf((linha - mu) / (dp * math.sqrt(2))))
+        else:
+            r = inv(lg(p0) + (lg(p1) - lg(p0)) * (linha - x0) / (x1 - x0))
     elif contagem:  # 1 linha só: Poisson com a média que reproduz essa linha
         x0, p0 = pts[0]
         n0 = math.floor(x0) + 1  # Over x0 = n0 ou mais
@@ -1396,7 +1431,7 @@ def _fair_meia(linha):
     return abs((float(linha) * 2) % 2 - 1) < 1e-9
 
 
-def _justa_prog_par(linhas, alvo, lado, contagem=False, dp=None):
+def _justa_prog_par(linhas, alvo, lado, contagem=False, dp=None, longe=False):
     """linhas = {linha: (odd over, odd under)} (Pinnacle). Justa do lado na linha alvo, exata ou por progressão."""
     import winnil as w
     if alvo in linhas:
@@ -1409,7 +1444,7 @@ def _justa_prog_par(linhas, alvo, lado, contagem=False, dp=None):
         if _fair_meia(x):
             fo, fu = w.fair_power(list(par))
             pts.append((x, 1 / fo))
-    po = _progressao(pts, alvo, contagem, dp)
+    po = _progressao(pts, alvo, contagem, dp, longe)
     if po is None:
         return None
     return int(1000 / (po if lado == "over" else 1 - po)) / 1000
