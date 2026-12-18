@@ -398,6 +398,16 @@ def _tip_99play(texto, jogo, esporte):
         return None
     times = [x.strip() for x in re.split(r"\s+[xX]\s+|\s+vs\.?\s+|\s+@\s+", jogo or "") if x.strip()]
     esp = _ESP.get(esporte) or "soccer"
+    if esp == "hockey":  # 18/12 (dono: "pode ligar" o hóquei): escritas da 99play no hóquei -> as que o leitor já conhece
+        bruto = re.sub(r"(?i)\s+e\s+disputa\s+de\s+p[eê]naltis", "", bruto)  # tempo normal + prorrogação + pênaltis = jogo todo
+        bruto = re.sub(r"(?i)^total\s*\(mais/menos\)\s*-\s*", "Total (Mais/Menos) ", bruto)
+        if len(times) == 2:  # "1 Total (...)" / "2 Total (...)" = total do time 1 / 2
+            bruto = re.sub(r"^([12])\s+(?=total\b)", lambda m: times[int(m.group(1)) - 1] + " ", bruto, flags=re.I)
+        # "Gols - Jack Eichel (VGK) (incluindo Prorrogação): 1+" -> "Gols (incluindo Prorrogação): Jack Eichel (VGK) mais 0.5"
+        if m_ := re.fullmatch(r"(?i)(gols|assist[eê]ncias|pontos)\s*-\s*(.+?\([A-Z]{2,4}\))\s*(\(incluindo prorroga[cç][aã]o\))?\s*:\s*1\+", bruto):
+            bruto = f"{m_.group(1)} (incluindo Prorrogação): {m_.group(2)} mais 0.5"
+    if esp in ("hockey", "basketball") and len(times) == 2:  # 18/12 "Vencedor (incluindo Prorrogação): 1" = time 1
+        bruto = re.sub(r"(?i)^(vencedor\b[^:]*:)\s*([12])$", lambda m: f"{m.group(1)} {times[int(m.group(2)) - 1]}", bruto)
     t = _nl(bruto)
     # período: 1º tempo vale; 2º tempo / quarto / parcial -> não sei conferir com certeza
     if re.search(r"\b(?:2|segundo)\s*[ºo°]?\s*(?:tempo|half)|2nd half|\b\d\s*[ºo°]?\s*(?:quarto|quarter|periodo|set|inning)|\b(?:1st|2nd|3rd|4th) quarter", t):
@@ -1108,7 +1118,7 @@ def _idx_pinnacle():
     if time.time() - _pinna["quando"] > 60:
         import oddscup as OC
         idx, fora = {}, {}
-        for esp in ("soccer", "basketball", "football"):
+        for esp in ("soccer", "basketball", "football", "hockey"):  # 18/12: + hóquei
             try:
                 idx[esp] = OC._pinnacle_esporte(esp)
             except Exception as ex:
@@ -1165,7 +1175,7 @@ def _pinna_extras():
 
 
 _pinna_tt = {}  # esporte -> (quando, {(matchupId, "home"/"away"): {linha: (over, under)}})
-_SPORT_ID = {"basketball": 4, "football": 15}
+_SPORT_ID = {"basketball": 4, "football": 15, "hockey": 19}
 
 
 def _pinna_totais_time(esp):
@@ -1185,6 +1195,62 @@ def _pinna_totais_time(esp):
                 (w.decimal(d["over"]["price"]), w.decimal(d["under"]["price"]))
     _pinna_tt[esp] = (time.time(), tt)
     return tt
+
+
+# 18/12 (dono: "pode ligar" as props da NBA e o hóquei na Pinnacle): prop de jogador (NBA/NHL) = justa da Pinnacle
+# (Player Props, 2 lados, sem a margem) na MESMA linha; linha diferente só pela escada da própria Pinnacle (quando houver
+# mais de uma) ou, com uma linha só, Poisson nas contagens pequenas (gols/assistências/pontos do hóquei, tocos, roubos).
+_PROP_STAT = {"PTS": {"points"}, "REB": {"rebounds"}, "AST": {"assists"}, "PRA": {"pts rebs asts"},
+              "3PM": {"3 point fg", "threes made"}, "STL": {"steals"}, "BLK": {"blocked shots", "blocks"},
+              "PR": {"pts rebs", "points rebounds"}, "PA": {"pts asts", "points assists"},
+              "RA": {"rebs asts", "rebounds assists"}, "G": {"goals"}, "SOG": {"shots on goal"}, "SV": {"saves"},
+              "A": {"assists"}, "P": {"points"}}
+_PROP_CONTA = {"STL", "BLK", "3PM", "G", "A", "AST", "P", "PTS"}  # (no hóquei PTS = gols+assistências: contagem pequena)
+_pinna_props = {}
+
+
+def _justa_prop_pinnacle(e, t, esp):
+    import golazo_ev as GE
+    import winnil as w
+    c = _pinna_props.get(esp)
+    if not c or time.time() - c[0] > 120:
+        c = (time.time(), GE._pinnacle(esp))
+        _pinna_props[esp] = c
+    _, props, mk = c[1]
+    alvo = _PROP_STAT.get(t.get("stat"))
+    if not alvo or t.get("lado") not in ("over", "under") or t.get("linha") is None:
+        return None
+    nj = w.norm(t.get("jogador") or "")
+    linhas = {}
+    for p in props:
+        if p.get("parentId") not in (None, e["id"]):
+            continue
+        d = p["special"].get("description") or ""
+        um = p.get("units") or ""
+        nome = d[: len(d) - len(um)].strip() if um and d.endswith(um) else d
+        nome = re.sub(r"\s+total\s*$", "", nome, flags=re.I)
+        nn = w.norm(nome)
+        if not (nn == nj or (nn.split() and nj.split() and nn.split()[-1] == nj.split()[-1] and nn[0] == nj[0])):
+            continue
+        if GE._stat(um or d[len(nome):]) not in alvo:
+            continue
+        pid = {q.get("id"): str(q.get("name") or "").lower() for q in p.get("participants") or []}
+        for mm in mk.get(p["id"], []):
+            par = {pid.get(q.get("participantId")): q for q in mm.get("prices") or [] if q.get("points") is not None}
+            if "over" in par and "under" in par:
+                linhas[float(par["over"]["points"])] = (w.decimal(par["over"]["price"]), w.decimal(par["under"]["price"]))
+    if not linhas:
+        return None
+    conta = t.get("stat") in _PROP_CONTA and (esp == "hockey" or t.get("stat") != "PTS")
+    # NBA, 1 linha só e a da superodd é outra (ex.: SGA Pontos Mais de 29,5; Pinnacle 31,5): Normal com o desvio típico
+    # da estatística (proporcional à linha); só até 6 pontos de distância (o resto fica sem justa)
+    k = _PROP_DP.get(t.get("stat")) if not conta else None
+    dp = (k[0] * float(t["linha"]) + k[1]) if k else None
+    return _justa_prog_par(linhas, float(t["linha"]), t["lado"], contagem=conta, dp=dp)
+
+
+_PROP_DP = {"PTS": (0.22, 1.5), "REB": (0.28, 1.0), "AST": (0.30, 1.0), "PRA": (0.18, 2.0), "PR": (0.2, 1.5),
+            "PA": (0.2, 1.5), "RA": (0.28, 1.0)}
 
 
 def _justa_pinna_extra(e, inv, t, times):
@@ -1233,7 +1299,7 @@ def _justa_pinnacle(o):
         times = [x.strip() for x in re.split(r"\s+[xX]\s+", jogo) if x.strip()]
         esp = _ESP.get(esp_feed) or "soccer"
         ini = _ini(o)
-        if len(times) != 2 or not ini or esp not in ("soccer", "basketball", "football"):
+        if len(times) != 2 or not ini or esp not in ("soccer", "basketball", "football", "hockey"):
             return None, None, "jogo não comparável"
         e, inv = OC._par_evento(_idx_pinnacle(), esp, times[0], times[1], ini, liga=o.get("liga") or "")
         if not e:  # 04/12: apelido da casa x nome da Pinnacle ("PSG" x "Paris Saint-Germain")
@@ -1270,17 +1336,20 @@ def _justa_pinnacle(o):
                     f = OC._justa_perna(e, "DC", dc, None, esp)
                 elif t["tipo"] == "total":  # basquete: total da Pinnacle já tem prorrogação (igual à superodd)
                     f = OC._fair(e, "Total", t["lado"], t["linha"]) or \
-                        _justa_prog_par(e.get("total") or {}, t["linha"], t["lado"], contagem=esp == "soccer",
+                        _justa_prog_par(e.get("total") or {}, t["linha"], t["lado"], contagem=esp in ("soccer", "hockey"),
                                         dp=PROG_DP["total"] if esp == "basketball" else None)  # 06/12: progressão
                 elif t["tipo"] == "handicap":
                     f = OC._fair(e, "Handicap", lado, t["handicap"]) or \
                         _justa_prog_handicap(e.get("spread") or {}, t["handicap"], lado,
                                              dp=PROG_DP["handicap"] if esp == "basketball" else None)
+                elif t["tipo"] == "jogador" and esp in ("basketball", "hockey"):
+                    f = _justa_prop_pinnacle(e, t, esp)
                 elif t["tipo"] == "time_total" and esp in _SPORT_ID and t.get("time") in times:
                     lado = "home" if t["time"] == times[0] else "away"
                     if inv:
                         lado = "away" if lado == "home" else "home"
                     f = _justa_prog_par(_pinna_totais_time(esp).get((e["id"], lado)) or {}, t["linha"], t["lado"],
+                                        contagem=esp == "hockey",
                                         dp=PROG_DP["time_total"] if esp == "basketball" else None, longe=True)
                 elif esp == "soccer" and t["tipo"] in ("ambas", "primeiro_gol", "escanteios", "time_total"):
                     f = _justa_pinna_extra(e, inv, t, times)
@@ -1800,6 +1869,23 @@ def _boa(o, pre=False):
     return (o.get("aumento") or 0) >= AUMENTO_MIN_EV and (pre or ev is not None)
 
 
+def _avisar_sem_valor(o, casa):
+    """18/12 (dono: "consegue me avisar pelo AUTOMAÇÃO quando alguma que voce olhar nao der valor?"): 1 aviso por superodd
+    recusada (só na 1ª recusa; ela continua sendo reavaliada a cada 10 min e, se passar a valer, posta normalmente)."""
+    try:
+        import privado
+        j, ev, mot = (o.get("pinna") or (None, None, None))[:3]
+        aposta = " + ".join(p.get("texto", "") for p in o.get("pernas") or []) or o.get("jogo", "")
+        if j:
+            por = f"justa @{j:.2f}".replace(".", ",") + f" · EV {(ev or 0) * 100:+.1f}%".replace(".", ",")
+        else:
+            por = f"sem justa ({mot or 'mercado sem referência'})"
+        privado.enviar(f"🚫 <b>Super Odd sem valor</b> · {html.escape(casa)}\n{html.escape(o.get('jogo', ''))}\n"
+                       f"{html.escape(aposta)}\n@{str(o.get('odd')).replace('.', ',')} → {html.escape(por)}", silencioso=True)
+    except Exception as ex:
+        log.error(f"AutoTracker: aviso sem valor falhou ({type(ex).__name__}: {ex})")
+
+
 def _postar(ofertas, casa, e, chave_ini):
     """Posta no Envios Cúpula as superodds NOVAS de uma casa. 1ª vez da casa: marca as atuais como vistas, SEM postar."""
     agora, agora_dt = time.time(), datetime.now(timezone.utc)
@@ -1828,6 +1914,7 @@ def _postar(ofertas, casa, e, chave_ini):
             if o["id"] not in rec:
                 log.info(f"AutoTracker: {o['id']} sem EV suficiente (odd {o['odd']}, justa {o['pinna'][0]}, "
                          f"EV {(o['pinna'][1] or 0) * 100:+.2f}%, mínimo {EV_MIN * 100:.2f}%): não posta")
+                _avisar_sem_valor(o, casa)
             rec[o["id"]] = agora
     if primeira:
         e[chave_ini] = True

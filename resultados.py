@@ -9594,11 +9594,13 @@ def aplicar_votos(ids, votos):
                 t = d["tips"].get(k)
                 if not t:
                     continue
-                if t["status"] == "aberta" and nao > gostei:
+                # 18/12 (dono: "dei like aq agora e nao planilhou"): 2 👎 x 1 👍 descartava e o 👍 do dono (aposta no Track)
+                # ficava esperando para sempre. Com algum 👍 alguém pegou: não descarta (e a descartada volta).
+                if t["status"] == "aberta" and nao > gostei and not gostei:
                     t.update(status="descartada", motivo_descarte=f"{nao} 👎 x {gostei} 👍")
                     mudou = True
                     log.info(f"Resultados: {k} descartada ({nao} 👎 x {gostei} 👍)")
-                elif t["status"] == "descartada" and t.get("motivo_descarte") and nao <= gostei:
+                elif t["status"] == "descartada" and t.get("motivo_descarte") and (nao <= gostei or gostei):
                     t["status"] = "aberta"
                     t.pop("motivo_descarte", None)
                     mudou = True
