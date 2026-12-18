@@ -1151,6 +1151,11 @@ def _varrer_autotracker():
 
 
 def _laco():
+    try:  # 18/12: o robô da Golazo tem laço próprio e liga ANTES da 1ª volta (que leva minutos depois de reiniciar)
+        import aposta_auto_at
+        aposta_auto_at.iniciar()
+    except Exception as ex:
+        log.error(f"Aposta auto AutoTracker: não ligou ({type(ex).__name__}: {ex})")
     while True:
         t = time.time()
         try:
