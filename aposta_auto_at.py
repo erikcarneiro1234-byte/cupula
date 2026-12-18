@@ -783,6 +783,8 @@ _avisadas = set()
 
 def _falhou(i, casa, motivo, tenta=True):
     mid = _mercado_id(i)
+    if mid not in _avisadas:  # 17/12: o motivo fica no log também (antes só ia para o privado)
+        log.info(f"Aposta auto AutoTracker: não apostei {i.get('jogo')} | {i.get('mercado')} @{i.get('odd')}: {motivo}")
     if mid in _avisadas or modo() == "desligado":
         return
     _avisadas.add(mid)
