@@ -132,7 +132,7 @@ própria conta e mandada no cabeçalho `Authorization`.
   **não conta** como sharp, porque a linha fina infla o EV.
 - **Jogador dúvida/fora** no relatório oficial de lesões da NBA: não pega.
 - **Até 3 min antes do jogo** (antes disso as odds mexem rápido e o feed fica velho).
-- **Uma aposta por mercado em cada jogo**, para não empilhar a mesma ideia em várias linhas (Under 160, 160.5, 161…).
+- **Até 2 apostas por mercado em cada jogo** (linhas diferentes), para não empilhar a mesma ideia em várias linhas (Under 160, 160.5, 161…).
 - **Stake:** ¼ de Kelly.
 - **Medir o CLV:** nos 10 min antes do jogo, comparar a odd que pegou com a justa da Pinnacle no fechamento. É o que
   diz se a régua está boa, muito antes do resultado (green/red tem muita variância).

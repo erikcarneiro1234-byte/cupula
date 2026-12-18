@@ -672,7 +672,7 @@ def rodar(itens=None):
     cand = [i for i in itens if i.get("casa") in CASAS_FEED]
     cand.sort(key=lambda i: -(i.get("ev") or 0))
     reg = registro()
-    feitos = {x.get("mercado_id") for x in reg.values() if x.get("status") in ("apostada", "simulada")}
+    feitos = _Feitos(x.get("mercado_id") for x in reg.values() if x.get("status") in ("apostada", "simulada"))
     chimpa = {x.get("id_selecao") for x in A._registro().values() if x.get("status") in ("apostada", "simulada")}
     for i in cand:
         try:
@@ -684,6 +684,29 @@ def rodar(itens=None):
         _fechamento_sombra()
     except Exception as ex:
         log.error(f"Aposta auto AutoTracker: sombra falhou ({type(ex).__name__}: {ex})")
+
+
+POR_MERCADO = 2  # 17/12 (dono): até 2 apostas no mesmo mercado do jogo (linhas diferentes; antes 1)
+
+
+class _Feitos(dict):
+    """Apostas por mercado do jogo. "mid in feitos" = o mercado já está cheio (POR_MERCADO)."""
+    def __init__(self, mids=()):
+        super().__init__()
+        for m in mids:
+            self.add(m)
+
+    def add(self, m):
+        self[m] = self.get(m, 0) + 1
+
+    def discard(self, m):
+        if self.get(m, 0) > 1:
+            self[m] -= 1
+        else:
+            self.pop(m, None)
+
+    def __contains__(self, m):
+        return self.get(m, 0) >= POR_MERCADO
 
 
 def _uma(i, reg, feitos, chimpa):
@@ -878,7 +901,7 @@ def comando(n):
             tmp.replace(REGISTRO)
         _ultima["t"] = 0.0
         return ("🤖 <b>AutoTracker → Golazo LIGADO (dinheiro de verdade)</b>\nEV líquido ≥ 2% · ¼ Kelly · 1u = R$50 · "
-                "uma por mercado em cada jogo.\nPara parar: <b>autotracker off</b>")
+                "até 2 por mercado em cada jogo.\nPara parar: <b>autotracker off</b>")
     if acao in ("off", "desligar"):
         mudar_modo("desligado")
         return "⏹️ AutoTracker → Golazo DESLIGADO."
