@@ -197,6 +197,11 @@ STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     (r"r\s*\+\s*a\b|rebotes\s*\+?\s*assist|assist\w*\s*\+?\s*rebotes|reb\W{0,3}ast", "RA"),
     (r"tentativas? de lances? livres?|lances? livres? tentad|free throws? attempt|\bfta\b", "FTA"),
     (r"lances? livres?|free throws?|\bftm\b", "FTM"),
+    # 18/12 Track 11799 "Tentativas de arremessos de 2 pontos" (Tre Jones Mais de 6.5): tentativas ANTES das cestas de 3
+    (r"tentativas? de (?:arremessos?|cestas?|bolas?) de 3|(?:arremessos?|cestas?|bolas?) de 3 (?:pontos )?tentad|three[- ]point\w* attempt|\b3pa\b", "3PA"),
+    (r"tentativas? de (?:arremessos?|cestas?) de 2|(?:arremessos?|cestas?) de 2 (?:pontos )?tentad|two[- ]point\w* attempt|\b2pa\b", "2PA"),
+    (r"(?:arremessos?|cestas?) de 2 (?:pontos )?(?:convertid|feit)|two[- ]point\w* made|\b2pm\b", "2PM"),
+    (r"tentativas? de arremessos?(?! de)|arremessos? (?:de quadra )?tentados|field goals? attempted|\bfga\b", "FGA"),
     (r"bolas? de 3|cestas? de 3|arremessos? de 3|3\s*pt|3[- ]point|three|tres convertid", "3PM"),  # Stake: "Três Convertidos"
     (r"remates? (a|à) baliza|finaliza\w* (no|ao|a) gol|chutes? no gol", "SOT"),  # futebol: no gol
     (r"chutes? ao gol|chutes? a gol|shots? on (goal|target)|\bsog\b", "SOG"),
@@ -2591,7 +2596,8 @@ def _jogador_luckvolt(texto, ocr):
     tip = {"tipo": "jogador", "jogador": nome, "stat": stat, "lado": "over", "linha": n - 0.5, "times": list(times),
            "odd": max(odds) if len(odds) == 1 else None, "periodo": "ft", "casa": "LuckVolt", "alternativas": [],
            "texto": " ".join(f"{texto or ''} {ocr}".split())[:600]}
-    if stat in ("REB", "AST", "PTS", "PRA", "PR", "PA", "RA", "3PM", "STL", "BLK", "DD", "TD", "FTM", "FTA", "PF"):
+    if stat in ("REB", "AST", "PTS", "PRA", "PR", "PA", "RA", "3PM", "STL", "BLK", "DD", "TD", "FTM", "FTA", "PF",
+                "3PA", "2PA", "2PM", "FGA"):
         tip["esporte"] = "basketball"
     feita = re.search(r"aposta\s+simples\s*\|\s*(\d{2})/(\d{2})/(\d{4}),?\s*\d{1,2}:\d{2}", ocr or "", re.I)
     if feita and dia in ("hoje", "amanhã", "amanha"):
@@ -6081,7 +6087,8 @@ def _so_do_quarto(resumo, nome, s, quarto):
             tres += 1 if x.get("scoreValue") == 3 else 0
     # quarto ainda não terminou: o número só pode subir (Over passou = green; Under só no fim do quarto/jogo)
     # o resto da linha (minutos, se jogou) continua o do jogo; só pontos e cestas de 3 viram os do quarto
-    return dict(s, PTS=str(pts), **{"3PT": f"{tres}-0"})
+    # (tentativas de arremesso do quarto não dá para saber: FG em branco deixa 3PA/2PA/2PM/FGA sem número)
+    return dict(s, PTS=str(pts), FG="--", **{"3PT": f"{tres}-0"})
 
 
 # palavra final que muitos clubes têm: sozinha não identifica o time ("Lion City" ≠ "Polokwane City", 03/11 Envios 6534)
@@ -6241,6 +6248,12 @@ def _valor_stat(stats, stat):
             return None
         feitos, tentados = str(x).split("-")[:2]
         return float(tentados if stat == "FTA" else feitos)
+    if stat in ("FGA", "3PA", "2PA", "2PM"):  # 18/12: "FG": "5-12" e "3PT": "1-4" (convertidos-tentados) da ESPN
+        fg, tr = stats.get("FG"), stats.get("3PT")
+        if any(x in (None, "", "--") or "-" not in str(x) for x in (fg, tr)):
+            return None
+        (fgm, fga), (tpm, tpa) = [[float(y) for y in str(x).split("-")[:2]] for x in (fg, tr)]
+        return {"FGA": fga, "3PA": tpa, "2PA": fga - tpa, "2PM": fgm - tpm}[stat]
     if stat in ("DD", "TD"):  # duplo/triplo-duplo: quantas de pontos, rebotes, assistências, roubos e tocos chegaram a 10
         vals = [v(p) for p in ("PTS", "REB", "AST", "STL", "BLK")]
         return None if None in vals[:3] else float(sum(1 for x in vals if x is not None and x >= 10))
@@ -8536,7 +8549,7 @@ NOME_STAT = {"PF": "Faltas", "PTS": "Pontos", "REB": "Rebotes", "AST": "Assistê
              "RA": "Rebotes + Assistências", "STL": "Roubos de bola", "BLK": "Tocos", "SB": "Roubos + Tocos", "REC": "Recepções", "SV": "Defesas",
              "DD": "Duplo-duplo", "TD": "Triplo-duplo",
              "SH_FORA": "Chutes de fora da área", "SH_DENTRO": "Chutes de dentro da área", "SH_OFF": "Chutes para fora",
-             "FC": "Faltas cometidas", "FS": "Faltas sofridas", "TKL": "Desarmes", "OFF": "Impedimentos", "FTA": "Tentativas de lance livre", "FTM": "Lances livres convertidos",
+             "FC": "Faltas cometidas", "FS": "Faltas sofridas", "TKL": "Desarmes", "OFF": "Impedimentos", "FTA": "Tentativas de lance livre", "FTM": "Lances livres convertidos", "FGA": "Arremessos tentados", "3PA": "Tentativas de 3 pontos", "2PA": "Tentativas de 2 pontos", "2PM": "Cestas de 2 convertidas",
              "PASS_YDS": "Jardas de passe", "PASS_ATT": "Tentativas de passe", "PASS_CMP": "Passes completos", "PASS_TD": "Passes para touchdown", "ANY_TD": "Touchdowns", "TOV": "Perdas de bola", "INT": "Interceptações lançadas", "FGM": "Field goals",
              "RUSH_YDS": "Jardas de corrida", "RUSH_ATT": "Tentativas de corrida", "TGT": "Alvos (targets)", "REC_YDS": "Jardas de recepção",
              "REC_LONG": "Maior recepção (jardas)", "RUSH_LONG": "Maior corrida (jardas)", "G_CAB": "Gols de cabeça",

@@ -306,3 +306,8 @@ ficavam abertas/"nao_encontrada". Agora `_jogador_nhl` (API oficial api-web.nhle
 7/11 tempo de gelo; número zero vem OMITIDO = 0 se jogou). Fontes discordam = conferir. As duas bateram 179/179 com as
 props já liquidadas pela ESPN. A NHL dá 429 para o User-Agent "python-requests": o dono LIBEROU (14/12) mandar o de
 navegador só para nhle.com (em `_get_rede`). Outra ESPN (site.web.api.espn.com) responde, mas não foi liberada.
+
+18/12: props de basquete de ARREMESSOS tentados: FGA (tentativas de arremessos), 3PA (tentativas de 3), 2PA (tentativas
+de 2) e 2PM (cestas de 2), contados de "FG" e "3PT" (convertidos-tentados) da ESPN/365scores (2PA = FGA - 3PA). Por
+quarto não dá (`_so_do_quarto` põe FG em branco). Antes "Tentativas de arremessos de 2 pontos" virava PONTOS (Envios
+40794, Oca 16447#2). Códigos em `autolidas.STATS` e na tabela de regex do resultados, ANTES de 3PM.
