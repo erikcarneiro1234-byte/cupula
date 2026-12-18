@@ -416,6 +416,16 @@ def _gz_selecao(tip, gid):
         jogo = cand[0]
         ofertas = _gz_ofertas(jogo.get(tip.get("lado")), tip.get("linha"))
         ordem = {"type": "total", "side": tip.get("lado"), "number": tip.get("linha")}
+    elif tipo == "escanteios" and esporte_gz == "soccer":  # 17/12: "Total Corners (JOGO)" e "TIME (TEAM TOTAL CORNERS)"
+        if tip.get("time"):
+            cand = _prop(lambda n: _mesmo_time(tip["time"], n), "TEAM TOTAL CORNERS")
+        else:
+            cand = [p for p in d.get("propGames") or [] if (p.get("eventName") or "").lower().startswith("total corners (")]
+        if len(cand) != 1:
+            return None, "escanteios não achados na Golazo" if not cand else "mais de um time possível na Golazo"
+        jogo = cand[0]
+        ofertas = _gz_ofertas(jogo.get(tip.get("lado")), tip.get("linha"))
+        ordem = {"type": "total", "side": tip.get("lado"), "number": tip.get("linha")}
     elif tipo == "ambas":  # 17/12: "JOGO (BOTH TEAMS TO SCORE)": participantes Yes/No, cada um com sua moneyline
         cand = [p for p in d.get("propGames") or [] if (p.get("eventName") or "").upper().endswith("(BOTH TEAMS TO SCORE)")]
         if len(cand) != 1:
