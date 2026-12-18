@@ -565,7 +565,9 @@ function editarCelula(td, b, c) {
   if (c.ed === "casa") i.setAttribute("list", "lCasa"); if (c.ed === "tipster") i.setAttribute("list", "lTip");
   i.value = antes; td.replaceChildren(i); i.focus(); if (i.select && i.type === "text") i.select();
   let fim = false;
-  const fecha = salva => { if (fim) return; fim = true; editando = false; if (salva && i.value !== antes) faz("editar", {ids:[b.id], campos:{[c.ed]: c.ed === "valor" && b.k !== 1 && !/\$|usd|d[oó]lar/i.test(i.value) && lerNum(i.value) > 0 ? (lerNum(i.value) / b.k).toFixed(2) : i.value}}, "Salvo"); else pinta(); };
+  /* 18/12 (dono: "demora muito quando vai mudar algo aqui"): o valor novo aparece NA HORA (meio apagado até o servidor
+     confirmar); o salvamento segue por trás e, se der erro, a célula volta ao valor antigo com o aviso */
+  const fecha = salva => { if (fim) return; fim = true; editando = false; if (salva && i.value !== antes) { const s = el("span", "", i.value); s.style.opacity = ".55"; td.replaceChildren(s); } if (salva && i.value !== antes) faz("editar", {ids:[b.id], campos:{[c.ed]: c.ed === "valor" && b.k !== 1 && !/\$|usd|d[oó]lar/i.test(i.value) && lerNum(i.value) > 0 ? (lerNum(i.value) / b.k).toFixed(2) : i.value}}, "Salvo"); else pinta(); };
   i.onkeydown = e => { if (e.key === "Enter") fecha(true); if (e.key === "Escape") fecha(false); };
   i.onblur = () => fecha(true);
 }
