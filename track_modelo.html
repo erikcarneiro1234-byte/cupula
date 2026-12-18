@@ -549,9 +549,9 @@ function abrirStatus(b) {
   $("fSt").onsubmit = async e => { e.preventDefault();
     if (st === b.status && st !== "cashout") return $("dSt").close();
     const campos = {status:st}; if (st === "cashout") { if (isNaN(lerNum(rec.value))) { $("eSt").textContent = "Informe quanto a casa pagou."; return; } campos.recebido = rec.value; }
-    $("sOk").disabled = true;
-    try { const j = await api("editar", {ids:[b.id], campos}); $("dSt").close(); recebe(j); avisa(NST[st]); } catch (x) { $("eSt").textContent = x.message; }
-    $("sOk").disabled = false; };
+    /* 18/12 (dono: "ISSO DEMORA DEMAISSSS"): fecha e pinta NA HORA; o servidor confirma por trás (erro = volta o antigo) */
+    const antes = b.status; b.status = st; $("dSt").close(); pinta();
+    api("editar", {ids:[b.id], campos}).then(j => { recebe(j); avisa(NST[st]); }).catch(x => { b.status = antes; pinta(); avisa(x.message); }); };
   mostra(); $("dSt").showModal();
 }
 function excluir(ids) {
