@@ -322,7 +322,8 @@ def _fair_pinnacle(x):
     return None
 
 
-def _justa_golazo(k):
+def _justa_golazo(k, so_lado=False):
+    """Justa pelos 2 lados do livro da Golazo; so_lado=True: a melhor odd do NOSSO lado agora."""
     _, gid, typ, side, num = k.split("|")
     num = None if num == "None" else float(num)
     d = A._gz("GET", "/exchange/getSingleOrderbook", params={"gameID": gid})
@@ -344,6 +345,8 @@ def _justa_golazo(k):
         return None
     melhor = lambda of: max([A._decimal(o["odds"]) for o in of if o.get("odds") is not None and (o.get("sumUntaken") or 0) > 0] or [0])
     a, b = melhor(meu), melhor(outro)
+    if so_lado:
+        return a if a > 1 else None
     if a <= 1 or b <= 1:
         return None
     return (1 / a + 1 / b) / (1 / a)
@@ -784,22 +787,128 @@ def _avisos_lesao():
         if not g:
             continue
         ja = set(x.get("avisos_lesao") or [])
-        novos = [m for m in sorted(g["mudancas"]) if m[0] > feita and m[2] in _RUINS and f"{m[1]}|{m[2]}" not in ja]
-        if not novos:
+        por_jog = {}  # 18/12 (dono): notícia + relatório do mesmo jogador = uma linha só (a mais antiga)
+        for m in sorted(g["mudancas"]):
+            if m[0] > feita and m[2] in _RUINS and f"{m[1]}|{m[2]}" not in ja:
+                por_jog.setdefault(A._norm(m[1]), m)
+        if not por_jog:
             continue
-        try:
-            import privado
-            linhas = ["🚑 <b>Notícia de lesão depois da aposta</b> · AutoTracker", f"{x.get('mercado')} @{x.get('odd_final')}"]
-            for q, jog, st, st_pt, ant, tm in novos:
-                linhas.append(f"• {jog} ({tm}): <b>{st_pt or _RUINS.get(st, st)}</b>" + (f" (era {ant})" if ant else "")
-                              + f" · {q.astimezone(timezone(timedelta(hours=-3))).strftime('%H:%M')}")
-            linhas.append("Na Golazo não dá para cancelar aposta já casada: é só para você saber.")
-            linhas.append(f"<i>{x.get('jogo')}</i>")
-            privado.enviar("\n".join(linhas), silencioso=False)
-        except Exception as ex:
-            log.error(f"Aposta auto AutoTracker: aviso de lesão falhou ({type(ex).__name__}: {ex})")
-            continue
-        _anotar(k, avisos_lesao=sorted(ja | {f"{m[1]}|{m[2]}" for m in novos}))
+        _anotar(k, avisos_lesao=sorted(ja | {f"{m[1]}|{m[2]}" for m in g["mudancas"] if A._norm(m[1]) in por_jog and m[2] in _RUINS}))
+        threading.Thread(target=_enviar_aviso_lesao, args=(k, dict(x), list(por_jog.values()), g), daemon=True).start()
+
+
+# 18/12 (dono): "consegue avisar se isso é bom ou ruim para nossa aposta? ... ver qual é a minutagem do nosso jogador ...
+# se o nosso jogador vai ganhar mais minutos". Duas respostas no aviso:
+#  1. o MERCADO: a odd justa de agora na Golazo (2 lados do livro) contra a justa de quando apostamos (valor ganho/perdido);
+#  2. os NÚMEROS (Basketball Monster, últimos ~15 dias): minutos/pontos do lesionado e a média do nosso jogador na
+#     estatística da aposta com ele em quadra x sem ele. Companheiro fora = mais minutos/arremessos p/ o nosso (bom p/ Mais,
+#     ruim p/ Menos); adversário fora = efeito pequeno.
+_STAT_BM = {"PTS": ("PTS",), "REB": ("REB",), "AST": ("AST",), "STL": ("STL",), "BLK": ("BLK",), "3PM": ("3PM",),
+            "PRA": ("PTS", "REB", "AST"), "PR": ("PTS", "REB"), "PA": ("PTS", "AST"), "RA": ("REB", "AST")}
+
+
+def _num(st, c):
+    try:
+        return float(str(st.get("3PT") or "0-0").split("-")[0]) if c == "3PM" else float(st.get(c) or 0)
+    except ValueError:
+        return 0.0
+
+
+def _min(st):
+    try:
+        m = str(st.get("MIN") or "0")
+        return float(m.split(":")[0]) + (float(m.split(":")[1]) / 60 if ":" in m else 0)
+    except ValueError:
+        return 0.0
+
+
+def _impacto(lt, ferido):
+    """Texto com os números do lesionado e do nosso jogador (com x sem ele) ou None."""
+    import bmonster as BM
+    from datetime import date
+    jog, stat = lt.get("jogador"), lt.get("stat")
+    hoje = (datetime.now(timezone.utc) - timedelta(hours=5)).date()
+    meus, dele, time_meu, time_dele = [], {}, None, None
+    for n in range(1, 16):
+        dia = hoje - timedelta(days=n)
+        for j in BM.jogos_do_dia(dia):
+            if not j.get("final"):
+                continue
+            eu = next((v for nm, v in j["jogadores"].items() if A._mesmo_jogador(jog, nm)), None)
+            ele = next((v for nm, v in j["jogadores"].items() if A._mesmo_jogador(ferido, nm)), None)
+            if ele:
+                time_dele = time_dele or ele.get("time")
+                dele[(dia, j["casa"])] = ele
+            if eu and _min(eu) > 0:
+                time_meu = time_meu or eu.get("time")
+                meus.append(((dia, j["casa"]), eu))
+    if not dele or not time_dele:
+        return None
+    jogou = [v for v in dele.values() if _min(v) > 0]
+    mmin = sum(_min(v) for v in jogou) / len(jogou) if jogou else 0
+    mpts = sum(_num(v, "PTS") for v in jogou) / len(jogou) if jogou else 0
+    peso = "titular importante" if mmin >= 28 else "rotação" if mmin >= 18 else "pouco usado" if jogou else "nem vinha jogando"
+    linhas = [f"   {ferido}: {mmin:.0f} min e {mpts:.1f} pts por jogo ({len(jogou)} jogos, {peso})".replace(".", ",")]
+    if not time_meu or not stat or stat not in _STAT_BM:
+        return "\n".join(linhas)
+    mesmo = time_meu == time_dele
+    soma = lambda st: sum(_num(st, c) for c in _STAT_BM[stat])
+    com = [(soma(st), _min(st)) for kk, st in meus if kk in dele and _min(dele[kk]) > 0]
+    sem = [(soma(st), _min(st)) for kk, st in meus if not (kk in dele and _min(dele[kk]) > 0)]
+    med = lambda l: (sum(a for a, _ in l) / len(l), sum(b for _, b in l) / len(l)) if l else None
+    if mesmo:
+        linhas.append(f"   É companheiro do {jog} ({time_meu}): sem ele, sobram minutos e arremessos")
+    else:
+        linhas.append(f"   É do time adversário ({time_dele}): efeito pequeno no {jog}")
+    mc, ms = med(com), med(sem)
+    if mesmo and mc and ms and len(sem) >= 1:
+        linhas.append(f"   {jog} ({stat}): {mc[0]:.1f} com ele ({mc[1]:.0f} min, {len(com)} j) x {ms[0]:.1f} sem ele ({ms[1]:.0f} min, {len(sem)} j)".replace(".", ","))
+    elif mc:
+        linhas.append(f"   {jog} ({stat}): média {mc[0]:.1f} em {mc[1]:.0f} min ({len(com)} jogos)".replace(".", ","))
+    return "\n".join(linhas)
+
+
+def _enviar_aviso_lesao(k, x, novos, g):
+    try:
+        lt = x.get("leitura") or {}
+        lado = str(lt.get("lado") or "").lower()
+        linhas = ["🚑 <b>Notícia de lesão depois da aposta</b> · AutoTracker", f"{x.get('mercado')} @{x.get('odd_final')}"]
+        efeitos = []
+        for q, jog, st, st_pt, ant, tm in novos:
+            linhas.append(f"• <b>{jog}</b>: {st_pt or _RUINS.get(st, st)}" + (f" (era {ant})" if ant else "")
+                          + f" · {q.astimezone(timezone(timedelta(hours=-3))).strftime('%H:%M')} · {tm}")
+            if lt.get("tipo") == "jogador":
+                try:
+                    t = _impacto(lt, jog)
+                except Exception as ex:
+                    t = None
+                    log.error(f"Aposta auto AutoTracker: impacto de {jog} falhou ({type(ex).__name__}: {ex})")
+                if t:
+                    linhas.append(t)
+                    if "companheiro" in t and "nem vinha jogando" not in t and "pouco usado" not in t:
+                        efeitos.append(+1)
+        if efeitos and lado in ("over", "mais", "under", "menos"):
+            bom = lado in ("over", "mais")
+            linhas.append(("👍 Em tese <b>bom</b> para a aposta (Mais: mais minutos/arremessos para o nosso jogador)" if bom
+                           else "👎 Em tese <b>ruim</b> para a aposta (Menos: o nosso jogador tende a produzir mais)"))
+        try:  # o que o mercado já fez: a odd do NOSSO lado na Golazo agora x a que pegamos (caiu = mercado veio para o nosso lado)
+            o_agora = _justa_golazo(k, so_lado=True) if k.startswith("gz|") else None
+        except Exception:
+            o_agora = None
+        if o_agora:
+            pegamos = float(x["odd_final"])
+            v = pegamos / o_agora - 1
+            linhas.append(f"📊 Golazo agora paga @{o_agora:.2f} no nosso lado (pegamos @{pegamos:.2f}) → "
+                          + ("o mercado <b>veio a nosso favor</b>" if v > 0.02 else
+                             "o mercado <b>foi contra</b> a aposta" if v < -0.02 else "quase sem mudança"))
+        else:
+            linhas.append("📊 Golazo: sem oferta agora do nosso lado para comparar")
+        linhas.append("Na Golazo não dá para cancelar aposta já casada: é só para você saber.")
+        linhas.append(f"<i>{x.get('jogo')}</i>")
+        import privado
+        privado.enviar("\n".join(linhas), silencioso=False)
+    except Exception as ex:
+        log.error(f"Aposta auto AutoTracker: aviso de lesão falhou ({type(ex).__name__}: {ex})")
 
 
 POR_MERCADO = 2  # 17/12 (dono): até 2 apostas no mesmo mercado do jogo (linhas diferentes; antes 1)
