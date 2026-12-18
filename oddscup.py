@@ -1166,7 +1166,7 @@ def _laco():
             log.error(f"AutoTracker: postar_99play falhou ({type(ex).__name__}: {ex})")
         try:
             import aposta_auto_at
-            aposta_auto_at.rodar()  # 16/12: AutoTracker -> aposta na Golazo pela API (simulação até o dono ligar)
+            aposta_auto_at.iniciar()  # 18/12: laço próprio a cada 3 s (antes rodar() aqui, 1x/60 s)
         except Exception as ex:
             log.error(f"Aposta auto AutoTracker: falhou ({type(ex).__name__}: {ex})")
         alvo = 15 if FONTE == "autotracker" else 10  # o feed do AutoTracker é grande (~20 MB): não puxa mais que ~1x/15 s

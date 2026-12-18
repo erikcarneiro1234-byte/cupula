@@ -983,13 +983,16 @@ def _processar(tipster, msg_id, texto, arquivo=None):
 
 
 def _conferir_e_avisar(tipster, msg_id):
+    # 18/12 (dono: "não pode demorar. nunca. tem que ser instantaneo. as odds da golazo dropam muito rápido"): a aposta
+    # automática sai NA HORA, sem esperar a 2ª leitura (Claude, 7-60 s)
+    threading.Thread(target=__import__("aposta_auto").checar, args=(tipster, msg_id), daemon=True).start()
     try:
         __import__("segunda_leitura").conferir(tipster, msg_id)
     except Exception as ex:
         log.error(f"2ª leitura {tipster}:{msg_id}: {type(ex).__name__}: {ex}")
     # 08/12: a mesma prop na Ivibet pagando igual ou mais; 09/12: outras casas (feed do AutoTracker)
     # 15/12: aposta automática (Chimpa -> Cloudbet/Golazo; modo em aposta_auto_estado.json, começa em simulação)
-    for f in (__import__("ivibet").checar, __import__("autotracker").outras_casas, __import__("aposta_auto").checar):
+    for f in (__import__("ivibet").checar, __import__("autotracker").outras_casas):
         threading.Thread(target=f, args=(tipster, msg_id), daemon=True).start()
 
 

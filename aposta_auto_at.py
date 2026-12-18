@@ -47,7 +47,7 @@ PROP_ANTES_H = 2     # 18/12 (dono): prop de jogador só nas últimas 2 h antes 
 KELLY_FRACAO = 0.25
 U_MIN = 0.1          # menos que isso não vale a ordem
 USD_MIN = 1.0
-INTERVALO = 60
+INTERVALO = 3  # 18/12 (dono: "não pode demorar... NUNCA"): era 60 s; agora laço próprio (iniciar) a cada 3 s
 ESPORTE = {"basquete": "basketball", "hoquei": "hockey", "fut_americano": "football", "futebol": "soccer",
            "tenis": "tennis", "volei": "volleyball", "handebol": "handball", "beisebol": "baseball",
            "esports": "esports"}  # 16/12: todos os esportes (tênis de mesa/dardos: o Track não confere)
@@ -667,6 +667,26 @@ def selecao(i):
 
 
 # ---------------------------------------------------------------- laço
+_laco_at = {"thread": None}
+
+
+def iniciar():
+    """18/12: laço PRÓPRIO (antes ia junto com a volta do OddsCup, atrás das superodds; até ~75 s de atraso). O feed do
+    AutoTracker é o mesmo em cache (12 s): a linha nova é tentada assim que o feed a traz."""
+    if _laco_at["thread"] and _laco_at["thread"].is_alive():
+        return
+
+    def laco():
+        while True:
+            try:
+                rodar()
+            except Exception as ex:
+                log.error(f"Aposta auto AutoTracker: falhou ({type(ex).__name__}: {ex})")
+            time.sleep(1)
+    _laco_at["thread"] = threading.Thread(target=laco, daemon=True, name="aposta_auto_at")
+    _laco_at["thread"].start()
+
+
 def rodar(itens=None):
     """Chamado pelo laço do OddsCup; roda no máximo a cada INTERVALO s."""
     if modo() == "desligado" or time.time() - _ultima["t"] < INTERVALO:
@@ -675,10 +695,13 @@ def rodar(itens=None):
     if itens is None:
         import autotracker as AT
         itens = (AT.oportunidades() or {}).get("itens") or []
-    try:
-        _fechamento(itens)
-    except Exception as ex:
-        log.error(f"Aposta auto AutoTracker: fechamento/CLV falhou ({type(ex).__name__}: {ex})")
+    extras = time.time() - _ultima.get("extras", 0) >= 60  # CLV, lesões e sombra: 1x/min (só a aposta vai a cada 3 s)
+    if extras:
+        _ultima["extras"] = time.time()
+        try:
+            _fechamento(itens)
+        except Exception as ex:
+            log.error(f"Aposta auto AutoTracker: fechamento/CLV falhou ({type(ex).__name__}: {ex})")
     cand = [i for i in itens if i.get("casa") in CASAS_FEED]
     cand.sort(key=lambda i: -(i.get("ev") or 0))
     reg = registro()
@@ -689,6 +712,8 @@ def rodar(itens=None):
             _uma(i, reg, feitos, chimpa)
         except Exception as ex:
             log.error(f"Aposta auto AutoTracker {i.get('mercado')}: {type(ex).__name__}: {ex}")
+    if not extras:
+        return
     try:
         _avisos_lesao()
     except Exception as ex:
@@ -938,6 +963,13 @@ def _uma(i, reg, feitos, chimpa):
             _esperando.add(mid)
             log.info(f"Aposta auto AutoTracker: esperando {i.get('jogo')} | {i.get('mercado')}: {nf}")
         return
+    # 18/12: laço a cada 3 s -> linha NOVA vai na hora; a que já foi consultada na Golazo e não deu espera 15 s
+    ck = (mid, i.get("url"), i.get("casa"))  # por linha (o 2º do mesmo mercado não espera)
+    if time.time() - _consultou.get(ck, 0) < 15:
+        return
+    _consultou[ck] = time.time()
+    if len(_consultou) > 20000:
+        _consultou.clear()
     if lt.get("tipo") == "jogador" and (st := A.duvida(lt.get("jogador"))):  # 16/12 (dono): DÚVIDA/fora = não pega
         return _falhou(i, casa, f"jogador {st} no relatório de lesões", tenta=False)
     if casa == "Cloudbet":
@@ -1016,7 +1048,8 @@ def _uma(i, reg, feitos, chimpa):
 # 16/12 (dono: "quero saber toda vez que tenta pegar e não dá"): o feed tinha valor, o robô foi à casa e não deu -> avisa
 # UMA vez por mercado (o laço confere o feed a cada minuto e tenta de novo sozinho enquanto o AutoTracker mostrar a linha)
 _avisadas = set()
-_esperando = set()  # 18/12: mercados esperando a notícia de lesão assentar (log uma vez)
+_esperando = set()
+_consultou = {}  # mercado -> última consulta à casa (18/12)  # 18/12: mercados esperando a notícia de lesão assentar (log uma vez)
 
 
 def _falhou(i, casa, motivo, tenta=True):
