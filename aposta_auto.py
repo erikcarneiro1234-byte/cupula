@@ -30,7 +30,7 @@ PASTA = Path(__file__).resolve().parent
 ESTADO = PASTA / "aposta_auto_estado.json"
 REGISTRO = PASTA / "aposta_auto.json"
 TIPSTERS = {"chimpa chasing", "cobaias do chimpa"}
-TIPSTERS_GOLAZO = {"lemos", "padovan all sports", "padovan nbanfl"}  # 16/12 (dono): destes, só as tips da Golazo
+TIPSTERS_GOLAZO = {"lemos", "padovan all sports", "padovan nbanfl", "lucxs"}  # 16/12 (dono): destes, só as tips da Golazo (17/12: + Lucxs)
 CASAS = {"golazo": "Golazo", "golazo44": "Golazo"}  # 17/12 (dono): Cloudbet desligada, só Golazo ("cloudbet": "Cloudbet")
 UNIDADE_BRL = 50.0  # 15/12 (dono): "pra esse caso, a minha unidade será de 50 reais"
 JANELA_MIN = 30  # tip recebida há mais de 30 min (bot parado/atrasado): não aposta
@@ -664,11 +664,22 @@ def _uma(chave, t, de_novo=False):
         return _avisar(chave, base, None, motivo)
     if _ja_comecou(sel.get("inicio")):
         return _pular(chave, base, "jogo já começou")
+    # 17/12 (dono: "nunca repita a mesma bet, independente dos grupos; se alguma for repetida, não pega e me avisa pelo
+    # automação"): a mesma seleção já apostada por qualquer grupo (ou pelo robô AutoTracker) = não aposta e avisa
     with _trava:
         dup = next((k for k, x in _registro().items() if x.get("id_selecao") == sel["id_selecao"]
                     and x.get("status") in ("apostada", "simulada")), None)
+    quem = str(dup).split(":")[0] if dup else None
+    if not dup:
+        try:
+            at = __import__("aposta_auto_at").registro()
+            if any(k == sel["id_selecao"] and x.get("status") in ("apostada", "simulada") for k, x in at.items()):
+                dup, quem = sel["id_selecao"], "robô AutoTracker"
+        except Exception:
+            pass
     if dup:
-        return _anotar(chave, **base, status="duplicada", motivo=f"mesma seleção de {dup}", id_selecao=sel["id_selecao"])
+        _anotar(chave, **base, status="duplicada", motivo=f"mesma seleção de {dup}", id_selecao=sel["id_selecao"])
+        return _avisar(chave, dict(base, jogo=sel.get("jogo")), None, f"aposta repetida — já peguei essa mesma pelo {quem}")
     odd_tip = float(t["odd"])
     # 15/12 (dono): com a calculadora do Lucxs na tip, vale a odd que a casa PAGA de verdade (Golazo: já sem a comissão)
     # contra a fair: aposta se ainda tem valor e recalcula as unidades nessa odd. Sem calculadora: odd >= a da tip.
