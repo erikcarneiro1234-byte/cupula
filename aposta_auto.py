@@ -45,7 +45,12 @@ CB_STAT = {"basketball": {"PTS": "points", "REB": "rebounds", "AST": "assists", 
                           "PTS": "points", "SV": "saves"}}
 GZ_STAT = {"PTS": "POINTS", "REB": "REBOUNDS", "AST": "ASSISTS", "A": "ASSISTS", "PRA": "P+R+A", "PR": "P+R", "PA": "P+A",
            "RA": "R+A", "3PM": "3 POINT FG", "STL": "STEALS", "BLK": "BLOCKS", "G": "GOALS", "SOG": "SHOTS ON GOAL",
-           "P": "POINTS", "SV": "SAVES"}
+           "P": "POINTS", "SV": "SAVES",
+           # 17/12 (dono: "pode ensinar tudo que for possível"): NFL e futebol, nomes como a Golazo escreve
+           "ANY_TD": "TOTAL TOUCHDOWNS", "PASS_TD": "TOTAL TOUCHDOWN PASSES", "PASS_YDS": "TOTAL PASSING YARDS",
+           "RUSH_YDS": "TOTAL RUSHING YARDS", "REC_YDS": "TOTAL RECEIVING YARDS", "REC": "TOTAL RECEPTIONS",
+           "SOT": "SHOTS ON TARGET"}
+GZ_STAT_FUTEBOL = {"SOG": "SHOTS ON TARGET", "SOT": "SHOTS ON TARGET", "G": "GOALS"}  # futebol: "chutes ao gol" = no alvo
 
 
 # ---------------------------------------------------------------- estado / registro
@@ -372,9 +377,22 @@ def _gz_selecao(tip, gid):
     tipo, per = tip.get("tipo"), tip.get("periodo") or "ft"
     if per != "ft":
         return None, f"período {per} ainda não suportado"
+    if tip.get("quarto"):
+        return None, "mercado de quarto/período ainda não suportado na Golazo"
     jogo, ordem = g, {}
+    esporte_gz = (g.get("sport") or "").lower()
+
+    def _prop(nome_ok, rotulo):
+        """propGames cujo nome é 'ALGUÉM (RÓTULO)' e 'ALGUÉM' passa no teste."""
+        achou = []
+        for p in d.get("propGames") or []:
+            m = re.match(r"^(.*?)\s*\(([^)]+)\)\s*$", p.get("eventName") or "")
+            if m and m.group(2).upper() == rotulo and nome_ok(m.group(1)):
+                achou.append(p)
+        return achou
+
     if tipo == "jogador":
-        rot = GZ_STAT.get(tip.get("stat"))
+        rot = (GZ_STAT_FUTEBOL if esporte_gz == "soccer" else {}).get(tip.get("stat")) or GZ_STAT.get(tip.get("stat"))
         if not rot:
             return None, f"prop {tip.get('stat')} ainda não suportada na Golazo"
         cand = []
@@ -390,6 +408,26 @@ def _gz_selecao(tip, gid):
     elif tipo == "total":
         ofertas = _gz_ofertas(g.get(tip.get("lado")), tip.get("linha"))
         ordem = {"type": "total", "side": tip.get("lado"), "number": tip.get("linha")}
+    elif tipo == "time_total":  # 17/12: "TIME (TEAM TOTAL POINTS/GOALS)" nos propGames
+        rot = "TEAM TOTAL GOALS" if esporte_gz in ("soccer", "hockey") else "TEAM TOTAL POINTS"
+        cand = _prop(lambda n: _mesmo_time(tip.get("time") or "", n), rot) if tip.get("time") else []
+        if len(cand) != 1:
+            return None, "total do time não achado na Golazo" if not cand else "mais de um time possível na Golazo"
+        jogo = cand[0]
+        ofertas = _gz_ofertas(jogo.get(tip.get("lado")), tip.get("linha"))
+        ordem = {"type": "total", "side": tip.get("lado"), "number": tip.get("linha")}
+    elif tipo == "ambas":  # 17/12: "JOGO (BOTH TEAMS TO SCORE)": participantes Yes/No, cada um com sua moneyline
+        cand = [p for p in d.get("propGames") or [] if (p.get("eventName") or "").upper().endswith("(BOTH TEAMS TO SCORE)")]
+        if len(cand) != 1:
+            return None, "ambas marcam não achado na Golazo"
+        jogo = cand[0]
+        quer = "YES" if tip.get("sim", True) else "NO"
+        part = next((x for x in jogo.get("participants") or [] if (x.get("shortName") or x.get("longName") or "").upper() == quer), None)
+        if not part:
+            return None, "ambas marcam: lado Sim/Não não achado na Golazo"
+        ofertas = [o for o in (jogo.get("homeMoneylines") or []) + (jogo.get("awayMoneylines") or [])
+                   if o.get("participantID") == part.get("id")]
+        ordem = {"type": "moneyline", "side": part.get("id")}
     elif tipo in ("vencedor", "handicap"):
         lado = _lado_do_time(tip.get("time"), home.get("longName"), away.get("longName"))
         if not lado:
