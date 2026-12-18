@@ -455,7 +455,7 @@ def resumo_sombra():
     if not r:
         return "👻 Sombra (as que o robô não pega): ainda nenhuma medida no fechamento."
     import statistics as st
-    faixas = [("EV < 0", lambda x: x["ev_at"] < 0), ("EV 0–2%", lambda x: 0 <= x["ev_at"] < EV_MIN),
+    faixas = [("EV negativo", lambda x: x["ev_at"] < 0), ("EV 0–2%", lambda x: 0 <= x["ev_at"] < EV_MIN),
               ("EV ≥ 2% (barrada no filtro ou no livro)", lambda x: x["ev_at"] >= EV_MIN)]
     linhas = [f"👻 Sombra pela Pinnacle ({len(r)} medidas, sem apostar):"]
     for nome, f in faixas:
