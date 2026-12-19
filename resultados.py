@@ -887,7 +887,8 @@ def entender(texto, ocr=""):
     # Chimpa "👌 Total de gols do Real Madrid: Under 0,5" = gols DO TIME (09/12 Chimpa 29062 virou total do jogo e o aviso da
     # Ivibet pegou o total do jogo @12)
     if isinstance(tip, dict) and tip.get("tipo") in ("total", "jogador") and len(tip.get("times") or []) == 2 and (m := re.search(
-            r"Total de (?:gols|pontos|golos)\s+d[oae]s?\s+([^:\n|]{2,60}?)\s*:\s*(Over|Under|Mais de|Menos de|Acima de|Abaixo de)\s*(\d+(?:[.,]\d+)?)",
+            r"Total de (?:gols|pontos|golos)\s+d[oae]s?\s+([^:\n|]{2,60}?)(?:\s*:|\s*\(?com prorroga[cç][aã]o\)?\s*:?)\s*"
+            r"(Over|Under|Mais de|Menos de|Acima de|Abaixo de)\s*(\d+(?:[.,]\d+)?)",  # 19/12 "do Linz com prorrogação Menos de 34.5"
             texto or "", re.I)):
         donos = [x for x in tip["times"] if _time_citado(m.group(1), [x])]
         if len(donos) == 1:
@@ -4869,6 +4870,15 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     if tip["tipo"] in ("total", "time_total") and tip.get("esporte") == "basketball" and not tip.get("set") and             not tip.get("quarto") and (tip.get("linha") or 999) < (40 if tip["tipo"] == "total" else 15):
         log.info(f"Resultados {tipster}:{msg_id}: total de basquete com linha {tip.get('linha')} — não registro (prop?)")
         return
+    # handebol com legenda "⚽ Futebol" (19/12 Padovan All Sports 42868/42869/42870 Linz x Atzgersdorf na LuckVolt:
+    # "Total de gols (com prorrogação) Menos de 62.5", "Total de gols do Linz Menos de 34.5", "Handicap +7.5"): linha de
+    # gols que não existe no futebol = handebol
+    if tip.get("esporte") == "soccer" and (tip.get("periodo") or "ft") == "ft" and not tip.get("pernas") and (
+            (tip["tipo"] == "total" and 40 <= (tip.get("linha") or 0) <= 75) or
+            (tip["tipo"] == "time_total" and 18 <= (tip.get("linha") or 0) <= 40) or
+            (tip["tipo"] == "handicap" and abs(tip.get("handicap") or 0) >= 5.5 and
+             re.search(r"com prorroga", f"{texto or ''} {ocr or ''}", re.I))):
+        tip["esporte"] = "handball"
     if motivo := _linha_impossivel(tip):
         log.info(f"Resultados {tipster}:{msg_id}: {motivo} — não registro (leitura errada?)")
         return
