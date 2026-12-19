@@ -37,6 +37,13 @@ CASA_FEED = "golazo44"
 CASAS_FEED = {"golazo44": "Golazo"}  # 17/12 (dono): Cloudbet desligada ("cloudbet": "Cloudbet")  # 16/12 (dono): Cloudbet também, no mesmo filtro
 ODD_MIN = 1.60  # 16/12 (dono): só odd acima de 1.60 (ontem pegou Kris Murray @1.26)
 EV_MIN = 0.02        # EV na odd líquida (depois da comissão)
+# 19/12 (dono: "foi mais um dia ruim", aprovou): handicap/total de JOGO pede 4% (CLV pela Pinnacle ~0% desde o começo,
+# -1,1% em 18/12); props seguem com 2% (CLV +7% em 18/12). A sombra continua medindo as de 2-4% que ficam de fora.
+EV_MIN_LINHA = 0.04
+
+
+def _ev_min(i):
+    return EV_MIN if (i.get("chave") or [None])[0] == "prop" else EV_MIN_LINHA
 EV_MAX_FEED = 0.10
 SHARPS_MIN = 2
 CONF_MIN = 1
@@ -407,7 +414,7 @@ def _sombra(cand, feitos):
         ev = _liq("Golazo", i["odd"]) / _justa(i) - 1
         novos[k] = {"jogo": i.get("jogo"), "mercado": i.get("mercado"), "liga": i.get("liga"), "inicio": i.get("inicio"),
                     "odd": float(i["odd"]), "odd_real": round(_liq("Golazo", i["odd"]), 4), "justa_at": float(i["justa"]),
-                    "ev_at": round(ev, 4), "motivo": _boa(i) or ("EV < 2%" if ev < EV_MIN else "passava (robô tentou)"),
+                    "ev_at": round(ev, 4), "motivo": _boa(i) or (f"EV < {_ev_min(i) * 100:g}%" if ev < _ev_min(i) else "passava (robô tentou)"),
                     "leitura": lt, "visto": agora.isoformat(timespec="seconds")}
     if not novos:
         return
@@ -956,7 +963,7 @@ def _uma(i, reg, feitos, chimpa):
     # 1ª conta pelo feed (sem chamar a casa): na odd do feed, depois da comissão, ainda tem EV?
     # 16/12 (dono, opção A): vale a justa ESPERADA ("justa_esp": o AutoTracker desconta o valor que costuma sumir até o
     # jogo, ~78% fica em props 6-12 h antes). Sem ela, a justa de agora.
-    if _liq(casa, i["odd"]) / _justa(i) - 1 < EV_MIN:
+    if _liq(casa, i["odd"]) / _justa(i) - 1 < _ev_min(i):
         return
     if nf := _noticia_fresca(i):  # 18/12 (dono): o mercado ainda está se ajustando à notícia -> espera (tenta a cada min)
         if mid not in _esperando:
@@ -997,10 +1004,11 @@ def _uma(i, reg, feitos, chimpa):
         except Exception:
             return
     justa = _justa(i)
-    # abaixo disso, sem os 2% de EV líquido
-    odd_min = round(bruta_para(justa * (1 + EV_MIN)) if casa == "Golazo" else justa * (1 + EV_MIN), 4)
+    # abaixo disso, sem o EV líquido mínimo (2% props, 4% linhas de jogo)
+    evm = _ev_min(i)
+    odd_min = round(bruta_para(justa * (1 + evm)) if casa == "Golazo" else justa * (1 + evm), 4)
     if sel["odd"] < odd_min - 1e-9:
-        return _falhou(i, casa, f"{casa} paga @{sel['odd']:g} agora, sem os 2% de valor (precisa de @{odd_min:g})")
+        return _falhou(i, casa, f"{casa} paga @{sel['odd']:g} agora, sem os {evm * 100:g}% de valor (precisa de @{odd_min:g})")
     odd_liq = _liq(casa, sel["odd"])
     un = unidades(odd_liq, justa)
     if un < U_MIN:
