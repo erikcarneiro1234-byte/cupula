@@ -94,3 +94,15 @@ O Erik pôs créditos (US$ 20) na conta da chave ANTHROPIC_API_KEY (console.anth
 - **Cúpula AI 2.8.1 (15/12/2026, 13:09):** instalada (Learning Real: interpreta divergencias.json pelo formato de resultados.descricao). Backup da 2.7 + rollback testado em `/var/backups/cupula-ai/2.7-20261215-130912/rollback.sh` (código antigo também em /opt/cupula-ai.prev-2.7). Timer continua NÃO instalado. 1ª execução real: 144/147 divergências interpretadas; maior problema = chance_dupla (26% de divergência). Relatório: docs/cupula_ai_280/PRIMEIRA_EXECUCAO_2.8.md.
 - **Cúpula AI: auditoria + timer (15/12/2026, 13:27):** pacote `docs/cupula_ai_280/CUPULA_AI_281_AUDITORIA.zip` (código exato, 164 testes OK no servidor). Timer de 30 min PREPARADO e NÃO ativado: scripts em `/home/ubuntu/cupula-ai-timer/` (ativar_timer.sh / desligar_timer.sh / acompanhar.sh, plano de 7 dias no ZIP). Chance dupla: bug comprovado no leitor original (resultados.py ~3640-3647: "Chance Dupla↵Empate ou X" vira 12 sem empate, a regex gruda as palavras antes de "Empate"); 25 tips já trocadas pela 2ª leitura, 3 ainda com leitura errada (+2,58u a mais no lucro). NÃO corrigido (espera decisão do dono).
 - **Custo da chave de API (15/12/2026):** o dono foi cobrado US$ 15,02 (fatura mensal da API, R$ 86,96) — mês em US$ 25 (Sonnet 20, Haiku 4,9, Opus 2,1). O contador do bot ("Auto: API em ...") ERRA para baixo: zera a cada reinício (use o console, não o log). Causa: track_print mandava ao Sonnet todo print do Haiku sem VALOR (915 de 985 reconferências desde 08/12). Desde 15/12 só "sem odd"/sem aposta/mercado sem tipo vão ao Sonnet; valor faltando = padrão de contas. Previsão: US$ 0,30-0,50/dia. Antes de trabalho grande/caro, avisar o dono do custo.
+
+## Serviço cupula-resultados (19/12/2026)
+- `resultados_servidor.py` (systemd `cupula-resultados`): conferência green/red + postar no grupo (postar_fila), aba Ao vivo
+  (painel_cupula.ao_vivo), painel público/exportar JSON (painel_cupula.vigiar), vigia que reinicia se a conferência parar
+  (batimento.txt). Saiu do `cupula` porque o processo único ficava 70-95% com o GIL ocupado e o robô de apostas levava 5-8 s.
+- `cupula` continua: Telegram (escutar), registrar/planilhar, robôs, autolidas, vigias do Victor, botões, ponte.
+- Trava das tips entre processos: `cupula.trava_entre_processos()` (flock em /opt/cupula/cupula.lock), ligada nos dois.
+- Ponte 127.0.0.1:8791 (`cupula.ligar_ponte`): o cupula-resultados (CUPULA_PONTE=1) responde/edita no grupo PELA CONTA
+  através do cupula. Tópicos lidos do grupo vão para `cupula_topicos.json` (salvar_topicos/carregar_topicos).
+- `postar_fila` tem flock próprio (postar.lock, sem esperar): só um processo posta por vez (track/privado também chamam).
+- Os atualizar (PC e servidor) reiniciam `cupula cupula-resultados cupula-track`. Voltar ao antigo:
+  RESULTADOS_SEPARADO = False no cupula_servidor.py + `sudo systemctl disable --now cupula-resultados`.
