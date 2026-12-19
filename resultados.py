@@ -7038,6 +7038,13 @@ def _jogosFS(esporte, dia):
             texto = _feed_fs(sid, desloc)
         except Exception:
             continue
+        # 19/12 (dono: "tá tudo muito lento"): a lista (~1 MB) era desmontada de novo a cada tip a cada segundo (aba Ao
+        # vivo): desmonta 1x por download e entrega cópias
+        ja = _fs_lido.get((sid, desloc))
+        if ja and ja[0] is texto:
+            saida += [dict(g) for g in ja[1]]
+            continue
+        n0 = len(saida)
         for rec in texto.split("~"):
             if not rec.startswith("AA÷"):
                 continue
@@ -7047,7 +7054,11 @@ def _jogosFS(esporte, dia):
             saida.append({"id": c.get("AA"), "casa": c.get("AE", ""), "fora": c.get("AF", ""), "fim": c.get("AB") == "3",
                           "inicio": inicio,
                           "placar": (c.get("AG"), c.get("AH")), "partes": partes, "esporte": sid})
+        _fs_lido[(sid, desloc)] = (texto, [dict(g) for g in saida[n0:]])
     return saida
+
+
+_fs_lido = {}  # (esporte, dia) -> (texto baixado, jogos já desmontados)
 
 
 _cache_fs = {}
