@@ -740,25 +740,35 @@ def _uma(chave, t, de_novo=False):
 def _avisar(chave, d, sel, motivo, extra="", feita=False):
     try:
         import privado
-        cab = {"real": "🤖", "simulacao": "🧪 SIMULAÇÃO"}.get(d.get("modo"), "🤖")
-        linhas = [f"{cab} <b>{d.get('casa')}</b> · {d.get('tipster')}", f"{d.get('tip')} · tip @{d.get('odd_tip'):g} · {(d.get('unidades_tip') or d.get('unidades')):g}u"]
         if motivo and getattr(_quieto, "v", False):
             return  # nova tentativa que ainda não deu: não repete o aviso
+        # 19/12 (dono: "pq não tá vindo no formato novo? é pra vir todas padronizadas"): mesmo padrão do aviso do
+        # AutoTracker (aposta_auto_at._avisar): uma info por linha, com ícone, e a data/hora do jogo
+        import aposta_auto_at as AA
+        import resultados
+        tip = resultados._ler()["tips"].get(chave) or {}
+        f = lambda v: f"{v:.2f}".replace(".", ",")
+        cab = {"real": "🤖", "simulacao": "🧪 SIMULAÇÃO ·"}.get(d.get("modo"), "🤖")
+        esp = AA._ESPORTE_TXT.get(str(tip.get("esporte") or "").lower())
+        ini = (tip.get("vinculo") or {}).get("inicio") or tip.get("inicio")
+        linhas = [f"🏠 <b>{d.get('casa')}</b> · {cab} {d.get('tipster')}", f"🆚 {d['jogo']}" if d.get("jogo") else "",
+                  f"{esp[0]} {esp[1]}" if esp else "", f"📌 {d.get('tip')}",
+                  f"📈 Tip @{f(d.get('odd_tip') or 0)} · {(d.get('unidades_tip') or d.get('unidades')):g}u".replace(".", ",")]
         if motivo:
             linhas.append(f"⏭️ Não apostei: {motivo}")
             if _retentavel(_registro().get(chave)):
                 linhas.append(f"🔄 Tento de novo a cada {RETENTAR_MIN} min (até {RETENTAR_H} h, antes do jogo)")
         elif feita:
             brl = d["stake_usd"] * d.get("cotacao", 0)
-            linhas.append(f"✅ Apostado R$ {brl:.2f} (US$ {d['stake_usd']:.2f}) @{d['odd_final']:g}{extra}")
+            linhas.append(f"✅ Apostado R$ {f(brl)} (US$ {f(d['stake_usd'])}) @{f(d['odd_final'])}{extra}")
             linhas.append(parcial_txt(d))
             linhas.append(saldo_txt(d.get("casa")))
         else:
-            linhas.append(f"Apostaria R$ {d['valor_brl']:.2f} (US$ {d['valor_usd']:.2f}) @{d['odd_casa']:g}{extra}")
-        if d.get("jogo"):
-            linhas.append(f"<i>{d['jogo']}</i>")
-        import resultados
-        tip = resultados._ler()["tips"].get(chave)
+            linhas.append(f"Apostaria R$ {f(d['valor_brl'])} (US$ {f(d['valor_usd'])}) @{f(d['odd_casa'])}{extra}")
+        if ini:
+            linhas.append(f"📆 {AA._data_jogo(ini)}")
+        if tip.get("liga"):
+            linhas.append(f"🏆 {tip['liga']}")
         bt = ((resultados.botao_tip(tip).get("reply_markup") or {}).get("inline_keyboard") or [[{}]])[0][0]
         links = [(bt["text"], bt["url"])] if bt.get("url") else None  # 16/12: "📌 Ver a tip", igual aos resultados
         mid = privado.enviar("\n".join(x for x in linhas if x), silencioso=bool(motivo), links=links)
