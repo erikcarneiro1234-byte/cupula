@@ -8787,6 +8787,15 @@ def anular_fora_do_jogo():
 
 
 _vinculando = set()  # tips sem jogo sendo procuradas agora (no máximo 3 ao mesmo tempo)
+_vinc_tentado_mem = {}  # 19/12: chave -> última procura sem achar o jogo (só na memória, ver vincular)
+
+
+def _ultima_procura(chave, t):
+    """Quando o jogo desta tip foi procurado pela última vez (gravado na tip ou só na memória); nunca = bem antes."""
+    q = [_vinc_tentado_mem[chave]] if chave in _vinc_tentado_mem else []
+    if t.get("vinculo_tentado"):
+        q.append(datetime.fromisoformat(t["vinculo_tentado"]))
+    return max(q, default=datetime(2000, 1, 1, tzinfo=timezone.utc))
 _conferida_mem = {}  # chave -> última conferência sem resultado (só na memória: não regrava o arquivo a cada 25 s)
 
 
@@ -8810,7 +8819,7 @@ def conferir():
         # (em paralelo: 07/11 cada volta levava ~15 min tentando achar jogo de tip sem vínculo, e o GREEN do Espanyol W
         # Envios 9236 ficou esperando)
         if not v and chave not in _vinculando and len(_vinculando) < 3 and \
-                (not t.get("vinculo_tentado") or agora - datetime.fromisoformat(t["vinculo_tentado"]) > timedelta(minutes=10)):
+                agora - _ultima_procura(chave, t) > timedelta(minutes=10):
             _vinculando.add(chave)
 
             def _vinc(c=chave):
@@ -9569,6 +9578,11 @@ def vincular(chave):
                     _gravar(d)
             log.info(f"Resultados: {chave} é de {depois}")
             return vincular(chave)
+    # 19/12 (dono: "tá tudo muito lento"): tentativa SEM achar o jogo fica só na memória. Gravar "vinculo_tentado" a cada
+    # 10 min de ~80 tips sem jogo eram ~8 gravações/min, e cada uma fazia os 3 serviços relerem as 14 mil tips (0,8 s).
+    _vinc_tentado_mem[chave] = datetime.now(timezone.utc)
+    if not v.get("inicio"):
+        return
     with cupula._trava:
         d = _ler()
         if chave in d["tips"]:

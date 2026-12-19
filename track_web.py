@@ -475,11 +475,10 @@ class Site(BaseHTTPRequestHandler):
         if not m:
             return None, None
         h = _hash(m.group(1))
-        with T._trava:
-            d = T._ler()
-            s = d.get("sessoes", {}).get(h)
-            if not s or s["ate"] < time.time() or s["u"] not in d["usuarios"]:
-                return None, None
+        d = T._ler()  # 19/12: só leitura (cópia consistente do banco): sem a trava, o clique não espera a volta das tips
+        s = d.get("sessoes", {}).get(h)
+        if not s or s["ate"] < time.time() or s["u"] not in d["usuarios"]:
+            return None, None
         return (s["u"], h) if T.liberado(s["u"]) else (None, None)  # (fora da trava: pode consultar o Telegram)
 
     def do_GET(self):

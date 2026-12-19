@@ -1433,7 +1433,25 @@ def _clique(c):
 
 
 # ---------------------------------------------------------------- acompanhar as tips
+def _precisa_sincronizar():
+    """19/12 (dono: "tá tudo muito lento... demorando pra alterar no painel"): a volta de 10 s segurava a trava do Track
+    (painel e bot esperando) por 0,6-4,5 s mesmo quando não tinha nada para mudar. Agora confere SEM a trava, numa cópia;
+    só pega a trava quando há 👍 esperando tip ou alguma aposta muda."""
+    d, tips = _ler(), r._ler()["tips"]
+    if d["espera"]:
+        return True
+    for b in d["apostas"].values():
+        t = tips.get(b["tip"])
+        if b.get("excluida") or not t or t.get("status") == "descartada":
+            continue
+        if _da_tip(b, t, d["usuarios"].get(b["usuario"])):
+            return True
+    return False
+
+
 def _sincronizar():
+    if not _precisa_sincronizar():
+        return
     with _trava:
         d, tips, mexeu = _ler(), r._ler()["tips"], False
         for k, quando in list(d["espera"].items()):

@@ -1025,7 +1025,7 @@ def _uma(i, reg, feitos, chimpa):
     sharps = ", ".join(f"{s.get('nome')}" for s in (i.get("sharps") or [])[:4])
     dados = {"origem": "AutoTracker", "casa": casa, "mercado_id": mid, "id_selecao": chave, "modo": m,
              "quando": datetime.now().isoformat(timespec="seconds"), "jogo": i.get("jogo"), "liga": i.get("liga"),
-             "mercado": i.get("mercado"), "inicio": i.get("inicio"), "odd_feed": i.get("odd"), "justa": justa,
+             "mercado": i.get("mercado"), "inicio": i.get("inicio"), "esporte": i.get("esporte"), "odd_feed": i.get("odd"), "justa": justa,
              "ev_feed": i.get("ev"), "ev_esp": i.get("ev_esp"), "justa_agora": i.get("justa"), "grupo": i.get("grupo"),
              "odd_casa": sel["odd"], "odd_real": round(odd_liq, 4), "odd_min": odd_min,
              "ev_liq": round(odd_liq / justa - 1, 4), "unidades": un, "valor_brl": valor_brl, "valor_usd": valor_usd,
@@ -1081,16 +1081,35 @@ def _falhou(i, casa, motivo, tenta=True):
         log.error(f"Aposta auto AutoTracker: aviso de falha falhou ({type(ex).__name__}: {ex})")
 
 
+_ESPORTE_TXT = {"futebol": ("⚽", "Futebol"), "soccer": ("⚽", "Futebol"), "basquete": ("🏀", "Basquete"),
+                "basketball": ("🏀", "Basquete"), "hoquei": ("🏒", "Hóquei"), "hockey": ("🏒", "Hóquei"),
+                "tenis": ("🎾", "Tênis"), "tennis": ("🎾", "Tênis"), "volei": ("🏐", "Vôlei"), "volleyball": ("🏐", "Vôlei"),
+                "futebol americano": ("🏈", "Futebol americano"), "fut_americano": ("🏈", "Futebol americano"), "football": ("🏈", "Futebol americano"),
+                "beisebol": ("⚾", "Beisebol"), "baseball": ("⚾", "Beisebol"), "mma": ("🥊", "MMA")}
+
+
+def _data_jogo(inicio):
+    """'2026-12-19T17:00:00Z' -> '19/12/2026 14h00' (Brasília)."""
+    try:
+        ini = datetime.fromisoformat(str(inicio).replace("Z", "+00:00"))
+        return ini.astimezone(timezone(timedelta(hours=-3))).strftime("%d/%m/%Y %Hh%M")
+    except Exception:
+        return "horário não informado"
+
+
 def _avisar(d, motivo, extra="", feita=False):
     try:
         import privado
-        cab = "🤖" if d.get("modo") == "real" else "🧪 SIMULAÇÃO"
+        # 19/12 (dono: "muda o aviso da golazo pra esse padrão do peixe esperto" + "que horário é o jogo"): uma info
+        # por linha, com ícone, e a data/hora do jogo (horário de Brasília)
+        cab = "🤖 AutoTracker" if d.get("modo") == "real" else "🧪 SIMULAÇÃO · AutoTracker"
         f = lambda v: f"{v:.2f}".replace(".", ",")
         casa = d.get("casa") or "Golazo"
         paga = f" (paga @{f(d['odd_real'])} sem a comissão)" if casa == "Golazo" else ""
-        linhas = [f"{cab} <b>{casa}</b> · AutoTracker", f"{d.get('mercado')}",
-                  f"Justa @{f(d['justa'])} · {casa} @{f(d['odd_casa'])}{paga} · "
-                  f"EV {d['ev_liq'] * 100:.1f}% · {d['unidades']:g}u".replace(".", ",")]
+        esp = _ESPORTE_TXT.get(str(d.get("esporte") or "").lower())
+        linhas = [f"🏠 <b>{casa}</b> · {cab}", f"🆚 {d.get('jogo')}", f"{esp[0]} {esp[1]}" if esp else "",
+                  f"📌 {d.get('mercado')}", f"📈 @{f(d['odd_casa'])}{paga}", f"⚖️ Justa @{f(d['justa'])}",
+                  f"🎯 EV {d['ev_liq'] * 100:.1f}% · {d['unidades']:g}u".replace(".", ",")]
         if motivo:
             linhas.append(f"⏭️ Não apostei: {motivo}")
         elif feita:
@@ -1099,7 +1118,8 @@ def _avisar(d, motivo, extra="", feita=False):
             linhas.append(A.saldo_txt(casa))
         else:
             linhas.append(f"Apostaria R$ {f(d['valor_usd'] * d['cotacao'])} (US$ {f(d['valor_usd'])}){extra}")
-        linhas.append(f"<i>{d.get('jogo')} · {d.get('liga')}</i>" + (f"\nSharps: {d['sharps']}" if d.get("sharps") else ""))
+        linhas += [f"📆 {_data_jogo(d.get('inicio'))}", f"🏆 {d.get('liga')}" if d.get("liga") else "",
+                   f"🦈 Sharps: {d['sharps']}" if d.get("sharps") else ""]
         mid = privado.enviar("\n".join(x for x in linhas if x), silencioso=not feita,
                              links=[(f"📌 Ver na {casa}", d.get("link"))] if d.get("link") else None)
         if feita:
