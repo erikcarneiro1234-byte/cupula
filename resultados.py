@@ -6396,7 +6396,12 @@ def _palavra_no_link(nome, slug):
 
 def _feminino(s):
     """Time/jogo feminino: "(F)" no fim do nome (365scores/Flashscore), "W", "Women", "Feminino", "Femenino"."""
-    return bool(re.search(r"\(\s*[fw]\s*\)|\bwomen\b|\bfemini|\bfemeni|\bladies\b|\s[wf]$", (s or "").strip(), re.I))
+    return _feminino_c(s or "")
+
+
+@__import__("functools").lru_cache(maxsize=100000)
+def _feminino_c(s):  # 19/12 (dono: "tá tudo muito lento"): era refeito para cada um dos milhares de jogos do dia, por tip
+    return bool(re.search(r"\(\s*[fw]\s*\)|\bwomen\b|\bfemini|\bfemeni|\bladies\b|\s[wf]$", s.strip(), re.I))
 
 
 def _abrev_tenis(nome):
