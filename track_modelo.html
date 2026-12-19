@@ -736,6 +736,15 @@ function bancas() {
     if (lu == null || (x.desde && fim < x.desde)) return;
     x.lu += lu; x.n++; x.mov += lu + (antes ? st : 0); });
   const L = [...casas.values()].filter(x => x.ini != null || x.dep || x.saq || x.nj || x.n).map(x => Object.assign(x, {saldo:(x.ini || 0) + x.dep - x.saq + x.mov}));
+  /* 19/12 (dono: "essas contas não tão certas" — Br365 card R$1.345 x contas R$1.445): todas as contas da casa com saldo
+     informado DEPOIS do saldo da casa -> a casa passa a ser a soma das contas (o saldo delas é o mais novo) */
+  L.forEach(x => { const S = statsContas(x); if (!S || !S.length || S.some(a => a.saldo == null)) return;
+    const ult = S.reduce((z, a) => a.desde > z ? a.desde : z, ""), pri = S.reduce((z, a) => !z || a.desde < z ? a.desde : z, "");
+    if (x.desde && ult <= x.desde) return;
+    const sm = f => S.reduce((z, a) => z + a[f], 0);
+    Object.assign(x, {ini:sm("ini"), dep:sm("dep"), saq:sm("saq"), mov:sm("mov"), lu:sm("lu"), depA:0, saqA:0, desde:ult, pelasContas:true,
+      n:AP.filter(b => chC(b.casa) === chC(x.casa) && b.status !== "pendente" && b.lucroR != null && (b.liquidada || b.criada) >= pri).length});
+    x.saldo = x.ini + x.dep - x.saq + x.mov; });
   L.sort((a, b) => (b.ini != null) - (a.ini != null) || b.saldo - a.saldo);
   const ctl = L.filter(x => x.ini != null), emR = (x, v) => x.moeda === "USD" ? v * hoje : v, soma = f => ctl.reduce((z, x) => z + emR(x, f(x)), 0);
   const dolCasas = ctl.filter(x => x.moeda === "USD"), nasCasas = soma(x => x.saldo), K = el("div", "kpis");
@@ -777,7 +786,7 @@ function bancas() {
     const dir = el("small", "", x.ini == null ? "sem saldo informado" : "desde " + quando(x.desde).slice(0, 10)); if (dol) { const pl = el("span", "pill", "US$"); dir.prepend(pl, " "); } h.append(dir);
     c.append(h, el("div", "num " + (x.ini == null ? "" : x.saldo < -.004 ? "neg" : x.saldo > .004 ? "pos" : ""), x.ini == null ? "—" : m(x.saldo)));
     if (dol && x.ini != null && hoje) c.append(el("div", "ln", `≈ ${rs(x.saldo * hoje)} (dólar de hoje)`));
-    [[`Resultado ${perTxt} (${x.nres})`, ms(x.res) + (dol && x.nres ? ` (${sn(x.resR * k())})` : ""), x.res > .004 ? "v" : x.res < -.004 ? "r" : ""], ["Saldo inicial", x.ini == null ? "—" : m(x.ini), ""], ["Depósitos", "+" + m(x.dep), x.dep ? "v" : ""], ["Saques", "-" + m(x.saq), x.saq ? "r" : ""], [`Apostas decididas (${x.n})`, ms(x.lu), x.lu > .004 ? "v" : x.lu < -.004 ? "r" : ""],
+    [[`Resultado ${perTxt} (${x.nres})`, ms(x.res) + (dol && x.nres ? ` (${sn(x.resR * k())})` : ""), x.res > .004 ? "v" : x.res < -.004 ? "r" : ""], [x.pelasContas ? "Saldo inicial (soma das contas)" : "Saldo inicial", x.ini == null ? "—" : m(x.ini), ""], ["Depósitos", "+" + m(x.dep), x.dep ? "v" : ""], ["Saques", "-" + m(x.saq), x.saq ? "r" : ""], [`Apostas decididas (${x.n})`, ms(x.lu), x.lu > .004 ? "v" : x.lu < -.004 ? "r" : ""],
      [`Em jogo (${x.nj})`, m(x.jogo), x.jogo ? "a" : ""], ["Saldo projetado", x.ini == null ? "—" : m(x.saldo + x.jogo), "z"]]
       .forEach(([a, v, cl], i) => { const l = el("div", "ln" + (i === 6 ? " proj" : "") + (i === 0 ? " res" : "")); l.append(el("span", "", a), el("b", cl, v)); c.append(l);
         /* lançamentos de ANTES da última correção do saldo (26/11 Bika: 4 depósitos e o card dizia +R$ 0,00): já estão dentro do saldo corrigido */
