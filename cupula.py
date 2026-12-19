@@ -84,6 +84,123 @@ log = logging.getLogger("cupula")
 _trava = threading.RLock()  # reentrante: a mesma linha de trabalho pode pegar de novo (antes travava tudo)
 
 
+class _TravaArquivo:
+    """19/12 (dono: "faz agora" — conferência/ao vivo num serviço próprio, cupula-resultados): os dois serviços gravam
+    as mesmas tips, então a trava tem que valer entre os processos. RLock dentro do processo + flock em cupula.lock
+    (igual à trava do Track, track._TravaTrack)."""
+    def __init__(self):
+        self._r, self._n, self._f = threading.RLock(), 0, None
+
+    def __enter__(self):
+        self._r.acquire()
+        self._n += 1
+        if self._n == 1:
+            try:
+                import fcntl
+                arq = Path(__file__).resolve().parent / "cupula.lock"
+                try:
+                    self._f = open(arq, "a")
+                except PermissionError:
+                    self._f = open(arq, "r")
+                fcntl.flock(self._f, fcntl.LOCK_EX)
+            except ImportError:
+                self._f = None
+        return self
+
+    def __exit__(self, *a):
+        self._n -= 1
+        if self._n == 0 and self._f:
+            try:
+                self._f.close()  # fechar solta o flock
+            finally:
+                self._f = None
+        self._r.release()
+
+    def acquire(self, *a, **k):
+        self.__enter__()
+        return True
+
+    def release(self):
+        self.__exit__()
+
+
+def trava_entre_processos():
+    """Liga a trava entre processos (cupula_servidor.py e resultados_servidor.py chamam ao ligar)."""
+    global _trava
+    if not isinstance(_trava, _TravaArquivo):
+        _trava = _TravaArquivo()
+
+
+# ---- ponte (19/12): o serviço cupula-resultados não tem a conexão da conta do Telegram; para responder/editar no
+# grupo PELA CONTA (tip postada por outro bot, que o bot não enxerga), pede ao serviço cupula por 127.0.0.1.
+PONTE_PORTA = 8791
+
+
+def ligar_ponte():
+    """No serviço cupula: atende os pedidos do cupula-resultados (só da própria máquina)."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class P(BaseHTTPRequestHandler):
+        def do_POST(self):
+            try:
+                p = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                if p.get("acao") == "responder":
+                    r = responder_no_grupo(int(p["msg"]), p["texto"])
+                elif p.get("acao") == "editar":
+                    r = editar_no_grupo(int(p["msg"]), p["texto"])
+                else:
+                    raise ValueError("ação desconhecida")
+                corpo, cod = json.dumps({"r": r}).encode(), 200
+            except Exception as ex:
+                corpo, cod = json.dumps({"erro": str(ex)}).encode(), 500
+            self.send_response(cod)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+
+        def log_message(self, *a):
+            pass
+    srv = ThreadingHTTPServer(("127.0.0.1", PONTE_PORTA), P)
+    threading.Thread(target=srv.serve_forever, daemon=True, name="ponte").start()
+
+
+def _pela_ponte(acao, msg_id, texto_html):
+    """No cupula-resultados (PONTE=1): pede ao serviço cupula. None/False se não deu."""
+    try:
+        r = requests.post(f"http://127.0.0.1:{PONTE_PORTA}/", json={"acao": acao, "msg": msg_id, "texto": texto_html},
+                          timeout=40)
+        return r.json().get("r")
+    except Exception as ex:
+        log.error(f"Cúpula: ponte ({acao} {msg_id}) falhou -> {type(ex).__name__}")
+        return None
+
+
+PONTE = os.getenv("CUPULA_PONTE") == "1"
+ARQ_TOPICOS = Path(__file__).with_name("cupula_topicos.json")
+
+
+def salvar_topicos():
+    """19/12: os tópicos lidos do grupo (só o serviço cupula lê) vão para arquivo: o cupula-resultados usa para postar
+    o resultado no tópico certo."""
+    try:
+        tmp = ARQ_TOPICOS.with_suffix(".tmp")
+        tmp.write_text(json.dumps({str(k): v for k, v in TOPICOS.items()}, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(ARQ_TOPICOS)
+    except Exception as ex:
+        log.error(f"Cúpula: salvar tópicos: {ex}")
+
+
+def carregar_topicos():
+    try:
+        for k, v in json.loads(ARQ_TOPICOS.read_text(encoding="utf-8")).items():
+            TOPICOS[int(k)] = v
+    except FileNotFoundError:
+        pass
+    except Exception as ex:
+        log.error(f"Cúpula: carregar tópicos: {ex}")
+
+
 # ---------- estado (ofertas e última mensagem lida de cada tópico) ----------
 
 _CACHE_EST = {"sig": None, "bytes": None}  # cópia na memória enquanto o arquivo não muda (15/11: servidor lento)
@@ -846,7 +963,7 @@ def receber_link_compartilhado(url, texto="", resposta_a=None):
 def responder_no_grupo(msg_id, texto_html):
     """Responde uma mensagem do grupo pela conta do usuário (a que lê a Cúpula). Devolve o nº da resposta ou None."""
     if not (_CONEXAO.get("cliente") and _CONEXAO.get("laco")):
-        return None
+        return _pela_ponte("responder", msg_id, texto_html) if PONTE else None
     async def enviar():
         return await _CONEXAO["cliente"].send_message(GRUPO, texto_html, reply_to=msg_id, parse_mode="html", link_preview=False)
     try:
@@ -859,7 +976,7 @@ def responder_no_grupo(msg_id, texto_html):
 def editar_no_grupo(msg_id, texto_html):
     """Edita uma mensagem que a conta do usuário mandou no grupo (aviso da Ivibet quando a odd cai). True = editou."""
     if not (_CONEXAO.get("cliente") and _CONEXAO.get("laco")):
-        return False
+        return bool(_pela_ponte("editar", msg_id, texto_html)) if PONTE else False
     async def editar():
         return await _CONEXAO["cliente"].edit_message(GRUPO, msg_id, texto_html, parse_mode="html", link_preview=False)
     try:
@@ -1335,6 +1452,7 @@ async def _escutar_async():
                 ultimas = [m async for m in cliente.iter_messages(grupo, reply_to=tp.id, limit=1)]
                 piso[tp.id] = ultimas[0].id if ultimas else 0
             log.info(f"Cúpula: tópico novo lido: {titulo} ({tp.id})")
+        salvar_topicos()
 
     varridas = set()
     ligou_em = datetime.now(timezone.utc)  # tips que chegaram com o bot desligando/ligando: até 5 min antes disto

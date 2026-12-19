@@ -9006,7 +9006,25 @@ SEM_POST = {"2%"}  # 25/11: o 2% saiu da Cúpula — as abertas liquidam (painel
 
 def postar_fila():
     """Posta no tópico os resultados ainda não postados, 1 a cada 3 s; se o Telegram limitar (429), espera e tenta
-    na próxima rodada — nenhum green/red se perde."""
+    na próxima rodada — nenhum green/red se perde.
+    19/12 (serviço cupula-resultados): só UM processo/linha posta por vez (flock em postar.lock, sem esperar): se outro
+    já está postando, este sai — o outro posta tudo (nunca o mesmo resultado 2x no grupo)."""
+    try:
+        import fcntl
+    except ImportError:
+        return _postar_fila()
+    f = open(Path(__file__).resolve().parent / "postar.lock", "a")
+    try:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return None
+        return _postar_fila()
+    finally:
+        f.close()
+
+
+def _postar_fila():
     import time
     d = _ler()
     recente = (datetime.now(timezone.utc) - timedelta(hours=6)).isoformat()
@@ -9017,6 +9035,8 @@ def postar_fila():
                        key=lambda k: d["tips"][k]["liquidada_em"])
     for chave in pendentes:
         t = _ler()["tips"][chave]
+        if t.get("msg_resultado"):  # (outro processo postou entre a lista e agora)
+            continue
         try:
             (cupula.PASTA / "batimento.txt").write_text(datetime.now().isoformat(timespec="seconds"))
         except Exception:

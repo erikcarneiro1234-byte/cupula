@@ -16,7 +16,7 @@ NOVO=/tmp/cupula_novo_$ID
 TESTES=/tmp/cupula_testes_$ID
 TRAVA=/tmp/cupula_atualizando
 REG=.ultima_atualizacao.md5
-ARQS=(raiox.py bmonster.py aposta_auto.py aposta_auto_at.py aguas.py aguas_like.py jogos_dia.py corretor.py alarme.py cartao.py track_servidor.py segunda_leitura.py ivibet.py ivibet_peixe.py autotracker_token.html banco.py apresentar.py autolidas.py autotracker.py carteira.py bilhete.py cloudbet.py cupula.py cupula_servidor.py leitor_visao.py leitor2.py lesoes.py ocr_tesseract.py
+ARQS=(resultados_servidor.py raiox.py bmonster.py aposta_auto.py aposta_auto_at.py aguas.py aguas_like.py jogos_dia.py corretor.py alarme.py cartao.py track_servidor.py segunda_leitura.py ivibet.py ivibet_peixe.py autotracker_token.html banco.py apresentar.py autolidas.py autotracker.py carteira.py bilhete.py cloudbet.py cupula.py cupula_servidor.py leitor_visao.py leitor2.py lesoes.py ocr_tesseract.py
       painel_cupula.py painel_cupula_modelo.html privado.py resultados.py seguro.py track.py track_modelo.html track_print.py track_web.py vigia_poly.py ht_relatorio.py bingo.py metodo_ht.html diag.py winnil.py vigia_externo.py golazo_ev.py oddscup.py oddscup_modelo.html oddscup_modelo_proprio.html oddscup_servico.py)
 
 SIM=0; FORCAR=0
@@ -79,7 +79,7 @@ for f in "${MUDAR[@]}"; do [ -f $OPT/$f ] && sudo cp $OPT/$f $OPT/versoes/$TS/; 
 ls -1d $OPT/versoes/*/ | head -n -20 | xargs -r sudo rm -rf
 for f in "${MUDAR[@]}"; do sudo cp $NOVO/$f $OPT/$f; done
 # 10/12: o Track é um serviço próprio (cupula-track). Mudou só o painel do Track -> reinicia só ele; o resto -> todos
-SERV="cupula cupula-track"; SO_TRACK=1
+SERV="cupula cupula-resultados cupula-track"; SO_TRACK=1  # 19/12: + cupula-resultados (resultados_servidor.py)
 for f in "${MUDAR[@]}"; do case $f in track_modelo.html|track_web.py|track_servidor.py) ;; *) SO_TRACK=0;; esac; done
 [ $SO_TRACK = 1 ] && SERV="cupula-track"
 echo "reiniciando: $SERV"

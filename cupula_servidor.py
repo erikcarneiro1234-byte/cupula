@@ -25,6 +25,11 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
 logging.getLogger("telethon").setLevel(logging.WARNING)
 log = logging.getLogger("servidor")
 TRACK_SEPARADO = True  # 10/12: Track em serviço próprio (cupula-track); False = volta a rodar aqui
+# 19/12 (dono: "faz agora"): conferência de resultados, aba Ao vivo e painel público num serviço próprio
+# (cupula-resultados, resultados_servidor.py): este processo (que lê e planilha as tips e aposta) usava 1 núcleo só e
+# ficava 70-95% ocupado com eles -> o robô levava 5-8 s para apostar (0,5 s sozinho). False = volta tudo para cá.
+RESULTADOS_SEPARADO = True
+cupula.trava_entre_processos()  # os dois serviços gravam as mesmas tips
 __import__("alarme").ligar()  # 09/12: erro repetido -> aviso no privado AUTOMAÇÃO
 
 
@@ -185,12 +190,18 @@ def main():
     except Exception as e:
         log.error(f"diag: {e}")
     threading.Thread(target=_rever, daemon=True).start()
-    threading.Thread(target=_resultados, daemon=True).start()
-    threading.Thread(target=_vigia, daemon=True).start()
+    if RESULTADOS_SEPARADO:
+        try:
+            cupula.ligar_ponte()  # o cupula-resultados responde no grupo pela conta através deste processo
+        except Exception as e:
+            log.error(f"ponte: {e}")
+    else:
+        threading.Thread(target=_resultados, daemon=True).start()
+        threading.Thread(target=_vigia, daemon=True).start()
+        threading.Thread(target=__import__("painel_cupula").vigiar, daemon=True).start()  # painel público: regera na hora
+        threading.Thread(target=__import__("painel_cupula").ao_vivo, daemon=True).start()  # aba "Ao vivo"
     threading.Thread(target=__import__("vigia_poly").vigiar_espn, daemon=True).start()  # vigia do Victor (lesões, 15 s)
     threading.Thread(target=__import__("vigia_poly").vigiar_odds, daemon=True).start()  # odd dos observados despencou (5 s)
-    threading.Thread(target=__import__("painel_cupula").vigiar, daemon=True).start()  # painel público: regera na hora
-    threading.Thread(target=__import__("painel_cupula").ao_vivo, daemon=True).start()  # aba "Ao vivo" (rodada atrás de rodada)
     threading.Thread(target=__import__("autolidas").vigiar, daemon=True).start()  # não lidas: o Claude lê e registra sozinho
     if not TRACK_SEPARADO:  # 10/12: o Track roda no serviço cupula-track (track_servidor.py)
         threading.Thread(target=__import__("track").vigiar, daemon=True).start()  # Cúpula Track: planilha de cada membro
