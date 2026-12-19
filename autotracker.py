@@ -1293,6 +1293,10 @@ def _justa_pinna_extra(e, inv, t, times):
                     return f
         return None
     if t["tipo"] == "escanteios" and t.get("periodo") == "ft":
+        # 19/12 (dono: "tenho certeza que tem o jogo na pinna" — 99play "Bournemouth - Total de escanteios: Mais de 5.5"):
+        # escanteios de UM time = total de time do jogo-filho de escanteios (antes usava o total do jogo e não achava)
+        if t.get("time"):
+            return _justa_prog_par(x["tt"].get((x["esc"].get(e["id"]), lado)) or {}, t["linha"], t["lado"], contagem=True) if lado else None
         return _justa_prog_par(x["tot"].get(x["esc"].get(e["id"])) or {}, t["linha"], t["lado"], contagem=True)
     if t["tipo"] == "time_total" and t.get("periodo") == "ft" and lado:
         return _justa_prog_par(x["tt"].get((e["id"], lado)) or {}, t["linha"], t["lado"], contagem=True)
