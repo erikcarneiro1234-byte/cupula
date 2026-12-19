@@ -311,3 +311,4 @@ navegador só para nhle.com (em `_get_rede`). Outra ESPN (site.web.api.espn.com)
 de 2) e 2PM (cestas de 2), contados de "FG" e "3PT" (convertidos-tentados) da ESPN/365scores (2PA = FGA - 3PA). Por
 quarto não dá (`_so_do_quarto` põe FG em branco). Antes "Tentativas de arremessos de 2 pontos" virava PONTOS (Envios
 40794, Oca 16447#2). Códigos em `autolidas.STATS` e na tabela de regex do resultados, ANTES de 3PM.
+- 19/12 (rotina): handebol com legenda "⚽ Futebol" (Padovan/LuckVolt, Linz x Atzgersdorf): futebol simples com total 40-75, total do time 18-40 ou handicap >=5.5 "com prorrogação" vira handball antes da trava de linha impossível; "Total de gols do X com prorrogação Menos de N" (sem dois-pontos) = time_total.
