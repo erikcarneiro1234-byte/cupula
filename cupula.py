@@ -1857,7 +1857,8 @@ async def _escutar_async():
             _espera_flood = {}
             while True:
                 try:
-                    msgs = [m for m in await cliente.get_messages(chat_aguas, limit=40) if m.message]
+                    # 19/12: 100 posts (o Caçador posta 40+/dia: o 👍 num post de 9 h antes ficava fora dos 30)
+                    msgs = [m for m in await cliente.get_messages(chat_aguas, limit=100) if m.message]
                     eu = await meus(chat_aguas, msgs)
                     posts = {m.id: (m.message, eu[m.id]) for m in msgs if eu[m.id] is not None}
                     await laco.run_in_executor(_exec_tips, aguas_like.curtidas, posts,
@@ -1871,7 +1872,7 @@ async def _escutar_async():
                     try:
                         pref = f"{canal}:"
                         posts = {}
-                        msgs = [m for m in await cliente.get_messages(canal, limit=30) if m.message]
+                        msgs = [m for m in await cliente.get_messages(canal, limit=100) if m.message]
                         eu = await meus(canal, msgs)
                         for m in msgs:
                             meu = eu[m.id]
