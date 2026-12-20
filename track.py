@@ -508,6 +508,39 @@ def contas_acao(d, u, p):
     return chave
 
 
+def ids_da_aposta(us, b):
+    """Contas da casa em que a aposta foi feita (mesma regra do painel, contasDaAposta): conta_lista > conta > as N
+    primeiras ativas (★ primeiro) > a ★."""
+    T = contas_da_casa(us or {}, b.get("casa"))
+    if not T:
+        return []
+    validas = {c["id"] for c in T}
+    lista = [x for x in (b.get("conta_lista") or []) if x in validas]
+    if lista:
+        return lista
+    if b.get("conta") in validas:
+        return [b["conta"]]
+    at = sorted((c for c in T if c.get("ativa", True)), key=lambda c: not c.get("fav"))
+    if (b.get("contas") or 0) > 1:
+        return [c["id"] for c in at[:b["contas"]]]
+    return [(next((c for c in T if c.get("fav")), None) or (at[0] if at else T[0]))["id"]]
+
+
+def marcar_contas(b, lista):
+    """20/12 (dono: Central de apostas): em quais contas da casa a aposta foi feita. Superodd (casa com contas
+    contadas): valor = contas marcadas x limite por conta."""
+    lista = list(dict.fromkeys(lista))
+    if not lista:
+        raise ValueError("Marque pelo menos uma conta")
+    b["conta_lista"] = lista
+    b.pop("conta", None)
+    c = _contas(b)
+    if c:
+        b["contas"], b["valor"] = len(lista), round(len(lista) * c[1], 2)
+        if "valor" not in b["mao"]:
+            b["mao"].append("valor")
+
+
 def link_tip(chave):
     """Mensagem da tip no grupo ("Envios Cúpula:20264#1" -> t.me/c/4331145790/20264); None para aposta de fora."""
     m = re.search(r":(\d+)(?:#|$)", chave or "")
@@ -644,7 +677,7 @@ def _contas_padrao(b):
         b["mao"].append("valor")
 
 
-def _botoes(i, b, parte=None, t=None):
+def _botoes(i, b, parte=None, t=None, us=None):
     def bt(txt, *acao):
         return {"text": txt, "callback_data": ":".join(map(str, acao))}
     if b.get("excluida"):
@@ -661,7 +694,12 @@ def _botoes(i, b, parte=None, t=None):
         bs = [bt(NOME_STATUS[s], "s", i, s) for s in ("green", "red", "meio_green", "meio_red", "devolvida", "pendente")]
         return [bs[0:2], bs[2:4], bs[4:6], [bt("🔄 Seguir a Cúpula", "s", i, "auto"), bt("⬅️ Voltar", "menu", i)]]
     contas = []
-    if (c := _contas(b)) and c[0] > 1:
+    T = [c for c in contas_da_casa(us, b.get("casa")) if c.get("ativa", True)] if us else []
+    if (c := _contas(b)) and len(T) > 1:  # 20/12: um botão por conta (✅ = pegou nela); valor = marcadas x limite
+        marc = set(ids_da_aposta(us, b))
+        bs = [bt(("✅ " if x["id"] in marc else "▫️ ") + x["nome"][:18], "cc", i, k) for k, x in enumerate(T)]
+        contas = [bs[k:k + 3] for k in range(0, len(bs), 3)]
+    elif (c := _contas(b)) and c[0] > 1:
         contas = [[bt(("✅ " if b.get("contas") == n else "") + (f"{n} contas" if n == c[0] else str(n)), "ct", i, n)
                    for n in range(c[0], 0, -1)]]
     if b.get("outras"):  # 09/12: aposta do aviso "Mesma aposta em outras casas": um botão por casa
@@ -724,7 +762,7 @@ def _recibo(d, i, parte=None):
     b = d["apostas"][i]
     _contas_padrao(b)
     t = r._ler()["tips"].get(b["tip"]) if parte == "casa" else None
-    teclado = _botoes(i, b, parte, t)
+    teclado = _botoes(i, b, parte, t, d.get("usuarios", {}).get(str(b.get("usuario"))))
     u = str(b["usuario"])
     if parte == "casa" and not b.get("excluida"):
         _digitando[u] = (i, "casa")  # com a lista de casas na tela, dá para só escrever o nome (25/11)
@@ -1412,7 +1450,22 @@ def _clique(c):
                     _outra_casa(d, i, max(0, min(int(partes[2]), len(b["outras"]) - 1)))
                     aviso = f"{b['casa']} @{b['odd']:g}: {_rs(b['valor'])}"
                     _recibo(d, i)
+                elif acao == "cc":  # 20/12: liga/desliga uma conta da casa nessa aposta
+                    us_ = d["usuarios"].get(str(b.get("usuario"))) or {}
+                    T = [c for c in contas_da_casa(us_, b.get("casa")) if c.get("ativa", True)]
+                    k = int(partes[2])
+                    if 0 <= k < len(T):
+                        marc = ids_da_aposta(us_, b)
+                        x = T[k]["id"]
+                        nova = [y for y in marc if y != x] if x in marc else marc + [x]
+                        if nova:
+                            marcar_contas(b, [y for y in (c["id"] for c in T) if y in nova])
+                            aviso = f"{len(nova)} conta{'s' if len(nova) > 1 else ''}: {_rs(b['valor'])}"
+                        else:
+                            aviso = "Fica pelo menos uma conta"
+                    _recibo(d, i)
                 elif acao == "ct" and (c_ := _contas(b)):  # 08/12: quantas contas da 99play pegaram
+                    b.pop("conta_lista", None)
                     n = max(1, min(int(partes[2]), c_[0]))
                     b["contas"], b["valor"] = n, round(n * c_[1], 2)
                     if "valor" not in b["mao"]:

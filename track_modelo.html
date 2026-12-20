@@ -65,6 +65,12 @@
   .linha { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
   .chip { background:var(--card); border:1px solid var(--borda); border-radius:8px; padding:7px 12px; font-size:13px; font-weight:600; white-space:nowrap; }
   .chip.on { background:var(--texto); color:var(--bg); border-color:var(--texto); }
+  .cen { background:var(--card); border:1px solid var(--borda); border-radius:10px; padding:12px 14px; margin-bottom:10px; }
+  .cen .t { display:flex; justify-content:space-between; gap:8px; font-weight:700; }
+  .cen .s { font-size:12.5px; color:var(--suave); margin:3px 0 9px; }
+  .cen .ccs { display:flex; flex-wrap:wrap; gap:6px; }
+  .cen .ccs .chip { cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+  .cen .ccs .chip i { width:8px; height:8px; border-radius:50%; display:inline-block; }
   .campo { background:var(--card); border:1px solid var(--borda); border-radius:10px; padding:8px 11px; font-size:13px; min-width:0; }
   .campo:focus { border-color:var(--verde); outline:none; }
   .linha .busca { flex:1 1 180px; }
@@ -328,7 +334,7 @@
       <button class="btn prim" id="bNova">+ Nova aposta</button>
     </div>
   </div>
-  <div class="abas"><button id="aDash">Dashboard</button><button id="aAtu" class="on">Atualizar</button><button id="aViv"><span class="ponto"></span>Ao vivo <span id="nViv"></span></button><button id="aJog">Jogos do dia</button><button id="aAna">Análise</button><button id="aBan">Bancas</button><button id="aRob">🤖 Robô</button></div>
+  <div class="abas"><button id="aDash">Dashboard</button><button id="aAtu" class="on">Atualizar</button><button id="aCen">🎯 Central</button><button id="aViv"><span class="ponto"></span>Ao vivo <span id="nViv"></span></button><button id="aJog">Jogos do dia</button><button id="aAna">Análise</button><button id="aBan">Bancas</button><button id="aRob">🤖 Robô</button></div>
   <div class="cards" id="cards"></div>
   <div class="linha" id="rapidos"></div>
   <div id="sTag"></div>
@@ -336,6 +342,10 @@
 
   <section id="sDash" hidden></section>
   <section id="sBan" hidden></section>
+  <section id="sCen" hidden>
+    <div id="cInfo" style="font-size:12.5px;color:var(--suave);margin-bottom:10px"></div>
+    <div id="cLista"></div>
+  </section>
   <section id="sJog" hidden>
     <div class="linha" id="jDia"></div>
     <div class="linha" id="jEsp"></div>
@@ -693,13 +703,14 @@ function pinta() {
   /* 15/12: aba 🤖 Robô = só as apostas feitas sozinhas (aposta_auto.py, 1u = R$50); as outras abas ficam sem elas */
   // ao vivo e bancas: todas (o saldo das casas conta as do robô); 16/12 (dono: "senão não sei como está o meu dia"):
   // Atualizar também mostra as do robô (com o 🤖); 19/12 (dono: "adiciona o meu robô aqui junto"): Dashboard também; Análise segue só as manuais
-  AP = aba === "viv" || aba === "ban" || aba === "atu" || aba === "dash" ? TODAS : TODAS.filter(b => !!b.robo === (aba === "rob"));
+  AP = aba === "viv" || aba === "ban" || aba === "atu" || aba === "dash" || aba === "cen" ? TODAS : TODAS.filter(b => !!b.robo === (aba === "rob"));
   $("sub").textContent = aba === "rob" ? `${D.nome || ""} · 🤖 apostas automáticas · 1u = ${rsR(50)}` : `${D.nome || ""} · 1u = ${D.unidade ? rsR(D.unidade) : "não definida"}`;
-  $("aRob").className = aba === "rob" ? "on" : "";
+  $("aRob").className = aba === "rob" ? "on" : ""; $("aCen").className = aba === "cen" ? "on" : ""; $("sCen").hidden = aba !== "cen";
   $("aAtu").className = aba === "atu" ? "on" : ""; $("aAna").className = aba === "ana" ? "on" : ""; $("aDash").className = aba === "dash" ? "on" : ""; $("sDash").hidden = aba !== "dash"; $("aBan").className = aba === "ban" ? "on" : ""; $("sBan").hidden = aba !== "ban"; $("aViv").className = aba === "viv" ? "on" : ""; $("aJog").className = aba === "jog" ? "on" : ""; $("sJog").hidden = aba !== "jog";
   $("sAtu").hidden = aba !== "atu" && aba !== "rob"; $("sAna").hidden = aba !== "ana"; $("sViv").hidden = aba !== "viv"; $("bUni").textContent = modo === "u" ? "u" : "R$";
   marcaFiltros();
   if (aba === "ban") { $("cards").hidden = true; $("rapidos").hidden = false; botoes("rapidos", PER.filter(x => x[0] !== "criadas"), perB, k => perB = k); $("datas").hidden = perB !== "datas"; $("barra").hidden = true; return bancas(); }
+  if (aba === "cen") { $("sTag").replaceChildren(); ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaCentral(); }
   if (aba === "jog") { $("sTag").replaceChildren(); ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaJogos(); }
   if (aba === "viv") { $("sTag").replaceChildren(); ["cards", "rapidos", "datas"].forEach(x => $(x).hidden = true); $("barra").hidden = true; return pintaVivo(); }
   $("cards").hidden = aba === "dash"; $("rapidos").hidden = false;
@@ -1027,6 +1038,33 @@ function chipsJogos() {
   const t = (k, n) => { const b = el("button", "chip" + (JG[k] ? " on" : ""), n); b.onclick = () => { JG[k] = !JG[k]; pintaJogos(); }; return b; };
   $("jFil").replaceChildren(t("vivo", "🔴 Só ao vivo"), t("meus", "🎯 Com aposta minha"));
 }
+/* ---------- 🎯 Central de apostas (20/12, dono): cada aposta aberta numa casa com várias contas (superodds do Envios
+   entram sozinhas) com um botão por conta; tocar marca/desmarca em qual conta pegou e o Track muda na hora
+   (valor = contas marcadas x R$ 50 por conta; o saldo de cada conta segue as marcadas). ---------- */
+function pintaCentral() {
+  const L = $("cLista"), agora = Date.now();
+  const ab = AP.filter(b => b.status === "pendente" && !b.excluida && contasDe(b.casa).filter(c => c.ativa !== false).length > 1
+    && (!b.inicio || new Date(comHora(b.quando)).getTime() > agora - 3 * 36e5))
+    .sort((x, y) => (y.criada || "").localeCompare(x.criada || "")).slice(0, 80);
+  $("cInfo").textContent = ab.length ? `${ab.length} aposta${ab.length > 1 ? "s" : ""} aberta${ab.length > 1 ? "s" : ""} em casas com várias contas · toque na conta para marcar onde pegou` : "";
+  if (!ab.length) { L.replaceChildren(el("div", "vazio", "Nenhuma aposta aberta em casa com várias contas. As superodds do Envios aparecem aqui sozinhas.")); return; }
+  L.replaceChildren(...ab.map(b => {
+    const T = contasDe(b.casa).filter(c => c.ativa !== false), marc = new Set(contasDaAposta(b));
+    const k = el("div", "cen"), t = el("div", "t");
+    t.append(el("span", "", `${b.casa} · @${dec(b.odd || 0, 2)}`), el("span", "", `${rsR(b.valorR || 0)} · ${[...marc].filter(i => T.some(c => c.id === i)).length}/${T.length} contas`));
+    k.append(t, el("div", "", b.aposta || b.descricao || ""), el("div", "s", [b.jogo, b.inicio ? quando(b.quando) : "", b.tipster].filter(Boolean).join(" · ")));
+    const cc = el("div", "ccs");
+    T.forEach(c => { const on = marc.has(c.id), x = el("button", "chip" + (on ? " on" : "")), p = el("i", ""); p.style.background = c.cor;
+      x.append(p, (on ? "✅ " : "") + c.nome); x.type = "button";
+      x.onclick = () => { const nova = T.map(z => z.id).filter(i => i === c.id ? !on : marc.has(i));
+        if (!nova.length) return avisa("Fica pelo menos uma conta");
+        faz("conta_lista", {ids:[b.id], lista:nova}, `${nova.length} conta${nova.length > 1 ? "s" : ""}`); };
+      cc.append(x); });
+    const tudo = el("button", "chip", "Todas"); tudo.type = "button";
+    tudo.onclick = () => faz("conta_lista", {ids:[b.id], lista:T.map(z => z.id)}, `${T.length} contas`);
+    cc.append(tudo); k.append(cc); return k;
+  }));
+}
 function pintaJogos() {
   chipsJogos();
   const L = $("jLista"), J = JG.dados;
@@ -1221,6 +1259,7 @@ async function carrega() { const j = await api("planilha"); $("login").hidden = 
 $("fl").onsubmit = e => { e.preventDefault(); entra($("codigo").value); };
 $("aAtu").onclick = () => { aba = "atu"; pinta(); };
 $("aRob").onclick = () => { aba = "rob"; pinta(); };
+$("aCen").onclick = () => { aba = "cen"; pinta(); };
 $("aJog").onclick = () => { aba = "jog"; pinta(); carregaJogos(); };
 $("jBusca").oninput = () => { JG.q = $("jBusca").value; pintaJogos(); }; $("aBan").onclick = () => { aba = "ban"; pinta(); };
 $("aDash").onclick = () => { aba = "dash"; if (per === "criadas" || per === "hoje") per = "mes"; pinta(); };

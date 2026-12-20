@@ -354,6 +354,7 @@ def _acao(u, nome, p):
                 if not c:
                     raise Invalido("Só para apostas da 99play")
                 n = max(1, min(int(_numero(p.get("n"), "Contas", 1, True)), c[0]))
+                b.pop("conta_lista", None)  # (número de contas: volta para as N primeiras)
                 b["contas"], b["valor"] = n, round(n * c[1], 2)
                 if "valor" not in b["mao"]:
                     b["mao"].append("valor")
@@ -400,8 +401,7 @@ def _acao(u, nome, p):
                 lista = [str(x) for x in (p.get("lista") or []) if str(x) in validas]
                 if not lista:
                     raise Invalido("Escolha pelo menos uma conta")
-                b["conta_lista"] = list(dict.fromkeys(lista))
-                b.pop("conta", None)
+                T.marcar_contas(b, lista)  # 20/12 (Central de apostas): superodd = contas marcadas x limite
         elif nome == "banca_apagar":
             us = d["usuarios"][u]
             if p.get("mov"):
@@ -424,7 +424,7 @@ def _acao(u, nome, p):
         if H is not None:
             T.gravar_historico(u, {i: d["apostas"].pop(i) for i in list(d["apostas"]) if i.startswith("h")})
         T._gravar(d)
-        if nome in ("editar", "desfazer_edicao", "seguir", "excluir", "desfazer", "contas", "outra"):
+        if nome in ("editar", "desfazer_edicao", "seguir", "excluir", "desfazer", "contas", "outra", "conta_lista"):
             _recibos(ids)
         return _planilha(d, u, p.get("hh"))
 
