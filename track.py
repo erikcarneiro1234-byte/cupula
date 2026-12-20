@@ -594,7 +594,10 @@ def _texto(b):
 # valor padrão = contas x R$50; muda pelo bot ou pelo painel)
 # 15/12 (dono, contas por perfil do navegador): Erik 99play/Betou/Betaro; Bianca Velvet/Betou/Betaro/99play;
 # Débora (perfis nexell e pedro) e Rafael (Edge) Velvet/Betaro/99play -> 99play 5, Velvet 4, Betaro 5, Betou 2, Br365 0
-CONTAS_CASAS = {"1358662817": {"99play": (5, 50.0), "velvetspin": (4, 50.0), "betaro": (5, 50.0), "betou": (2, 50.0),
+# 20/12 (dono, perfil a perfil): 99play Matheus(perfil Erik)/Bianca/Pedro/Rafael/Viviane = 5; Betou Erik/Bianca/Débora/
+# Pedro/Rafael = 5; Betaro Erik/Bianca/Pedro/Rafael = 4; Velvet Bianca/Débora/Pedro/Rafael = 4; Br365 Débora/Pedro/Rafael = 3;
+# Trunfobet Erik/Bianca/Débora/Pedro/Rafael = 5; Golazo só a do Erik
+CONTAS_CASAS = {"1358662817": {"99play": (5, 50.0), "velvetspin": (4, 50.0), "betaro": (4, 50.0), "betou": (5, 50.0),
                                "br365": (3, 50.0), "trunfobet": (5, 50.0)}}  # 15/12 (dono): "br365 tenho 3"; 17/12: "tenho 5 trunfobets agora", "só 4 contas da 99 agora"; 18/12: "tenho 5 contas da 99 agora"
 CONTAS_99 = {u: c["99play"] for u, c in CONTAS_CASAS.items()}  # (nome antigo)
 DESDE_CONTAS = "2026-12-08T16:50"  # apostas de antes ficam como estavam

@@ -70,49 +70,21 @@ CASAS_INFO = {
 }
 
 # Baseado em track.CONTAS_CASAS e docs/memoria/contas-casas.md (apenas demonstração, sem credenciais)
+# 20/12 (dono): casas de cada perfil do navegador (nome da conta entre parênteses quando é de outra pessoa)
 CONTAS_PADRAO = [
-    {
-        "id": "erik",
-        "nome": "Erik",
-        "perfil": "Chrome · Erik",
-        "carteira": "Dezembro 50u",
-        "casas": {"99play": 50.0, "Betou": 50.0, "Betaro": 50.0, "Br365": 50.0, "Trunfobet": 50.0, "Golazo": 50.0},
-    },
-    {
-        "id": "bianca",
-        "nome": "Bianca",
-        "perfil": "Chrome · Bianca",
-        "carteira": "Dezembro 50u",
-        "casas": {"99play": 50.0, "Velvetspin": 50.0, "Betou": 50.0, "Betaro": 50.0, "Br365": 50.0, "Trunfobet": 50.0},
-    },
-    {
-        "id": "debora_nexell",
-        "nome": "Débora (nexell)",
-        "perfil": "Chrome · nexell",
-        "carteira": "Dezembro 50u",
-        "casas": {"99play": 50.0, "Velvetspin": 50.0, "Betaro": 50.0, "Br365": 50.0, "Trunfobet": 50.0},
-    },
-    {
-        "id": "debora_pedro",
-        "nome": "Débora (pedro)",
-        "perfil": "Chrome · pedro",
-        "carteira": "Dezembro 50u",
-        "casas": {"99play": 50.0, "Velvetspin": 50.0, "Betaro": 50.0, "Trunfobet": 50.0},
-    },
-    {
-        "id": "rafael",
-        "nome": "Rafael",
-        "perfil": "Edge · Rafael",
-        "carteira": "Dezembro 50u",
-        "casas": {"99play": 50.0, "Velvetspin": 50.0, "Betaro": 50.0, "Trunfobet": 50.0},
-    },
-    {
-        "id": "perfil_6",
-        "nome": "Perfil 6",
-        "perfil": "Chrome · Perfil 6",
-        "carteira": "Dezembro 50u",
-        "casas": {"99play": 50.0, "Velvetspin": 50.0, "Betaro": 50.0, "Trunfobet": 50.0},
-    },
+    {"id": "erik", "nome": "Erik", "perfil": "Chrome · Erik", "carteira": "Dezembro 50u",
+     "titulares": {"99play": "Matheus"},
+     "casas": {"99play": 50.0, "Betou": 50.0, "Betaro": 50.0, "Trunfobet": 50.0, "Golazo": 50.0}},
+    {"id": "bianca", "nome": "Bianca", "perfil": "Chrome · Bianca", "carteira": "Dezembro 50u",
+     "casas": {"99play": 50.0, "Betou": 50.0, "Betaro": 50.0, "Velvetspin": 50.0, "Trunfobet": 50.0}},
+    {"id": "debora_nexell", "nome": "Débora (nexell)", "perfil": "Chrome · nexell", "carteira": "Dezembro 50u",
+     "casas": {"Betou": 50.0, "Velvetspin": 50.0, "Trunfobet": 50.0, "Br365": 50.0}},
+    {"id": "pedro", "nome": "Pedro", "perfil": "Chrome · pedro", "carteira": "Dezembro 50u",
+     "casas": {"99play": 50.0, "Velvetspin": 50.0, "Br365": 50.0, "Trunfobet": 50.0, "Betaro": 50.0, "Betou": 50.0}},
+    {"id": "rafael", "nome": "Rafael", "perfil": "Edge · Rafael", "carteira": "Dezembro 50u",
+     "casas": {"99play": 50.0, "Velvetspin": 50.0, "Br365": 50.0, "Trunfobet": 50.0, "Betaro": 50.0, "Betou": 50.0}},
+    {"id": "viviane", "nome": "Viviane", "perfil": "Chrome · Viviane", "carteira": "Dezembro 50u",
+     "casas": {"99play": 50.0}},
 ]
 
 
