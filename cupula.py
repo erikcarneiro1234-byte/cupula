@@ -1803,7 +1803,7 @@ async def _escutar_async():
     cliente.add_event_handler(tip_editada, events.MessageEdited(chats=[grupo]))
     if chat_aguas is not None:
         cliente.add_event_handler(lambda ev: tratar_aguas(ev.message), events.NewMessage(chats=[chat_aguas]))
-
+    if True:  # 19/12: sem acesso ao Águas (ChannelPrivate) o vigia dos 👍 não ligava e o Caçador parava junto
         # 09/12 (dono): 👍 dele num post do Águas -> aposta no Cúpula Track com a stake do post (aguas_like.py).
         # O Telegram não avisa reação em canal: olha os últimos posts a cada minuto (chosen_order = reação da conta)
         async def vigiar_curtidas_aguas():
@@ -1857,6 +1857,8 @@ async def _escutar_async():
             _espera_flood = {}
             while True:
                 try:
+                    if chat_aguas is None:
+                        raise RuntimeError("sem acesso ao canal do Águas")
                     # 19/12: 100 posts (o Caçador posta 40+/dia: o 👍 num post de 9 h antes ficava fora dos 30)
                     msgs = [m for m in await cliente.get_messages(chat_aguas, limit=100) if m.message]
                     eu = await meus(chat_aguas, msgs)
@@ -1864,7 +1866,9 @@ async def _escutar_async():
                     await laco.run_in_executor(_exec_tips, aguas_like.curtidas, posts,
                                                lambda pid: f"https://t.me/c/{str(aguas.CANAL_ID)[4:]}/{pid}")
                 except Exception as ex:
-                    log.error(f"Águas 👍: {type(ex).__name__}: {ex}")
+                    if chat_aguas is not None or not falhas.get("_aguas"):  # (sem acesso: avisa 1 vez só)
+                        log.error(f"Águas 👍: {type(ex).__name__}: {ex}")
+                    falhas["_aguas"] = 1
                 # 09/12 (dono): o mesmo nos canais do Caçador; o mercado fica dentro do ABRIR TIP -> abre (pela conta do
                 # dono, igual ao bot já faz com as da Stake) só o post curtido que ainda não virou aposta
                 import ivibet_peixe
@@ -1895,7 +1899,12 @@ async def _escutar_async():
     # 08/12: posts da Stake nos canais do Peixe (Girino, Águas) que a Ivibet paga igual ou mais -> aviso no Track do dono
     try:
         import ivibet_peixe
-        chats_peixe = [await cliente.get_entity(c) for c in ivibet_peixe.CANAIS]
+        chats_peixe = []
+        for c in ivibet_peixe.CANAIS:  # 19/12: um canal sem acesso (Águas) não derruba os outros
+            try:
+                chats_peixe.append(await cliente.get_entity(c))
+            except Exception as ex:
+                log.error(f"Peixe/Ivibet: sem acesso ao canal {c} ({type(ex).__name__})")
 
         async def tratar_peixe_ivibet(ev):
             m = ev.message
@@ -1932,7 +1941,12 @@ async def _escutar_async():
         import ivibet_peixe
         desde = datetime.now(timezone.utc) - timedelta(days=2)
         for c in list(ivibet_peixe.CANAIS) + list(ivibet_peixe.CACADOR):
-            async for m in cliente.iter_messages(await cliente.get_entity(c), limit=400):
+            try:  # 19/12: um canal sem acesso não para os outros
+                ent = await cliente.get_entity(c)
+            except Exception as ex:
+                log.error(f"Peixe/Caçador: sem acesso ao canal {c} ({type(ex).__name__})")
+                continue
+            async for m in cliente.iter_messages(ent, limit=400):
                 if m.date < desde:
                     break
                 if m.message:
