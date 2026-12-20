@@ -107,6 +107,7 @@ def _claude(imagem, texto):
 
 
 PELA_API = True
+CONFERENCIA_DUPLA = False  # 20/12 (dono: créditos da API ~US$3-4/dia, "pode desligar a conferência dupla"): ~240 Sonnet/dia
 
 
 def _duvida(resp):
@@ -185,7 +186,7 @@ def _diferenca(r1, r2):
 
 
 def _conferir_dupla(imagem, pergunta, resp):
-    if not PELA_API or not resp or not resp.get("e_aposta") or not _dificil(resp):
+    if not CONFERENCIA_DUPLA or not PELA_API or not resp or not resp.get("e_aposta") or not _dificil(resp):
         return resp
     conteudo = [{"type": "image", "source": {"type": "base64", "media_type": "image/png" if imagem[1:4] == b"PNG" else
                                              "image/webp" if imagem[8:12] == b"WEBP" else "image/jpeg",
