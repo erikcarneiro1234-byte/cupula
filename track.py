@@ -521,8 +521,11 @@ def ids_da_aposta(us, b):
     if b.get("conta") in validas:
         return [b["conta"]]
     at = sorted((c for c in T if c.get("ativa", True)), key=lambda c: not c.get("fav"))
-    if (b.get("contas") or 0) > 1:
-        return [c["id"] for c in at[:b["contas"]]]
+    n = b.get("contas") or 0
+    if not n and (c := _contas(b)) and b.get("valor") and c[1]:  # 20/12: sem dizer quantas, sai do valor (R$150 = 3)
+        n = int(round(float(b["valor"]) / c[1]))
+    if n > 1:
+        return [c["id"] for c in at[:n]]
     return [(next((c for c in T if c.get("fav")), None) or (at[0] if at else T[0]))["id"]]
 
 

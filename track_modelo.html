@@ -843,7 +843,8 @@ function contasDaAposta(b) {
   if (b.conta_lista && b.conta_lista.length) { const l = b.conta_lista.filter(i => T.some(c => c.id === i)); if (l.length) return l; }
   if (b.conta && T.some(c => c.id === b.conta)) return [b.conta];
   const at = T.filter(c => c.ativa !== false).sort((x, y) => (y.fav ? 1 : 0) - (x.fav ? 1 : 0));
-  if (b.contas > 1) return at.slice(0, b.contas).map(c => c.id);
+  const nC = b.contas || (b.contasMax && b.valorR ? Math.round(b.valorR / 50) : 0);  /* 20/12: sem dizer quantas, sai do valor (R$150 = 3 contas de R$50) */
+  if (nC > 1) return at.slice(0, nC).map(c => c.id);
   return [(T.find(c => c.fav) || at[0] || T[0]).id];
 }
 /* saldo de cada conta = saldo informado da conta + depósitos − saques + o que as apostas dela fizeram (mesma conta do card da casa) */
