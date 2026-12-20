@@ -299,8 +299,21 @@ def _leitura(a, casa, odd):
     # 20/12 Track 12486 ("Vence sem sofrer gols": Brighton + PSV) saía sem_suporte. "X vence sem sofrer gols" / "win to nil"
     # = 2 pernas: vencedor (time) + sem_sofrer (time), igual ao "criar aposta" da CopaWin no resultados. Só futebol, jogo todo
     vsg = re.compile(r"\bvencer?\w* sem sofrer gols?\b|\bwin to nil\b|\bvencer?\w* a zero\b", re.I)
+    # 20/12 Track 12519/12520 ("Odd turbinada": "Brighton vence sem sofrer gols + PSV vence sem sofrer gols"): partes com " + "
+    if len(partes) != len(sels):
+        partes = [x.strip() for x in str(a.get("aposta") or "").split(" + ")]
+    # 20/12 Track 12530 (tênis) / 10907 (vôlei) "1º set - vencedor": vinha sem_suporte; = vencedor daquele set (resultados confere)
+    nset = re.fullmatch(r"\s*([1-5])\s*[ºo°]?\s*set\s*-\s*vencedor\s*", str(a.get("mercado") or ""), re.I)
     pernas = []
     for s_, parte in zip(sels, partes if len(partes) == len(sels) else [None] * len(sels)):
+        if nset and len(sels) == 1 and s_ and s_.get("tipo") == "sem_suporte" and s_.get("esporte") in ("tennis", "volleyball") \
+                and s_.get("time") and not s_.get("jogador"):
+            pv = A._valida(dict(s_, tipo="vencedor", periodo="ft"))
+            if pv:
+                pv["set"] = int(nset.group(1))
+                T.log.info(f"Track print: '{a.get('mercado')}' = vencedor do {pv['set']}º set ({pv['time']})")
+                pernas.append(pv)
+                continue
         if s_ and s_.get("tipo") == "sem_suporte" and s_.get("esporte") == "soccer" and s_.get("time") and \
                 (s_.get("periodo") or "ft") == "ft" and not s_.get("jogador") and \
                 (vsg.search(str(a.get("mercado") or "")) or vsg.search(str(parte or ""))):
