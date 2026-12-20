@@ -67,6 +67,7 @@
   .chip.on { background:var(--texto); color:var(--bg); border-color:var(--texto); }
   .cen { background:var(--card); border:1px solid var(--borda); border-radius:10px; padding:12px 14px; margin-bottom:10px; }
   .cen .t { display:flex; justify-content:space-between; gap:8px; font-weight:700; }
+  .cen.nova { border-color:#22c55e; }
   .cen .s { font-size:12.5px; color:var(--suave); margin:3px 0 9px; }
   .cen .ccs { display:flex; flex-wrap:wrap; gap:6px; }
   .cen .ccs .chip { cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
@@ -161,6 +162,7 @@
   .vgrade { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,370px),1fr)); gap:14px; align-items:start; }
   .jogo { background:var(--card); border:1px solid var(--borda); border-radius:14px; overflow:hidden; }
   .jogo .cab { background:var(--card2); padding:10px 14px; }
+  .esp-vivo { display:inline-block; font-size:16px; line-height:1; vertical-align:middle; margin-right:6px; }
   .jogo .lig { display:flex; justify-content:space-between; gap:8px; font-size:12px; color:var(--suave); font-weight:600; margin-bottom:6px; }
   .jogo .lig b { color:var(--vermelho); white-space:nowrap; }
   .time { display:flex; align-items:center; gap:9px; font-weight:700; padding:2px 0; }
@@ -173,6 +175,8 @@
   .fita { position:relative; height:8px; border-radius:99px; background:var(--card2); margin:9px 0 4px; }
   .fita i { position:absolute; left:0; top:0; bottom:0; border-radius:99px; background:var(--cor); }
   .fita u { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--texto); }
+  .vap .fl { gap:8px; align-items:baseline; }
+  .vap .fl span:last-child { flex-shrink:0; }
   .fl { display:flex; justify-content:space-between; font-size:12px; color:var(--suave); font-variant-numeric:tabular-nums; }
   .irtip { color:var(--azul); font-size:12.5px; font-weight:600; text-decoration:none; white-space:nowrap; margin-right:8px; }
   .irtip:hover { text-decoration:underline; } small .irtip { margin:0; }
@@ -454,7 +458,35 @@ let verSem = false, D = null, AP = [], TODAS = [], aba = "atu", per = "hoje", pe
 const chave = {ler() { try { return localStorage.getItem("track-chave") || ""; } catch (e) { return ""; } },
   por(v) { try { v ? localStorage.setItem("track-chave", v) : localStorage.removeItem("track-chave"); } catch (e) {} }};
 let HIST = null;  /* histórico importado (ids "h…"): vem uma vez; depois o servidor só diz "igual" */
+let filaEdicoes = Promise.resolve(), editandoServidor = 0;
+function edicaoPontual(p) {
+  return aba === "atu" && p.ids.length > 0 && p.ids.length <= 100 &&
+    p.ids.every(id => typeof id === "string" && /^[0-9]+$/.test(id)) &&
+    Object.keys(p.campos).every(k => ["odd","valor","casa","conta","status","recebido"].includes(k));
+}
 async function api(nome, corpo) {
+  if (nome !== "editar") return requisicaoTrack(nome, corpo);
+  const sessao = sessaoCentral;
+  const dados = edicaoPontual(corpo) ? {...corpo, atualizar:true} : corpo;
+  editandoServidor++;
+  const salvar = async () => {
+    if (sessao !== sessaoCentral) throw new Error("Sessão encerrada");
+    const j = await requisicaoTrack(nome, dados);
+    if (sessao !== sessaoCentral) throw new Error("Sessão encerrada");
+    if (!Array.isArray(j.apostas)) throw new Error("Não foi possível confirmar a alteração");
+    if (j.edicao_parcial) {
+      const ids = new Set(dados.ids);
+      if (!dados.atualizar || j.apostas.length !== ids.size || !j.apostas.every(b => ids.delete(b.id)))
+        throw new Error("Confirmação incompleta. Atualize a página.");
+    }
+    gerCentral++;
+    return j;
+  };
+  const vez = filaEdicoes.then(salvar);
+  filaEdicoes = vez.catch(() => {});
+  try { return await vez; } finally { editandoServidor--; }
+}
+async function requisicaoTrack(nome, corpo) {
   const h = {"Content-Type":"application/json", "X-Track":"1"}; if (chave.ler()) h["X-Chave"] = chave.ler();
   const r = await fetch("/track/api/" + nome, {method:"POST", credentials:"same-origin", headers:h, body:JSON.stringify(Object.assign({}, corpo, HIST ? {hh:HIST.hh} : {}))});
   let j = {}; try { j = await r.json(); } catch (e) {}
@@ -467,23 +499,42 @@ function avisa(t, acao, rot) {
   if (acao) { const b = el("button", "", rot); b.onclick = () => { a.hidden = true; acao(); }; a.append(b); }
   a.hidden = false; clearTimeout(avisa.t); avisa.t = setTimeout(() => a.hidden = true, acao ? 8000 : 3000);
 }
-function recebe(j) {
-  /* o site foi atualizado: recarrega sozinho (sem perder o que está sendo digitado) */
-  if (D && D.b && j.b && j.b !== D.b && !editando && !document.querySelector("dialog[open]")) { location.reload(); return; }
-  if (j.hist === "igual" && HIST && j.hh === HIST.hh) { j.apostas = HIST.l.concat(j.apostas); delete j.hist; }
-  else if (j.apostas) HIST = j.hh ? {hh:j.hh, l:j.apostas.filter(b => b.id[0] === "h")} : null;
-  D = j;
-  TODAS = D.apostas.map(bruta => {
+function linhaPainel(bruta) {
     const b = {...bruta}, f = FR[b.status]; let l = null;
     if (b.status === "cashout") l = b.valor && b.recebido != null ? b.recebido - b.valor : null;
     else if (f != null && b.valor && (f <= 0 || b.odd)) l = b.valor * f * (f > 0 ? b.odd - 1 : 1);
     b.k = modo === "u" ? 1 / (b.unidade || D.unidade || 1) : 1; b.valorR = b.valor; b.lucroR = l;
     if (b.valor) b.valor *= b.k; if (l != null) l *= b.k;
     return Object.assign(b, {quando: comHora(b.inicio) || b.criada, lucro: l, mercado: b.mercado || (b.aposta ? "" : ""), aposta: b.aposta || b.descricao || ""});
-  });
-  const ids = new Set(TODAS.map(b => b.id)); sel.forEach(i => ids.has(i) || sel.delete(i));
+}
+function atualizarOpcoes() {
   const ops = (l, id) => $(id).replaceChildren(...[...new Set(l)].filter(Boolean).sort().map(x => { const o = el("option"); o.value = x; return o; }));
   ops([...D.casas, ...TODAS.map(b => b.casa)], "lCasa"); ops(TODAS.map(b => b.tipster), "lTip");
+}
+function recebe(j) {
+  if (j.edicao_parcial) {
+    const alteradas = new Map(j.apostas.map(b => [b.id, b]));
+    for (let i = 0; i < D.apostas.length && alteradas.size; i++) {
+      const id = D.apostas[i].id, linha = alteradas.get(id);
+      if (!linha) continue;
+      D.apostas[i] = linha;
+      const pos = TODAS[i]?.id === id ? i : TODAS.findIndex(x => x.id === id);
+      if (pos >= 0) TODAS[pos] = linhaPainel(linha);
+      alteradas.delete(id);
+    }
+    if (alteradas.size) throw new Error("Atualize a página para conferir a alteração.");
+    atualizarOpcoes();
+    pinta();
+    return;
+  }
+  /* o site foi atualizado: recarrega sozinho (sem perder o que está sendo digitado) */
+  if (!editandoServidor && !pendCentral.size && D && D.b && j.b && j.b !== D.b && !editando && !document.querySelector("dialog[open]")) { location.reload(); return; }
+  if (j.hist === "igual" && HIST && j.hh === HIST.hh) { j.apostas = HIST.l.concat(j.apostas); delete j.hist; }
+  else if (j.apostas) HIST = j.hh ? {hh:j.hh, l:j.apostas.filter(b => b.id[0] === "h")} : null;
+  D = j;
+  TODAS = D.apostas.map(linhaPainel);
+  const ids = new Set(TODAS.map(b => b.id)); sel.forEach(i => ids.has(i) || sel.delete(i));
+  atualizarOpcoes();
   pinta();
 }
 async function faz(nome, corpo, ok) {
@@ -980,6 +1031,14 @@ function dashboard(l) {
 }
 /* ---------- ao vivo ---------- */
 let VIVO = {vivo:{}, atualizado:null};
+function esporteVivo(codigo) {
+  const conhecido = Object.prototype.hasOwnProperty.call(EMO, codigo);
+  const icone = el("span", "esp-vivo", conhecido ? EMO[codigo] : "🏆");
+  icone.title = conhecido ? ESP[codigo] : "Esporte não informado";
+  icone.setAttribute("role", "img");
+  icone.setAttribute("aria-label", icone.title);
+  return icone;
+}
 function pintaVivo() {
   const vivas = AP.filter(b => VIVO.vivo[b.id]), jogos = new Map();
   vivas.forEach(b => { const p = VIVO.vivo[b.id].partida, w = sem(p ? p.casa.nome + " " + p.fora.nome : / \/ | - .* \/ /.test(b.jogo || "") ? "" : b.jogo).split(/[^a-z0-9]+/).filter((x, n, t) => x.length > 3 && t.indexOf(x) === n),  /* 09/12: sem repetir ("Madrid" 2x juntava PSV x Atlético com Arsenal x Real Madrid). 15/12 (Bika: Cartagena x Sevilla junto com Man City x Bradford): só os times do JOGO que está rolando; o nome da múltipla ("A x B / C x D / ...") juntava jogos diferentes do mesmo horário */
@@ -990,32 +1049,46 @@ function pintaVivo() {
   $("vInfo").textContent = vivas.length ? `${vivas.length} aposta${vivas.length > 1 ? "s" : ""} em jogo · ${rs(so(b => b.valor))} apostados · lucro possível ${rs(so(b => b.valor && b.odd ? b.valor * (b.odd - 1) : 0))}${VIVO.atualizado ? " · " + VIVO.atualizado : ""}` : "";
   $("vLista").replaceChildren(...[...jogos.values()].map(({p, l}) => {
     const j = el("div", "jogo"), c = el("div", "cab");
+    const icone = esporteVivo(l.find(b => Object.prototype.hasOwnProperty.call(EMO, b.esporte))?.esporte || p?.esporte);
     if (p) {
-      const li = el("div", "lig"); li.append(el("span", "", p.liga === "ALL" ? "" : p.liga || ""), el("b", "", p.relogio || "ao vivo")); c.append(li);
+      const li = el("div", "lig"), liga = el("span");
+      liga.append(icone, p.liga === "ALL" ? "" : p.liga || "");
+      li.append(liga, el("b", "", p.relogio || "ao vivo")); c.append(li);
       [p.casa, p.fora].forEach(t => { const d = el("div", "time"); if (/^https:\/\//.test(t.logo || "")) { const im = el("img"); im.src = t.logo; im.alt = ""; im.referrerPolicy = "no-referrer"; d.append(im); }
         d.append(el("span", "", t.nome), el("em", "", t.placar ?? "")); c.append(d); });
-    } else c.append(el("b", "", l[0].jogo || "Ao vivo"));
+    } else c.append(icone, el("b", "", l[0].jogo || "Ao vivo"));
     j.append(c); l.forEach(b => j.append(apostaViva(b))); return j; }));
   if (!vivas.length) $("vLista").replaceChildren(el("div", "vazio", "Nenhuma aposta sua com jogo em andamento agora."));
   const h = dia(Date.now()), prox = AP.filter(b => b.status === "pendente" && b.inicio && dia(b.quando) === h && new Date(b.quando) > Date.now()).sort((a, b) => new Date(a.quando) - new Date(b.quando));
   const P = $("vProx"); P.replaceChildren();
   if (prox.length) { const q = el("div", "bloco"); q.style.marginTop = "14px"; q.append(el("h2", "", `Ainda hoje (${prox.length})`));
-    prox.slice(0, 30).forEach(b => { const d = el("div", "vap"); d.style.padding = "8px 0"; const x = el("div", "l"); x.append(el("b", "", b.aposta), el("span", "val", (b.valor ? rs(b.valor) : "—") + " @ " + (odd(b.odd) || "?")));
+    prox.slice(0, 30).forEach(b => { const d = el("div", "vap"); d.style.padding = "8px 0"; const x = el("div", "l");
+      const titulo = el("b"); titulo.append(esporteVivo(b.esporte), b.aposta || "");
+      x.append(titulo, el("span", "val", (b.valor ? rs(b.valor) : "—") + " @ " + (odd(b.odd) || "?")));
       d.append(x, el("small", "", [quando(b.quando).slice(-5), b.jogo, b.mercado].filter(Boolean).join(" · "))); q.append(d); }); P.append(q); }
 }
 function apostaViva(b) {
-  const v = VIVO.vivo[b.id], f = v.barra, d = el("div", "vap"), l = el("div", "l");
+  const v = VIVO.vivo[b.id], d = el("div", "vap"), l = el("div", "l");
   l.append(el("b", "", b.aposta), el("span", "val", (b.valor ? rs(b.valor) : "—") + " @ " + (odd(b.odd) || "?")));
   const sm = el("small", "", [b.mercado, b.casa, b.tipster].filter(Boolean).join(" · ")), it = abrirTip(b); if (it) sm.append(" · ", it); d.append(l, sm);
   const num = x => String(+(+x).toFixed(2)).replace(".", ",");
-  if (f && f.tipo !== "vs" && f.linha != null && f.valor != null) {
-    const max = Math.max(f.valor, f.linha) * 1.25 || 1, bate = f.lado === "over" ? f.valor > f.linha : f.valor < f.linha, t = el("div", "fita"), i = el("i"), m = el("u");
-    t.style.setProperty("--cor", bate ? "var(--verde)" : f.lado === "over" ? "var(--amarelo)" : "var(--vermelho)");
-    i.style.width = Math.min(100, f.valor / max * 100) + "%"; m.style.left = f.linha / max * 100 + "%"; t.append(i, m);
-    const p = el("div", "fl"); p.append(el("span", "", `${f.rotulo || ""}: ${num(f.valor)}`), el("span", "", `${f.lado === "over" ? "mais de" : "menos de"} ${num(f.linha)}`)); d.append(t, p);
-  } else if (f && f.tipo === "vs") {
-    const tot = f.h + f.a, t = el("div", "fita"), i = el("i"); t.style.setProperty("--cor", "var(--azul)"); i.style.width = (tot ? f.h / tot * 100 : 50) + "%"; t.append(i);
-    const p = el("div", "fl"); p.append(el("span", "", `${f.casa} ${num(f.h)}`), el("span", "", f.rotulo || ""), el("span", "", `${num(f.a)} ${f.fora}`)); d.append(t, p);
+  const props = v.partida?.barras_jogador;
+  for (const f of (props?.length ? props : [v.barra])) {
+    if (f && f.tipo !== "vs" && f.linha != null && f.valor == null) {
+      const p = el("div", "fl");
+      p.append(el("span", "", f.rotulo + " · sem dados"), el("span", "", (f.lado === "over" ? "mais de " : "menos de ") + num(f.linha)));
+      d.append(p);
+      continue;
+    }
+    if (f && f.tipo !== "vs" && f.linha != null && f.valor != null) {
+      const max = Math.max(f.valor, f.linha) * 1.25 || 1, bate = f.lado === "over" ? f.valor > f.linha : f.valor < f.linha, t = el("div", "fita"), i = el("i"), m = el("u");
+      t.style.setProperty("--cor", bate ? "var(--verde)" : f.lado === "over" ? "var(--amarelo)" : "var(--vermelho)");
+      i.style.width = Math.max(0, Math.min(100, f.valor / max * 100)) + "%"; m.style.left = f.linha / max * 100 + "%"; t.append(i, m);
+      const p = el("div", "fl"); p.append(el("span", "", `${f.rotulo || ""}: ${num(f.valor)}`), el("span", "", `${f.lado === "over" ? "mais de" : "menos de"} ${num(f.linha)}`)); d.append(t, p);
+    } else if (f && f.tipo === "vs") {
+      const tot = f.h + f.a, t = el("div", "fita"), i = el("i"); t.style.setProperty("--cor", "var(--azul)"); i.style.width = (tot ? f.h / tot * 100 : 50) + "%"; t.append(i);
+      const p = el("div", "fl"); p.append(el("span", "", `${f.casa} ${num(f.h)}`), el("span", "", f.rotulo || ""), el("span", "", `${num(f.a)} ${f.fora}`)); d.append(t, p);
+    }
   }
   const s = el("small", "", v.situacao); s.style.marginTop = "4px"; d.append(s); return d;
 }
@@ -1042,27 +1115,123 @@ function chipsJogos() {
 /* ---------- 🎯 Central de apostas (20/12, dono): cada aposta aberta numa casa com várias contas (superodds do Envios
    entram sozinhas) com um botão por conta; tocar marca/desmarca em qual conta pegou e o Track muda na hora
    (valor = contas marcadas x R$ 50 por conta; o saldo de cada conta segue as marcadas). ---------- */
+// Central: seleção local por aposta; só uma gravação em trânsito por vez.
+const pendCentral = new Map();
+let salvaCentral = false, gerCentral = 0, timerCentral, sessaoCentral = 0;
+function limparCentral() {
+  clearTimeout(timerCentral); pendCentral.clear(); sessaoCentral++; gerCentral++; salvaCentral = false;
+}
+function marcarCentral(id, lista, casa) {
+  if (!lista.length) return avisa("Fica pelo menos uma conta");
+  pendCentral.set(id, {lista, casa, pronto: Date.now() + 160});
+  enviarCentral();
+}
+async function enviarCentral() {
+  if (salvaCentral || !pendCentral.size || !D) return;
+  clearTimeout(timerCentral);
+  const [id, pedido] = pendCentral.entries().next().value;
+  const falta = pedido.pronto - Date.now();
+  if (falta > 0) { timerCentral = setTimeout(enviarCentral, falta); return; }
+  const sessao = sessaoCentral;
+  salvaCentral = true;
+  try {
+    const j = await api("conta_lista", {ids:[id], lista:pedido.lista, central:true, casa_central:pedido.casa});
+    if (sessao !== sessaoCentral) return;
+    const linha = j.apostas?.find(x => x.id === id);
+    if (!linha || linha.conta_lista?.length !== pedido.lista.length ||
+        !pedido.lista.every(i => linha.conta_lista.includes(i))) throw new Error("Contas não confirmadas");
+    if (pendCentral.get(id) === pedido) pendCentral.delete(id);
+    gerCentral++;
+    if (j.parcial) {
+      // Mantém a versão anterior: a atualização ao vivo ainda traz o restante da planilha.
+      const bruta = D.apostas.find(x => x.id === id), atual = TODAS.find(x => x.id === id);
+      if (!bruta || !atual) throw new Error("Aposta indisponível");
+      for (const campo of ["conta", "conta_lista", "contas", "contasMax"]) {
+        bruta[campo] = atual[campo] = linha[campo];
+      }
+      bruta.valor = atual.valorR = linha.valor;
+      atual.valor = linha.valor == null ? linha.valor : linha.valor * atual.k;
+      if (aba === "cen") pintaCentral(); else pinta();
+    } else recebe(j);
+  } catch (e) {
+    if (sessao !== sessaoCentral) return;
+    if (pendCentral.get(id) === pedido) {
+      pendCentral.delete(id);
+      gerCentral++;
+      if (aba === "cen") pintaCentral();
+      avisa("Não foi possível confirmar as contas. Confira a seleção.");
+    }
+  } finally {
+    if (sessao === sessaoCentral) { salvaCentral = false; enviarCentral(); }
+  }
+}
+window.addEventListener("beforeunload", e => {
+  if (editandoServidor || pendCentral.size) { e.preventDefault(); e.returnValue = ""; }
+});
+const CEN_SEL = {};  /* 20/12: contas tocadas nas superodds novas (antes do Peguei) */
 function pintaCentral() {
   const L = $("cLista"), agora = Date.now();
   const ab = AP.filter(b => b.status === "pendente" && !b.excluida && contasDe(b.casa).filter(c => c.ativa !== false).length > 1
     && (!b.inicio || new Date(comHora(b.quando)).getTime() > agora - 3 * 36e5))
     .sort((x, y) => (y.criada || "").localeCompare(x.criada || "")).slice(0, 80);
   $("cInfo").textContent = ab.length ? `${ab.length} aposta${ab.length > 1 ? "s" : ""} aberta${ab.length > 1 ? "s" : ""} em casas com várias contas · toque na conta para marcar onde pegou` : "";
-  if (!ab.length) { L.replaceChildren(el("div", "vazio", "Nenhuma aposta aberta em casa com várias contas. As superodds do Envios aparecem aqui sozinhas.")); return; }
-  L.replaceChildren(...ab.map(b => {
-    const T = contasDe(b.casa).filter(c => c.ativa !== false), marc = new Set(contasDaAposta(b));
-    const k = el("div", "cen"), t = el("div", "t");
-    t.append(el("span", "", `${b.casa} · @${dec(b.odd || 0, 2)}`), el("span", "", `${rsR(b.valorR || 0)} · ${[...marc].filter(i => T.some(c => c.id === i)).length}/${T.length} contas`));
-    k.append(t, el("div", "", b.aposta || b.descricao || ""), el("div", "s", [b.jogo, b.inicio ? quando(b.quando) : "", b.tipster].filter(Boolean).join(" · ")));
+  const NV = (D && D.so_novas) || [];
+  if (NV.length) $("cInfo").textContent = `${NV.length} superodd${NV.length > 1 ? "s" : ""} nova${NV.length > 1 ? "s" : ""} · toque nas contas em que pegou e em Peguei` + (ab.length ? ` · ${ab.length} aposta${ab.length > 1 ? "s" : ""} já planilhada${ab.length > 1 ? "s" : ""}` : "");
+  if (!ab.length && !NV.length) { L.replaceChildren(el("div", "vazio", "Nenhuma superodd nova nem aposta aberta em casa com várias contas. As superodds do Envios aparecem aqui sozinhas.")); return; }
+  const novas = NV.map(x => {
+    const T = contasDe(x.casa).filter(c => c.ativa !== false), m = CEN_SEL[x.id] || (CEN_SEL[x.id] = new Set());
+    const k = el("div", "cen nova"), t = el("div", "t");
+    t.append(el("span", "", `🆕 ${x.casa} · @${dec(x.odd || 0, 2)}`), el("span", "", `${rsR(m.size * 50)} · ${m.size}/${T.length} contas`));
+    const hr = x.inicio ? new Date(x.inicio).toLocaleString("pt-BR", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"}) : "";
+    k.append(t, el("div", "", x.aposta || ""), el("div", "s", [x.jogo, hr, "Cupula"].filter(Boolean).join(" · ")));
     const cc = el("div", "ccs");
-    T.forEach(c => { const on = marc.has(c.id), x = el("button", "chip" + (on ? " on" : "")), p = el("i", ""); p.style.background = c.cor;
-      x.append(p, (on ? "✅ " : "") + c.nome); x.type = "button";
-      x.onclick = () => { const nova = T.map(z => z.id).filter(i => i === c.id ? !on : marc.has(i));
-        if (!nova.length) return avisa("Fica pelo menos uma conta");
-        faz("conta_lista", {ids:[b.id], lista:nova}, `${nova.length} conta${nova.length > 1 ? "s" : ""}`); };
-      cc.append(x); });
+    T.forEach(c => { const on = m.has(c.id), z = el("button", "chip" + (on ? " on" : "")), p = el("i", ""); p.style.background = c.cor;
+      z.append(p, (on ? "✅ " : "") + c.nome); z.type = "button";
+      z.onclick = () => { on ? m.delete(c.id) : m.add(c.id); pintaCentral(); }; cc.append(z); });
+    const td = el("button", "chip", "Todas"); td.type = "button"; td.onclick = () => { T.forEach(c => m.add(c.id)); pintaCentral(); }; cc.append(td);
+    const ok = el("button", "chip on", m.size ? `✔ Peguei (${m.size})` : "✔ Peguei"); ok.type = "button";
+    ok.onclick = async () => { if (!m.size) return avisa("Toque nas contas em que pegou");
+      if (await faz("so_pegar", {chave:x.chave, origem:x.origem, lista:[...m]}, `Planilhada em ${m.size} conta${m.size > 1 ? "s" : ""}`)) delete CEN_SEL[x.id]; };
+    const no = el("button", "chip", "✖ Não peguei"); no.type = "button";
+    no.onclick = () => faz("so_fora", {id:x.id}, "Tirei da lista");
+    cc.append(ok, no); k.append(cc); return k;
+  });
+  L.replaceChildren(...novas, ...ab.map(b => {
+    const T = contasDe(b.casa).filter(c => c.ativa !== false);
+    const k = el("div", "cen"), t = el("div", "t"), estado = el("span");
+    estado.setAttribute("aria-live", "polite");
+    t.append(el("span", "", `${b.casa} · @${dec(b.odd || 0, 2)}`), estado);
+    k.append(t, el("div", "", (b.mercado && b.aposta && !b.aposta.includes(b.mercado) ? `${b.mercado}: ${b.aposta}` : b.descricao || b.aposta || "")), el("div", "s", [b.jogo, b.inicio ? quando(b.quando) : "", b.tipster].filter(Boolean).join(" · ")));
+    const cc = el("div", "ccs"), ids = T.map(c => c.id);
+    const selecionadas = () => pendCentral.get(b.id)?.lista || contasDaAposta(b);
+    function mudar(lista) {
+      marcarCentral(b.id, lista, b.casa);
+      atualizar();
+    }
+    const botoes = T.map(c => {
+      const x = el("button","chip"), p = el("i"), sinal = el("span");
+      p.style.background = c.cor; sinal.style.width = "1.2em"; sinal.textContent = "✅";
+      x.append(p, sinal, c.nome); x.type = "button";
+      x.onclick = () => {
+        const atual = selecionadas();
+        mudar(ids.filter(i => atual.includes(i) !== (i === c.id)));
+      };
+      cc.append(x); return {x, sinal, id:c.id};
+    });
+    function atualizar() {
+      const atual = selecionadas();
+      for (const {x, sinal, id} of botoes) {
+        const on = atual.includes(id);
+        x.classList.toggle("on",on);
+        x.setAttribute("aria-pressed",String(on));
+        sinal.style.visibility = on ? "visible" : "hidden";
+      }
+      const prefixo = pendCentral.has(b.id) ? "Salvando…" : rsR(b.valorR || 0);
+      estado.textContent = `${prefixo} · ${ids.filter(i => atual.includes(i)).length}/${T.length} contas`;
+    }
+    atualizar();
     const tudo = el("button", "chip", "Todas"); tudo.type = "button";
-    tudo.onclick = () => faz("conta_lista", {ids:[b.id], lista:T.map(z => z.id)}, `${T.length} contas`);
+    tudo.onclick = () => mudar(ids.slice());
     cc.append(tudo); k.append(cc); return k;
   }));
 }
@@ -1251,7 +1420,7 @@ function exportar() {
   const a = el("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + li.map(x => x.map(q).join(";")).join("\r\n")], {type:"text/csv"})); a.download = "cupula-track.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 /* ---------- entrada ---------- */
-function mostraLogin() { D = null; $("bFil").hidden = true; $("app").hidden = true; $("barra").hidden = true; $("login").hidden = false; }
+function mostraLogin() { limparCentral(); D = null; $("bFil").hidden = true; $("app").hidden = true; $("barra").hidden = true; $("login").hidden = false; }
 async function entra(c) {
   $("el").textContent = "";
   try { const j = await api("entrar", {codigo:c}); chave.por(j.chave); $("codigo").value = ""; await carrega(); } catch (e) { mostraLogin(); $("el").textContent = e.message; }
@@ -1299,9 +1468,9 @@ async function aoVivo() {
   const minha = ++vez; let erros = 0;
   while (minha === vez && D && !document.hidden) {
     try {
-      const j = await api("espera", {v:D.v}); erros = 0;
+      const ger = gerCentral, j = await api("espera", {v:D.v}); erros = 0;
       if (minha !== vez || !D) return;
-      if (j.v !== D.v) recebe(j);
+      if (ger === gerCentral && j.v !== D.v) recebe(j);
     } catch (e) { if (!D) return; await new Promise(r => setTimeout(r, Math.min(20000, 1000 * 2 ** erros++))); }
   }
 }

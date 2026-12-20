@@ -75,10 +75,17 @@ _mudou = threading.Condition()
 _digitando = {}  # usuário -> (id da aposta ou None, campo): o próximo texto dele responde isso
 
 
+from contextlib import contextmanager
+
+_http_track = threading.local()
+
+
 def _api(metodo, **dados):
     """A exceção do requests traz a chave na URL: nunca deixar ela subir para o log."""
     try:
-        resp = requests.post(f"https://api.telegram.org/bot{CHAVE.read_text().strip()}/{metodo}", json=dados,
+        if not hasattr(_http_track, "sessao"):
+            _http_track.sessao = requests.Session()
+        resp = _http_track.sessao.post(f"https://api.telegram.org/bot{CHAVE.read_text().strip()}/{metodo}", json=dados,
                              timeout=20 + dados.get("timeout", 0)).json()
     except Exception as ex:
         raise RuntimeError(f"Telegram {metodo}: {type(ex).__name__}") from None
@@ -131,17 +138,21 @@ def gravar_historico(u, apostas):
         _mudou.notify_all()
 
 
+def _normalizar_recibo(b):
+    # 16/12 (dono): um nome só por casa, venha a aposta de onde vier (print, 👍, painel, robôs): "TrunfoBet"/"Trunfo" ->
+    # Trunfobet, "ODDSTURBO" -> Oddsturbo, "Copa Win" -> CopaWin
+    if b.get("casa") and (c := casa_padrao(b["casa"])) and c != b["casa"]:  # 17/12: todas (Mystake/MyStake, Velvet Spin...)
+        b["casa"] = c
+    if b["status"] == "pendente":
+        b.pop("liquidada", None)
+        b.pop("liq_status", None)
+    elif b.get("liq_status") != b["status"]:
+        b["liquidada"], b["liq_status"] = _agora(), b["status"]
+
+
 def _gravar(d):
-    for b in d["apostas"].values():  # quando foi liquidada ("Últimas liquidadas" do painel); mudou o resultado = hora nova
-        # 16/12 (dono): um nome só por casa, venha a aposta de onde vier (print, 👍, painel, robôs): "TrunfoBet"/"Trunfo" ->
-        # Trunfobet, "ODDSTURBO" -> Oddsturbo, "Copa Win" -> CopaWin
-        if b.get("casa") and (c := casa_padrao(b["casa"])) and c != b["casa"]:  # 17/12: todas (Mystake/MyStake, Velvet Spin...)
-            b["casa"] = c
-        if b["status"] == "pendente":
-            b.pop("liquidada", None)
-            b.pop("liq_status", None)
-        elif b.get("liq_status") != b["status"]:
-            b["liquidada"], b["liq_status"] = _agora(), b["status"]
+    for b in d["apostas"].values():
+        _normalizar_recibo(b)
     # 17/12 (dono: "padronizar o nome das casas"): as BANCAS também, um nome por casa ("TrunfoBet"/"Trunfopt" -> Trunfobet,
     # "br365" -> Br365, "Chute da sorte" -> ChuteDaSorte); com duas da mesma casa fica a configurada por último
     for us in d.get("usuarios", {}).values():
@@ -544,6 +555,94 @@ def marcar_contas(b, lista):
             b["mao"].append("valor")
 
 
+_so_cache = {"t": 0.0, "lista": [], "versao": ""}
+BRT = timezone(timedelta(hours=-3))
+
+
+def _so_abertas():
+    """Superodds do Envios (e as cópias delas em outras casas) com jogo ainda por começar. Cache de 5 s."""
+    if time.time() - _so_cache["t"] < 5:
+        return _so_cache["lista"]
+    agora, lista = datetime.now(timezone.utc), []
+    for k, t in r._ler()["tips"].items():
+        if not t.get("superodd") or t.get("status") not in (None, "aberta", "pendente"):
+            continue
+        ini = (t.get("vinculo") or {}).get("inicio") or t.get("inicio")
+        try:
+            dt = datetime.fromisoformat(str(ini))
+            dt = dt if dt.tzinfo else dt.replace(tzinfo=BRT)
+        except (TypeError, ValueError):
+            continue
+        if dt <= agora or dt > agora + timedelta(days=3):
+            continue
+        jogo = " x ".join(t.get("times") or [])
+        txt = str(t.get("texto") or "")
+        txt = txt.split(" · ", 1)[1] if jogo and txt.startswith(jogo) and " · " in txt else (txt or r.descricao(t))
+        base = {"chave": k, "jogo": jogo, "inicio": dt.astimezone(BRT).isoformat(timespec="minutes"), "aposta": txt,
+                "recebida": t.get("recebida")}
+        lista.append(dict(base, id=k, origem="", casa=t.get("casa"), odd=t.get("odd"), link=link_tip(k)))
+        for c in t.get("copias") or []:
+            o = f"{t.get('tipster')}:{c.get('msg')}"
+            lista.append(dict(base, id=f"{k}|{o}", origem=o, casa=c.get("casa") or t.get("casa"),
+                              odd=c.get("odd") or t.get("odd"), link=link_tip(o)))
+    lista.sort(key=lambda x: x.get("recebida") or "", reverse=True)
+    _so_cache.update(t=time.time(), lista=lista, versao=",".join(x["id"] for x in lista))
+    return lista
+
+
+def so_versao():
+    return _so_cache["versao"] if time.time() - _so_cache["t"] < 5 else (_so_abertas() and _so_cache["versao"])
+
+
+def superodds_novas(d, u):
+    """20/12 (dono: "nao era pra bet abrir no meu painel ja?"): superodds abertas que a pessoa ainda não planilhou, nas
+    casas em que ela tem mais de uma conta. Aparecem na aba 🎯 Central; tocar nas contas já cria a aposta."""
+    us = d["usuarios"].get(u) or {}
+    if not us.get("contas"):
+        return []
+    fora = set(us.get("so_fora") or [])
+    tem = {(b["tip"], b.get("tip_origem") or "") for b in d["apostas"].values()
+           if b["usuario"] == u and b.get("tip") and not b.get("excluida")}
+    tem_tip = {x[0] for x in tem}
+    saida = []
+    for x in _so_abertas():
+        if x["id"] in fora or (x["origem"] and (x["chave"], x["origem"]) in tem) or (not x["origem"] and x["chave"] in tem_tip
+                                                                                   and (x["chave"], "") in tem):
+            continue
+        cs = [c for c in contas_da_casa(us, x["casa"]) if c.get("ativa", True)]
+        if len(cs) > 1:
+            saida.append(x)
+    return saida[:40]
+
+
+def pegar_superodd(d, u, chave, origem, lista):
+    """Central: cria a aposta da superodd (igual ao 👍 na mensagem) já nas contas marcadas."""
+    t = r._ler()["tips"].get(chave)
+    if not t or not t.get("superodd"):
+        raise ValueError("Superodd não encontrada")
+    c = next((c for c in t.get("copias") or [] if origem and f"{t.get('tipster')}:{c.get('msg')}" == origem), None)
+    if origem and not c:
+        raise ValueError("Superodd não encontrada")
+    i = _criar(d, u, chave, t, origem)
+    if not i:
+        raise ValueError("Você já tem essa aposta")
+    b = d["apostas"][i]
+    if c:
+        if c.get("casa"):
+            b["casa"] = c["casa"]
+        if c.get("odd"):
+            b["odd"] = c["odd"]
+        b["mao"] = sorted(set(b["mao"]) | {"casa", "odd"})
+        b["tip_origem"] = origem
+        recontar(b)
+    validas = {x["id"] for x in contas_da_casa(d["usuarios"][u], b.get("casa"))}
+    lista = [str(x) for x in lista if str(x) in validas]
+    if lista:
+        marcar_contas(b, lista)
+    log.info(f"Track: Central de {u} pegou a superodd {chave} {origem} em {len(lista)} contas -> aposta {i}")
+    return i
+
+
 def link_tip(chave):
     """Mensagem da tip no grupo ("Envios Cúpula:20264#1" -> t.me/c/4331145790/20264); None para aposta de fora."""
     m = re.search(r":(\d+)(?:#|$)", chave or "")
@@ -764,7 +863,7 @@ def _recibo(d, i, parte=None):
     """Manda o recibo ou atualiza o que já foi mandado."""
     b = d["apostas"][i]
     _contas_padrao(b)
-    t = r._ler()["tips"].get(b["tip"]) if parte == "casa" else None
+    t = _tip_recibo(b) if parte == "casa" else None
     teclado = _botoes(i, b, parte, t, d.get("usuarios", {}).get(str(b.get("usuario"))))
     u = str(b["usuario"])
     if parte == "casa" and not b.get("excluida"):
@@ -1251,6 +1350,10 @@ def _usuario(d, pessoa):
                                                         "desde": _agora()})
 
 
+def _valor_digitado(campo, txt, us):
+    return (casa_padrao(txt[:30]) if campo == "casa" else nome_tipster(us, txt[:30])) if campo in ("casa", "tipster") else txt if campo == "valor" and dinheiro(txt) else None if campo == "valor" else _num(txt)
+
+
 def _texto_recebido(m):
     u, txt = str(m["from"]["id"]), (m.get("text") or "").strip()
     if not liberado(u):
@@ -1260,6 +1363,8 @@ def _texto_recebido(m):
         __import__("track_print").recebido(m)
         return
     cmd, _, resto = txt.partition(" ")
+    if not cmd.startswith("/") and _digitando.get(u, (None,))[0] is not None and BANCO_TRACK:
+        return _editar_digitado(u, txt)
     with _trava:
         d = _ler()
         us = _usuario(d, m["from"])
@@ -1351,7 +1456,7 @@ def _texto_recebido(m):
                         [[{"text": f"R${v}", "callback_data": f"u:{v}"} for v in (10, 25, 50, 100)]])
         else:
             i, campo = _digitando[u]
-            v = (casa_padrao(txt[:30]) if campo == "casa" else nome_tipster(us, txt[:30])) if campo in ("casa", "tipster") else txt if campo == "valor" and dinheiro(txt) else None if campo == "valor" else _num(txt)
+            v = _valor_digitado(campo, txt, us)
             if not v or (campo == "odd" and v <= 1):
                 _mandar(u, "Não entendi. Mande só o número, ex.: " + ("2,10" if campo == "odd" else "85,00 (ou US$ 10 para dólar)"))
                 return
@@ -1360,7 +1465,9 @@ def _texto_recebido(m):
                 _unidade(d, u, v)
             else:
                 _mudar(d, i, campo, v)
+                _gravar(d)
                 _mandar(u, "✅ Mudado.")
+                return
         _gravar(d)
 
 
@@ -1376,7 +1483,7 @@ def _unidade(d, u, v):
         _tutorial(u)
 
 
-def _mudar(d, i, campo, v):
+def _mudar(d, i, campo, v, atualizar=True):
     b = d["apostas"][i]
     if campo == "valor" and isinstance(v, str):
         por_valor(b, v)
@@ -1387,14 +1494,206 @@ def _mudar(d, i, campo, v):
         b["mao"].append(campo)
     if campo in ("casa", "valor"):
         moeda_da_casa(b, d["usuarios"].get(b["usuario"]))
+    if atualizar:
+        _recibo(d, i, None if b.get("casa") else "casa")
+
+
+from concurrent.futures import ThreadPoolExecutor
+
+_avisos_telegram = ThreadPoolExecutor(max_workers=4, thread_name_prefix="track-ack")
+
+
+def _responder_clique(cid, aviso=None):
+    try:
+        _api("answerCallbackQuery", callback_query_id=cid, **({"text": aviso} if aviso else {}))
+    except Exception as ex:
+        log.warning("Track: falha no reconhecimento do clique (%s)", type(ex).__name__)
+
+
+def _antecipar_cliques(lote):
+    # Só retirar o indicador de espera. Ações com aviso dependem do resultado.
+    enviados = set()
+    for x in lote:
+        c = x.get("callback_query") or {}
+        if (c.get("data") or "").partition(":")[0] in ("dig", "res", "menu", "casa", "c", "s", "del", "volta"):
+            if c.get("id") and c["id"] not in enviados:
+                _avisos_telegram.submit(_responder_clique, c["id"])
+                enviados.add(c["id"])
+    return enviados
+
+
+def _pedir_campo(u, i, campo):
+    _digitando.pop(u, None)
+    _mandar(u, "✏️ " + {"odd": "Digite a odd (ex.: 2,10)", "valor": "Digite o valor (ex.: 85,00 ou US$ 10)",
+                        "casa": "Digite o nome da casa", "tipster": "Digite o nome do tipster"}[campo])
+    _digitando[u] = (i, campo)
+
+
+def _abrir_campo(c, u, partes):
+    # A abertura não altera a planilha. Se mudou a mensagem, usar o fluxo de gravação.
+    if not BANCO_TRACK or partes[0] != "dig" or len(partes) != 3:
+        return False
+    i = partes[1]
+    linha = _banco()._con().execute("SELECT dados FROM linhas WHERE chave=?", (i,)).fetchone()
+    b = json.loads(linha[0]) if linha else {}
+    if b.get("usuario") != u or b.get("excluida"):
+        return True
+    if b.get("msg") != c["message"]["message_id"]:
+        return False
+    _pedir_campo(u, i, partes[2])
+    return True
+
+
+def _tip_recibo(b):
+    chave = b.get("tip")
+    if not chave:
+        return None
+    if not r.BANCO_TIPS:
+        return r._ler()["tips"].get(chave)
+    linha = r._banco()._con().execute("SELECT dados FROM linhas WHERE chave=?", (chave,)).fetchone()
+    return json.loads(linha[0]) if linha else None
+
+
+@contextmanager
+def _registro_recibo(u, i, restaurar=False):
+    # A mesma trava dos demais escritores. Nunca passar a visão parcial para _gravar.
+    with _trava:
+        if not BANCO_TRACK:
+            d = _ler()
+            b = d["apostas"].get(i)
+            if not b or b["usuario"] != u or (b.get("excluida") and not restaurar):
+                yield None
+                return
+            yield d
+            _gravar(d)
+            return
+        banco = _banco()
+        con = banco._con()
+        banco._begin(con)
+        mudou = False
+        try:
+            linha = con.execute("SELECT dados FROM linhas WHERE chave=?", (i,)).fetchone()
+            b = json.loads(linha[0]) if linha else {}
+            if b.get("usuario") != u or (b.get("excluida") and not restaurar):
+                yield None
+            else:
+                us = json.loads(con.execute("SELECT dados FROM meta WHERE chave='usuarios'").fetchone()[0]).get(u) or {}
+                yield {"usuarios": {u: us}, "apostas": {i: b}}
+                if b != json.loads(linha[0]):
+                    _normalizar_recibo(b)
+                    con.execute("UPDATE linhas SET dados=? WHERE chave=?", (json.dumps(b, ensure_ascii=False), i))
+                    if con.execute("UPDATE controle SET versao=versao+1 WHERE id=1").rowcount != 1:
+                        raise RuntimeError("Versão indisponível")
+                    mudou = True
+        except BaseException:
+            banco._fim(con, ok=False)
+            raise
+        banco._fim(con)
+        if mudou:
+            with _mudou:
+                GRAVACOES[0] += 1
+                _mudou.notify_all()
+
+
+def _editar_digitado(u, txt):
+    i, campo = _digitando[u]
+    with _registro_recibo(u, i) as d:
+        if d is None:
+            _digitando.pop(u, None)
+            return
+        b = d["apostas"][i]
+        v = _valor_digitado(campo, txt, d["usuarios"][u])
+        valido = v and (campo != "odd" or v > 1)
+        if valido:
+            _mudar(d, i, campo, v, atualizar=False)
+            _contas_padrao(b)
+    if not valido:
+        return _mandar(u, "Não entendi. Mande só o número, ex.: " + ("2,10" if campo == "odd" else "85,00 (ou US$ 10 para dólar)"))
+    _digitando.pop(u, None)
     _recibo(d, i, None if b.get("casa") else "casa")
+    _mandar(u, "✅ Mudado.")
 
 
-def _clique(c):
+def _acao_recibo(c, u, partes):
+    acao, i = partes[:2]
+    aviso = parte = None
+    with _registro_recibo(u, i, acao == "volta") as d:
+        if d is None:
+            return None, None, None
+        b = d["apostas"][i]
+        b["msg"] = c["message"]["message_id"]
+        if acao == "c":
+            casa = casa_padrao(":".join(partes[2:]))
+            t = _tip_recibo(b) or {}
+            alt = next((a for a in t.get("alternativas") or [] if a.get("casa") == casa), None)
+            if alt:  # a tip dava odd/unidade para essa casa
+                for campo, v in (("odd", alt.get("odd")), ("valor", round((alt.get("unidades") or 0) * b["unidade"], 2))):
+                    if v and campo not in b["mao"]:
+                        b[campo] = v
+                        b["mao"].append(campo)
+            _mudar(d, i, "casa", casa, atualizar=False)
+            if not alt:
+                recontar(b)
+        elif acao == "s":
+            if partes[2] == "auto":
+                b["mao"] = [m for m in b["mao"] if m != "status"]
+                st = (_tip_recibo(b) or {}).get("status")
+                b.pop("conferir", None)
+                b["status"] = st if st in FRACAO else "pendente"
+            elif partes[2] in NOME_STATUS:
+                _mudar(d, i, "status", partes[2], atualizar=False)
+        elif acao == "oc" and b.get("outras"):  # 09/12: casa do aviso "Mesma aposta em outras casas"
+            _outra_casa(d, i, max(0, min(int(partes[2]), len(b["outras"]) - 1)))
+            aviso = f"{b['casa']} @{b['odd']:g}: {_rs(b['valor'])}"
+        elif acao == "cc":  # 20/12: liga/desliga uma conta da casa nessa aposta
+            us_ = d["usuarios"].get(str(b.get("usuario"))) or {}
+            T = [c for c in contas_da_casa(us_, b.get("casa")) if c.get("ativa", True)]
+            k = int(partes[2])
+            if 0 <= k < len(T):
+                marc = ids_da_aposta(us_, b)
+                x = T[k]["id"]
+                nova = [y for y in marc if y != x] if x in marc else marc + [x]
+                if nova:
+                    marcar_contas(b, [y for y in (c["id"] for c in T) if y in nova])
+                    aviso = f"{len(nova)} conta{'s' if len(nova) > 1 else ''}: {_rs(b['valor'])}"
+                else:
+                    aviso = "Fica pelo menos uma conta"
+        elif acao == "ct" and (c_ := _contas(b)):  # 08/12: quantas contas da 99play pegaram
+            b.pop("conta_lista", None)
+            n = max(1, min(int(partes[2]), c_[0]))
+            b["contas"], b["valor"] = n, round(n * c_[1], 2)
+            if "valor" not in b["mao"]:
+                b["mao"].append("valor")
+            aviso = f"{n} conta{'s' if n > 1 else ''}: {_rs(b['valor'])}"
+        elif acao in ("casa", "res", "menu"):
+            parte = {"casa": "casa", "res": "status"}.get(acao)
+        elif acao == "del":
+            b["excluida"] = _agora()
+        elif acao == "volta":
+            b.pop("excluida", None)
+        if acao != "dig":
+            _contas_padrao(b)
+        if acao == "s" and not b.get("casa"):
+            parte = "casa"
+    return d, parte, aviso
+
+
+def _clique(c, antecipado=False):
     u, partes = str(c["from"]["id"]), c["data"].split(":")
     aviso = None
     try:
-        if not liberado(u):
+        if not liberado(u) or _abrir_campo(c, u, partes):
+            return
+        if partes[0] in ("dig", "c", "s", "oc", "cc", "ct", "casa", "res", "menu", "del", "volta"):
+            d, parte, aviso = _acao_recibo(c, u, partes)
+            if not antecipado:
+                _avisos_telegram.submit(_responder_clique, c["id"], aviso)
+                antecipado = True
+            if d is not None:
+                if partes[0] == "dig":
+                    _pedir_campo(u, partes[1], partes[2])
+                else:
+                    _recibo(d, partes[1], parte)
             return
         with _trava:
             d = _ler()
@@ -1417,78 +1716,10 @@ def _clique(c):
                     _recibo(d, i)
                 else:
                     aviso = "Já está na sua planilha."
-            else:
-                i = partes[1]
-                b = d["apostas"].get(i)
-                if not b or b["usuario"] != u:
-                    return
-                b["msg"] = c["message"]["message_id"]
-                if acao == "dig":
-                    _digitando[u] = (i, partes[2])
-                    _mandar(u, "✏️ " + {"odd": "Digite a odd (ex.: 2,10)", "valor": "Digite o valor (ex.: 85,00 ou US$ 10)",
-                                        "casa": "Digite o nome da casa", "tipster": "Digite o nome do tipster"}[partes[2]])
-                elif acao == "c":
-                    casa = casa_padrao(":".join(partes[2:]))
-                    t = r._ler()["tips"].get(b["tip"]) or {}
-                    alt = next((a for a in t.get("alternativas") or [] if a.get("casa") == casa), None)
-                    if alt:  # a tip dava odd/unidade para essa casa
-                        for campo, v in (("odd", alt.get("odd")), ("valor", round((alt.get("unidades") or 0) * b["unidade"], 2))):
-                            if v and campo not in b["mao"]:
-                                b[campo] = v
-                                b["mao"].append(campo)
-                    _mudar(d, i, "casa", casa)
-                    if not alt:
-                        recontar(b)
-                        _recibo(d, i)
-                elif acao == "s":
-                    if partes[2] == "auto":
-                        b["mao"] = [m for m in b["mao"] if m != "status"]
-                        st = (r._ler()["tips"].get(b["tip"]) or {}).get("status")
-                        b.pop("conferir", None)
-                        b["status"] = st if st in FRACAO else "pendente"
-                        _recibo(d, i)
-                    elif partes[2] in NOME_STATUS:
-                        _mudar(d, i, "status", partes[2])
-                elif acao == "oc" and b.get("outras"):  # 09/12: casa do aviso "Mesma aposta em outras casas"
-                    _outra_casa(d, i, max(0, min(int(partes[2]), len(b["outras"]) - 1)))
-                    aviso = f"{b['casa']} @{b['odd']:g}: {_rs(b['valor'])}"
-                    _recibo(d, i)
-                elif acao == "cc":  # 20/12: liga/desliga uma conta da casa nessa aposta
-                    us_ = d["usuarios"].get(str(b.get("usuario"))) or {}
-                    T = [c for c in contas_da_casa(us_, b.get("casa")) if c.get("ativa", True)]
-                    k = int(partes[2])
-                    if 0 <= k < len(T):
-                        marc = ids_da_aposta(us_, b)
-                        x = T[k]["id"]
-                        nova = [y for y in marc if y != x] if x in marc else marc + [x]
-                        if nova:
-                            marcar_contas(b, [y for y in (c["id"] for c in T) if y in nova])
-                            aviso = f"{len(nova)} conta{'s' if len(nova) > 1 else ''}: {_rs(b['valor'])}"
-                        else:
-                            aviso = "Fica pelo menos uma conta"
-                    _recibo(d, i)
-                elif acao == "ct" and (c_ := _contas(b)):  # 08/12: quantas contas da 99play pegaram
-                    b.pop("conta_lista", None)
-                    n = max(1, min(int(partes[2]), c_[0]))
-                    b["contas"], b["valor"] = n, round(n * c_[1], 2)
-                    if "valor" not in b["mao"]:
-                        b["mao"].append("valor")
-                    aviso = f"{n} conta{'s' if n > 1 else ''}: {_rs(b['valor'])}"
-                    _recibo(d, i)
-                elif acao in ("casa", "res", "menu"):
-                    _recibo(d, i, {"casa": "casa", "res": "status"}.get(acao))
-                elif acao == "del":
-                    b["excluida"] = _agora()
-                    _recibo(d, i)
-                elif acao == "volta":
-                    b.pop("excluida", None)
-                    _recibo(d, i)
             _gravar(d)
     finally:
-        try:
-            _api("answerCallbackQuery", callback_query_id=c["id"], **({"text": aviso} if aviso else {}))
-        except Exception:
-            pass
+        if not antecipado:
+            _responder_clique(c["id"], aviso)
 
 
 # ---------------------------------------------------------------- acompanhar as tips
@@ -1598,13 +1829,14 @@ def vigiar():
             log.error(f"Track: {ex}")
             time.sleep(5)
             continue
+        antecipados = _antecipar_cliques(lote)
         for x in lote:
             offset = x["update_id"] + 1
             try:
                 if x.get("message_reaction"):
                     _reacao(x["message_reaction"])
                 elif x.get("callback_query"):
-                    _clique(x["callback_query"])
+                    _clique(x["callback_query"], x["callback_query"].get("id") in antecipados)
                 elif (x.get("message") or {}).get("chat", {}).get("type") == "private":
                     _texto_recebido(x["message"])
             except Exception as ex:

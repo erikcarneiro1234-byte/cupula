@@ -4354,6 +4354,79 @@ def _oca_call(texto, ocr, alt=""):
     return tips or None
 
 
+def _multipla_craques_lucxs(texto):
+    """Formato recorrente do Lucxs PROPS: cada jogador da lista marca um gol."""
+    if "macacada com os craques do dia" not in texto.lower():
+        return None
+    precos = re.findall(r"(?im)^📌\s*Múltipla:\s*@(\d+(?:[.,]\d+)?)\s+na\s+([^(\n|·]+)", texto)
+    stakes = re.findall(r"(?im)^[ \t]*(\d+(?:[.,]\d+)?)u\s+(tripla|quadra|quádrupla|quíntupla|sêxtupla)\b", texto)
+    if len(precos) != 1 or len(stakes) != 1:
+        return None
+    odd, casa = precos[0]
+    un, formato = stakes[0]
+    n = {"tripla": 3, "quadra": 4, "quádrupla": 4, "quíntupla": 5, "sêxtupla": 6}[formato.lower()]
+    linhas = [l.strip() for l in texto.splitlines() if l.strip().startswith("👌")]
+    if len(linhas) != n or _num(odd) <= 1 or _num(un) <= 0 or not casa.strip():
+        return None
+    pernas = []
+    for l in linhas:
+        m = re.fullmatch(r"👌\s*([^()]+?)\s*\((.+?) x (.+?) · \d\d/\d\d \d\d:\d\d\)(?: · ⚑ bate pênalti)? · nota \d+", l)
+        if not m:
+            return None
+        nome, mandante, visitante = m.groups()
+        if any(p["jogador"] == nome for p in pernas):
+            return None
+        pernas.append(dict(tipo="jogador", esporte="soccer", periodo="ft", jogador=nome, candidatos=[nome],
+                           times=[mandante, visitante], stat="G", linha=0.5, lado="over"))
+    return dict(tipo="combo", esporte="soccer", periodo="ft", pernas=pernas, times=pernas[0]["times"],
+                casa=casa.strip(), odd=_num(odd), unidades=_num(un), alternativas=[])
+
+
+def _legenda_props(tipster, texto, ocr=""):
+    """A linha principal define a odd e a unidade. Não usar saldos do print ou alternativas."""
+    if tipster not in ("Lemos", "Lucxs PROPS") or not texto:
+        return None
+    base = dict(tipo="jogador", periodo="ft", lado="over", alternativas=[])
+    if tipster == "Lucxs PROPS":
+        if "macacada com os craques do dia" in texto.lower():
+            return _multipla_craques_lucxs(texto)
+        jogos = re.findall(r"(?im)^[ \t]*⚽️?[^\n]*?[—–][ \t]*([^\n]+?) +x +([^\n]+)$", texto)
+        nomes = re.findall(r"(?im)^[ \t]*👌[ \t]*([^\n]+?)\s*[—–-]\s*marca a qualquer momento[ \t]*$", texto)
+        entradas = re.findall(r"(?im)^[ \t]*📌[ \t]*Entrada:\s*(\d+(?:[.,]\d+)?)\s*u\s*@\s*(\d+(?:[.,]\d+)?)\s+na\s+([^|\n(]+)", texto)
+        if not (len(jogos) == len(nomes) == len(entradas) == 1):
+            return None
+        nome = nomes[0].strip()
+        un, odd, casa = entradas[0]
+        base.update(esporte="soccer", stat="G", linha=0.5, times=[x.strip() for x in jogos[0]])
+        if m := re.search(r"Jogo:\s*(\d\d/\d\d/\d{4}) às (\d\d:\d\d) BRT", texto, re.I):
+            try:
+                base["inicio"] = datetime.strptime(" ".join(m.groups()), "%d/%m/%Y %H:%M").isoformat()
+            except ValueError:
+                return None
+    else:
+        if not re.search(r"(?im)^🏠\s*Kalshi[ \t]*$", texto) or not re.search(r"(?im)^👤\s*INDIVIDUAL[ \t]*$", texto):
+            return None
+        jogos = re.findall(r"(?im)^🏀[ \t]*([^\n]+?) +x +([^\n]+)$", texto)
+        nomes = re.findall(r"(?im)^([\w.'’ -]+?)\s+TD[ \t]*$", texto)
+        entradas = re.findall(r"(?im)^🎯\s*@\s*(\d+(?:[.,]\d+)?)\s*\|\s*💰\s*(\d+(?:[.,]\d+)?)u\b", texto)
+        if not (len(jogos) == len(nomes) == len(entradas) == 1):
+            return None
+        curto = nomes[0].strip()
+        candidatos = {m.strip() for m in re.findall(r"(?i)\b(" + re.escape(curto) + r"(?: +[\w.'’-]+){0,3})[ :]+triple[ -]+dou\w*", ocr or "")}
+        if len(candidatos) != 1:
+            return None
+        nome = candidatos.pop()
+        if len(nome.split()) < 2:
+            return None
+        odd, un = entradas[0]
+        casa = "Kalshi"
+        base.update(esporte="basketball", stat="TD", linha=2.5, times=[x.strip() for x in jogos[0]])
+    if not nome or not casa.strip() or _num(un) <= 0 or _num(odd) <= 1:
+        return None
+    return dict(base, jogador=nome, candidatos=[nome], casa="Kalshi" if casa.strip().lower() == "kalshi" else casa.strip(),
+                odd=_num(odd), unidades=_num(un))
+
+
 def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     """Guarda a tip (só mensagens que parecem tip: têm unidades/% ou odd + mercado).
     tip_pronta: a tip já montada (leitura do print com visão, leitor_visao.py) — pula a leitura do texto/OCR."""
@@ -4424,6 +4497,8 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # viraram tips duplicadas com o mercado errado), não aposta nova
     if not (ocr or "").strip() and re.fullmatch(r"\s*(?:https?://\S+\s*)+", texto or ""):
         return
+    if tip_pronta is None and "#" not in str(msg_id):
+        tip_pronta = _legenda_props(tipster, texto, ocr)
     # bilhete pelo LINK (CopaWin / Cloudbet compartilhado): jogo, mercado, linha e odd exatos, sem OCR (04/11). Só com UM
     # link de bilhete e UMA unidade na mensagem (várias = várias apostas no mesmo post: segue a leitura normal)
     if tip_pronta is None and "#" not in str(msg_id) and ocr is not None and \
@@ -5317,8 +5392,13 @@ def possiveis_repetidas(tipster, texto, ocr, recebida=None):
     return [x for _, x in achadas[:5]]
 
 
+AVISOS_REPETICAO_GRUPO = False  # 20/12: manter detecção interna sem avisos no grupo
+
+
 def repetida_texto(tipster, msg_id):
     """Para o aviso da Cloudbet no privado: "🔁 Aposta repetida — Lucxs às 15:55 (Stake @2.07)" ou "" se não é repetida."""
+    if not AVISOS_REPETICAO_GRUPO:
+        return ""
     d = _ler()
     t = d["tips"].get(f"{tipster}:{msg_id}")
     if not t:
@@ -5613,6 +5693,8 @@ def _marcar_registrada(tipster, msg_id):
 
 def _avisar_repetida(tipster, msg_id, repetidas):
     """O @CupulaTips_Bot responde a tip no tópico: já foi enviada por outro tipster (com as casas alternativas)."""
+    if not AVISOS_REPETICAO_GRUPO:
+        return
     linhas = []
     for o in sorted(repetidas, key=lambda o: o["recebida"]):
         hora = datetime.fromisoformat(o["recebida"]).astimezone(BRT).strftime("%H:%M")
@@ -6867,6 +6949,22 @@ def _cedo365(tip, g):
     return (d, txt) if d is not None else None
 
 
+def _divergencia_cartoes(tip, g, total):
+    # Lances podem incluir comissão técnica. Usar só como sinal de revisão.
+    if not tip.get("lado") or tip.get("linha") is None or tip.get("periodo", "ft") != "ft":
+        return None
+    times = {g["homeCompetitor"]["id"], g["awayCompetitor"]["id"]}
+    tipos = {"cartão amarelo"} if tip.get("amarelos") else {"cartão amarelo", "cartão vermelho"}
+    n = sum(1 for e in g.get("events") or [] if e.get("competitorId") in times and
+            ((e.get("eventType") or {}).get("name") or "").lower() in tipos and _do_time365(tip, g, e))
+    if n <= total or _liquidar(tip["lado"], tip["linha"], total) == _liquidar(tip["lado"], tip["linha"], n):
+        return None
+    inicio = g.get("startTime") or (tip.get("vinculo") or {}).get("inicio")
+    if inicio and datetime.now(timezone.utc) - datetime.fromisoformat(inicio.replace("Z", "+00:00")).astimezone(timezone.utc) < timedelta(hours=3):
+        return ("aguardar",)
+    return "conferir", f"Cartões: {total:g} na estatística e {n} nos lances"
+
+
 def _resultado365(tip):
     """Mercados de jogo/time pelo 365scores. None = não achou o jogo (tenta a ESPN); ('aguardar',) = não acabou."""
     g = _achar365(tip)
@@ -6995,6 +7093,8 @@ def _resultado365(tip):
                 and _do_time365(tip, g, x)]
         if not vals:
             return "conferir", f"{tipo} não disponíveis"
+        if tipo == "cartoes" and (revisao := _divergencia_cartoes(tip, g, sum(vals))):
+            return revisao
         rot = "escanteios" if tipo == "escanteios" else "cartões"
         por_time = {}  # de cada time, para não confundir com o placar de gols
         for x in st:
@@ -9279,6 +9379,40 @@ def _marcar_barra(t, casa, fora, h, a, ainda_1t=False):
                     NOME_ESTAT.get(t.get("estat"), "Estatística")}
 
 
+_NFL_COLUNAS = {
+    "REC": (3, 10), "REC_YDS": (3, 11), "TGT": (3, 45), "REC_LONG": (3, 13),
+    "PASS_CMP": (1, 1), "PASS_ATT": (1, 2), "PASS_YDS": (1, 3), "PASS_TD": (1, 4),
+    "INT": (1, 5), "RUSH_ATT": (2, 6), "RUSH_YDS": (2, 7), "RUSH_LONG": (2, 9),
+}
+
+
+def _barras_nfl(t, g):
+    barras = []
+    for p in (t.get("pernas") or [t]):
+        stat, nome = p.get("stat"), p.get("jogador")
+        if (p.get("tipo") != "jogador" or not nome or stat not in _NFL_COLUNAS
+                or p.get("linha") is None or p.get("lado") not in ("over", "under")
+                or p.get("quarto") or t.get("quarto") or p.get("periodo", t.get("periodo") or "ft") != "ft"
+                or (p.get("times") and t.get("times") and p["times"] != t["times"])):
+            continue
+        cat, col = _NFL_COLUNAS[stat]
+        ids = {m["id"] for m in g.get("members") or [] if m.get("id") and _norm(m.get("name") or "") == _norm(nome)}
+        valor = None
+        if len(ids) == 1:
+            for lado in ("homeCompetitor", "awayCompetitor"):
+                dados = ((g[lado].get("lineups") or {}).get("playersStatistics") or {})
+                for tabela in dados.get("tables") or []:
+                    if tabela.get("categoryId") != cat:
+                        continue
+                    for row in tabela.get("rows") or []:
+                        if row.get("playerId") in ids:
+                            for cell in row.get("values") or []:
+                                if cell.get("columnNum") == col and re.fullmatch(r"-?\d+", str(cell.get("value"))):
+                                    valor = int(cell["value"])
+        barras.append(dict(valor=valor, linha=p["linha"], lado=p["lado"], rotulo=nome + " · " + NOME_STAT.get(stat, stat)))
+    return barras
+
+
 def _situacao_ao_vivo(t):
     """'3 até agora · Q3 5:21' / 'Flamengo 1 x 0 Palmeiras · 67'' — ou None se o jogo não está em andamento."""
     agora = None
@@ -9324,7 +9458,7 @@ def _situacao_ao_vivo(t):
         # prop de jogador de futebol que a ESPN não tem (26/11 Sonko, Gent x Crvena Zvezda, sumia da aba): placar e número
         # do jogador pelo 365scores
         # (10/12: e de basquete quando a ESPN está bloqueada)
-        if agora is None and (t.get("tipo") != "jogador" or t.get("esporte") in ("soccer", None, "basketball")):
+        if agora is None and (t.get("tipo") != "jogador" or t.get("esporte") in ("soccer", None, "basketball", "football")):
             g = _achar365(t)
             if g and g.get("statusGroup") == 3:
                 if g.get("sportId") != 1 and g.get("statusText") and ("365", g.get("id")) not in _RELOGIO:
@@ -9343,7 +9477,16 @@ def _situacao_ao_vivo(t):
                                  "relogio": _RELOGIO[("365", g.get("id"))],
                                  "casa": {"nome": g["homeCompetitor"]["name"], "placar": h, "logo": logo(g["homeCompetitor"])},
                                  "fora": {"nome": g["awayCompetitor"]["name"], "placar": a, "logo": logo(g["awayCompetitor"])}}
-                if t.get("tipo") == "jogador":
+                if t.get("esporte") == "football" and t.get("tipo") in ("combo", "jogador"):
+                    try:
+                        props = _barras_nfl(t, g)
+                        if props:
+                            t["_partida"]["barras_jogador"] = props
+                            if t["tipo"] == "jogador":
+                                t["_valor"] = props[0]["valor"]
+                    except (KeyError, TypeError, ValueError, AttributeError):
+                        log.warning("Track: formato inesperado nas estatísticas NFL")
+                elif t.get("tipo") == "jogador":
                     v = None
                     try:
                         c365 = dict(t)

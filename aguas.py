@@ -224,8 +224,13 @@ def responder_tip(tipster, msg_id, texto_html, itens=()):
         return False
 
 
+AVISOS_REPETICAO_GRUPO = False  # 20/12: sem respostas de sobrecarga ou repetição
+
+
 def avisar_tip_cupula(tipster, msg_id, tip):
     """Chamado quando uma tip da Cúpula é registrada (tip nova)."""
+    if not AVISOS_REPETICAO_GRUPO:
+        return
     try:
         repetidas, sobre = checar_tip_cupula(tip)
     except Exception as ex:
@@ -258,6 +263,8 @@ def avisar_tip_cupula(tipster, msg_id, tip):
 
 def avisar_post_aguas(tip):
     """Tip nova do Águas: as tips da Cúpula abertas que ela repete ou sobrecarrega ganham o aviso (resposta na tip)."""
+    if not AVISOS_REPETICAO_GRUPO:
+        return
     import resultados
     rec = datetime.fromisoformat(tip["recebida"])
     for chave, o in list(resultados._ler()["tips"].items()):
@@ -291,6 +298,8 @@ _ARQ_FEITAS = PASTA / "aguas_conferidas.json"  # tips da Cúpula já conferidas 
 
 def checar_novas(tipster, msg_id):
     """Depois do registro de uma tip nova da Cúpula: confere cada aposta dela (bilhete "5722#1"...) uma vez só."""
+    if not AVISOS_REPETICAO_GRUPO:
+        return
     import time
     import resultados
     time.sleep(2)

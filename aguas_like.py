@@ -35,10 +35,35 @@ def _num(s):
     return float(str(s).replace(",", "."))
 
 
+def _aporte(texto):
+    # Caçador concatena a tip aberta e o post, nessa ordem. Vale o último
+    # campo 💰, nunca a porcentagem total nem os números da explicação.
+    jogos = list(re.finditer(r"^[ \t]*🆚[^\n]*", texto, re.M))
+    if len(jogos) > 1:
+        texto = texto[jogos[-1].end():]
+    campos = re.findall(r"^[^\S\n]*💰\ufe0f?[ \t]*:?[ \t]*(.*)$", texto, re.M)
+    if not campos:
+        return None
+    campo = campos[-1].strip()
+    m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*(?:u|%)", campo, re.I)
+    if m:
+        return _num(m.group(1))
+    # Águas também informa US$ ... (R$ ...). A unidade do canal é R$100.
+    m = re.fullmatch(r"(?:US\$\s*[\d.,]+\s*\(\s*R\$\s*([\d.]+,\d{2})\s*\)|R\$\s*([\d.]+,\d{2}))", campo, re.I)
+    if m:
+        valor = m.group(1) or m.group(2)
+        if re.fullmatch(r"(?:\d+|\d{1,3}(?:\.\d{3})+),\d{2}", valor):
+            return _num(valor.replace(".", "")) / 100
+    return None
+
+
 def ler(texto):
     """Post do Águas (ou tip aberta do Caçador + o post) -> {casa, jogo, esporte, aposta, mercado, odd, unidades, inicio,
     link} ou None (não é tip)."""
-    if not texto or not (re.search(r"limite da aposta", texto, re.I) or re.search(r"^\W*\d+(?:[.,]\d+)?\s*u\s*$", texto, re.M)):
+    if not texto:
+        return None
+    aporte = re.search(r"\baporte\b", texto, re.I)
+    if not aporte and not (re.search(r"limite da aposta", texto, re.I) or re.search(r"^\W*\d+(?:[.,]\d+)?\s*u\s*$", texto, re.M)):
         return None
     linhas = [re.sub(r"^[^\wÀ-ú(]+", "", l).strip() for l in texto.splitlines()]
     linhas = [l for l in linhas if l]
@@ -49,8 +74,11 @@ def ler(texto):
     casa, jogo, esporte, pick = linhas[j - 1], linhas[j], linhas[j + 1], linhas[j + 2]
     odd = next((_num(l) for l in linhas[j + 3:j + 7] if re.fullmatch(r"\d+(?:[.,]\d+)?", l)), None)
     # stake: "🛑 2,17%" (Águas) ou "💰 1,25u" (Caçador: vale o u do post)
-    pct = next((_num(m.group(1)) for l in linhas if (m := re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*u", l, re.I))), None) or \
-        next((_num(m.group(1)) for l in linhas if (m := re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*%", l))), None)
+    if aporte:
+        pct = _aporte(texto)
+    else:
+        pct = next((_num(m.group(1)) for l in linhas if (m := re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*u", l, re.I))), None) or \
+            next((_num(m.group(1)) for l in linhas if (m := re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*%", l))), None)
     if " - " not in pick:
         return None
     if not odd or not pct:
@@ -62,6 +90,8 @@ def ler(texto):
                           tzinfo=BRT).isoformat()
     link = next((l for l in linhas if l.startswith("http")), None)
     jogos, sels, mercs = (re.split(r"\s+/\s+", x.strip()) for x in (jogo, sel, merc))
+    if len(jogos) > 1 and len(sels) == len(jogos) and len(mercs) == 1:
+        mercs = mercs * len(jogos)  # 20/12 (sobrecarga CopaWin): "Sim / Sim - Ambas marcam" = mesmo mercado nas pernas
     if len(jogos) > 1 and not (len(jogos) == len(sels) == len(mercs)):
         # 11/12 (MyStake no Caçador): cada perna completa, "sel A - merc A - 1º tempo / sel B - merc B"
         pernas = re.split(r"\s+/\s+", pick.strip())

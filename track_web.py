@@ -208,6 +208,7 @@ def _planilha(d, u, hh_tem=None):
          "bancas": us.get("bancas") or {}, "contas": us.get("contas") or {}, "bancas_conta": us.get("bancas_conta") or {},
          "unidade_tipster": us.get("unidade_tipster") or {},
          "banco": us.get("banco"), "wallet": us.get("wallet"), "wallet_auto": bool(us.get("wallet_end")), "wallet_hist": (us.get("wallet_hist") or [])[-60:], "movs": us.get("movs") or [], "dolar": T._dolar.get(max(T._dolar)) if T._dolar else None}
+    j["so_novas"] = T.superodds_novas(d, u)  # 20/12: aba 🎯 Central (superodds ainda não planilhadas)
     j["b"] = _pagina()
     hl, hh = _historico(u)
     j["v"] = _hash(json.dumps(j, sort_keys=True) + hh)[:16]
@@ -291,9 +292,9 @@ def _esperar(u, v, hh=None):
 
     def sinal():
         try:
-            return (T.GRAVACOES[0], T._banco().versao() if T.BANCO_TRACK else 0)
+            return (T.GRAVACOES[0], T._banco().versao() if T.BANCO_TRACK else 0, T.so_versao())
         except Exception:
-            return (T.GRAVACOES[0], 0)
+            return (T.GRAVACOES[0], 0, "")
     while True:
         g = sinal()
         if g != feito or time.time() - quando > 20:
@@ -308,7 +309,119 @@ def _esperar(u, v, hh=None):
                 T._mudou.wait(min(1, max(0.1, fim - time.time())))
 
 
+def _meta_central(con):
+    # Uma consulta com a mesma sessão e os mesmos usuários da leitura completa.
+    return {k: json.loads(v) for k, v in con.execute(
+        "SELECT chave,dados FROM meta WHERE chave IN ('usuarios','sessoes')")}
+
+
+def _contas_central(u, i, p):
+    lista = p.get("lista")
+    if not isinstance(lista, list) or not lista or not all(isinstance(x, str) for x in lista):
+        raise Invalido("Escolha pelo menos uma conta")
+    with T._trava:
+        banco = T._banco()
+        con = banco._con()
+        banco._begin(con)
+        try:
+            linha = con.execute("SELECT dados FROM linhas WHERE chave=?", (i,)).fetchone()
+            b = json.loads(linha[0]) if linha else {}
+            if b.get("usuario") != u or b.get("excluida") or b.get("status") != "pendente":
+                raise Invalido("Aposta indisponível. Atualize a página.")
+            if b.get("casa") != p.get("casa_central"):
+                raise Invalido("A casa mudou. Atualize a página.")
+            us = json.loads(con.execute("SELECT dados FROM meta WHERE chave='usuarios'").fetchone()[0]).get(u)
+            if us is None:
+                raise Invalido("Usuário não encontrado")
+            validas = {c["id"] for c in T.contas_da_casa(us, b["casa"]) if c.get("ativa") is not False}
+            if not set(lista) <= validas or len(set(lista)) != len(lista):
+                raise Invalido("Contas inválidas. Atualize a página.")
+            antes = copy.deepcopy(b)
+            T.marcar_contas(b, lista)
+            mudou = b != antes
+            if mudou:
+                con.execute("UPDATE linhas SET dados=? WHERE chave=?", (json.dumps(b, ensure_ascii=False), i))
+                if con.execute("UPDATE controle SET versao=versao+1 WHERE id=1").rowcount != 1:
+                    raise RuntimeError("Versão indisponível")
+            resposta = {"parcial": True, "apostas": [_linha(i, b)]}
+        except BaseException:
+            banco._fim(con, ok=False)
+            raise
+        banco._fim(con)
+        if mudou:
+            with T._mudou:
+                T.GRAVACOES[0] += 1
+                T._mudou.notify_all()
+    if mudou and b.get("msg"):
+        _recibos([i])
+    return resposta
+
+
+def _editar_atualizar(u, p):
+    """Edição de lançamentos existentes. Mesma validação do editor completo."""
+    ids, campos = p.get("ids"), p.get("campos")
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 100 or not all(
+            isinstance(i, str) and i.isdigit() for i in ids):
+        raise Invalido("Seleção inválida")
+    if not isinstance(campos, dict) or not campos or not set(campos) <= {
+            "odd", "valor", "casa", "conta", "status", "recebido"}:
+        raise Invalido("Campos inválidos")
+    ids = list(dict.fromkeys(ids))
+    antes, linhas, recibos = {}, [], []
+    with T._trava:
+        banco = T._banco()
+        con = banco._con()
+        banco._begin(con)
+        try:
+            us = json.loads(con.execute("SELECT dados FROM meta WHERE chave='usuarios'").fetchone()[0]).get(u)
+            if us is None:
+                raise Invalido("Usuário não encontrado")
+            mudou = False
+            for i in ids:
+                row = con.execute("SELECT dados FROM linhas WHERE chave=?", (i,)).fetchone()
+                b = json.loads(row[0]) if row else {}
+                if b.get("usuario") != u or b.get("excluida"):
+                    raise Invalido("Aposta não encontrada")
+                antes[i] = copy.deepcopy(b)
+                _mexer(b, campos, us)
+                # Espelha a normalização das linhas alteradas em track._gravar.
+                if b.get("casa"):
+                    b["casa"] = T.casa_padrao(b["casa"]) or b["casa"]
+                if b["status"] == "pendente":
+                    b.pop("liquidada", None)
+                    b.pop("liq_status", None)
+                elif b.get("liq_status") != b["status"]:
+                    b["liquidada"], b["liq_status"] = T._agora(), b["status"]
+                if b != antes[i]:
+                    con.execute("UPDATE linhas SET dados=? WHERE chave=?", (json.dumps(b, ensure_ascii=False), i))
+                    mudou = True
+                    if b.get("msg"):
+                        recibos.append(i)
+                linhas.append(_linha(i, b))
+            if mudou and con.execute("UPDATE controle SET versao=versao+1 WHERE id=1").rowcount != 1:
+                raise RuntimeError("Versão indisponível")
+        except BaseException:
+            banco._fim(con, ok=False)
+            raise
+        banco._fim(con)
+        _desfazer[u] = antes
+        if mudou:
+            with T._mudou:
+                T.GRAVACOES[0] += 1
+                T._mudou.notify_all()
+    if recibos:
+        _recibos(recibos)
+    return {"edicao_parcial": True, "apostas": linhas}
+
+
 def _acao(u, nome, p):
+    if nome == "editar" and p.get("atualizar") is True and T.BANCO_TRACK:
+        return _editar_atualizar(u, p)
+    if nome == "conta_lista" and p.get("central") is True and T.BANCO_TRACK:
+        ids = p.get("ids")
+        if not isinstance(ids, list) or len(ids) != 1 or not isinstance(ids[0], str) or not ids[0].isdigit():
+            raise Invalido("Aposta inválida")
+        return _contas_central(u, ids[0], p)
     with T._trava:
         d = T._ler()
         if nome == "planilha":
@@ -402,6 +515,14 @@ def _acao(u, nome, p):
                 if not lista:
                     raise Invalido("Escolha pelo menos uma conta")
                 T.marcar_contas(b, lista)  # 20/12 (Central de apostas): superodd = contas marcadas x limite
+        elif nome == "so_pegar":  # 20/12: Central — superodd ainda não planilhada, nas contas tocadas
+            try:
+                ids = [T.pegar_superodd(d, u, str(p.get("chave") or ""), str(p.get("origem") or ""), p.get("lista") or [])]
+            except ValueError as ex:
+                raise Invalido(str(ex)) from None
+        elif nome == "so_fora":  # 20/12: Central — "não vou pegar" (some da lista)
+            us = d["usuarios"][u]
+            us["so_fora"] = ((us.get("so_fora") or []) + [str(p.get("id") or "")[:120]])[-300:]
         elif nome == "banca_apagar":
             us = d["usuarios"][u]
             if p.get("mov"):
@@ -469,13 +590,13 @@ class Site(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(corpo)
 
-    def _quem(self):
+    def _quem(self, central=False):
         # cookie; se o navegador perdeu o cookie (navegador de dentro do Telegram, 25/11), a cópia que a página guardou
         m = re.search(r"(?:^|;\s*)track=([\w-]{20,80})", self.headers.get("Cookie") or "") or             re.fullmatch(r"([\w-]{20,80})", self.headers.get("X-Chave") or "")
         if not m:
             return None, None
         h = _hash(m.group(1))
-        d = T._ler()  # 19/12: só leitura (cópia consistente do banco): sem a trava, o clique não espera a volta das tips
+        d = _meta_central(T._banco()._con()) if central and T.BANCO_TRACK else T._ler()  # 19/12: só leitura (cópia consistente do banco): sem a trava, o clique não espera a volta das tips
         s = d.get("sessoes", {}).get(h)
         if not s or s["ate"] < time.time() or s["u"] not in d["usuarios"]:
             return None, None
@@ -503,7 +624,8 @@ class Site(BaseHTTPRequestHandler):
                 if not chave:
                     return self._responder(401, {"erro": "Código errado ou vencido. Peça outro ao bot com /painel."})
                 return self._responder(200, {"ok": True, "chave": chave}, (chave, SESSAO_DIAS * 86400))
-            u, sessao = self._quem()
+            u, sessao = self._quem((nome == "conta_lista" and p.get("central") is True) or
+                                   (nome == "editar" and p.get("atualizar") is True))
             if not u:
                 return self._responder(401, {"erro": "entre de novo"})
             if nome == "oddscup":  # painel OddsCup (30/11): mesmo login do Track, só membro do grupo
