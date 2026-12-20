@@ -9048,8 +9048,19 @@ def _postar_fila():
         except Exception:
             pass
         try:
-            msg = _postar(t)
+            if t.get("msg_reaberta"):  # 19/12: resultado errado reaberto -> EDITA a mensagem antiga (nada de msg nova)
+                cupula._api("editMessageText", chat_id=cupula.GRUPO, message_id=t["msg_reaberta"], parse_mode="HTML",
+                            text=_texto_resultado(t), disable_web_page_preview=True, **botao_tip(t))
+                msg = t["msg_reaberta"]
+            else:
+                msg = _postar(t)
         except requests.HTTPError as ex:
+            if t.get("msg_reaberta") and "not modified" in str(getattr(ex.response, "text", "")):
+                with cupula._trava:
+                    d3 = _ler()
+                    d3["tips"][chave]["msg_resultado"] = d3["tips"][chave].pop("msg_reaberta")
+                    _gravar(d3)
+                continue
             espera = 30
             try:
                 espera = int(ex.response.json().get("parameters", {}).get("retry_after", 30))
@@ -9064,6 +9075,7 @@ def _postar_fila():
         with cupula._trava:
             d3 = _ler()
             d3["tips"][chave]["msg_resultado"] = msg or True
+            d3["tips"][chave].pop("msg_reaberta", None)
             _gravar(d3)
         time.sleep(3)
 
