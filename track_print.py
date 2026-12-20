@@ -100,7 +100,7 @@ def _claude(imagem, texto):
         resp = A.api_json(A.API_HAIKU, INSTRUCOES, conteudo, ESQUEMA)
         if resp is not None and _duvida(resp):
             T.log.info(f"Track print: Haiku em dúvida ({_duvida(resp)}): reconfiro com o Sonnet")
-            resp = A.api_json(A.API_SONNET, INSTRUCOES, conteudo, ESQUEMA, esforco="medium") or resp
+            resp = _pelo_codex(conteudo) or A.api_json(A.API_SONNET, INSTRUCOES, conteudo, ESQUEMA, esforco="medium") or resp
         if resp is not None:
             return resp
     return _claude_login(conteudo)
@@ -185,13 +185,47 @@ def _diferenca(r1, r2):
     return None
 
 
+def _pelo_codex(conteudo):
+    """20/12 (dono: "pode montar a leitura dos prints com o Codex"): o Codex do PC do dono lê (assinatura do ChatGPT,
+    sem créditos da API). None = PC desligado/sem resposta (quem chamou segue como antes)."""
+    try:
+        import fila_codex
+        if not fila_codex.online():
+            return None
+        img = next((base64.standard_b64decode(c["source"]["data"]) for c in conteudo if c.get("type") == "image"), None)
+        perg = "\n".join(c["text"] for c in conteudo if c.get("type") == "text")
+        sistema = (INSTRUCOES + "\n\nResponda SOMENTE com um objeto JSON que siga este JSON Schema (todos os campos de "
+                   "required presentes; o que não se aplica = null):\n" + json.dumps(ESQUEMA, ensure_ascii=False, separators=(",", ":")))
+        ini = time.time()
+        x = fila_codex.ler(img, sistema, perg, prazo=90)
+        if x and all(k in x for k in ESQUEMA.get("required", [])):
+            T.log.info(f"Track print: lido pelo Codex em {time.time() - ini:.0f} s")
+            return x
+        T.log.info(f"Track print: Codex sem resposta boa ({time.time() - ini:.0f} s)")
+    except Exception as ex:
+        T.log.error(f"Track print: Codex falhou ({type(ex).__name__}: {ex})")
+    return None
+
+
+def _codex_online():
+    try:
+        import fila_codex
+        return fila_codex.online()
+    except Exception:
+        return False
+
+
 def _conferir_dupla(imagem, pergunta, resp):
-    if not CONFERENCIA_DUPLA or not PELA_API or not resp or not resp.get("e_aposta") or not _dificil(resp):
+    if not PELA_API or not resp or not resp.get("e_aposta") or not _dificil(resp):
+        return resp
+    codex = _codex_online()  # 20/12: com o PC ligado, a 2ª e a 3ª leitura são do Codex (sem custo de API)
+    if not codex and not CONFERENCIA_DUPLA:
         return resp
     conteudo = [{"type": "image", "source": {"type": "base64", "media_type": "image/png" if imagem[1:4] == b"PNG" else
                                              "image/webp" if imagem[8:12] == b"WEBP" else "image/jpeg",
                                              "data": base64.standard_b64encode(imagem).decode()}}]
-    r2 = A.api_json(A.API_SONNET, INSTRUCOES, conteudo + [{"type": "text", "text": pergunta}], ESQUEMA, esforco="medium")
+    r2 = _pelo_codex(conteudo + [{"type": "text", "text": pergunta}]) if codex else \
+        A.api_json(A.API_SONNET, INSTRUCOES, conteudo + [{"type": "text", "text": pergunta}], ESQUEMA, esforco="medium")
     if not r2:
         return resp
     dif = _diferenca(resp, r2)
@@ -199,11 +233,12 @@ def _conferir_dupla(imagem, pergunta, resp):
         T.log.info("Track print: conferência dupla ok")
         return resp
     T.log.info(f"Track print: conferência dupla DIVERGIU ({dif}): 3º olhar")
-    juiz = A.api_json(A.API_SONNET, INSTRUCOES, conteudo + [{"type": "text", "text": (
+    juiz_c = conteudo + [{"type": "text", "text": (
         pergunta + "\n\nDuas leituras independentes deste print DIVERGIRAM. Elas são só referência e podem estar erradas: "
         "olhe o print de novo com MUITA atenção, seleção por seleção (time 1/2, linha, mais/menos, período, se é do jogo ou "
         "de um time) e devolva o JSON CORRETO.\n<leitura_1>\n" + json.dumps(resp, ensure_ascii=False) +
-        "\n</leitura_1>\n<leitura_2>\n" + json.dumps(r2, ensure_ascii=False) + "\n</leitura_2>")}], ESQUEMA, esforco="high")
+        "\n</leitura_1>\n<leitura_2>\n" + json.dumps(r2, ensure_ascii=False) + "\n</leitura_2>")}]
+    juiz = _pelo_codex(juiz_c) if codex else A.api_json(A.API_SONNET, INSTRUCOES, juiz_c, ESQUEMA, esforco="high")
     final = juiz if juiz and juiz.get("e_aposta") and juiz.get("apostas") else resp
     try:
         import seguro
