@@ -131,6 +131,10 @@ def stats_jogador(nome, dias, mesmo_nome, times=None):
         for j in jogos_do_dia(dia):
             if times and not any(time_bate(t, s) for t in times for s in (j["fora"], j["casa"])):
                 continue
+            # 19/12 (Tristan Da Silva under 3.5 reb, Magic x Hawks): achou o jogo da VÉSPERA do Magic (outro adversário)
+            # e deu red antes do jogo começar. Com os 2 times na tip, o jogo tem que ter os DOIS.
+            if times and len(times) == 2 and not all(any(time_bate(t, s) for t in times) for s in (j["fora"], j["casa"])):
+                continue
             for n, st in j["jogadores"].items():
                 if mesmo_nome(nome, n):
                     achados.append((j, dict(st, _nome=n)))

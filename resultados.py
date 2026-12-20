@@ -8053,7 +8053,13 @@ def _bmonster(tip):
     """(fração, texto) da prop da NBA pelo Basketball Monster com o jogo TERMINADO; None se não achou/não terminou."""
     import bmonster
     dias = []
-    for d in _dias(tip):
+    ini = (tip.get("vinculo") or {}).get("inicio") or tip.get("inicio")
+    if ini:  # 19/12: com o horário do jogo, só o dia dele (o da véspera já deu red antes do jogo começar)
+        try:
+            dias = [bmonster.dia_eua(ini)]
+        except Exception:
+            dias = []
+    for d in ([] if dias else _dias(tip)):
         try:
             x = bmonster.dia_eua(d.isoformat() if hasattr(d, "isoformat") else d)
         except Exception:
