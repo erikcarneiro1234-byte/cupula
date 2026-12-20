@@ -17,3 +17,9 @@ Betou 2; Br365 saiu (era 3). Antes (14/12): 99play 5, Velvet 1, Betaro 2, Br365 
 - 17/12 (dono: "tenho 4 trunfobet"): Trunfobet 5 contas (era 4 de manhã; superodds Golden Boost da Trunfobet desde 17/12 12h; track.CONTAS_CASAS).
 "99" = sempre 99play (dono, 15/12: "99 é sempre 99play"); a lista repetia a 99play. 99play = 5 contas (uma por perfil).
 Relacionado: [[feedback-valor-do-print]], [[sistema-apostas]].
+
+## Central de apostas (20/12/2026)
+Aba "🎯 Central" no painel do Track + botões por conta no recibo do bot (callback "cc:<aposta>:<índice da conta ativa>"):
+aposta aberta em casa com 2+ contas ativas mostra uma conta por botão; marcar/desmarcar grava `conta_lista` e, nas casas
+de track.CONTAS_CASAS, valor = contas marcadas x R$50 (`track.marcar_contas`, `track.ids_da_aposta`). O saldo de cada
+conta no painel segue a lista. Substitui o protótipo local despachante/ (painel 127.0.0.1:8787 da outra IA).
