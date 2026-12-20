@@ -22,3 +22,4 @@
 - [Melhorias 09-10/12](infra-melhorias-dez.md) — 2ª leitura pelo Claude, alarme de erro repetido, cartão único por tip, aba Hoje (tirada a pedido do dono em 10/12), Track em serviço próprio
 - [Contas por casa](contas-casas.md) — perfis do navegador (Erik/Bianca/Débora/Rafael); Track: 99play 5, Velvet 4, Betaro 5, Betou 2
 - [Aposta automática do Chimpa](aposta-auto-chimpa.md) — 15/12: Cloudbet/Golazo pela API, 1u=R$50, começa em simulação; dono liga com 'apostas on'
+- 20/12/2026: prints em dúvida do Track lidos pelo Codex CLI do PC (fila_codex.py no servidor + codex_leitor.py no PC, tarefa "Cupula - Leitor Codex" no logon, log codex_leitor.log). PC desligado: Sonnet só quando o Haiku fica em dúvida; conferência dupla pelo Sonnet desligada (custo da API).
