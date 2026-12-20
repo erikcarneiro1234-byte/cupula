@@ -296,7 +296,20 @@ def _leitura(a, casa, odd):
                                  parte, re.I):
                 s_.update(tipo="total", periodo="1t")
                 T.log.info(f"Track print: '{parte}' = total do 1º tempo")
-    pernas = [A._valida(s) for s in a.get("selecoes") or []]
+    # 20/12 Track 12486 ("Vence sem sofrer gols": Brighton + PSV) saía sem_suporte. "X vence sem sofrer gols" / "win to nil"
+    # = 2 pernas: vencedor (time) + sem_sofrer (time), igual ao "criar aposta" da CopaWin no resultados. Só futebol, jogo todo
+    vsg = re.compile(r"\bvencer?\w* sem sofrer gols?\b|\bwin to nil\b|\bvencer?\w* a zero\b", re.I)
+    pernas = []
+    for s_, parte in zip(sels, partes if len(partes) == len(sels) else [None] * len(sels)):
+        if s_ and s_.get("tipo") == "sem_suporte" and s_.get("esporte") == "soccer" and s_.get("time") and \
+                (s_.get("periodo") or "ft") == "ft" and not s_.get("jogador") and \
+                (vsg.search(str(a.get("mercado") or "")) or vsg.search(str(parte or ""))):
+            pv = A._valida(dict(s_, tipo="vencedor", periodo="ft"))
+            if pv:
+                T.log.info(f"Track print: '{s_['time']} vence sem sofrer gols' = vencedor + sem_sofrer")
+                pernas += [pv, dict(pv, tipo="sem_sofrer")]
+                continue
+        pernas.append(A._valida(s_))
     if not pernas or None in pernas:
         return None
     base = {"odd": odd, "unidades": 1, "casa": casa, "alternativas": [], "status": "aberta", "recebida": T._agora(), "texto": "",
