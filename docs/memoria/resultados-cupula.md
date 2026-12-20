@@ -312,3 +312,4 @@ de 2) e 2PM (cestas de 2), contados de "FG" e "3PT" (convertidos-tentados) da ES
 quarto não dá (`_so_do_quarto` põe FG em branco). Antes "Tentativas de arremessos de 2 pontos" virava PONTOS (Envios
 40794, Oca 16447#2). Códigos em `autolidas.STATS` e na tabela de regex do resultados, ANTES de 3PM.
 - 19/12 (rotina): handebol com legenda "⚽ Futebol" (Padovan/LuckVolt, Linz x Atzgersdorf): futebol simples com total 40-75, total do time 18-40 ou handicap >=5.5 "com prorrogação" vira handball antes da trava de linha impossível; "Total de gols do X com prorrogação Menos de N" (sem dois-pontos) = time_total.
+- 19/12: Basketball Monster (fonte reserva NBA) pegava o jogo da VÉSPERA do time (16 tips de Magic x Hawks e Blazers x Hornets liquidadas no início do jogo). Agora só o dia do jogo (vinculo.inicio) e os DOIS times. Para reabrir resultado errado sem msg nova: status aberta + `msg_reaberta` = id da msg antiga (o _postar_fila EDITA essa msg quando liquidar).
