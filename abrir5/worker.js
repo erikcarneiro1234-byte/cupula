@@ -123,7 +123,7 @@ if(chrome.runtime.getManifest().name.endsWith('Erik')) {
     const item=evento(sender.tab?.url) || evento(sender.url);
     if (!item) return;
     if(m.consultar) reply(marcas.get(item.key) || null);
-    if(['OK','0','2+','...',''].includes(m.sinal))
+    if(['OK','NB','0','2+','...',''].includes(m.sinal))
       chrome.action.setBadgeText({tabId:sender.tab.id,text:m.sinal});
   });
   chrome.windows.onFocusChanged.addListener(aoFocar);

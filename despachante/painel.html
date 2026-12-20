@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Cúpula · Central de Apostas (Protótipo)</title>
+  <style>
+    :root {
+      --bg: #080d0b;
+      --surface: #0f1613;
+      --surface-2: #141d19;
+      --border: #223029;
+      --text: #eef5f1;
+      --muted: #8ea398;
+      --green: #22c55e;
+      --green-bg: rgba(34, 197, 94, .14);
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --blue: #38bdf8;
+      --tg-bg: #0e1621;
+      --tg-card: #182533;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+    }
+    header {
+      padding: 14px 24px 0;
+      border-bottom: 1px solid var(--border);
+      background: #0a100d;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; }
+    .brand-icon { color: var(--green); }
+    .badge-safe {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(34,197,94,.12);
+      color: #86efac;
+      border: 1px solid rgba(34,197,94,.35);
+    }
+    .mode-switch {
+      display: inline-flex;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 3px;
+    }
+    .mode-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .mode-btn.active { background: var(--green); color: #052010; font-weight: 800; }
+    .mode-btn.active-gray { background: #26332c; color: var(--text); }
+    .tabs { display: flex; gap: 20px; }
+    .tab {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 10px 2px;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+    }
+    .tab.active { color: var(--green); border-bottom-color: var(--green); }
+    main { max-width: 1380px; margin: 0 auto; padding: 20px 24px 40px; }
+    .hidden { display: none !important; }
+    .slots-strip {
+      display: flex;
+      gap: 12px;
+      overflow-x: auto;
+      padding-bottom: 8px;
+      margin-bottom: 18px;
+    }
+    .slot-pill {
+      min-width: 185px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      transition: .15s;
+    }
+    .slot-pill:hover { border-color: #365043; }
+    .slot-pill.active {
+      border-color: var(--green);
+      background: linear-gradient(135deg, #102a1b, #0d1813);
+      box-shadow: 0 0 0 1px rgba(34,197,94,.25);
+    }
+    .slot-avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: #1f2e27;
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+    .slot-pill.active .slot-avatar { background: var(--green); color: #052010; }
+    .slot-meta { font-size: 11px; color: var(--muted); }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      margin-left: auto;
+    }
+    .slot-add {
+      min-width: 155px;
+      border: 1px dashed #2e4238;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .slot-add:hover { border-color: var(--green); color: var(--text); }
+    .slot-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 7px 12px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: #3c594a; }
+    .btn-green { background: var(--green); border-color: var(--green); color: #052010; font-weight: 800; }
+    .btn-danger { background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.4); color: #fca5a5; }
+    .btn-amber { background: rgba(245,158,11,.15); border-color: rgba(245,158,11,.45); color: #fcd34d; }
+    .btn-xs { padding: 4px 8px; font-size: 11px; border-radius: 6px; }
+    .houses-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 12px;
+    }
+    .house-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .house-top { display: flex; justify-content: space-between; align-items: flex-start; }
+    .house-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 12px;
+      color: #fff;
+    }
+    .house-name { font-weight: 700; font-size: 14px; }
+    .house-desc { font-size: 11px; color: var(--muted); }
+    .tag-api { color: #4ade80; font-size: 11.5px; font-weight: 700; }
+    .tag-ext { color: #fcd34d; font-size: 11.5px; font-weight: 600; }
+    .house-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; font-size: 11px; color: var(--muted); }
+    .switch { position: relative; display: inline-block; width: 38px; height: 21px; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; cursor: pointer; inset: 0;
+      background: #25332d; border-radius: 999px; transition: .2s;
+    }
+    .slider:before {
+      position: absolute; content: ""; height: 15px; width: 15px; left: 3px; bottom: 3px;
+      background: #fff; border-radius: 50%; transition: .2s;
+    }
+    input:checked + .slider { background: var(--green); }
+    input:checked + .slider:before { transform: translateX(17px); }
+    .house-add {
+      border: 1px dashed #2e4238;
+      border-radius: 14px;
+      min-height: 154px;
+      display: grid;
+      place-items: center;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .house-add:hover { border-color: var(--green); color: var(--text); }
+    .note-box {
+      margin-top: 16px;
+      background: rgba(56,189,248,.07);
+      border: 1px solid rgba(56,189,248,.3);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 12.5px;
+      color: #cceafe;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1.55fr 1fr; gap: 18px; }
+    @media (max-width: 980px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); display: flex; justify-content: space-between; }
+    .cenarios { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .form-grid { display: grid; grid-template-columns: 1.2fr 1.2fr .55fr 1fr auto; gap: 8px; align-items: end; }
+    @media (max-width: 780px) { .form-grid { grid-template-columns: 1fr 1fr; } }
+    label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    input[type="text"], input[type="number"], select {
+      width: 100%; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: #0a100d; color: var(--text); font-size: 13px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { padding: 8px 6px; border-bottom: 1px solid rgba(34,48,41,.7); text-align: left; }
+    th { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .p-pendente { background: rgba(148,163,184,.16); color: #cbd5e1; }
+    .p-no_bilhete { background: rgba(245,158,11,.2); color: #fde68a; }
+    .p-apostada { background: rgba(34,197,94,.2); color: #86efac; }
+    .p-ja_tinha { background: rgba(56,189,248,.18); color: #7dd3fc; }
+    .p-pulada { background: rgba(239,68,68,.16); color: #fca5a5; }
+    .tg-panel { background: var(--tg-bg); border: 1px solid #223044; border-radius: 14px; padding: 14px; min-height: 220px; }
+    .tg-msg { background: var(--tg-card); border-radius: 12px; padding: 11px 13px; margin-bottom: 10px; font-size: 13px; white-space: pre-line; border-left: 3px solid #2b5278; }
+    .tg-time { text-align: right; font-size: 10px; color: #7f91a4; margin-top: 4px; }
+    .chave { font-family: ui-monospace, monospace; font-size: 11px; color: #7dd3fc; background: rgba(56,189,248,.1); padding: 2px 7px; border-radius: 6px; }
+    .log-row { padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 12.5px; display: flex; gap: 10px; }
+    .log-time { color: var(--muted); font-family: ui-monospace, monospace; font-size: 11px; }
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(0,0,0,.65);
+      display: grid; place-items: center; z-index: 50;
+    }
+    .modal {
+      width: min(420px, 92vw); background: var(--surface); border: 1px solid var(--border);
+      border-radius: 16px; padding: 18px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="topbar">
+      <div class="brand">
+        <span class="brand-icon">⚡</span> Central de apostas
+        <span class="badge-safe" id="trackBadge">CARREGANDO TRACK…</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn btn-xs" id="btnSyncTrack" title="Relê track.py / cupula_track.db em modo somente leitura">🔄 Sync Track</button>
+        <div class="mode-switch" id="modeSwitch">
+          <button class="mode-btn" data-m="desligada">Desligada</button>
+          <button class="mode-btn" data-m="conferir">Só conferir</button>
+          <button class="mode-btn" data-m="assistida">Assistida</button>
+        </div>
+      </div>
+    </div>
+    <div class="tabs">
+      <button class="tab active" data-tab="slots">Slots</button>
+      <button class="tab" data-tab="conferir">Conferir (Fila + Telegram)</button>
+      <button class="tab" data-tab="atividade">Atividade</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="tab-slots">
+      <div class="slots-strip" id="slotsStrip"></div>
+      <div class="slot-toolbar" id="slotToolbar"></div>
+      <div class="houses-grid" id="housesGrid"></div>
+      <div class="note-box">
+        <b>Arquitetura segura (sem guardar email/senha de ninguém):</b><br/>
+        • <b>⚡ API oficial</b> (Golazo): roda no servidor com chave de API oficial — pode apostar sozinha.<br/>
+        • <b>🧩 Extensão local</b> (99play, Betaro, Betou, BR365, Trunfo, Velvet, CopaWin): conectadas aos seus perfis já logados no Chrome/Edge via <code>abrir5</code>, sem armazenar login/senha no servidor.
+      </div>
+    </section>
+
+    <section id="tab-conferir" class="hidden">
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <h2>1. Simular Tip / Super Odd</h2>
+            <div class="cenarios" id="cenarios"></div>
+            <form class="form-grid" id="formAlerta">
+              <div><label>Jogo</label><input type="text" id="inpJogo" value="Denver Nuggets x LA Lakers" /></div>
+              <div><label>Mercado</label><input type="text" id="inpMercado" value="Nikola Jokic mais 9,5 Rebotes" /></div>
+              <div><label>Odd</label><input type="number" step="0.01" id="inpOdd" value="1.50" /></div>
+              <div><label>Casas (vírgula)</label><input type="text" id="inpCasas" value="BR365, Trunfo" /></div>
+              <button class="btn btn-green" type="submit">Disparar</button>
+            </form>
+          </div>
+          <div class="card">
+            <h2><span>2. Fila Multi-Conta</span><span id="contador" style="color:var(--blue)"></span></h2>
+            <div id="alertas"></div>
+          </div>
+        </div>
+        <aside>
+          <div class="card">
+            <h2>Prévia · Card do Telegram <button class="btn btn-xs" id="btnReset">Limpar</button></h2>
+            <div class="tg-panel" id="tgPanel"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="tab-atividade" class="hidden">
+      <div class="card">
+        <h2>Log de atividade</h2>
+        <div id="atividadeLista"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal-bg hidden" id="modalCasa">
+    <div class="modal">
+      <h3 style="margin:0 0 10px">Conectar casa (sem senha)</h3>
+      <div style="margin-bottom:10px">
+        <label>Casa</label>
+        <select id="selCasa"></select>
+      </div>
+      <div style="margin-bottom:12px">
+        <label>Limite por aposta (R$)</label>
+        <input type="number" id="inpLimiteCasa" value="50" min="1" step="5" />
+      </div>
+      <div id="casaModoInfo" class="house-desc" style="margin-bottom:14px"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn" id="btnCancelCasa">Cancelar</button>
+        <button class="btn btn-green" id="btnSaveCasa">Conectar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg hidden" id="modalSlot">
+    <div class="modal">
+      <h3 style="margin:0 0 10px">Novo slot (perfil)</h3>
+      <div style="margin-bottom:10px"><label>Nome</label><input type="text" id="inpSlotNome" placeholder="Ex.: Felipe" /></div>
+      <div style="margin-bottom:14px"><label>Perfil local do navegador</label><input type="text" id="inpSlotPerfil" placeholder="Ex.: Chrome · Felipe" /></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn" id="btnCancelSlot">Cancelar</button>
+        <button class="btn btn-green" id="btnSaveSlot">Criar slot</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const ROTULO = { pendente: 'Pendente', no_bilhete: 'No bilhete', apostada: 'Apostada', ja_tinha: 'Já tinha', pulada: 'Pulada' };
+    const BRL = v => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
+    let estado = null, slotAtivo = 'erik', tabAtiva = 'slots';
+
+    async function api(path, body) {
+      const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.erro || 'Erro');
+      return d;
+    }
+
+    function trocarTab(tab) {
+      tabAtiva = tab;
+      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      ['slots', 'conferir', 'atividade'].forEach(t => document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab));
+    }
+    document.querySelectorAll('.tab').forEach(b => b.onclick = () => trocarTab(b.dataset.tab));
+
+    function render() {
+      const trk = estado.track || {};
+      const badge = document.getElementById('trackBadge');
+      if (trk.db_conectado) {
+        badge.textContent = `📊 TRACK REAL · ${trk.pendentes || 0} pendentes (somente leitura)`;
+      } else if ((trk.contas_casas && Object.keys(trk.contas_casas).length)) {
+        badge.textContent = `📊 LIMITES DE track.py · ${Object.keys(trk.contas_casas).length} casas (sem DB local)`;
+      } else {
+        badge.textContent = 'SEM SENHAS NO SERVIDOR · PROTÓTIPO';
+      }
+      document.querySelectorAll('.mode-btn').forEach(b => {
+        b.className = 'mode-btn';
+        if (b.dataset.m === estado.modo) b.classList.add(b.dataset.m === 'assistida' ? 'active' : 'active-gray');
+      });
+
+      if (!estado.contas.some(c => c.id === slotAtivo) && estado.contas.length) slotAtivo = estado.contas[0].id;
+      const strip = document.getElementById('slotsStrip');
+      strip.innerHTML = '';
+      for (const c of estado.contas) {
+        const qtd = Object.keys(c.casas).length;
+        const atv = Object.values(c.ativas || {}).filter(Boolean).length;
+        const el = document.createElement('div');
+        el.className = 'slot-pill' + (c.id === slotAtivo ? ' active' : '');
+        el.innerHTML = `
+          <div class="slot-avatar">${c.nome[0].toUpperCase()}</div>
+          <div>
+            <div style="font-weight:700;font-size:13px">${c.nome}</div>
+            <div class="slot-meta">${atv}/${qtd} casas ativas</div>
+          </div>
+          <div class="dot" style="background:${atv ? '#22c55e' : '#64748b'}"></div>
+        `;
+        el.onclick = () => { slotAtivo = c.id; render(); };
+        strip.appendChild(el);
+      }
+      const addSlot = document.createElement('button');
+      addSlot.className = 'slot-add';
+      addSlot.textContent = '+ Novo slot';
+      addSlot.onclick = () => document.getElementById('modalSlot').classList.remove('hidden');
+      strip.appendChild(addSlot);
+
+      const slot = estado.contas.find(c => c.id === slotAtivo);
+      const tb = document.getElementById('slotToolbar');
+      const grid = document.getElementById('housesGrid');
+      if (!slot) { tb.innerHTML = ''; grid.innerHTML = ''; return; }
+      tb.innerHTML = `
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+          <span class="slot-meta">🌐 <b>${slot.perfil}</b></span>
+          <span class="pill p-no_bilhete">💰 ${slot.carteira || 'Dezembro 50u'}</span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-danger" id="btnPararSlot">Parar todas as casas</button>
+          <button class="btn" id="btnDelSlot">Excluir slot</button>
+          <button class="btn btn-green" id="btnAbrirConectar">+ Conectar casa</button>
+        </div>
+      `;
+      tb.querySelector('#btnPararSlot').onclick = async () => { estado = await api('/api/slot/parar', { conta_id: slot.id }); render(); };
+      tb.querySelector('#btnDelSlot').onclick = async () => { estado = await api('/api/slot/excluir', { conta_id: slot.id }); render(); };
+      tb.querySelector('#btnAbrirConectar').onclick = abrirModalCasa;
+
+      grid.innerHTML = '';
+      for (const [casa, lim] of Object.entries(slot.casas)) {
+        const info = estado.casas_info[casa] || { modo: 'extensao_local', cor: '#475569', sigla: casa[0], desc: 'Extensão local' };
+        const ligado = !!(slot.ativas || {})[casa];
+        const lido = (slot.atualizado || {})[casa] || '--:--';
+        const banca = (trk.bancas || {})[casa];
+        const bancaTxt = banca && banca.saldo != null ? ` · saldo ${BRL(banca.saldo)}` : '';
+        const card = document.createElement('div');
+        card.className = 'house-card';
+        card.innerHTML = `
+          <div class="house-top">
+            <div class="house-logo" style="background:${info.cor}">${info.sigla}</div>
+            <button class="btn btn-xs" title="Remover casa">×</button>
+          </div>
+          <div>
+            <div class="house-name">${casa}</div>
+            <div class="house-desc">${info.desc} · limite ${BRL(lim)}${bancaTxt}</div>
+          </div>
+          <div class="${info.modo === 'api_oficial' ? 'tag-api' : 'tag-ext'}">
+            ${info.modo === 'api_oficial' ? '⚡ API oficial (auto)' : '🧩 Extensão local (sem senha)'}
+          </div>
+          <div class="house-foot">
+            <span>lido às ${lido}</span>
+            <label class="switch"><input type="checkbox" ${ligado ? 'checked' : ''}/><span class="slider"></span></label>
+          </div>
+        `;
+        card.querySelector('button').onclick = async () => { estado = await api('/api/casa/remover', { conta_id: slot.id, casa }); render(); };
+        card.querySelector('input').onchange = async e => { estado = await api('/api/casa/toggle', { conta_id: slot.id, casa, ativo: e.target.checked }); render(); };
+        grid.appendChild(card);
+      }
+      const addCard = document.createElement('div');
+      addCard.className = 'house-add';
+      addCard.textContent = '+ Conectar casa';
+      addCard.onclick = abrirModalCasa;
+      grid.appendChild(addCard);
+
+      // Conferir tab
+      const cen = document.getElementById('cenarios');
+      cen.innerHTML = '';
+      for (const c of estado.cenarios) {
+        const b = document.createElement('button');
+        b.className = 'btn';
+        b.textContent = (c.tipo === 'Super Odd' ? '🔥 ' : '🏀 ') + c.titulo;
+        b.onclick = async () => { const d = await api('/api/alerta', c); estado = d.estado; render(); };
+        cen.appendChild(b);
+      }
+      document.getElementById('contador').textContent = `${estado.total_registros} aposta(s) registrada(s)`;
+      const lista = document.getElementById('alertas');
+      const tg = document.getElementById('tgPanel');
+      if (!estado.alertas.length) {
+        lista.innerHTML = '<div class="house-desc" style="padding:18px;text-align:center">Dispare um cenário acima.</div>';
+        tg.innerHTML = '<div class="house-desc" style="padding:18px;text-align:center">O card consolidado aparece aqui.</div>';
+      } else {
+        lista.innerHTML = ''; tg.innerHTML = '';
+        for (const a of estado.alertas) {
+          const box = document.createElement('div');
+          box.className = 'card';
+          box.style.background = '#0b110e';
+          box.innerHTML = `
+            <div class="slot-toolbar" style="margin-bottom:8px">
+              <div><strong>${a.esporte} ${a.jogo}</strong> · ${a.mercado} · <span style="color:#fcd34d">@${Number(a.odd).toFixed(2)}</span><br/><span class="chave">${a.chave}</span></div>
+              <div style="display:flex;gap:6px">
+                <button class="btn btn-amber btn-xs" data-lote="preparar">⚡ Preparar</button>
+                <button class="btn btn-green btn-xs" data-lote="confirmar">✅ Confirmar lote</button>
+              </div>
+            </div>
+            <table><thead><tr><th>Slot</th><th>Casa</th><th>Stake</th><th>Status</th><th>Ações</th></tr></thead><tbody></tbody></table>
+          `;
+          box.querySelector('[data-lote="preparar"]').onclick = async () => { const d = await api('/api/lote', { alerta_id: a.id, acao: 'preparar' }); estado = d.estado; render(); };
+          box.querySelector('[data-lote="confirmar"]').onclick = async () => { const d = await api('/api/lote', { alerta_id: a.id, acao: 'confirmar' }); estado = d.estado; render(); };
+          const tbody = box.querySelector('tbody');
+          for (const it of a.itens) {
+            const tr = document.createElement('tr');
+            const acts = it.status === 'ja_tinha'
+              ? '<span style="color:#7dd3fc;font-size:11px">duplicata bloqueada</span>'
+              : `<button class="btn btn-xs" data-s="no_bilhete">Bilhete</button> <button class="btn btn-green btn-xs" data-s="apostada">Apostei</button> <button class="btn btn-xs" data-s="pulada">Pular</button>`;
+            tr.innerHTML = `<td><b>${it.conta}</b><div class="house-desc">${it.perfil}</div></td><td>${it.casa}</td><td>${BRL(it.stake)}</td><td><span class="pill p-${it.status}">${ROTULO[it.status]}</span></td><td>${acts}</td>`;
+            tr.querySelectorAll('button[data-s]').forEach(btn => {
+              btn.onclick = async () => { const d = await api('/api/item', { alerta_id: a.id, conta_id: it.conta_id, casa: it.casa, status: btn.dataset.s }); estado = d.estado; render(); };
+            });
+            tbody.appendChild(tr);
+          }
+          lista.appendChild(box);
+          const msg = document.createElement('div');
+          msg.className = 'tg-msg';
+          msg.textContent = a.card.texto;
+          msg.innerHTML += `<div class="tg-time">${a.quando}</div>`;
+          tg.appendChild(msg);
+        }
+      }
+
+      const al = document.getElementById('atividadeLista');
+      al.innerHTML = estado.atividade.length
+        ? estado.atividade.map(x => `<div class="log-row"><span class="log-time">${x.quando}</span><span>${x.texto}</span></div>`).join('')
+        : '<div class="house-desc">Nenhuma atividade ainda.</div>';
+    }
+
+    function abrirModalCasa() {
+      const sel = document.getElementById('selCasa');
+      sel.innerHTML = Object.keys(estado.casas_info).map(k => `<option value="${k}">${k}</option>`).join('');
+      const upd = () => {
+        const i = estado.casas_info[sel.value];
+        document.getElementById('casaModoInfo').textContent = i.modo === 'api_oficial'
+          ? '⚡ Esta casa possui API oficial (sem senha). A chave fica protegida no .env do servidor.'
+          : '🧩 Esta casa não tem API oficial: conecta ao perfil local já logado no seu Chrome/Edge (sem guardar email/senha).';
+      };
+      sel.onchange = upd; upd();
+      document.getElementById('modalCasa').classList.remove('hidden');
+    }
+
+    document.getElementById('btnCancelCasa').onclick = () => document.getElementById('modalCasa').classList.add('hidden');
+    document.getElementById('btnSaveCasa').onclick = async () => {
+      estado = await api('/api/casa/conectar', {
+        conta_id: slotAtivo,
+        casa: document.getElementById('selCasa').value,
+        limite: parseFloat(document.getElementById('inpLimiteCasa').value || '50'),
+      });
+      document.getElementById('modalCasa').classList.add('hidden');
+      render();
+    };
+    document.getElementById('btnCancelSlot').onclick = () => document.getElementById('modalSlot').classList.add('hidden');
+    document.getElementById('btnSaveSlot').onclick = async () => {
+      estado = await api('/api/slot', { nome: document.getElementById('inpSlotNome').value, perfil: document.getElementById('inpSlotPerfil').value });
+      document.getElementById('modalSlot').classList.add('hidden');
+      document.getElementById('inpSlotNome').value = '';
+      document.getElementById('inpSlotPerfil').value = '';
+      render();
+    };
+    document.querySelectorAll('.mode-btn').forEach(b => {
+      b.onclick = async () => { estado = await api('/api/config', { modo: b.dataset.m }); render(); };
+    });
+    document.getElementById('formAlerta').onsubmit = async e => {
+      e.preventDefault();
+      const d = await api('/api/alerta', {
+        jogo: document.getElementById('inpJogo').value,
+        mercado: document.getElementById('inpMercado').value,
+        odd: parseFloat(document.getElementById('inpOdd').value || '1.5'),
+        casas: document.getElementById('inpCasas').value.split(',').map(s => s.trim()).filter(Boolean),
+        tipo: 'Manual', esporte: '🏀 NBA',
+      });
+      estado = d.estado; render();
+    };
+    document.getElementById('btnReset').onclick = async () => { estado = await api('/api/reset', {}); render(); };
+    document.getElementById('btnSyncTrack').onclick = async () => { estado = await api('/api/track/sincronizar', {}); render(); };
+
+    api('/api/estado').then(d => { estado = d; render(); });
+  </script>
+</body>
+</html>

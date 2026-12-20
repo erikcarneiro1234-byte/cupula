@@ -54,14 +54,14 @@
         .map(li=>normal(li.innerText || li.textContent)).filter(Boolean);
       if (!itens.length) itens.push(nomeCartao(el,controles[0]));
       if (!itens.length || itens.some(x=>x.length<6 || x.length>500)) continue;
-      lista.push({el, nome:JSON.stringify(itens), selecionado:estado(controles[0])});
+      lista.push({el, botao: controles[0], nome:JSON.stringify(itens), selecionado:estado(controles[0])});
     }
     if (casa!=='99play') {
       for(const b of document.querySelectorAll('button[aria-pressed],[role="button"][aria-pressed],button[aria-checked]')) {
         if(!b.getClientRects().length || lista.some(c=>c.el.contains(b)) || !emOfertas(b)) continue;
         const nome=nomeCartao(b,b);
         if(nome.length>=6 && nome.length<=500 && estado(b)!==null)
-          lista.push({el:b,nome:JSON.stringify([nome]),selecionado:estado(b)});
+          lista.push({el:b, botao:b, nome:JSON.stringify([nome]),selecionado:estado(b)});
       }
     }
     return lista;
@@ -110,6 +110,34 @@
   document.body.append(moldura,etiqueta);
   let ativo, alvo, anterior, versao=0, visto='';
   let ultimo=0,sinal;
+  // Assistente de bilhete: APENAS adiciona a seleção ao bilhete (NUNCA clica em Apostar/Confirmar).
+  const autoBilhete = globalThis.__cupulaAutoBilhete !== false;
+  const tentados = new Set();
+  function seguroParaAdicionar(item) {
+    const b = item?.botao;
+    if (!b || typeof b.click !== 'function' || item.selecionado !== false) return false;
+    const txt = normal(b.textContent || '');
+    if (/\b(apostar|fazer aposta|confirmar|place bet|enviar aposta|bet now|finalizar)\b/i.test(txt)) return false;
+    if (/^adicionar\b/.test(txt)) return true;
+    const valor = b.getAttribute?.('aria-pressed') ?? b.getAttribute?.('aria-checked');
+    return valor === 'false';
+  }
+  function tentarAdicionar(item, ate) {
+    if (!autoBilhete || !ate || tentados.has(ate)) return false;
+    if (!seguroParaAdicionar(item)) return false;
+    tentados.add(ate);
+    try {
+      item.botao.click();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function rotuloEtiqueta(noBilhete) {
+    etiqueta.textContent = noBilhete ? '★ ERIK · NO BILHETE' : '★ ERIK';
+    etiqueta.style.background = noBilhete ? '#22c55e' : '#ffbe32';
+    etiqueta.style.color = noBilhete ? '#052010' : '#241700';
+  }
   function indicar(texto) {
     if(sinal===texto) return;
     sinal=texto;
@@ -177,8 +205,17 @@
     if (atual!==versao || key!==jogo()) return;
     const iguais=lista.filter((_,i)=>hashes[i].includes(alvo.marca));
     const unicos=iguais.length>1 ? iguais.filter(c=>visibilidade(c.el)>.5) : iguais;
-    indicar(unicos.length===1?'OK':iguais.length?'2+':'0');
-    pintar(unicos.length===1 ? unicos[0].el : null);
+    if (unicos.length===1) {
+      const clicou = tentarAdicionar(unicos[0], alvo.ate);
+      const noBilhete = clicou || unicos[0].selecionado === true;
+      rotuloEtiqueta(noBilhete);
+      indicar(noBilhete ? 'NB' : 'OK');
+      pintar(unicos[0].el);
+    } else {
+      rotuloEtiqueta(false);
+      indicar(iguais.length?'2+':'0');
+      pintar(null);
+    }
   }
   chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     if (m.key===jogo()) {anterior=m.key; alvo=m; conferir(); reply?.({recebido:true});}

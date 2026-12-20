@@ -1,9 +1,9 @@
 ﻿const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const script=fs.readFileSync(__dirname+'/destaque.js','utf8');
-function simular(origem,hostname='99play.io'){
+function simular(origem,hostname='99play.io',autoBilhete=true){
   const eventos={},saida=[],lista=[];
   const criar=nome=>{
-    const botao={textContent:'Adicionar'};
+    const botao={textContent:'Adicionar',clicks:0,click(){this.clicks++;}};
     const el={textContent:'SUPER ODD 1.50',getClientRects:()=>[1],getBoundingClientRect:()=>({left:100,right:350,top:120,width:250,height:200}),
       scrollIntoView(){},contains:x=>x===botao,querySelectorAll:q=>q.startsWith('li')?[{innerText:nome}]:[botao],
       setAttribute(){el.marcado=true},removeAttribute(){el.marcado=false}};
@@ -21,6 +21,8 @@ function simular(origem,hostname='99play.io'){
       el.textContent=nome+' 1,40 1,60';
       el.getAttribute=()=>String(!!el.selecionado);
       el.contains=x=>x===el;
+      el.clicks=0;
+      el.click=function(){this.clicks++; this.selecionado=true;};
       el.botao=el;lista.push(el);return el;
     }
     el.botao=botao;lista.push(el);return el;
@@ -31,7 +33,8 @@ function simular(origem,hostname='99play.io'){
   const runtime={getManifest:()=>({name:origem?'Erik':'Destino'}),sendMessage:async m=>{saida.push(m)},
     onMessage:{addListener:f=>eventos.receber=f}};
   vm.runInNewContext(script,{chrome:{extension:{},runtime},location:{hostname,hash:'#/event/123',pathname:'/sports'},
-    document:doc,window:doc,innerHeight:800,crypto:globalThis.crypto,TextEncoder,setTimeout,setInterval:f=>eventos.tick=f});
+    document:doc,window:doc,innerHeight:800,crypto:globalThis.crypto,TextEncoder,setTimeout,setInterval:f=>eventos.tick=f,
+    __cupulaAutoBilhete:autoBilhete});
   return {criar,eventos,saida,camada};
 }
 (async()=>{
@@ -45,10 +48,21 @@ function simular(origem,hostname='99play.io'){
     await b.eventos.tick();
   };
   await trocar('No bilhete');assert.ok(d.marcado);assert.ok(!outro.marcado);
-  assert.equal(d.botao.textContent,'Adicionar');
+  assert.equal(d.botao.clicks,1);
+  assert.equal(outro.botao.clicks,0);
+  // Próximo tick não pode clicar de novo no mesmo evento!
+  await b.eventos.tick();
+  assert.equal(d.botao.clicks,1);
   await trocar('Adicionar');assert.ok(!d.marcado);
   const repetido=b.criar(nome);await trocar('No bilhete');
   assert.ok(!repetido.marcado&&!d.marcado);
+  assert.equal(repetido.botao.clicks,0);
+  // Com autoBilhete desligado não clica em Adicionar
+  const manual=simular(false,'99play.io',false);
+  const cm=manual.criar(nome);
+  manual.eventos.receber({...a.saida.at(-1),marca:require('node:crypto').createHash('sha256').update(JSON.stringify([nome.replace('5.5','5.5')])).digest('hex'),key:'99play:123',ate:Date.now()+60000});
+  await manual.eventos.tick();
+  assert.equal(cm.botao.clicks,0);
   const j=simular(false), nomeJa='ja morant (por) mais 1.5 3pt conseguidos (incluindo prorrogação)';
   const marca= require('node:crypto').createHash('sha256').update(JSON.stringify([nomeJa])).digest('hex');
   const ja=j.criar(nomeJa.replace(' 3pt','3pt'));
@@ -57,9 +71,10 @@ function simular(origem,hostname='99play.io'){
   j.eventos.receber({marca,key:'99play:123',ate:Date.now()+60000});
   await j.eventos.tick();
   assert.ok(ja.marcado && !clone.marcado);
+  assert.equal(ja.botao.clicks,1);
   assert.equal(j.camada[0].style.display,'block');
-  assert.equal(j.camada[1].textContent,'★ ERIK');
-  console.log('Destaque, mercado diferente, remoção e duplicidade OK');
+  assert.equal(j.camada[1].textContent,'★ ERIK · NO BILHETE');
+  console.log('Destaque, bilhete assistido (1 clique), mercado diferente, remoção e duplicidade OK');
   for(const [dominio,casa] of Object.entries({'betarobet.com':'betaro','trunfopt.com':'trunfobet',
     'betou.fun':'betou','br365.io':'br365','velvetspin.io':'velvetspin'})){
     const origem=simular(true,dominio),destino=simular(false,dominio);

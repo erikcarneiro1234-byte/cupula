@@ -54,16 +54,34 @@ GZ_STAT_FUTEBOL = {"SOG": "SHOTS ON TARGET", "SOT": "SHOTS ON TARGET", "G": "GOA
 
 
 # ---------------------------------------------------------------- estado / registro
-def modo():
+def _estado():
     try:
-        return json.loads(ESTADO.read_text(encoding="utf-8")).get("modo", "simulacao")
+        return json.loads(ESTADO.read_text(encoding="utf-8"))
     except Exception:
-        return "simulacao"
+        return {}
+
+
+def modo():
+    return _estado().get("modo", "simulacao")
+
+
+def modo_limite():
+    """Ordem limitada (orderType='post') na Golazo: separada do modo principal e DESLIGADA por padrão."""
+    return _estado().get("limite", "desligado")
 
 
 def _mudar_modo(novo):
     import seguro
-    seguro.gravar_json(ESTADO, {"modo": novo, "desde": datetime.now().isoformat(timespec="seconds")}, ensure_ascii=False)
+    atual = _estado()
+    atual.update(modo=novo, desde=datetime.now().isoformat(timespec="seconds"))
+    seguro.gravar_json(ESTADO, atual, ensure_ascii=False)
+
+
+def _mudar_limite(novo):
+    import seguro
+    atual = _estado()
+    atual.update(limite=novo, limite_desde=datetime.now().isoformat(timespec="seconds"))
+    seguro.gravar_json(ESTADO, atual, ensure_ascii=False)
 
 
 def _registro():
@@ -515,6 +533,161 @@ def _gz_apostar(sel, valor_usd, odd_min):
             "stake_usd": round(risco, 2), "odd": round(1 + ganho / risco, 4), "ref": ref}
 
 
+# ---------------------------------------------------------------- Golazo: ordem limitada (post + cancel)
+LIMITE_TTL_MIN = 30
+LIMITE_CANCELAR_ANTES_MIN = 2
+
+
+def _gz_apostar_limite(sel, valor_usd, odd_min):
+    """Coloca ordem limitada (orderType='post') esperando na odd mínima; retorna 'imediata', 'parcial', 'esperando' ou erro."""
+    ref = "cupula-lim-" + uuid.uuid4().hex[:10]
+    ordem = dict(sel["ordem"], gameID=sel["gameID"], odds=_americana_min(odd_min), bet=round(valor_usd, 2),
+                 orderType="post", userReference=ref)
+    if ordem.get("number") is None:
+        ordem.pop("number", None)
+    d = _gz("POST", "/session/v3/place", json={"orders": [ordem]})
+    res = (d.get("createdSessions") or [{}])[0]
+    if res.get("error"):
+        return {"ok": False, "motivo": f"{res.get('errorType')}: {res.get('error')}", "ref": ref}
+    feitas = res.get("matched") or []
+    risco = sum(float(x.get("risk") or 0) for x in feitas)
+    ganho = sum(float(x.get("win") or 0) for x in feitas)
+    unm = res.get("unmatched") or {}
+    if isinstance(unm, list):
+        unm = unm[0] if unm else {}
+    session_id = res.get("sessionID") or res.get("id") or unm.get("sessionID") or unm.get("orderID")
+    order_id = unm.get("orderID") or res.get("orderID") or session_id
+    wager_req = (unm.get("wagerRequestID") or (feitas[0].get("wagerRequestID") if feitas else None)
+                 or res.get("wagerRequestID"))
+    restante = float(unm.get("remaining") or unm.get("offered") or 0)
+    odd_casada = round(1 + ganho / risco, 4) if risco > 0 else 0.0
+    bet_ids = ",".join(str(x.get("wagerRequestID") or x.get("orderID")) for x in feitas if x)
+    if risco > 0 and restante <= 0.01:
+        return {"ok": True, "estado": "imediata", "bet_id": bet_ids, "stake_usd": round(risco, 2),
+                "odd": odd_casada, "ref": ref, "wager_request_id": wager_req}
+    if session_id or order_id or restante > 0:
+        return {"ok": True, "estado": "parcial" if risco > 0 else "esperando", "session_id": str(session_id or ""),
+                "order_id": str(order_id or ""), "wager_request_id": str(wager_req or ""), "bet_id": bet_ids,
+                "stake_usd": round(risco, 2), "odd": odd_casada, "restante_usd": round(restante or max(0.0, valor_usd - risco), 2),
+                "ref": ref}
+    return {"ok": False, "motivo": "resposta sem matched/unmatched na ordem limitada", "ref": ref}
+
+
+def _gz_cancelar(session_id):
+    """Cancela uma ordem limitada aberta na Golazo (POST /session/cancel). 409 = já casou ou não pode cancelar."""
+    import cupula
+    k = cupula._env("GOLAZO_API_KEY")
+    if not k:
+        raise RuntimeError("sem GOLAZO_API_KEY")
+    if not session_id:
+        return {"ok": False, "motivo": "sem sessionID"}
+    r = requests.post(GZ_API + "/session/cancel", json={"sessionID": str(session_id)}, timeout=20,
+                      headers={"Authorization": k, "Accept": "application/json"})
+    if r.status_code == 409:
+        return {"ok": False, "ja_casou": True, "motivo": "ordem já casou ou já foi encerrada (409)"}
+    if r.status_code >= 400:
+        return {"ok": False, "motivo": f"HTTP {r.status_code}: {r.text[:160]}"}
+    body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    return {"ok": True, "data": body.get("data") or body}
+
+
+def _gz_consultar_wager(wager_request_id):
+    """Consulta fills (matched + graded) de uma ordem limitada por wagerRequestID."""
+    if not wager_request_id:
+        return {"matched": [], "graded": [], "unmatched": []}
+    d = _gz("GET", "/user/getBetByWagerRequestID", params={"wagerRequestID": wager_request_id})
+    return {"matched": d.get("matched") or [], "graded": d.get("graded") or [], "unmatched": d.get("unmatched") or []}
+
+
+def _gz_fills_resumo(consulta):
+    """(risco_usd, odd_media, bet_ids) juntando matched e graded da consulta por wagerRequestID."""
+    itens = list(consulta.get("matched") or []) + list(consulta.get("graded") or [])
+    risco = sum(float(x.get("risk") or 0) for x in itens)
+    ganho = sum(float(x.get("win") or 0) for x in itens)
+    ids = ",".join(dict.fromkeys(str(x.get("wagerRequestID") or x.get("orderID") or "") for x in itens if x))
+    return round(risco, 2), (round(1 + ganho / risco, 4) if risco > 0 else 0.0), ids
+
+
+def _motivo_cancelar_limite(x):
+    """Retorna o motivo para cancelar uma ordem limitada aberta (ou None para manter no livro)."""
+    if modo() == "desligado" or modo_limite() == "desligado":
+        return "robô/limite desligado"
+    if x.get("inicio"):
+        try:
+            ini = datetime.fromisoformat(str(x["inicio"]).replace("Z", "+00:00"))
+            falta_min = (ini - datetime.now(timezone.utc)).total_seconds() / 60
+            if falta_min <= LIMITE_CANCELAR_ANTES_MIN:
+                return f"jogo começa em {max(0, falta_min):.1f} min"
+        except Exception:
+            pass
+    if x.get("limite_expira"):
+        try:
+            if datetime.now() >= datetime.fromisoformat(str(x["limite_expira"])):
+                return f"tempo limite de {LIMITE_TTL_MIN} min expirado"
+        except Exception:
+            pass
+    if x.get("jogador") and (st := duvida(x["jogador"])):
+        return f"jogador {st} no relatório de lesões"
+    return None
+
+
+def gerenciar_ordens_limite():
+    """Confere ordens limitadas abertas na Golazo: detecta fills, planilha no Track e cancela ao vencer/próximo do jogo."""
+    if modo() == "desligado" and modo_limite() == "desligado":
+        return
+    abertas = [(k, x) for k, x in list(_registro().items()) if x.get("status") == "limite_aberta"]
+    for chave, x in abertas:
+        try:
+            alvo_usd = float(x.get("valor_usd") or 0)
+            risco, odd_f, ids = float(x.get("stake_usd") or 0), float(x.get("odd_final") or 0), str(x.get("bet_id") or "")
+            if x.get("wager_request_id"):
+                c = _gz_consultar_wager(x["wager_request_id"])
+                r2, o2, id2 = _gz_fills_resumo(c)
+                if r2 > risco:
+                    risco, odd_f, ids = r2, o2 or odd_f, id2 or ids
+                    _anotar(chave, stake_usd=risco, odd_final=odd_f, bet_id=ids)
+            if alvo_usd > 0 and risco >= alvo_usd * 0.95:
+                _anotar(chave, status="apostada", stake_usd=risco, odd_final=odd_f or x.get("limite_odd"),
+                        bet_id=ids, apostada_em=datetime.now().isoformat(timespec="seconds"))
+                planilhar(chave)
+                try:
+                    import resultados
+                    t = resultados._ler()["tips"].get(chave)
+                    if t:
+                        _curtir(t)
+                except Exception:
+                    pass
+                _avisar(chave, dict(x, stake_usd=risco, odd_final=odd_f or x.get("limite_odd")), None, None,
+                        " (ordem limitada casou)", feita=True)
+                continue
+            motivo = _motivo_cancelar_limite(x)
+            if not motivo:
+                continue
+            cancel = _gz_cancelar(x.get("session_id") or x.get("order_id"))
+            if x.get("wager_request_id"):  # reconferência pós-cancelamento (pode ter casado no mesmo segundo)
+                try:
+                    r2, o2, id2 = _gz_fills_resumo(_gz_consultar_wager(x["wager_request_id"]))
+                    if r2 > risco:
+                        risco, odd_f, ids = r2, o2 or odd_f, id2 or ids
+                except Exception:
+                    pass
+            if risco > 0:
+                _anotar(chave, status="apostada", stake_usd=risco, odd_final=odd_f or x.get("limite_odd"),
+                        bet_id=ids, apostada_em=datetime.now().isoformat(timespec="seconds"),
+                        obs=f"parcial cancelada: {motivo}")
+                planilhar(chave)
+                _avisar(chave, dict(x, stake_usd=risco, odd_final=odd_f or x.get("limite_odd")), None, None,
+                        f" (ordem limitada parcial cancelada: {motivo})", feita=True)
+            elif cancel.get("ok") or cancel.get("ja_casou"):
+                _anotar(chave, status="limite_cancelada", motivo=motivo,
+                        cancelada_em=datetime.now().isoformat(timespec="seconds"))
+                _avisar(chave, x, None, f"ordem limitada cancelada ({motivo})")
+            else:
+                log.error(f"Aposta auto limite {chave}: falha ao cancelar ({cancel.get('motivo')})")
+        except Exception as ex:
+            log.error(f"Aposta auto limite {chave}: {type(ex).__name__}: {ex}")
+
+
 def _gz_saldo():
     """Saldo LIVRE para apostar: o displayBalance ainda conta o que está preso em apostas abertas ("liability",
     negativo). 16/12 (dono: "preciso saber o quanto tem SOBRANDO"): R$1.824 era o total, livre eram ~US$100."""
@@ -591,6 +764,10 @@ def _retentavel(x):
 
 def retentar():
     """Chamado a cada minuto pelo bot (cupula.rever)."""
+    try:
+        gerenciar_ordens_limite()
+    except Exception as ex:
+        log.error(f"Aposta auto: gerenciar ordens limitadas falhou ({type(ex).__name__}: {ex})")
     if modo() == "desligado":
         return
     import resultados
@@ -668,7 +845,7 @@ def _uma(chave, t, de_novo=False):
     # automação"): a mesma seleção já apostada por qualquer grupo (ou pelo robô AutoTracker) = não aposta e avisa
     with _trava:
         dup = next((k for k, x in _registro().items() if x.get("id_selecao") == sel["id_selecao"]
-                    and x.get("status") in ("apostada", "simulada")), None)
+                    and x.get("status") in ("apostada", "simulada", "limite_aberta")), None)
     quem = str(dup).split(":")[0] if dup else None
     if not dup:
         try:
@@ -704,6 +881,38 @@ def _uma(chave, t, de_novo=False):
         _anotar(chave, **dados, status="sem_valor", motivo=motivo)
         return _avisar(chave, dados, sel, motivo)
     if not calc and sel["odd"] < odd_limite - 1e-9:
+        ml = modo_limite()
+        if casa == "Golazo" and ml != "desligado":
+            expira = (datetime.now() + timedelta(minutes=LIMITE_TTL_MIN)).isoformat(timespec="seconds")
+            dados_lim = dict(dados, limite_odd=odd_limite, limite_expira=expira, jogador=t.get("jogador"))
+            if m != "real" or ml != "real":
+                _anotar(chave, **dados_lim, status="limite_simulada",
+                        motivo=f"odd atual @{sel['odd']:g} < @{odd_limite:g} (simularia ordem limitada)")
+                return _avisar(chave, dados_lim, sel, None,
+                               f" · ⏳ deixaria ordem limitada @{odd_limite:.2f} por {LIMITE_TTL_MIN} min")
+            saldo = _gz_saldo()
+            if saldo < 1:
+                _anotar(chave, **dados_lim, status="sem_saldo", motivo=f"saldo US$ {saldo:.2f}")
+                return _avisar(chave, dados_lim, sel, f"sem saldo na {casa} (US$ {saldo:.2f})")
+            v_lim = min(valor_usd, round(saldo, 2))
+            res = _gz_apostar_limite(sel, v_lim, odd_limite)
+            if not res.get("ok"):
+                _anotar(chave, **dados_lim, status="recusada", motivo=res.get("motivo"), ref=res.get("ref"))
+                return _avisar(chave, dados_lim, sel, f"{casa} recusou ordem limitada: {res.get('motivo')}")
+            if res["estado"] == "imediata":
+                _anotar(chave, **dados_lim, status="apostada", bet_id=res.get("bet_id"), stake_usd=res["stake_usd"],
+                        odd_final=res["odd"], ref=res.get("ref"), apostada_em=datetime.now().isoformat(timespec="seconds"))
+                dados_lim.update(stake_usd=res["stake_usd"], odd_final=res["odd"])
+                planilhar(chave)
+                _curtir(t)
+                return _avisar(chave, dados_lim, sel, None, " (ordem limitada casou na hora)", feita=True)
+            _anotar(chave, **dados_lim, status="limite_aberta", session_id=res.get("session_id"),
+                    order_id=res.get("order_id"), wager_request_id=res.get("wager_request_id"),
+                    bet_id=res.get("bet_id"), stake_usd=res.get("stake_usd") or 0.0,
+                    odd_final=res.get("odd") or 0.0, restante_usd=res.get("restante_usd"), ref=res.get("ref"))
+            return _avisar(chave, dados_lim, sel, None,
+                           f" · ⏳ ordem limitada aberta @{odd_limite:.2f} (resta US$ {res['restante_usd']:.2f}, "
+                           f"cancela em {LIMITE_TTL_MIN} min ou {LIMITE_CANCELAR_ANTES_MIN} min antes do jogo)")
         motivo = f"{casa} @{sel['odd']:g} abaixo da tip @{odd_limite:g}"
         _anotar(chave, **dados, status="sem_valor", motivo=motivo)
         return _avisar(chave, dados, sel, motivo)
@@ -834,6 +1043,25 @@ def comando(texto):
             return r
     except Exception as ex:
         log.error(f"Aposta auto AutoTracker: comando falhou ({type(ex).__name__}: {ex})")
+    if re.fullmatch(r"apostas? limite(?: (on|off|ligar|desligar|teste|simulacao|status))?", n):
+        acao = n.split()[-1] if n.split()[-1] in ("on", "off", "ligar", "desligar", "teste", "simulacao") else "status"
+        if acao in ("on", "ligar"):
+            _mudar_limite("real")
+            aviso_m = "" if modo() == "real" else "\n⚠️ O robô principal ainda está fora do modo real; nenhuma ordem real sai até <b>apostas on</b>."
+            return (f"⏳ <b>Ordem limitada na Golazo LIGADA</b> (expira em {LIMITE_TTL_MIN} min ou "
+                    f"{LIMITE_CANCELAR_ANTES_MIN} min antes do jogo).{aviso_m}\nPara parar: <b>apostas limite off</b>")
+        if acao in ("off", "desligar"):
+            _mudar_limite("desligado")
+            gerenciar_ordens_limite()
+            return "⏹️ Ordem limitada DESLIGADA (ordens abertas foram canceladas)."
+        if acao in ("teste", "simulacao"):
+            _mudar_limite("simulacao")
+            return "🧪 Ordem limitada em SIMULAÇÃO: aviso que deixaria ordem no livro, sem enviar."
+        abertas = sum(1 for x in _registro().values() if x.get("status") == "limite_aberta")
+        nome_l = {"real": "LIGADA (real)", "simulacao": "SIMULAÇÃO", "desligado": "DESLIGADA"}.get(modo_limite(), modo_limite())
+        return (f"⏳ Ordem limitada Golazo: <b>{nome_l}</b> · {abertas} aberta(s)\n"
+                f"Expira em {LIMITE_TTL_MIN} min · cancela {LIMITE_CANCELAR_ANTES_MIN} min antes do jogo\n"
+                "Comandos: apostas limite on · off · teste")
     if not re.fullmatch(r"apostas?(?: auto(?:matica)?)?(?: (on|off|ligar|desligar|teste|simulacao|status))?", n):
         return None
     acao = n.split()[-1] if n.split()[-1] in ("on", "off", "ligar", "desligar", "teste", "simulacao") else "status"
@@ -843,7 +1071,11 @@ def comando(texto):
                 "1u = R$50 · sem limite, enquanto tiver saldo.\nPara parar: <b>apostas off</b>")
     if acao in ("off", "desligar"):
         _mudar_modo("desligado")
-        return "⏹️ Aposta automática DESLIGADA."
+        try:
+            gerenciar_ordens_limite()
+        except Exception as ex:
+            log.error(f"Aposta auto: cancelar ordens limitadas em 'apostas off' falhou ({type(ex).__name__}: {ex})")
+        return "⏹️ Aposta automática DESLIGADA (ordens limitadas abertas serão canceladas)."
     if acao in ("teste", "simulacao"):
         _mudar_modo("simulacao")
         return "🧪 Aposta automática em SIMULAÇÃO: aviso o que apostaria, sem apostar."
@@ -855,6 +1087,7 @@ def comando(texto):
     feitas = [x for x in r if x.get("status") == "apostada"]
     total = sum(x.get("stake_usd", 0) * x.get("cotacao", 0) for x in feitas)
     nome = {"real": "LIGADA (real)", "simulacao": "SIMULAÇÃO", "desligado": "DESLIGADA"}.get(modo(), modo())
-    return (f"🤖 Aposta automática: <b>{nome}</b>\nHoje: " + (", ".join(f"{k} {v}" for k, v in sorted(cont.items())) or "nada")
+    nome_l = {"real": "LIGADA", "simulacao": "SIMULAÇÃO", "desligado": "DESLIGADA"}.get(modo_limite(), modo_limite())
+    return (f"🤖 Aposta automática: <b>{nome}</b> · Ordem limitada: <b>{nome_l}</b>\nHoje: " + (", ".join(f"{k} {v}" for k, v in sorted(cont.items())) or "nada")
             + (f"\nApostado hoje: R$ {total:.2f} em {len(feitas)} apostas" if feitas else "")
-            + "\nComandos: apostas on · apostas off · apostas teste")
+            + "\nComandos: apostas on · apostas off · apostas teste · apostas limite on/off/teste")
