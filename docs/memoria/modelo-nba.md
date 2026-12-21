@@ -34,3 +34,6 @@ Pedido do dono em 21/12/2026: apostar em props de jogadores que ganham minutos c
 - **Dois filtros juntos** (dono: "nosso diferencial é esse, quero só apostas que tenham valor dentro disso"): `metodo()` = minutos mudam ≥ 2 no lado
   da aposta COM motivo (colega fora, virou/perdeu titular, volta) e projeção do lado certo da linha; e a justa confirma EV ≥ 3%. Aposta só de preço não entra.
 - "Volta" só vale para quem está nos titulares de hoje: em 21/12 o Derik Queen passou por "volta" de reserva que só tinha ficado no banco (falso).
+- 21/12 14:54 (Wembanyama fora): pegamos antes do canal, mas não avisou. Dois furos corrigidos: (1) titular de 30+ min não ganha minuto e sim arremesso:
+  agora +6% de produção esperada (minutos x uso) também conta (`GANHO_USO`); (2) Pinnacle/FanDuel tiram as linhas após a notícia: segue tentando por 3h
+  e, com a casa bloqueada, avisa com a odd mínima; no site ficam em "Esperando a justa".

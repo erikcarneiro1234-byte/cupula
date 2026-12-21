@@ -121,7 +121,7 @@ def _justas(g, k):   # [pinnacle, fanduel] do Mais e do Menos
 
 def _nossas(st, T):
     """Linhas que o método aponta, com a justa: as que valem (EV >= 3%) e as que ainda não valem (com a odd mínima)."""
-    M, o = N["mercado"], []
+    M, o, sem = N["mercado"], [], []; novos = {x["time"] for x in DIARIO["noticias"] if x["para"] == "out" and time.time() - x["t"] < 3 * 3600}
     for g, j in N["JOGOS"].items():
         f = N["FOTOS"].get(g)
         if not f or j["ini"] <= datetime.now(): continue
@@ -129,8 +129,9 @@ def _nossas(st, T):
         for k, v in f[-1][1].items():
             for l in ("Mais", "Menos"):
                 x = N["do_metodo"](P, k, l); q = x and M.valor(g, k, l, v[l])
+                if x and not q and x["time"] in novos and x["proj"] / k[2] - 1 >= .04 and l == "Mais": sem.append(dict(g=g, n=k[0], s=k[1], L=k[2], o=v[l], time=x["time"], pq=x["pq"], proj=x["proj"]))
                 if q: o.append(dict(g=g, n=k[0], s=k[1], L=k[2], l=l, o=v[l], ev=round(q[0], 4), ju=q[1], f=q[2], time=x["time"], m0=x["m0"], m1=x["m1"], pq=x["pq"], proj=x["proj"]))
-    o.sort(key=lambda x: -x["ev"]); return [x for i, x in enumerate(o) if x["ev"] >= M.EV_MIN or i < 40]
+    o.sort(key=lambda x: -x["ev"]); return [x for i, x in enumerate(o) if x["ev"] >= M.EV_MIN or i < 40], sorted(sem, key=lambda x: -x["proj"] / x["L"])[:15]
 
 
 def montar(est):
@@ -150,7 +151,8 @@ def montar(est):
         for (n, s, L), v in od.items():
             if n in proj_: m, tx = proj_[n]; P.append([n, s, L, v["Mais"], v["Menos"], round(tx[s] * m, 1), ab.get((n, s), (0, None))[1], *_justas(g, (n, s, L))])
         bx = BOX.get(j["times"][0]); o.append(dict(g=g, nome=j["nome"], times=j["times"], ini=j["ini"].timestamp(), link=N['link'](g), lido=f[-1][0] if f else None, dados=times, props=P, placar=bx and bx["placar"], status=bx and bx["status"]))
-    return dict(jogos=o, nossas=_nossas(st, T), noticias=DIARIO["noticias"][-80:][::-1], movimentos=DIARIO["movimentos"][-120:][::-1], alertas=alertas()[::-1], balanco=DIARIO["balanco"], bloqueio=N['BLOQ']['desde'], rot=sorted(p.stem for p in (AQUI / "rot").glob("*.json")))
+    nossas, espera = _nossas(st, T)
+    return dict(jogos=o, nossas=nossas, espera=espera, noticias=DIARIO["noticias"][-80:][::-1], movimentos=DIARIO["movimentos"][-120:][::-1], alertas=alertas()[::-1], balanco=DIARIO["balanco"], bloqueio=N['BLOQ']['desde'], rot=sorted(p.stem for p in (AQUI / "rot").glob("*.json")))
 
 
 def gravar(est):

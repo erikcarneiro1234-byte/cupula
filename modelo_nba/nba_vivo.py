@@ -9,7 +9,8 @@ import requests
 
 AQUI = Path(__file__).resolve().parent; os.chdir(AQUI); sys.path.insert(0, "/opt/cupula")
 LESOES = Path("/opt/cupula/lesoes_canal.json"); CASA = "https://botaficha.bet/esportes/odds"; BM = "https://basketballmonster.com/"
-EV_MIN, GANHO_MIN, ESPERA = .07, 2.0, 60   # EV para avisar; minutos a mais/menos; minutos seguindo cada notícia
+GANHO_USO = .06   # 21/12 (Wembanyama fora): titular de 30+ min não ganha minuto, ganha arremesso; +6% de produção esperada também conta
+EV_MIN, GANHO_MIN, ESPERA = .07, 2.0, 180   # EV para avisar; minutos a mais/menos; minutos seguindo cada notícia
 USO = {"PTS": .29, "AST": .25}             # produção por minuto sem o companheiro (uso.py: só pontos e assistências se confirmaram)
 NOME = {"PTS": "pontos", "REB": "rebotes", "AST": "assistências", "3PT": "cestas de 3", "PRA": "pts+reb+ast", "PR": "pts+reb", "PA": "pts+ast", "RA": "reb+ast"}
 MK = {"jogador_pontos": "PTS", "jogador_rebotes": "REB", "jogador_assist": "AST", "jogador_3pts": "3PT", "jogador_pra": "PRA",
@@ -218,9 +219,9 @@ def comparar(t, a, d, antes, agora):
     for (n, s, L), o in agora.items():
         if (n, s) not in mu or fora(d, n): continue
         dm = (pd[n] - pa[n]) * w
-        if abs(dm) < GANHO_MIN: continue
         m0 = sum(mu[(n, s)]) / len(mu[(n, s)]); pt = CB.get(s, (s,)); tx = B[n]["taxa"]; tot = sum(tx[k] for k in pt) or 1
         m1 = m0 * (pa[n] + dm) / pa[n] * (1 + w * sum(tx[k] / tot * USO.get(k, 0) * perda.get(k, 0) for k in pt))
+        if abs(dm) < GANHO_MIN and abs(m1 / m0 - 1) < GANHO_USO: continue
         lado = "Mais" if m1 > m0 else "Menos"; p = pmais(m1, s, L); p = p if lado == "Mais" else 1 - p; ev = p * o[lado] - 1
         out.append(dict(time=t, n=n, stat=s, linha=L, lado=lado, odd=o[lado], justa=round(1 / p, 2), ev=round(ev, 3), min0=round(pa[n], 1), min1=round(pa[n] + dm, 1),
                         antes=antes.get((n, s, L), {}).get(lado), casa=round(m0, 1), proj=round(m1, 1)))
@@ -242,15 +243,20 @@ def metodo(g, st, T):
         nomes = {nn(n): n for _, b in H[-24:] for n in b}; ult = {nn(n): b[n] for b in [H[-1][1]] for n in b}
         fora = [n for n in B if n not in pm and B[n]["m"] >= 12 and B[n]["sumiu"] <= 10]
         volta = [n for n in pm if n in tit and n in B and 1 <= B[n]["sumiu"] <= 10 and B[n]["m"] >= 12]   # só quem está na escalação de hoje: ter ficado no banco no último jogo não é "volta"
+        top = sorted(B.values(), key=lambda b: -b["m"])[:10]; rec = [n for n in fora if B[n]["sumiu"] <= 3]   # ausência mais velha já está nas médias
+        uso = {k: 1 + USO[k] * sum(B[n]["taxa"][k] * B[n]["m"] for n in rec) / (sum(b["taxa"][k] * b["m"] for b in top) or 1) for k in USO}
         for n, m in pm.items():
             b = B.get(n)
-            if not b or abs(m - b["m"]) < GANHO_MIN: continue
+            if not b: continue
+            if abs(m - b["m"]) < GANHO_MIN:
+                if rec and m >= b["m"] - .5 and b["m"] >= 15: out[(n, "Mais")] = dict(time=t, m0=round(b["m"], 1), m1=round(m, 1), taxa=b["taxa"], uso=uso, so_uso=m / b["m"], pq=["sem " + ", ".join(nomes.get(q, q.title()) for q in sorted(rec, key=lambda q: -B[q]["m"])[:3])])
+                continue
             lado = "Mais" if m > b["m"] else "Menos"; era = (ult.get(n) or {}).get("tit"); pq = []
             if lado == "Mais" and tit and n in tit and era is not None and not era: pq.append("virou titular")
             if lado == "Menos" and tit and n not in tit and era: pq.append("perdeu a vaga de titular")
             quem = [q for q in (fora if lado == "Mais" else volta) if q != n]
             if quem: pq.append(("sem " if lado == "Mais" else "volta de ") + ", ".join(nomes.get(q, q.title()) for q in sorted(quem, key=lambda q: -B[q]["m"])[:3]))
-            if pq: out[(n, lado)] = dict(time=t, m0=round(b["m"], 1), m1=round(m, 1), taxa=b["taxa"], pq=pq)
+            if pq: out[(n, lado)] = dict(time=t, m0=round(b["m"], 1), m1=round(m, 1), taxa=b["taxa"], uso=uso if lado == "Mais" else {}, pq=pq)
     return out
 
 
@@ -258,7 +264,9 @@ def do_metodo(M, k, lado):
     """A projeção também precisa estar do lado certo da linha."""
     x = M.get((k[0], lado))
     if not x: return None
-    p = x["taxa"][k[1]] * x["m1"]; return dict(x, proj=round(p, 1)) if (p > k[2]) == (lado == "Mais") else None
+    pt = CB.get(k[1], (k[1],)); f = sum(x["taxa"][q] * x["uso"].get(q, 1) for q in pt) / (sum(x["taxa"][q] for q in pt) or 1)
+    if x.get("so_uso") and f * x["so_uso"] < 1 + GANHO_USO: return None
+    p = x["taxa"][k[1]] * x["m1"] * f; return dict(x, proj=round(p, 1)) if (p > k[2]) == (lado == "Mais") else None
 
 
 def fontes(x):
@@ -276,11 +284,14 @@ def varrer():
                 if not EST[0]: continue
                 M = metodo(g, *EST[0])
                 quais = lambda o: [(v, k, l) for k, x in o.items() for l in ("Mais", "Menos") for v in [mercado.valor(g, k, l, x[l])] if v and v[0] >= mercado.EV_MIN and (k[0], k[1], l) not in AVISADOS and do_metodo(M, k, l)]
-                if BLOQ["desde"] or not quais(FOTOS[g][-1][1]): continue
-                o = fotografar(g); mercado.atualizar(g, j, o); xs = sorted(quais(o), key=lambda q: -q[0][0])
+                if not quais(FOTOS[g][-1][1]): continue
+                velha = None
+                if BLOQ["desde"]: velha, o = FOTOS[g][-1]   # casa bloqueada: avisa com a odd mínima e a hora da última odd vista
+                else: o = fotografar(g); mercado.atualizar(g, j, o)
+                xs = sorted(quais(o), key=lambda q: -q[0][0])
                 if not xs: continue
                 r = [dict(time=M[(k[0], l)]["time"], min0=M[(k[0], l)]["m0"], min1=M[(k[0], l)]["m1"], pq=M[(k[0], l)]["pq"], n=k[0], stat=k[1], linha=k[2], lado=l, odd=o[k][l], justa=v[1], ev=round(v[0], 3), fontes=v[2], vale=mercado.vale(o[k][l], v[1])) for v, k, l in xs]
-                txt, links = mensagem("", r, [], [], [], j, g); enviar(txt, links); anotar(r, g, j, [], [], None)
+                txt, links = mensagem("", r, [], [], [], j, g, velha); enviar(txt, links); anotar(r, g, j, [], [], velha)
             except Bloqueio: break
             except Exception as ex: log("varrer", g, type(ex).__name__, ex)
         time.sleep(mercado.CADA)
@@ -347,7 +358,7 @@ def vigia():
             for t, ev in list(eventos.items()):
                 j, idade = JOGOS.get(ev["g"]), time.time() - ev["t"]
                 if not j or j["ini"] <= datetime.now() or idade > ESPERA * 60: eventos.pop(t); continue
-                if time.time() - ev["lido"] < (60 if idade < 300 else 300): continue
+                if time.time() - ev["lido"] < (60 if idade < 300 else 300 if idade < 3600 else 900): continue   # a Pinnacle/FanDuel tiram as linhas depois da notícia: segue tentando até voltarem
                 try: agora, velha = fotografar(ev["g"]), None
                 except Exception: velha, agora = FOTOS[ev["g"]][-1]   # sem leitura ao vivo: usa a última linha vista e avisa a hora dela
                 ev["lido"] = time.time(); r, sai, volta = comparar(t, ev["a"], ev["d"], ev["antes"], agora)
