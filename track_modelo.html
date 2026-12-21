@@ -361,6 +361,7 @@
   .her .lin { display:flex; align-items:baseline; gap:4px 16px; flex-wrap:wrap; } .her .lin span { color:var(--suave); font-weight:600; font-size:15px; }
   .fxd { display:flex; gap:3px; margin:12px 0 8px; } .fxd i { flex:1; min-width:2px; max-width:46px; height:10px; border-radius:4px; background:var(--forte); } .fxd i.g { background:var(--verde); } .fxd i.r { background:var(--vermelho); }
   .her svg { display:block; width:100%; height:auto; overflow:visible; } .her svg text { fill:var(--suave); font-size:12px; font-weight:600; font-family:inherit; }
+  .gvaz { margin:14px 0; padding:26px 16px; border-radius:18px; background:var(--card); color:var(--suave); font-weight:600; text-align:center; } .her .plot { position:relative; } .her .plot svg { touch-action:pan-y; } .dica-g .corta { max-width:260px; overflow:hidden; text-overflow:ellipsis; }
   .her .peg { display:flex; justify-content:space-between; gap:4px 12px; flex-wrap:wrap; font-weight:600; color:var(--suave); margin-top:6px; } .her .peg b { color:var(--texto); }
   .nvp { background:var(--card); border-radius:22px; padding:18px; min-width:0; }
   .nvp > header { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-size:16px; font-weight:800; }
@@ -1588,18 +1589,29 @@ function pintaCentral() {
 const TIT = {dash:"Resumo", atu:"Apostas", cen:"Central", viv:"Ao vivo", jog:"Jogos do dia", ana:"Análise", ban:"Bancas", rob:"Robô"};
 const NLU = {hoje:"Lucro de hoje", ontem:"Lucro de ontem", amanha:"Amanhã", "7":"Lucro em 7 dias", mes:"Lucro do mês", tudo:"Lucro total", datas:"Lucro no período", criadas:"Lucro das últimas"};
 const inteiro = t => t.replace(/,00(?=u?$)/, "");
+/* 21/12 (dono: "tem que ser do filtro" e "aparecer os valores quando eu passo o mouse"): num dia só (ou nas últimas criadas) é um ponto
+   por aposta decidida, na hora em que saiu; em mais dias, um ponto por dia */
 function graficoArea(fim) {
-  const dias = somaPor(fim, b => dia(b.quando)).sort((a, b) => a.k < b.k ? -1 : 1); if (dias.length < 2) return null;
-  const cel = innerWidth < 760, W = cel ? 380 : 800, H = cel ? 170 : 230, E = 52, B = 22; let ac = 0;
+  const porAposta = ["hoje", "ontem", "amanha"].includes(per) || (per === "criadas" && fim.length <= 150) || new Set(fim.map(b => dia(b.quando))).size === 1, saiu = b => b.liquidada || b.quando, hr = t => (dia(t) === dia(Date.now()) || per === "hoje" || per === "ontem" ? "" : brDia(dia(t)) + " ") + quando(t).slice(-5);
+  const dias = porAposta ? [...fim].sort((a, b) => new Date(saiu(a)) - new Date(saiu(b))).map(b => ({lu:b.lucro, nome:hr(saiu(b)), l:[nomeAposta(b), [b.jogo, b.casa].filter(Boolean).join(", ")]}))
+    : somaPor(fim, b => dia(b.quando)).sort((a, b) => a.k < b.k ? -1 : 1).map(d => ({lu:d.lu, nome:brDia(d.k), l:[`${d.g} green, ${d.r} red`]}));
+  if (!dias.length) return el("div", "gvaz", per === "amanha" ? "O gráfico aparece quando as apostas de amanhã forem decididas." : "Nenhuma aposta decidida neste período ainda.");
+  const cel = innerWidth < 760, W = cel ? 380 : 800, H = cel ? 170 : 230, E = 52, B = 22, P = el("div", "plot"); let ac = 0;
   const ys = [0, ...dias.map(d => ac += d.lu)], t = escala(Math.min(...ys), Math.max(...ys)), a = t[0], z = t[t.length - 1], n = ys.length;
-  const x = i => 4 + i * (W - E - 12) / (n - 1), y = v => 8 + (H - B - 12) * (1 - (v - a) / ((z - a) || 1)), s = sv("svg", {viewBox:`0 0 ${W} ${H}`, role:"img", "aria-label":"Lucro acumulado " + sn(ac)});
+  const x = i => 4 + i * (W - E - 12) / (n - 1), y = v => 8 + (H - B - 12) * (1 - (v - a) / ((z - a) || 1)), s = sv("svg", {viewBox:`0 0 ${W} ${H}`, role:"img", "aria-label":"Lucro acumulado " + sn(ac)}); P.append(s);
   t.forEach(v => { s.append(sv("line", {x1:0, x2:W - E, y1:y(v), y2:y(v), style:`stroke:var(${v === 0 ? "--forte" : "--borda"})`})); const q = sv("text", {x:W, y:y(v) + 4, "text-anchor":"end"}); q.textContent = curto(v); s.append(q); });
   const p = ys.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" "), c = ac >= 0 ? "--verde" : "--vermelho";
   s.append(sv("polygon", {points:`${x(0)},${y(0)} ${p} ${x(n - 1)},${y(0)}`, style:`fill:var(${c});opacity:.13`}), sv("polyline", {points:p, fill:"none", style:`stroke:var(${c})`, "stroke-width":2.5, "stroke-linejoin":"round"}),
     sv("circle", {cx:x(n - 1), cy:y(ac), r:5, style:`fill:var(${c});stroke:var(--bg)`, "stroke-width":2}));
-  const k = cel ? 3 : 5; [...new Set(Array.from({length:k}, (_, i) => Math.round(i * (dias.length - 1) / (k - 1))))].forEach((i, o, l) => {
-    const q = sv("text", {x:o ? x(i + 1) : 0, y:H - 3, "text-anchor":o ? o === l.length - 1 ? "end" : "middle" : "start"}); q.textContent = brDia(dias[i].k); s.append(q); });
-  return s;
+  const k = Math.min(cel ? 3 : 5, dias.length); [...new Set(Array.from({length:k}, (_, i) => k < 2 ? 0 : Math.round(i * (dias.length - 1) / (k - 1))))].forEach((i, o, l) => {
+    const q = sv("text", {x:o || l.length < 2 ? x(i + 1) : porAposta ? x(1) : 0, y:H - 3, "text-anchor":o === l.length - 1 ? "end" : o || porAposta ? "middle" : "start"}); q.textContent = dias[i].nome; s.append(q); });
+  const mira = sv("line", {y1:8, y2:H - B, style:"stroke:var(--suave)", "stroke-dasharray":"3 3", visibility:"hidden"}), bola = sv("circle", {r:5.5, style:`fill:var(${c});stroke:var(--bg)`, "stroke-width":2, visibility:"hidden"}), dica = el("div", "dica-g"); dica.hidden = true; s.append(mira, bola); P.append(dica);
+  const mostra = e => { const r = s.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W, i = Math.max(1, Math.min(n - 1, Math.round((px - 4) / ((W - E - 12) / (n - 1))))), d = dias[i - 1];
+    [["x1", x(i)], ["x2", x(i)], ["visibility", "visible"]].forEach(([k, v]) => mira.setAttribute(k, v)); [["cx", x(i)], ["cy", y(ys[i])], ["visibility", "visible"]].forEach(([k, v]) => bola.setAttribute(k, v));
+    dica.replaceChildren(el("b", "", d.nome), ...d.l.filter(Boolean).map(q => el("div", "corta", q)), el("div", cor(d.lu), (porAposta ? "Resultado: " : "No dia: ") + sn(d.lu)), el("div", "", "Acumulado: " + sn(ys[i]))); dica.hidden = false;
+    const q = x(i) / W * r.width, w = dica.offsetWidth; dica.style.left = Math.max(0, Math.min(r.width - w, q + 12 + w > r.width ? q - w - 12 : q + 12)) + "px"; dica.style.top = "10px"; };
+  s.addEventListener("pointermove", mostra); s.addEventListener("pointerdown", mostra); s.addEventListener("pointerleave", () => { dica.hidden = true; mira.setAttribute("visibility", "hidden"); bola.setAttribute("visibility", "hidden"); });
+  return P;
 }
 function resumoTopo(l) {
   const so = (x, f) => x.reduce((z, b) => z + (f(b) || 0), 0), fim = l.filter(b => b.lucro != null).sort((a, b) => new Date(a.quando) - new Date(b.quando)), pe = l.filter(b => b.status === "pendente");
@@ -1609,7 +1621,7 @@ function resumoTopo(l) {
   E.append(el("div", "rot", NLU[per] || "Lucro"), li);
   const fx = el("div", "fxd"), ult = fim.slice(-60);
   [...ult.map(b => b.lucro > .004 ? "g" : b.lucro < -.004 ? "r" : ""), ...pe.slice(0, 60 - ult.length).map(() => "")].forEach(c => fx.append(el("i", c))); if (fx.childElementCount) E.append(fx);
-  const gr = graficoArea(mes), pg = el("div", "peg"), lm = so(mes, b => b.lucro), todasP = AP.filter(b => b.status === "pendente"); if (gr) E.append(gr);
+  const gr = graficoArea(fim), pg = el("div", "peg"), lm = so(mes, b => b.lucro), todasP = AP.filter(b => b.status === "pendente"); if (gr) E.append(gr);
   if (pouco) { const m = el("span"); m.append("Mês: ", el("b", "", sn(lm)), `, ROI ${pct(lm, so(mes, b => b.valor))}`); pg.append(m); }
   pg.append(el("span", "", `Em aberto: ${rs(so(todasP, b => b.valor))} em ${todasP.length} aposta${todasP.length === 1 ? "" : "s"}`)); E.append(pg); H.append(E);
   const NV = novasSO(); if (!NV.length) { H.classList.add("so"); return H; }
