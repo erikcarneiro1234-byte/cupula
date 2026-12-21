@@ -62,6 +62,13 @@ def aplicar(p):
         else:
             T.marcar_contas(b, list(dict.fromkeys(T.ids_da_aposta(us, b) + novas)))
         b["robo"] = sorted(set(b.get("robo") or []) | (set(novas) & set(b.get("conta_lista") or [])))
+        # 21/12 (Golden Boost limite R$30): entrou menos que o limite por conta -> desconto guardado (marcar_contas
+        # recalcula do zero: contas x limite), aplicado sempre depois de marcar
+        c = T._contas(b)
+        if p.get("valor_novas") is not None and c:
+            b["robo_desconto"] = round((b.get("robo_desconto") or 0) + max(0.0, len(novas) * c[1] - float(p["valor_novas"])), 2)
+        if b.get("robo_desconto") and c:
+            b["valor"] = round(len(b.get("conta_lista") or []) * c[1] - b["robo_desconto"], 2)
         T._gravar(d)
     log.info(f"Track robô: superodd {chave} {origem} -> aposta {i}, contas {b.get('conta_lista')} (robô {b['robo']})")
     return i
