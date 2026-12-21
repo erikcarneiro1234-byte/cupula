@@ -364,6 +364,7 @@
   .her .peg { display:flex; justify-content:space-between; gap:4px 12px; flex-wrap:wrap; font-weight:600; color:var(--suave); margin-top:6px; } .her .peg b { color:var(--texto); }
   .nvp { background:var(--card); border-radius:22px; padding:18px; min-width:0; }
   .nvp > header { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-size:16px; font-weight:800; }
+  .seder { display:inline-grid; text-align:right; font-size:12.5px; line-height:1.3; font-variant-numeric:tabular-nums; white-space:nowrap; opacity:.85; }
   .lk { background:none; border:0; padding:4px 0; color:var(--verde); font-weight:700; font-size:14px; }
   .nvp .mini { border-top:1px solid var(--borda); padding:13px 0; } .nvp .mini:last-child { padding-bottom:0; }
   .tith { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:0 0 10px; } .tith h2 { font-size:17px; font-weight:800; margin:0; letter-spacing:-.01em; } .tith span { color:var(--suave); font-weight:600; font-size:13.5px; }
@@ -383,6 +384,7 @@
   .ldl b { display:block; font-size:14.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .ldl small { display:block; color:var(--suave); font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .ldl > strong { font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .ldl.nova > time, .ldl.nova small { color:var(--amarelo); } .ldl.nova > strong { background:#ffcf55; color:#1c1500; border-radius:10px; padding:4px 9px; }
   /* central: bilhete */
+  .abc { display:flex; align-items:center; justify-content:center; min-height:42px; margin:12px 0 4px; padding:0 14px; border-radius:13px; background:var(--fazul); color:var(--azul); font-weight:700; font-size:14px; text-decoration:none; } .abc:hover { filter:brightness(1.12); }
   .bils { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr)); gap:14px; align-items:start; margin-bottom:24px; }
   .bil { background:var(--card); border-radius:22px; position:relative; overflow:hidden; } .bil-a { padding:16px 18px 12px; }
   .bil-t { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; font-size:14px; font-weight:700; } .bil-t > span:last-child { color:var(--suave); font-size:13px; font-weight:600; text-align:right; } .bil-t > .ja { color:var(--amarelo) !important; }
@@ -659,7 +661,7 @@ const COL = [
   {k:"jogo", n:"Partida", f:1, ed:"jogo"}, {k:"mercado", n:"Mercado", f:1, ed:"mercado"}, {k:"aposta", n:"Aposta", f:1, ed:"aposta"},
   {k:"casa", n:"Casa", f:1, ed:"casa"}, {k:"valor", n:"Stake", d:1, v:b => b.valor ? rs(b.valor) : "", ed:"valor"},
   {k:"odd", n:"Odd", d:1, v:b => odd(b.odd), ed:"odd"}, {k:"tipster", n:"Tipster", f:1, ed:"tipster"},
-  {k:"lucro", n:"Retorno", d:1, v:b => b.lucro == null ? "—" : sn(b.lucro)},
+  {k:"lucro", n:"Retorno", d:1, v:b => b.lucro == null ? seDer(b) ? `Se der green ${sn(seDer(b)[0])}, se der red ${sn(seDer(b)[1])}` : "—" : sn(b.lucro)},
 ];
 function ordenar(l) {
   let [k, s] = ordem;
@@ -765,6 +767,7 @@ function tabela(l) {
     COL.forEach(c => { const td = el("td", (c.d ? "d " : "") + (c.ed ? "ed " : "") + (c.k === "lucro" && b.lucro != null ? cor(b.lucro) : ""));
       if (c.k === "status") { td.append(seletor(b)); if (b.auto && b.status !== "pendente") { const r = el("span", "raio", "⚡"); r.title = "Liquidada pela Cúpula"; td.append(r); } }
       else { const x = c.v ? c.v(b) : b[c.k] || ""; td.textContent = x; if (c.k === "valor" && b.usd) { td.textContent = "💵 " + x; } td.title = c.k === "valor" && b.usd ? cambio(b) : c.k === "lucro" && b.liquidada ? "Liquidada em " + quando(b.liquidada) : x; if (!x && ["quando", "casa", "valor", "odd"].includes(c.k)) { td.textContent = "falta"; td.classList.add("falta"); } }
+      if (c.k === "lucro" && b.lucro == null && seDer(b)) td.replaceChildren(retornoProvavel(b));
       if (c.k === "casa" && b.casa) td.replaceChildren(comLogo(b.casa));
       if (c.k === "casa") { const oc = outras(b), ct = contas(b); if (oc || ct) { const cx = el("span", "comlg"), qd = el("span"); qd.append(...[oc, ct].filter(Boolean)); cx.append(logoCasa(b.casa), qd); td.replaceChildren(cx); td.classList.remove("falta"); td.classList.add("comsel"); } }  /* 10/12: seletores na coluna Casa (na coluna sem título o ⋯ cobria e o Retorno sumia) */
       if (c.ed) td.ondblclick = td.onclick = e => { if (!td.querySelector("input")) editarCelula(td, b, c); };
@@ -792,6 +795,9 @@ function contas(b) {
   s.onchange = () => faz("contas", {ids:[b.id], n:+s.value}, s.value + (s.value > 1 ? " contas" : " conta"));
   return s;
 }
+/* 21/12 (dono: "quero saber quanto vou ganhar se der green ou red"): aposta aberta mostra os dois valores possíveis */
+const seDer = b => b.status === "pendente" && b.valor && b.odd ? [b.valor * (b.odd - 1), -b.valor] : null;
+function retornoProvavel(b) { const [g, r] = seDer(b), x = el("span", "seder"); x.append(el("span", "pos", sn(g)), el("span", "neg", sn(r))); x.title = `Se der green ${sn(g)}, se der red ${sn(r)}`; return x; }
 function celular(l) {
   $("lista").replaceChildren(...l.slice(0, mostrar).map(b => {
     const e = EMO[b.esporte] || "", it = el("div", "item" + (sel.has(b.id) ? " sel" : "") + (e ? " com-esp" : "")), a = el("div", "a"), m = el("div");
@@ -800,7 +806,7 @@ function celular(l) {
     a.append(caixa(b), logoCasa(b.casa, "g"), m); const p = el("div", "b"), f = el("div", "fim");
     p.append(seletor(b), el("span", "", (b.valor ? rs(b.valor) : "⚠️ sem stake") + " @ " + (odd(b.odd) || "?")));
     if (b.usd) m.append(el("small", "", "💵 " + cambio(b)));
-    if (b.lucro != null) f.append(el("b", cor(b.lucro), sn(b.lucro)));
+    if (b.lucro != null) f.append(el("b", cor(b.lucro), sn(b.lucro))); else if (seDer(b)) f.append(retornoProvavel(b));
     const bt = el("button", "btn", "✏️"); bt.setAttribute("aria-label", "Editar"); bt.style.padding = "4px 9px"; bt.onclick = () => abrir(b); const lk = abrirTip(b), ct = contas(b), oc = outras(b); if (oc) f.append(oc); if (ct) f.append(ct); if (lk) f.append(lk); f.append(bt); p.append(f);
     it.append(a, p); return it; }));
 }
@@ -1533,6 +1539,11 @@ function acoesNova(x, m) {
 const CEN_AB = new Set(), CEN_PL = new Set();  /* o que a pessoa abriu na Central */
 const selNova = x => CEN_SEL[x.id] || (CEN_SEL[x.id] = new Set()), contasAtivas = c => contasDe(c).filter(z => z.ativa !== false), novasSO = () => (D && D.so_novas) || [];
 const vira = (S, i) => S.has(i) ? S.delete(i) : S.add(i);
+/* 21/12 (dono: "poderia vir o link da aposta aqui direto"): abre o jogo no site da casa */
+function abreCasa(x) {
+  if (!/^https:\/\//.test(x.site || "")) return null;
+  const a = el("a", "abc", `Abrir na ${x.casa} ↗`); a.href = x.site; a.target = "_blank"; a.rel = "noopener noreferrer"; a.onclick = e => e.stopPropagation(); return a;
+}
 function oddNova(x) { const o = el("div", "bil-o"); o.append(el("b", "", dec(x.odd || 0, 2))); if (x.era) o.append(el("small", "", "era " + dec(x.era, 2))); return o; }
 function cartaoNova(x, aberto) {
   const k = el("div", "bil" + (aberto ? "" : " fec")), a = el("div", "bil-a"), m = el("div", "bil-m"), tx = el("div"), [me, se] = partesAposta(x.aposta), [q, ja] = comecaEm(x.inicio);
@@ -1542,6 +1553,7 @@ function cartaoNova(x, aberto) {
   }
   const t = el("div", "bil-t"); t.append(comLogo(x.casa), el("span", ja ? "ja" : "", q));
   if (me) tx.append(el("small", "", me)); tx.append(el("strong", "", se), el("small", "", x.jogo || "")); m.append(tx, oddNova(x)); a.append(t, m);
+  const ir = abreCasa(x); if (ir) a.append(ir);
   const p = el("div", "pic"); p.append(el("i"));
   const c = el("div", "bil-c"), T = contasAtivas(x.casa), S = selNova(x), pg = el("div", "bil-p"), td = el("button", "lk", "Todas"); td.type = "button";
   td.onclick = () => { T.forEach(z => S.add(z.id)); pintaCentral(); };
@@ -1556,7 +1568,7 @@ function linhaPlanilhada(b) {
   bt.append(logoCasa(b.casa, "g"), tx, v);
   const ab = el("div", "ab"), tem = () => pendCentral.get(b.id)?.lista || contasDaAposta(b), mudar = l => { marcarCentral(b.id, l, b.casa); acerta(); };
   const g = botoesConta("", T, i => tem().includes(i), i => { const at = tem(); mudar(ids.filter(z => at.includes(z) !== (z === i))); });
-  const td = el("button", "lk", "Marcar todas"); td.type = "button"; td.onclick = () => mudar(ids.slice()); ab.append(g, td);
+  const td = el("button", "lk", "Marcar todas"); td.type = "button"; td.onclick = () => mudar(ids.slice()); ab.append(g, td); const ir = abreCasa(b); if (ir) ab.prepend(ir);
   function acerta() { const at = tem(); g.acerta(); pi.forEach((i, n) => i.className = at.includes(ids[n]) ? "on" : ""); vt.textContent = pendCentral.has(b.id) ? "Salvando…" : rs(b.valor || 0); ps.title = `${at.length} de ${T.length} contas`; }
   const abre = () => { ab.hidden = !CEN_PL.has(b.id); bt.setAttribute("aria-expanded", String(!ab.hidden)); };
   bt.onclick = () => { vira(CEN_PL, b.id); abre(); }; abre(); acerta(); k.append(bt, ab); return k;
@@ -1605,7 +1617,8 @@ function resumoTopo(l) {
   NV.slice(0, 2).forEach(x => {
     const k = el("div", "mini"), m = el("div", "bil-m"), t = el("div"), [me, se] = partesAposta(x.aposta), S = selNova(x), o = oddNova(x), s = el("strong", "", se);
     o.firstChild.style.fontSize = "25px"; s.style.fontSize = "15px"; t.append(s, el("small", "", [me, x.jogo, comecaEm(x.inicio)[0]].filter(Boolean).join(", "))); m.append(logoCasa(x.casa, "g"), t, o);
-    k.append(m, botoesConta("cur", contasAtivas(x.casa), i => S.has(i), i => { vira(S, i); pinta(); }), acoesNova(x, S)); N.append(k); });
+    const ir = abreCasa(x); if (ir) { ir.style.marginBottom = "0"; }
+    k.append(m, ...(ir ? [ir] : []), botoesConta("cur", contasAtivas(x.casa), i => S.has(i), i => { vira(S, i); pinta(); }), acoesNova(x, S)); N.append(k); });
   H.append(N); return H;
 }
 let LDX = null;  /* onde a pessoa deixou a linha do dia rolada */

@@ -184,7 +184,8 @@ def _linha(i, b):
     return dict({c: b.get(c) for c in CAMPOS}, id=i, link=T.link_tip(b.get("tip")) or T.link_tip(b.get("tip_origem")) or b.get("link_post"),  # 10/12: post do Peixe/Caçador
  origem="cupula" if b.get("tip") else b.get("origem") or "manual", daTip=bool(b.get("tip") or b.get("leitura")), auto=bool(b.get("tip") or b.get("leitura")) and "status" not in b["mao"],
                 **({"contas": b.get("contas"), "contasMax": T._contas(b)[0]} if T._contas(b) else {}),
-                **({"outras": b["outras"]} if b.get("outras") else {}))
+                **({"outras": b["outras"]} if b.get("outras") else {}),
+                **({"site": x["url"]} if b["status"] == "pendente" and (x := T.link_casa(b.get("tip_origem") or b.get("tip"))) else {}))
 
 
 _hlin = {}  # usuário -> (apostas do histórico, linhas prontas, hash): o histórico é grande, monta uma vez por mudança

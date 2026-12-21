@@ -560,6 +560,24 @@ _so_cache = {"t": 0.0, "lista": [], "versao": ""}
 BRT = timezone(timedelta(hours=-3))
 
 
+_so_links = {"quando": 0.0, "d": {}}
+
+
+def link_casa(chave):
+    """21/12: {"url", "era"} da superodd do Envios (link do jogo na casa, odd antes do aumento); {} se não tem."""
+    m = re.match(r"Envios Cúpula:(\d+)(?:#|$)", chave or "")
+    if not m:
+        return {}
+    try:
+        arq = ARQ.with_name("superodd_links.json")
+        q = arq.stat().st_mtime
+        if q != _so_links["quando"]:
+            _so_links.update(d=json.loads(arq.read_text(encoding="utf-8")), quando=q)
+    except Exception:
+        pass
+    return _so_links["d"].get(m.group(1)) or {}
+
+
 def _so_abertas():
     """Superodds do Envios (e as cópias delas em outras casas) com jogo ainda por começar. Cache de 5 s."""
     if time.time() - _so_cache["t"] < 5:
@@ -581,11 +599,13 @@ def _so_abertas():
         txt = txt.split(" · ", 1)[1] if jogo and txt.startswith(jogo) and " · " in txt else (txt or r.descricao(t))
         base = {"chave": k, "jogo": jogo, "inicio": dt.astimezone(BRT).isoformat(timespec="minutes"), "aposta": txt,
                 "recebida": t.get("recebida")}
-        lista.append(dict(base, id=k, origem="", casa=t.get("casa"), odd=t.get("odd"), link=link_tip(k)))
+        lista.append(dict(base, id=k, origem="", casa=t.get("casa"), odd=t.get("odd"), link=link_tip(k), site=link_casa(k).get("url"),
+                          era=link_casa(k).get("era")))
         for c in t.get("copias") or []:
             o = f"{t.get('tipster')}:{c.get('msg')}"
             lista.append(dict(base, id=f"{k}|{o}", origem=o, casa=c.get("casa") or t.get("casa"),
-                              odd=c.get("odd") or t.get("odd"), link=link_tip(o)))
+                              odd=c.get("odd") or t.get("odd"), link=link_tip(o), site=link_casa(o).get("url"),
+                              era=link_casa(o).get("era")))
     lista.sort(key=lambda x: x.get("recebida") or "", reverse=True)
     _so_cache.update(t=time.time(), lista=lista, versao=",".join(x["id"] for x in lista))
     return lista

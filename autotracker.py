@@ -702,6 +702,24 @@ def _tip_geral(texto, jogo, esporte):
     return dict(r, times=times, esporte=_ESP.get(esporte) or "soccer", periodo="ft")
 
 
+ARQ_SO_LINKS = ARQ.with_name("superodd_links.json")
+
+
+def guardar_link(o, mid):
+    """21/12 (dono: "poderia vir o link da aposta aqui direto"): link do jogo na casa e a odd de antes do aumento, pela
+    mensagem do Envios; o bilhete da Central do Track mostra."""
+    if not mid or not str(o.get("url") or "").startswith("https://"):
+        return
+    try:
+        d = json.loads(ARQ_SO_LINKS.read_text(encoding="utf-8"))
+    except Exception:
+        d = {}
+    d[str(mid)] = {"url": o["url"], "era": o.get("normal")}
+    tmp = ARQ_SO_LINKS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dict(list(d.items())[-600:])), encoding="utf-8")
+    tmp.replace(ARQ_SO_LINKS)
+
+
 def _planilhar(o, mid, recebida):
     """Grava a superodd que acabou de ser postada como tip do 'Envios Cúpula' (aparece no Cúpula Track e liquida igual às
     outras). Usa a fonte estruturada do AutoTracker (odd/linha exatas) + parser próprio da 99play. Se não tem CERTEZA do
@@ -1943,6 +1961,10 @@ def _postar(ofertas, casa, e, chave_ini):
                                parse_mode="HTML", disable_web_page_preview=True, text=_texto(o, quem),
                                **({"reply_markup": {"inline_keyboard": [[x] for x in bts]}} if bts else {}))
             postadas += 1
+            try:
+                guardar_link(o, (resp or {}).get("message_id"))
+            except Exception as ex:
+                log.error(f"AutoTracker: link de {o.get('id')} não guardado ({type(ex).__name__}: {ex})")
             try:  # grava na planilha (Cúpula Track) — não pode derrubar o post se falhar
                 _planilhar(o, (resp or {}).get("message_id"), agora_dt.isoformat(timespec="seconds"))
             except Exception as ex:
