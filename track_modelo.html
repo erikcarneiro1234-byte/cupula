@@ -391,7 +391,7 @@
   .bil-t { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; font-size:14px; font-weight:700; } .bil-t > span:last-child { color:var(--suave); font-size:13px; font-weight:600; text-align:right; } .bil-t > .ja { color:var(--amarelo) !important; }
   .bil-m { display:flex; justify-content:space-between; align-items:center; gap:14px; } .bil-m > div:not(.bil-o) { flex:1; min-width:0; } .bil-m small { display:block; color:var(--suave); font-size:13px; font-weight:600; overflow-wrap:anywhere; } .bil-m strong { display:block; font-size:19px; line-height:1.22; font-weight:800; margin:3px 0; overflow-wrap:anywhere; }
   .bil-o { text-align:right; flex:none; } .bil-o b { display:block; font-size:44px; line-height:1.05; letter-spacing:-.045em; font-weight:800; color:var(--verde); font-variant-numeric:tabular-nums; }
-  .bil-v { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:2px 10px; margin-top:12px; padding:9px 13px; border-radius:13px; background:var(--card2); font-variant-numeric:tabular-nums; } .bil-v b { font-size:16px; font-weight:800; } .bil-v span { color:var(--suave); font-size:13px; font-weight:600; } .bil-v.sim { background:var(--fverde); } .bil-v.sim b { color:var(--verde); } .bil-v.nao b { color:var(--vermelho); }
+  .bil-v { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:2px 10px; margin-top:12px; padding:9px 13px; border-radius:13px; background:var(--card2); font-variant-numeric:tabular-nums; } .bil-v b { font-size:16px; font-weight:800; } .bil-v span { color:var(--suave); font-size:13px; font-weight:600; } .bil-v.sim { background:var(--fverde); } .bil-v.sim b { color:var(--verde); } .bil-v.nao b { color:var(--vermelho); } .bil-v em { flex-basis:100%; font-style:normal; font-size:14px; font-weight:700; }
   .pic { height:18px; position:relative; } .pic::before, .pic::after { content:""; position:absolute; top:0; width:18px; height:18px; border-radius:50%; background:var(--bg); } .pic::before { left:-9px; } .pic::after { right:-9px; } .pic i { position:absolute; left:18px; right:18px; top:8px; border-top:2px dashed var(--borda); }
   .bil-c { padding:8px 18px 18px; } .bil-p { display:flex; justify-content:space-between; align-items:center; font-weight:700; margin-bottom:8px; }
   .ctas { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:8px; }
@@ -1554,7 +1554,15 @@ function valeNova(x) {  /* sempre em %, como no post; o valor na unidade da pess
   if (x.justa) return ["Sem valor", "", `justa ${dec(x.justa, 2)}`, "nao"];
   return x.vista ? ["Vale 1%", rsR(un), "sem justa", ""] : ["Vale: veja no post", "", "", ""];
 }
-function tiraVale(x) { const [a, b, c, k] = valeNova(x), o = el("div", "bil-v " + k); o.append(el("b", "", a), el("span", "", [b, c].filter(Boolean).join(" · "))); return o; }
+/* 21/12 (dono): em quantas contas pegar para fechar o valor (limite por conta), já descontando a mesma aposta em outra casa */
+function contasVale(x) {
+  if (!x.vista || !x.un || !x.lim || (x.justa && !x.vale)) return "";
+  const alvo = (x.vale || 1) * x.un, ja = x.ja || 0, tem = contasAtivas(x.casa).length, nc = n => `${n} conta${n > 1 ? "s" : ""}`;
+  let n = Math.round((alvo - ja) / x.lim); if (!ja) n = Math.max(1, n);
+  if (n < 1) return `Já fechou: ${rsR(ja)} nessa aposta em outra casa`;
+  return (n > tem ? `Pegue nas ${tem} contas: dá ${rsR(tem * x.lim)} de ${rsR(ja ? alvo - ja : alvo)}` : `Pegue com ${nc(n)} para fechar o valor`) + (ja ? ` (já tem ${rsR(ja)} em outra casa)` : "");
+}
+function tiraVale(x) { const [a, b, c, k] = valeNova(x), q = contasVale(x), o = el("div", "bil-v " + k); o.append(el("b", "", a), el("span", "", [b, c].filter(Boolean).join(" · "))); if (q) o.append(el("em", "", q)); return o; }
 function cartaoNova(x, aberto) {
   const k = el("div", "bil" + (aberto ? "" : " fec")), a = el("div", "bil-a"), m = el("div", "bil-m"), tx = el("div"), [me, se] = partesAposta(x.aposta), [q, ja] = comecaEm(x.inicio);
   if (!aberto) {

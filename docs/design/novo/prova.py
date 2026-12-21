@@ -53,8 +53,8 @@ for h in (-.7, -.7, .5, 1, 1, 1.5, 2, 2, 3, 3.5, 4, 5):
 nova(dia0 + timedelta(days=1, hours=16), "pendente")
 nova(dia0 - timedelta(days=1), "pendente"); aps[-1].update(id="999", aposta="Zubac Duplo-duplo (ao vivo)", mercado="", jogo="Clippers x Pacers", casa="Br365")
 SO = [("99play", "Jogador - Erling Haaland (MCI) Marca a qualquer momento: Sim", "Man City x Leeds", 1.5, .8), ("Betaro", "Jogador - Stephen Curry (GSW) Bolas de três: Mais de 2,5", "Warriors x Nuggets", 1.6, 4),
-      ("Br365", "Total de gols: Mais de 2,5", "Chelsea x Aston Villa", 1.65, 26)]
-novas = [{"id": f"so{i}", "chave": f"so{i}", "origem": "", "casa": c, "aposta": a, "jogo": j, "odd": o, "inicio": (agora + timedelta(hours=h)).isoformat(), "recebida": agora.isoformat(), "site": "https://example.com/jogo", "era": round(o - .3, 2), **[{"vale": 5.89, "justa": 1.342}, {"vale": None, "justa": None}, {"vale": None, "justa": 1.7}][i]} for i, (c, a, j, o, h) in enumerate(SO)]
+      ("Br365", "Total de gols: Mais de 2,5", "Chelsea x Aston Villa", 1.65, 26), ("Trunfobet", "Total cartões: Mais de 2,5", "Rio Ave x Benfica", 1.5, 3), ("Betaro", "Total de gols: Menos de 4", "Milan x Lazio", 1.5, 3), ("Betaro", "Ambas marcam: Sim", "Milan x Lazio", 1.65, 3)]
+novas = [{"id": f"so{i}", "chave": f"so{i}", "origem": "", "casa": c, "aposta": a, "jogo": j, "odd": o, "inicio": (agora + timedelta(hours=h)).isoformat(), "recebida": agora.isoformat(), "site": "https://example.com/jogo", "era": round(o - .3, 2), **[{"vale": 2.5, "justa": 1.342, "ja": 100}, {"vale": 2.5, "justa": 1.4}, {"vale": 5.9, "justa": 1.5}, {"vale": None, "justa": None}, {"vale": None, "justa": 1.7}, {"vale": 1, "justa": 1.6, "ja": 100}][i], "vista": True, "un": 100, "lim": 50} for i, (c, a, j, o, h) in enumerate(SO)]
 V, FORA = [1], []
 
 

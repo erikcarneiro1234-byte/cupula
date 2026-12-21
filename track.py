@@ -643,7 +643,18 @@ def superodds_novas(d, u):
         if len(cs) > 1:
             saida.append(x)
     un = SO_UNIDADE.get(u) or us.get("unidade")
-    return [dict(x, un=un) for x in saida[:40]]
+    # 21/12 (dono: "voce deve pegar com 5 contas pra fechar esse valor"): limite por conta e o que ele já pegou da MESMA
+    # aposta em outra casa (a superodd sai em várias; sem descontar, cada bilhete mandaria apostar o valor inteiro)
+    mesma = lambda x: re.sub(r"[^a-z0-9.+-]", "", f"{x['jogo']}|{x['aposta']}".lower().replace(",", "."))
+    qual, ja = {}, {}
+    for x in _so_abertas():
+        qual[(x["chave"], x["origem"])] = mesma(x)
+    for b in d["apostas"].values():
+        if b["usuario"] == u and b.get("tip") and not b.get("excluida") and b.get("status") == "pendente":
+            m = qual.get((b["tip"], b.get("tip_origem") or ""))
+            if m:
+                ja[m] = ja.get(m, 0) + (b.get("valor") or 0)
+    return [dict(x, un=un, lim=50.0, ja=round(ja.get(mesma(x), 0), 2)) for x in saida[:40]]
 
 
 def pegar_superodd(d, u, chave, origem, lista):
