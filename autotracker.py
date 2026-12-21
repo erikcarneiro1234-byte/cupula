@@ -1275,8 +1275,10 @@ def _justa_prop_pinnacle(e, t, esp):
     return _justa_prog_par(linhas, float(t["linha"]), t["lado"], contagem=conta, dp=dp)
 
 
-_PROP_DP = {"PTS": (0.22, 1.5), "REB": (0.28, 1.0), "AST": (0.30, 1.0), "PRA": (0.18, 2.0), "PR": (0.2, 1.5),
-            "PA": (0.2, 1.5), "RA": (0.28, 1.0)}
+# 21/12 (Towns 19,5 pts pela linha 23,5: saiu justa 1,34, o certo era ~1,41): desvio medido em ~2.100 jogos de jogador da NBA
+# 2026-27 (projeção feita só com jogos anteriores). O antigo era pequeno demais em pontos e somas: exagerava o vale.
+_PROP_DP = {"PTS": (0.12, 4.75), "REB": (0.20, 1.5), "AST": (0.30, 1.0), "PRA": (0.08, 6.25), "PR": (0.08, 6.0),
+            "PA": (0.10, 5.25), "RA": (0.16, 2.25)}
 
 
 def _justa_pinna_extra(e, inv, t, times):

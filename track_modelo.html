@@ -1548,10 +1548,11 @@ function abreCasa(x) {
 }
 function oddNova(x) { const o = el("div", "bil-o"); o.append(el("b", "", dec(x.odd || 0, 2))); if (x.era) o.append(el("small", "", "era " + dec(x.era, 2))); return o; }
 /* 21/12 (dono: "quanto a aposta vale também"): o mesmo "Vale X%" do post (1/4 Kelly pela justa), na unidade da pessoa */
-function valeNova(x) {
-  const din = u => modo === "u" ? dec(u, 2) + "u" : rsR(u * (D.unidade || 0));
-  if (x.vale) return [`Vale ${din(x.vale)}`, modo === "u" ? rsR(x.vale * (D.unidade || 0)) : dec(x.vale, 2) + "u", `justa ${dec(x.justa || 0, 2)}`, "sim"];
-  return x.justa ? ["Sem valor", "", `justa ${dec(x.justa, 2)}`, "nao"] : [`Vale ${din(1)}`, "padrão", "sem justa", ""];
+function valeNova(x) {  /* sempre em %, como no post; o valor na unidade da pessoa vai pequeno ao lado */
+  const un = x.un || D.unidade || 0;
+  if (x.vale) return [`Vale ${dec(x.vale, 2)}%`, rsR(x.vale * un), `justa ${dec(x.justa || 0, 2)}`, "sim"];
+  if (x.justa) return ["Sem valor", "", `justa ${dec(x.justa, 2)}`, "nao"];
+  return x.vista ? ["Vale 1%", rsR(un), "sem justa", ""] : ["Vale: veja no post", "", "", ""];
 }
 function tiraVale(x) { const [a, b, c, k] = valeNova(x), o = el("div", "bil-v " + k); o.append(el("b", "", a), el("span", "", [b, c].filter(Boolean).join(" · "))); return o; }
 function cartaoNova(x, aberto) {

@@ -581,7 +581,7 @@ def link_casa(chave):
 def _so_extra(k):
     """21/12 (dono: "aparecer quanto a aposta vale"): odd de antes, quanto vale em u (1/4 Kelly, igual ao post) e a justa."""
     x = link_casa(k)
-    return {"era": x.get("era"), "vale": x.get("vale"), "justa": x.get("justa")}
+    return {"era": x.get("era"), "vale": x.get("vale"), "justa": x.get("justa"), "vista": "vale" in x}
 
 
 def _so_abertas():
@@ -621,6 +621,9 @@ def so_versao():
     return _so_cache["versao"] if time.time() - _so_cache["t"] < 5 else (_so_abertas() and _so_cache["versao"])
 
 
+SO_UNIDADE = {"1358662817": 100.0}  # 21/12 (dono): nas superodds a stake padrão dele é R$ 100 -> "quanto vale" = % x 100
+
+
 def superodds_novas(d, u):
     """20/12 (dono: "nao era pra bet abrir no meu painel ja?"): superodds abertas que a pessoa ainda não planilhou, nas
     casas em que ela tem mais de uma conta. Aparecem na aba 🎯 Central; tocar nas contas já cria a aposta."""
@@ -639,7 +642,8 @@ def superodds_novas(d, u):
         cs = [c for c in contas_da_casa(us, x["casa"]) if c.get("ativa", True)]
         if len(cs) > 1:
             saida.append(x)
-    return saida[:40]
+    un = SO_UNIDADE.get(u) or us.get("unidade")
+    return [dict(x, un=un) for x in saida[:40]]
 
 
 def pegar_superodd(d, u, chave, origem, lista):
