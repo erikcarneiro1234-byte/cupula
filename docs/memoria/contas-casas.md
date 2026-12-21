@@ -23,3 +23,7 @@ Aba "🎯 Central" no painel do Track + botões por conta no recibo do bot (call
 aposta aberta em casa com 2+ contas ativas mostra uma conta por botão; marcar/desmarcar grava `conta_lista` e, nas casas
 de track.CONTAS_CASAS, valor = contas marcadas x R$50 (`track.marcar_contas`, `track.ids_da_aposta`). O saldo de cada
 conta no painel segue a lista. Substitui o protótipo local despachante/ (painel 127.0.0.1:8787 da outra IA).
+
+21/12/2026: bot de superodds no PC do dono (C:\bot_superodds_amigo, fora do git) divide a superodd entre as contas do Track
+("Vale X%" x R$100, contas cheias de R$50, nunca acima) e marca as contas em que pegou pela fila robo_fila/ (track_robo.py,
+roda dentro do cupula-track). Aposta marcada pelo bot tem b["robo"] = contas que ele marcou.
