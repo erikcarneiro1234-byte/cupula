@@ -29,7 +29,7 @@ Pedido do dono em 21/12/2026: apostar em props de jogadores que ganham minutos c
 
 ## Valor = Pinnacle/FanDuel (regra do dono, 21/12/2026)
 - "A gente precisa sempre comparar com a Pinna e a FanDuel, é assim que a gente sabe se a aposta tem valor." `modelo_nba/mercado.py`: justa pela
-  MESMA linha (estimada não conta); com as duas fontes vale a mais alta; aviso com EV ≥ 3%. Cobertura: 742 de 1.179 linhas.
+  MESMA linha; sem ela, PROGRESSÃO de linha (dono, 21/12), marcada "estimada", EV mínimo 5% (10% em assistências e bolas de 3); com as duas fontes vale a mais alta; aviso com EV ≥ 3%. Cobertura: 742 de 1.179 linhas.
 - Cartões e avisos mostram odd da tela → justa de cada casa e o "Vale" (¼ Kelly, %): o dono confundiu a justa com a odd crua quando só ela aparecia.
 - **Dois filtros juntos** (dono: "nosso diferencial é esse, quero só apostas que tenham valor dentro disso"): `metodo()` = minutos mudam ≥ 2 no lado
   da aposta COM motivo (colega fora, virou/perdeu titular, volta) e projeção do lado certo da linha; e a justa confirma EV ≥ 3%. Aposta só de preço não entra.
@@ -46,3 +46,5 @@ Pedido do dono em 21/12/2026: apostar em props de jogadores que ganham minutos c
   notícia, SEM justa e dizendo isso, com projeção, última odd vista e odd mínima do modelo (folga `PRE_EV` 10%); depois vem o aviso confirmado. Laço a cada 3 s
   (era 15); justa a cada 90 s nos 40 min depois da notícia. O dono pediu para contornar o bloqueio usando o PC dele: recusado, continua valendo não contornar.
 - A ponte com o Codex (`equipe/ponte.py`) agora acha o programa no npm, como o `codex_leitor.py`.
+- Erro medido da progressão (21/12, ~90 linhas): ~1 p.p. em pontos/somas, 3 a 6 p.p. em assistências e 3PT. Jogador sem NENHUMA linha nas duas (ex.: Demin) não tem como.
+- Odd vista antes da notícia: o cartão não mostra EV/Vale, só a odd mínima.

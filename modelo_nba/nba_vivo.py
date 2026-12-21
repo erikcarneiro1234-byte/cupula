@@ -279,7 +279,7 @@ def do_metodo(M, k, lado):
 
 def fontes(x):
     v = x.get("fontes") or [None] * 4
-    return " · ".join(f"{nome} {br(v[i + 2]) + ' → ' if v[i + 2] else ''}{br(v[i])}" for i, nome in enumerate(("Pinnacle", "FanDuel")) if v[i]) or "modelo"
+    return " · ".join(f"{nome} {br(v[i + 2]) + ' → ' if v[i + 2] else ''}{br(v[i])}" for i, nome in enumerate(("Pinnacle", "FanDuel")) if v[i]) + (", estimada pela progressão" if len(v) > 4 and v[4] else "") or "modelo"
 
 
 def varrer():
@@ -293,7 +293,7 @@ def varrer():
                 mercado.atualizar(g, j, FOTOS[g][-1][1], fresco=quente)
                 if not EST[0]: continue
                 M = metodo(g, *EST[0])
-                quais = lambda o: [(v, k, l) for k, x in o.items() for l in ("Mais", "Menos") for v in [mercado.valor(g, k, l, x[l])] if v and v[0] >= mercado.EV_MIN and (k[0], k[1], l) not in AVISADOS and do_metodo(M, k, l)]
+                quais = lambda o: [(v, k, l) for k, x in o.items() for l in ("Mais", "Menos") for v in [mercado.valor(g, k, l, x[l])] if mercado.passa(v) and (k[0], k[1], l) not in AVISADOS and do_metodo(M, k, l)]
                 if not quais(FOTOS[g][-1][1]): continue
                 velha = None
                 if BLOQ["desde"]: velha, o = FOTOS[g][-1]   # casa bloqueada: avisa com a odd mínima e a hora da última odd vista
@@ -323,7 +323,7 @@ def mensagem(t, r, sai, volta, novos_tit, j, g, velha=None):
     for x in r: por.setdefault(x["n"], []).append(x)
     for n, xs in list(por.items())[:4]:
         L.append(f"<b>{nome(n)}</b>" + (f" · {xs[0]['min0']:.0f} → {xs[0]['min1']:.0f} min" if xs[0].get("min0") else "") + (f"\n<i>{html.escape('; '.join(xs[0]['pq']))}</i>" if xs[0].get("pq") else "") + "\n" + "\n".join(
-            f"{x['lado']} {str(x['linha']).replace('.', ',')} {NOME[x['stat']]} <b>@{br(x['odd'])}</b> · justa {br(x['justa'])} ({fontes(x)}) · " + (f"vale a partir de <b>{br(x['justa'] * (1 + mercado.EV_MIN))}</b>" if velha else f"EV +{x['ev'] * 100:.1f}% · 💰 Vale <b>{br(mercado.vale(x['odd'], x['justa']))}%</b>".replace(".", ",")) for x in xs[:2]))
+            f"{x['lado']} {str(x['linha']).replace('.', ',')} {NOME[x['stat']]} <b>@{br(x['odd'])}</b> · justa {br(x['justa'])} ({fontes(x)}) · " + (f"vale a partir de <b>{br(x['justa'] * (1 + mercado.minimo(x.get('fontes'))))}</b>" if velha else f"EV +{x['ev'] * 100:.1f}% · 💰 Vale <b>{br(mercado.vale(x['odd'], x['justa']))}%</b>".replace(".", ",")) for x in xs[:2]))
     if velha: L.append(f"⚠️ Odds vistas às {datetime.fromtimestamp(velha):%H:%M}. Não consigo ler a casa agora: confira a linha e a odd no botão antes.")
     return "\n\n".join(L), [("Abrir as props do jogo", link(g))]
 
@@ -397,7 +397,7 @@ def vigia():
                 mercado.atualizar(ev["g"], j, agora, fresco=True); bons = []
                 for x in r:
                     v = mercado.valor(ev["g"], (x["n"], x["stat"], x["linha"]), x["lado"], x["odd"])
-                    if v and v[0] >= mercado.EV_MIN and x["ev"] > 0 and (x["n"], x["stat"], x["lado"]) not in avisados: bons.append(dict(x, ev=round(v[0], 3), justa=v[1], fontes=v[2], vale=mercado.vale(x["odd"], v[1])))
+                    if mercado.passa(v) and x["ev"] > 0 and (x["n"], x["stat"], x["lado"]) not in avisados: bons.append(dict(x, ev=round(v[0], 3), justa=v[1], fontes=v[2], vale=mercado.vale(x["odd"], v[1])))
                 bons.sort(key=lambda x: -x["ev"])
                 if idade < 40: log(t, "sai", sai, "volta", volta, "props", len(r), "melhor", r[:1], "avisar", len(bons))
                 if not bons: continue
