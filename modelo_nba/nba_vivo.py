@@ -83,7 +83,15 @@ def titulares(h):
 class Bloqueio(Exception): pass
 
 
-BLOQ = dict(desde=None, tenta=0.0)
+BLOQ = dict(desde=None, tenta=0.0); ARQ_BLOQ = AQUI / "bloqueio.json"   # guardado: reiniciar o serviço não bate de novo na porta
+
+
+def ler_bloqueio():
+    try: BLOQ.update(json.loads(ARQ_BLOQ.read_text()))
+    except Exception: pass
+
+
+def guardar_bloqueio(): ARQ_BLOQ.write_text(json.dumps(BLOQ))
 VOLTA = 1200   # s entre leituras de todos os jogos (era 180)
 
 
@@ -92,9 +100,9 @@ def casa(url):
     r = S.get(url, timeout=30)
     if r.status_code in (401, 403, 429, 503):
         if not BLOQ["desde"]: BLOQ["desde"] = time.time(); log("CASA BLOQUEOU", r.status_code)
-        BLOQ["tenta"] = time.time() + 3600; raise Bloqueio(str(r.status_code))
+        BLOQ["tenta"] = time.time() + 3600; guardar_bloqueio(); raise Bloqueio(str(r.status_code))
     r.raise_for_status()
-    if BLOQ["desde"]: log("casa voltou a responder"); BLOQ["desde"] = None
+    if BLOQ["desde"]: log("casa voltou a responder"); BLOQ["desde"] = None; guardar_bloqueio()
     return r.text
 
 
@@ -393,4 +401,4 @@ if __name__ == "__main__":
             mexeu = {k: ({"Mais": 1.45, "Menos": 2.4} if any(k[0] == x["n"] for x in r) else v) for k, v in o.items()}; print("se a casa ja mexeu:", len([x for x in comparar(t, (st, T[t]), d, o, mexeu)[0] if x["ev"] >= EV_MIN and x["lado"] == "Mais"]))
         sys.exit()
     if "avisar" in sys.argv: enviar("🏀 <b>Avisos de NBA ligados</b> (teste)\nQuando sair um desfalque e a Bota Ficha ainda não tiver mexido na linha, chega aqui com a odd, a justa e o EV.")
-    log("ligado:", len(LIN), "linhas de historico"); import site_nba as site; ler_fotos(); site.ligar(globals()); threading.Thread(target=coletor, daemon=True).start(); threading.Thread(target=varrer, daemon=True).start(); vigia()
+    log("ligado:", len(LIN), "linhas de historico"); import site_nba as site; ler_fotos(); site.ligar(globals()); ler_bloqueio(); threading.Thread(target=coletor, daemon=True).start(); threading.Thread(target=varrer, daemon=True).start(); vigia()

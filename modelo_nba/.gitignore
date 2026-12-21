@@ -5,3 +5,4 @@ diario_*.json
 *.log
 *.tmp
 __pycache__/
+bloqueio.json

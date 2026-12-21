@@ -37,3 +37,4 @@ Pedido do dono em 21/12/2026: apostar em props de jogadores que ganham minutos c
 - 21/12 14:54 (Wembanyama fora): pegamos antes do canal, mas não avisou. Dois furos corrigidos: (1) titular de 30+ min não ganha minuto e sim arremesso:
   agora +6% de produção esperada (minutos x uso) também conta (`GANHO_USO`); (2) Pinnacle/FanDuel tiram as linhas após a notícia: segue tentando por 3h
   e, com a casa bloqueada, avisa com a odd mínima; no site ficam em "Esperando a justa".
+- O 403 é recusa do próprio site (nginx) ao endereço do servidor, não defeito nosso (visto 21/12 15h). `bloqueio.json` guarda o bloqueio: reiniciar não bate mais na porta. Print das linhas mandado pelo dono serve para comparar.
