@@ -288,7 +288,9 @@ def varrer():
         for g, j in list(JOGOS.items()):
             try:
                 if j["ini"] <= datetime.now() or not FOTOS[g]: continue
-                mercado.atualizar(g, j, FOTOS[g][-1][1])
+                quente = any(x["time"] in j["times"] and time.time() - x["t"] < 3 * 3600 for x in getattr(site, "DIARIO", {}).get("noticias", []))
+                if time.time() - mercado.MERC.get(g, (0,))[0] < (150 if quente else mercado.CADA - 30): continue   # jogo com notícia: a cada 3 min; os outros, 10
+                mercado.atualizar(g, j, FOTOS[g][-1][1], fresco=quente)
                 if not EST[0]: continue
                 M = metodo(g, *EST[0])
                 quais = lambda o: [(v, k, l) for k, x in o.items() for l in ("Mais", "Menos") for v in [mercado.valor(g, k, l, x[l])] if v and v[0] >= mercado.EV_MIN and (k[0], k[1], l) not in AVISADOS and do_metodo(M, k, l)]
@@ -302,7 +304,7 @@ def varrer():
                 txt, links = mensagem("", r, [], [], [], j, g, velha); enviar(txt, links); anotar(r, g, j, [], [], velha)
             except Bloqueio: break
             except Exception as ex: log("varrer", g, type(ex).__name__, ex)
-        time.sleep(mercado.CADA)
+        time.sleep(180)
 
 
 def anotar(bons, g, j, sai, volta, velha):

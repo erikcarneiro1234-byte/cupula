@@ -38,3 +38,6 @@ Pedido do dono em 21/12/2026: apostar em props de jogadores que ganham minutos c
   agora +6% de produção esperada (minutos x uso) também conta (`GANHO_USO`); (2) Pinnacle/FanDuel tiram as linhas após a notícia: segue tentando por 3h
   e, com a casa bloqueada, avisa com a odd mínima; no site ficam em "Esperando a justa".
 - O 403 é recusa do próprio site (nginx) ao endereço do servidor, não defeito nosso (visto 21/12 15h). `bloqueio.json` guarda o bloqueio: reiniciar não bate mais na porta. Print das linhas mandado pelo dono serve para comparar.
+- 21/12 Spurs sem Wembanyama/Vassell: notícia 14:54; FanDuel reabriu ~15:05-15:10 com as linhas ~2 pontos acima; a Bota Ficha ainda estava com as velhas às ~15:00
+  (print do dono). Saíram os 7 primeiros avisos reais às 15:11. Jogo com notícia: justa a cada 3 min; os outros a cada 10.
+- Futamina (sugestão do dono, boa em props): `/esportes` tem verificação "Confirme que é humano" (Cloudflare). Não ler; comparar por print.
