@@ -1,0 +1,92 @@
+"""Bot de superodds do PC -> Cúpula Track (21/12/2026, dono: "faz o bot marcar as contas no Track").
+
+O bot do PC (C:\\bot_superodds_amigo) aposta a superodd em várias contas e deixa um pedido em robo_fila/<id>.json (por ssh):
+{"u", "msg", "casa", "contas": [ids das contas no Track], "quando"}. Este laço roda DENTRO do cupula-track (a mesma
+trava das outras gravações) e marca a aposta nessas contas, igual a tocar as contas na 🎯 Central: cria a aposta se
+ainda não existe, ou junta as contas na que já existe. b["robo"] = contas que o bot marcou (o bot desconta isso para não
+contar duas vezes o que ele mesmo pegou).
+"""
+import json
+import logging
+import os
+import threading
+import time
+
+import track as T
+
+log = logging.getLogger("track_robo")
+PASTA = T.PASTA / "robo_fila"
+FEITOS = PASTA / "feitos"
+ESPERA_TIP = 300  # a tip entra no Track alguns segundos depois do post; desiste em 5 min
+
+
+def _achar(msg):
+    """(chave, origem) da superodd da mensagem msg do Envios (original ou cópia em outra casa)."""
+    alvo = f"Envios Cúpula:{msg}"
+    for k, t in T.r._ler()["tips"].items():
+        if not t.get("superodd"):
+            continue
+        if k.split("#")[0] == alvo:
+            return k, ""
+        for c in t.get("copias") or []:
+            if str(c.get("msg")) == str(msg):
+                return k, f"{t.get('tipster')}:{c.get('msg')}"
+    return None
+
+
+def aplicar(p):
+    """Marca as contas. Devolve o id da aposta; None = a tip ainda não está no Track."""
+    achou = _achar(int(p["msg"]))
+    if not achou:
+        return None
+    chave, origem = achou
+    u, novas = str(p["u"]), [str(x) for x in p.get("contas") or []]
+    with T._trava:
+        d = T._ler()
+        us = d["usuarios"][u]
+        casa = next((c.get("casa") for c in T.r._ler()["tips"][chave].get("copias") or []
+                     if origem and f"{T.r._ler()['tips'][chave].get('tipster')}:{c.get('msg')}" == origem), None) \
+            or T.r._ler()["tips"][chave].get("casa")
+        ativas = {c["id"] for c in T.contas_da_casa(us, casa) if c.get("ativa", True)}
+        novas = [x for x in novas if x in ativas]  # só conta ativa da casa da superodd
+        if not novas:
+            raise ValueError(f"nenhuma conta ativa da {casa} no pedido")
+        b = i = None
+        for k, x in d["apostas"].items():
+            if x["usuario"] == u and x["tip"] == chave and not x.get("excluida") and (x.get("tip_origem") or "") == origem:
+                i, b = k, x
+                break
+        if b is None:
+            i = T.pegar_superodd(d, u, chave, origem, novas)
+            b = d["apostas"][i]
+        else:
+            T.marcar_contas(b, list(dict.fromkeys(T.ids_da_aposta(us, b) + novas)))
+        b["robo"] = sorted(set(b.get("robo") or []) | (set(novas) & set(b.get("conta_lista") or [])))
+        T._gravar(d)
+    log.info(f"Track robô: superodd {chave} {origem} -> aposta {i}, contas {b.get('conta_lista')} (robô {b['robo']})")
+    return i
+
+
+def _laco():
+    PASTA.mkdir(exist_ok=True)
+    FEITOS.mkdir(exist_ok=True)
+    while True:
+        for f in sorted(PASTA.glob("*.json")):
+            try:
+                p = json.loads(f.read_text(encoding="utf-8"))
+                i = aplicar(p)
+                if i is None and time.time() - float(p.get("quando") or 0) < ESPERA_TIP:
+                    continue  # tenta de novo na próxima volta
+                p["resultado"] = i or "tip não achada"
+            except Exception as ex:
+                log.error(f"Track robô: {f.name} falhou ({type(ex).__name__}: {ex})")
+                p = {"erro": f"{type(ex).__name__}: {ex}", "arquivo": f.read_text(encoding="utf-8", errors="replace")[:2000]}
+            (FEITOS / f.name).write_text(json.dumps(p, ensure_ascii=False), encoding="utf-8")
+            os.remove(f)
+        for f in sorted(FEITOS.glob("*.json"))[:-500]:  # guarda os 500 últimos
+            os.remove(f)
+        time.sleep(2)
+
+
+def ligar():
+    threading.Thread(target=_laco, daemon=True, name="track_robo").start()

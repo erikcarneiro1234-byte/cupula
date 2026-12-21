@@ -22,6 +22,7 @@ log = logging.getLogger("track_servidor")
 def main():
     import track
     log.info("Cúpula Track ligado (serviço próprio)")
+    __import__("track_robo").ligar()  # 21/12: bot de superodds do PC marca as contas em que pegou (robo_fila/)
     track.vigiar()  # (fica no laço do bot; se sair, o systemd religa)
     time.sleep(5)
 
