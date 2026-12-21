@@ -430,6 +430,7 @@ def mov_banca(d, u, tipo, casa, valor, obs=None, moeda=None, conta=None):
     existentes = {c.lower(): c for c in [*(us.get("bancas") or {}), *(b.get("casa") or "" for b in d["apostas"].values() if b["usuario"] == u)] if c}
     casa = existentes.get(casa.lower(), casa)
     atual = (us.get("bancas") or {}).get(casa) or {}
+    us["bancas_fora"] = [c for c in us.get("bancas_fora") or [] if c.lower() != casa.lower()]  # 21/12: casa tirada da tela volta com lançamento novo
     moeda = "USD" if (moeda or atual.get("moeda")) == "USD" else "BRL"  # casa em dólar: tudo dela em dólar (Cloudbet, Kalshi...)
     if conta:
         if not any(c["id"] == conta for c in contas_da_casa(us, casa)):

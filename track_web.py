@@ -205,7 +205,7 @@ def _planilha(d, u, hh_tem=None):
     us = d["usuarios"][u]
     minhas = [_linha(i, b) for i, b in d["apostas"].items() if b["usuario"] == u and not b.get("excluida")]
     j = {"nome": us.get("nome"), "unidade": us.get("unidade"), "casas": T.CASAS, "apostas": minhas,
-         "bancas": us.get("bancas") or {}, "contas": us.get("contas") or {}, "bancas_conta": us.get("bancas_conta") or {},
+         "bancas": us.get("bancas") or {}, "bancas_fora": us.get("bancas_fora") or [], "contas": us.get("contas") or {}, "bancas_conta": us.get("bancas_conta") or {},
          "unidade_tipster": us.get("unidade_tipster") or {},
          "banco": us.get("banco"), "wallet": us.get("wallet"), "wallet_auto": bool(us.get("wallet_end")), "wallet_hist": (us.get("wallet_hist") or [])[-60:], "movs": us.get("movs") or [], "dolar": T._dolar.get(max(T._dolar)) if T._dolar else None}
     j["so_novas"] = T.superodds_novas(d, u)  # 20/12: aba 🎯 Central (superodds ainda não planilhadas)
@@ -523,6 +523,10 @@ def _acao(u, nome, p):
         elif nome == "so_fora":  # 20/12: Central — "não vou pegar" (some da lista)
             us = d["usuarios"][u]
             us["so_fora"] = ((us.get("so_fora") or []) + [str(p.get("id") or "")[:120]])[-300:]
+        elif nome == "banca_esconder":  # 21/12: tira da aba Bancas uma casa sem saldo; apostas e lançamentos ficam guardados
+            us, casa = d["usuarios"][u], str(p.get("casa") or "").strip()[:40]
+            if casa and casa not in (us.get("bancas_fora") or []):
+                us["bancas_fora"] = ((us.get("bancas_fora") or []) + [casa])[-200:]
         elif nome == "banca_apagar":
             us = d["usuarios"][u]
             if p.get("mov"):

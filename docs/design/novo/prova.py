@@ -51,15 +51,16 @@ for h in (-.7, -.7, .5, 1, 1, 1.5, 2, 2, 3, 3.5, 4, 5):
     if dia0 < t < dia0 + timedelta(days=1):
         nova(t, "pendente")
 nova(dia0 + timedelta(days=1, hours=16), "pendente")
+nova(dia0 - timedelta(days=1), "pendente"); aps[-1].update(id="999", aposta="Zubac Duplo-duplo (ao vivo)", mercado="", jogo="Clippers x Pacers", casa="Br365")
 SO = [("99play", "Jogador - Erling Haaland (MCI) Marca a qualquer momento: Sim", "Man City x Leeds", 1.5, .8), ("Betaro", "Jogador - Stephen Curry (GSW) Bolas de três: Mais de 2,5", "Warriors x Nuggets", 1.6, 4),
       ("Br365", "Total de gols: Mais de 2,5", "Chelsea x Aston Villa", 1.65, 26)]
 novas = [{"id": f"so{i}", "chave": f"so{i}", "origem": "", "casa": c, "aposta": a, "jogo": j, "odd": o, "inicio": (agora + timedelta(hours=h)).isoformat(), "recebida": agora.isoformat()} for i, (c, a, j, o, h) in enumerate(SO)]
-V = [1]
+V, FORA = [1], []
 
 
 def plan():
     return {"nome": "Exemplo", "unidade": 50, "casas": list(CASAS) + OUTRAS, "apostas": aps, "bancas": {c: {"inicial": 400, "desde": (dia0 - timedelta(days=30)).isoformat(), "moeda": "BRL"} for c in CASAS},
-            "contas": contas, "bancas_conta": {}, "unidade_tipster": {}, "banco": None, "wallet": None, "wallet_auto": False, "wallet_hist": [], "movs": [], "dolar": 5.2, "so_novas": novas, "b": "x", "v": str(V[0]), "hh": ""}
+            "contas": contas, "bancas_conta": {}, "bancas_fora": FORA, "unidade_tipster": {}, "banco": None, "wallet": None, "wallet_auto": False, "wallet_hist": [], "movs": [], "dolar": 5.2, "so_novas": novas, "b": "x", "v": str(V[0]), "hh": ""}
 
 
 class S(BaseHTTPRequestHandler):
@@ -87,11 +88,14 @@ class S(BaseHTTPRequestHandler):
                     break
                 time.sleep(.5)
         elif nome == "vivo":
-            a = next((b for b in aps if b["status"] == "pendente"), None)
+            a = next(b for b in aps if b["id"] == "999")
             return self._manda({"vivo": {a["id"]: {"situacao": "1 x 0, 38 min", "barra": None, "partida": None}} if a else {}, "atualizado": "agora"})
         elif nome == "conta_lista":
             b = next(b for b in aps if b["id"] == c["ids"][0])
             b["conta_lista"], b["valor"] = c["lista"], 50 * len(c["lista"])
+            V[0] += 1
+        elif nome == "banca_esconder":
+            FORA.append(c["casa"])
             V[0] += 1
         elif nome == "so_fora":
             novas[:] = [x for x in novas if x["id"] != c["id"]]

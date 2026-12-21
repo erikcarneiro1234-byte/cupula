@@ -934,8 +934,9 @@ function bancas() {
     const pri = hi[0], tot = hi[hi.length - 1] - pri, l2 = el("div", "ln"); l2.append(el("span", "", `Desde a primeira (${hi.length} registros)`), el("b", tot > .004 ? "v" : tot < -.004 ? "r" : "", sU(tot))); wc.append(l2); }
   const wa = el("div", "ac"); if (!D.wallet_auto) { const wb = el("button", "btn dep", W ? "Atualizar saldo" : "Informar saldo"); wb.onclick = () => movBanca("wallet", "Wallet", "USD"); wa.append(wb); wc.append(wa); } G.append(wc);
   const perTxt = perB === "tudo" && !nFiltros() ? "desde sempre" : "no período";
-  const semC = ctl.length ? L.filter(x => x.ini == null && !x.nj && !x.dep && !x.saq) : [];  /* casas antigas sem saldo e sem nada em jogo: escondidas */
-  L.filter(x => verSem || !semC.includes(x)).forEach(x => { const dol = x.moeda === "USD", m = v => dol ? usd(v) : rs(v * k()), ms = v => dol ? sU(v) : sn(v * k());
+  const fora = new Set((D.bancas_fora || []).map(chC)), tirada = x => x.ini == null && !x.nj && fora.has(chC(x.casa));  /* 21/12: casas que a pessoa tirou da tela */
+  const semC = ctl.length ? L.filter(x => !tirada(x)).filter(x => x.ini == null && !x.nj && !x.dep && !x.saq) : [];  /* casas antigas sem saldo e sem nada em jogo: escondidas */
+  L.filter(x => !tirada(x) && (verSem || !semC.includes(x))).forEach(x => { const dol = x.moeda === "USD", m = v => dol ? usd(v) : rs(v * k()), ms = v => dol ? sU(v) : sn(v * k());
     const c = el("div", "bc" + (x.ini == null ? " semi" : "")), h = el("h3"), nm = el("span"), av = logoCasa(x.casa, "g");
     c.style.setProperty("--cor", corCasa(x.casa)); nm.append(av, el("span", "", x.casa)); h.append(nm);
     const dir = el("small", "", x.ini == null ? "sem saldo informado" : "desde " + quando(x.desde).slice(0, 10)); if (dol) { const pl = el("span", "pill", "US$"); dir.prepend(pl, " "); } h.append(dir);
@@ -947,6 +948,7 @@ function bancas() {
         /* lançamentos de ANTES da última correção do saldo (26/11 Bika: 4 depósitos e o card dizia +R$ 0,00): já estão dentro do saldo corrigido */
         if (i === 3 && (x.depA || x.saqA)) { const n = el("div", "ln antes"); n.append(el("span", "", `Antes de corrigir o saldo (${quando(x.desde).slice(0, 16)})`), el("b", "", [x.depA ? "+" + m(x.depA) : "", x.saqA ? "-" + m(x.saqA) : ""].filter(Boolean).join(" / "))); n.title = "Já estão somados no saldo inicial (o saldo que você corrigiu)"; c.append(n); } });
     const ac = el("div", "ac"); [["+ Depósito", "deposito"], ["− Saque", "saque"], [x.ini == null ? "Informar saldo" : "Corrigir saldo", "saldo"]].forEach(([t, tp]) => { const b = el("button", "btn" + (tp === "deposito" ? " dep" : tp === "saque" ? " saq" : ""), t); b.onclick = () => movBanca(tp, x.casa, x.moeda); ac.append(b); });
+    if (x.ini == null && !x.nj) { const b = el("button", "btn", "Tirar daqui"); b.onclick = () => faz("banca_esconder", {casa:x.casa}, `${x.casa} saiu das bancas`); ac.append(b); }
     c.append(ac); contasNoCard(c, x); G.append(c); });
   if (semC.length) { const vb = el("button", "btn", verSem ? "Esconder as casas sem saldo informado" : `Ver mais ${semC.length} casa${semC.length === 1 ? "" : "s"} sem saldo informado (só histórico)`); vb.onclick = () => { verSem = !verSem; pinta(); }; const vw = el("div", "ac"); vw.style.gridColumn = "1 / -1"; vw.append(vb); G.append(vw); }
   const M = bloco("Transações", "Depósitos, saques, aportes e retiradas, os mais recentes primeiro. Toque no ✕ para apagar um lançamento errado."), ML = el("div", "movs");
@@ -1331,8 +1333,8 @@ function detalheJogo(g) {
 function lacoJogos() { if (aba === "jog" && !document.hidden) carregaJogos(); setTimeout(lacoJogos, 30000); }
 setTimeout(lacoJogos, 30000);
 async function buscaVivo() {
-  if (D && !document.hidden) { try { VIVO = await api("vivo"); const n = TODAS.filter(b => VIVO.vivo[b.id]).length; $("nViv").textContent = n ? `(${n})` : ""; if (aba === "viv" && !document.querySelector("dialog[open]")) pintaVivo(); } catch (e) {} }
-  setTimeout(buscaVivo, aba === "viv" ? 2000 : 15000);
+  if (D && !document.hidden) { try { const antes = Object.keys(VIVO.vivo).join(); VIVO = await api("vivo"); if ((aba === "dash" || aba === "cen") && antes !== Object.keys(VIVO.vivo).join() && !document.querySelector("dialog[open]")) pinta(); const n = TODAS.filter(b => VIVO.vivo[b.id]).length; $("nViv").textContent = n ? `(${n})` : ""; if (aba === "viv" && !document.querySelector("dialog[open]")) pintaVivo(); } catch (e) {} }
+  setTimeout(buscaVivo, !D ? 700 : aba === "viv" ? 2000 : 15000);
 }
 buscaVivo();
 /* ---------- filtros da gaveta ---------- */
@@ -1561,7 +1563,7 @@ function linhaPlanilhada(b) {
 }
 function pintaCentral() {
   const L = $("cLista"), agora = Date.now(), NV = novasSO(), P = [], largo = innerWidth > 760;
-  const ab = AP.filter(b => b.status === "pendente" && !b.excluida && contasAtivas(b.casa).length > 1 && (!b.inicio || new Date(comHora(b.quando)).getTime() > agora - 3 * 36e5))
+  const ab = AP.filter(b => b.status === "pendente" && !b.excluida && contasAtivas(b.casa).length > 1 && (!b.inicio || VIVO.vivo[b.id] || new Date(comHora(b.quando)).getTime() > agora - 3 * 36e5))
     .sort((x, y) => (y.criada || "").localeCompare(x.criada || "")).slice(0, 80);
   marcaMenu(); $("cInfo").textContent = "";
   if (!ab.length && !NV.length) { L.replaceChildren(el("div", "vazio", "Nenhuma superodd nova nem aposta aberta em casa com várias contas. As superodds do Envios aparecem aqui sozinhas.")); return; }
@@ -1609,7 +1611,9 @@ function resumoTopo(l) {
 let LDX = null;  /* onde a pessoa deixou a linha do dia rolada */
 function linhaDoDia() {
   const agora = Date.now(), hj = dia(agora), D0 = per === "ontem" ? dia(agora - 864e5) : per === "amanha" ? dia(agora + 864e5) : hj, zero = +new Date(D0 + "T00:00:00-03:00");
-  const l = AP.filter(b => b.quando && dia(b.quando) === D0 && passa(b, F)).sort((a, b) => new Date(a.quando) - new Date(b.quando)), nv = novasSO().filter(x => dia(x.inicio) === D0);
+  /* 21/12 (dono: "pq nao ta aparecendo a SO que tá ao vivo agora?"): jogo rolando entra sempre em hoje, mesmo com a data de ontem (jogo da meia-noite) */
+  const vivo = b => !!VIVO.vivo[b.id], l = AP.filter(b => b.quando && (dia(b.quando) === D0 || (D0 === hj && vivo(b))) && passa(b, F))
+    .map(b => vivo(b) && +new Date(b.quando) < agora - 3 * 36e5 ? {...b, quando:new Date(agora - 18e5).toISOString()} : b).sort((a, b) => new Date(a.quando) - new Date(b.quando)), nv = novasSO().filter(x => dia(x.inicio) === D0);
   if (!l.length && !nv.length) return null;
   const val = b => b.lucro != null ? inteiro(sn(b.lucro)) : b.valor ? inteiro(rs(b.valor)) : "—", hora = t => quando(t).slice(-5), nome = nomeAposta;
   const S = el("div", "ldia"), h = el("div", "tith"); h.append(el("h2", "", D0 === hj ? "Linha do dia" : "Linha do dia " + brDia(D0)), el("span", "", `${l.length} aposta${l.length === 1 ? "" : "s"}` + (nv.length ? `, ${nv.length} nova${nv.length > 1 ? "s" : ""}` : ""))); S.append(h);
@@ -1618,7 +1622,7 @@ function linhaDoDia() {
     const V = el("div", "ldv"), it = [...l.map(b => ({t:+new Date(b.quando), b})), ...nv.map(x => ({t:+new Date(x.inicio), x}))].sort((a, b) => a.t - b.t);
     const linha = ({b, x}) => { const r = el("button", "ldl" + (x ? " nova" : "")), t = el("div"); r.type = "button";
       if (x) { const [me, se] = partesAposta(x.aposta); t.append(el("b", "", se), el("small", "", ["Nova", me, x.jogo].filter(Boolean).join(", "))); r.append(el("time", "", hora(x.inicio)), logoCasa(x.casa), t, el("strong", "", dec(x.odd || 0, 2))); r.onclick = () => abreCen(x); }
-      else { t.append(el("b", "", nome(b)), el("small", "", [nome(b).includes(b.mercado || "") ? "" : b.mercado, b.jogo, odd(b.odd) && "a " + odd(b.odd)].filter(Boolean).join(", "))); r.append(el("time", "", b.inicio ? hora(b.quando) : "—"), logoCasa(b.casa), t, el("strong", cor(b.lucro || 0), val(b))); r.onclick = () => abrirStatus(b); }
+      else { t.append(el("b", "", nome(b)), el("small", "", [nome(b).includes(b.mercado || "") ? "" : b.mercado, b.jogo, odd(b.odd) && "a " + odd(b.odd)].filter(Boolean).join(", "))); r.append(el("time", "", vivo(b) ? "vivo" : b.inicio ? hora(b.quando) : "—"), logoCasa(b.casa), t, el("strong", cor(b.lucro || 0), val(b))); r.onclick = () => abrirStatus(b); }
       return r; };
     const seg = (n, a, extra, lim) => { if (!a.length) return; const t = el("h3", "", n); if (extra) t.append(extra); V.append(t, ...a.slice(0, lim).map(linha));
       if (a.length > lim) { const m = el("button", "lk", `Ver todas as ${a.length}`); m.onclick = () => $("aAtu").click(); V.append(m); } };
@@ -1632,10 +1636,10 @@ function linhaDoDia() {
   C.forEach(g => { g.x0 = X(g.h); g.y0 = 34;
     postos.filter(p => p.x0 < g.x0 + CW + 8 && g.x0 < p.x0 + CW + 8).sort((a, b) => a.y0 - b.y0).forEach(p => { if (g.y0 + g.a + 8 > p.y0 && g.y0 < p.y0 + p.a + 8) g.y0 = p.y0 + p.a + 8; }); postos.push(g); });
   const W = X(ult) + CW + 20, H = Math.max(...postos.map(p => p.y0 + p.a)) + 10; T.style.cssText = `width:${W}px;height:${H}px`;
-  for (let v = ini; X(v) < W && v <= 30; v++) { const u = el("u"), m = el("small", "", `${v % 24}h`); u.style.left = m.style.left = X(v) + "px"; if (!eHj || Math.abs(X(v) - X(ha) + 10) > 40) T.append(m); T.append(u); }
+  for (let v = ini; X(v) < W && v <= 30; v++) { const u = el("u"), m = el("small", "", `${(v + 24) % 24}h`); u.style.left = m.style.left = X(v) + "px"; if (!eHj || Math.abs(X(v) - X(ha) + 10) > 40) T.append(m); T.append(u); }
   if (eHj) { const a = el("i", "ag"), r = el("span", "agr", hora(agora)); a.style.left = X(ha) - 1 + "px"; r.style.left = X(ha) + "px"; T.append(a, r); }
-  C.forEach(g => { const c = el("div", "ldc" + (g.x ? " nova" : "")), t = el("h4"), vivo = g.l && g.l.some(b => VIVO.vivo[b.id]); c.style.cssText = `left:${g.x0}px;top:${g.y0}px;height:${g.a}px`;
-    t.append(el("span", "", g.jogo || "Sem jogo"), vivo ? el("em", "", "ao vivo") : el("span", "", hora(g.t))); t.title = g.jogo || ""; c.append(t);
+  C.forEach(g => { const c = el("div", "ldc" + (g.x ? " nova" : "")), t = el("h4"), rola = g.l && g.l.some(vivo); c.style.cssText = `left:${g.x0}px;top:${g.y0}px;height:${g.a}px`;
+    t.append(el("span", "", g.jogo || "Sem jogo"), rola ? el("em", "", "ao vivo") : el("span", "", hora(g.t))); t.title = g.jogo || ""; c.append(t);
     const lin = (casa, tx, v, cl, f, ti) => { const b = el("button"); b.type = "button"; b.title = ti; b.append(logoCasa(casa, "p"), el("span", "", tx), el("b", cl, v)); b.onclick = f; c.append(b); };
     if (g.x) lin(g.x.casa, partesAposta(g.x.aposta)[1], dec(g.x.odd || 0, 2), "", () => abreCen(g.x), "Superodd nova: " + g.x.aposta);
     else { g.l.slice(0, 5).forEach(b => lin(b.casa, nome(b), val(b), cor(b.lucro || 0), () => abrirStatus(b), [b.mercado, b.aposta, b.casa, odd(b.odd), b.tipster].filter(Boolean).join(", ")));
