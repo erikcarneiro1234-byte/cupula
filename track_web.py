@@ -636,6 +636,20 @@ class Site(BaseHTTPRequestHandler):
             if nome == "oddscup":  # painel OddsCup (30/11): mesmo login do Track, só membro do grupo
                 import oddscup
                 return self._responder(200, oddscup.dados())
+            if nome in ("nba", "nba_rot"):  # 21/12: site de NBA (/track/nba/), só para o dono; os dados vêm prontos do cupula-nba
+                if str(u) != "1358662817":
+                    return self._responder(403, {"erro": "Página só do dono por enquanto."})
+                pasta = T.PASTA / "modelo_nba"
+                try:
+                    if nome == "nba":
+                        d = json.loads((pasta / "site.json").read_text(encoding="utf-8"))
+                        return self._responder(200, d if d["v"] != p.get("v") else {"v": d["v"]})
+                    time_ = str(p.get("time") or "")
+                    if not re.fullmatch(r"[A-Z]{3}", time_):
+                        return self._responder(400, {"erro": "Time errado"})
+                    return self._responder(200, {"d": json.loads((pasta / "rot" / f"{time_}.json").read_text(encoding="utf-8"))})
+                except (OSError, ValueError):
+                    return self._responder(404, {"erro": "Ainda não tenho esses dados. Tente em alguns minutos."})
             if nome in ("jogos", "jogo"):  # 11/12: aba "Jogos do dia" (365scores, só leitura)
                 import jogos_dia
                 if nome == "jogos":

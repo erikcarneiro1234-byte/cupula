@@ -1,0 +1,139 @@
+"""Dados do site de NBA (/track/nba/): site.json, refeito sozinho pelo nba_vivo.py. Junta jogos, desfalques, quem cresce, props com link,
+movimento das linhas, avisos com placar ao vivo, e manda o balanço quando o último jogo acaba."""
+import collections, json, threading, time
+from datetime import datetime, timedelta
+from pathlib import Path
+import bmonster as B
+AQUI = Path(__file__).resolve().parent; N, ABERTURA, DEF, BOX = {}, {}, {}, {}
+DIARIO = dict(noticias=[], movimentos=[], balanco=None); ULT = [0, ""]
+
+
+def _arq(): return AQUI / f"diario_{N['DIA'][0]}.json"
+
+
+def _guardar(): _arq().write_text(json.dumps(dict(DIARIO, abertura={g: [[*k, v["Mais"], v["Menos"]] for k, v in o.items()] for g, o in ABERTURA.items()}), ensure_ascii=False), encoding="utf-8")
+
+
+def ligar(g):
+    N.update(g)
+    try:
+        d = json.loads(_arq().read_text(encoding="utf-8")); ABERTURA.update({q: {(n, s, L): {"Mais": a, "Menos": b} for n, s, L, a, b in v} for q, v in d.pop("abertura", {}).items()}); DIARIO.update(d)
+    except Exception: pass
+    # defesa: o que cada time cede por jogo nos últimos 15 (e a posição na liga: 1 = quem mais cede)
+    ced = collections.defaultdict(list)
+    for d, t, a, box, dif in N["jogos"]: ced[a].append({k: sum(p[k] for p in box.values()) for k in ("PTS", "REB", "AST", "3PT")})
+    med = {t: {k: sum(x[k] for x in v[-15:]) / len(v[-15:]) for k in v[0]} for t, v in ced.items()}
+    for k in ("PTS", "REB", "AST", "3PT"):
+        for i, t in enumerate(sorted(med, key=lambda t: -med[t][k])): DEF.setdefault(t, {})[k] = [round(med[t][k], 1), i + 1]
+    pag = Path("/opt/cupula/site/track/nba"); pag.mkdir(parents=True, exist_ok=True); (pag / "index.html").write_text((AQUI / "site.html").read_text(encoding="utf-8"), encoding="utf-8")
+    threading.Thread(target=_placar, daemon=True).start(); threading.Thread(target=_rotacoes, daemon=True).start()
+
+
+def dia_novo(): DIARIO.update(noticias=[], movimentos=[], balanco=None); ABERTURA.clear(); BOX.clear()
+
+
+def _rotacoes():   # times de hoje primeiro; se a API estiver fora, tenta de novo em 30 min, até 20 vezes por dia (o serviço religa às 7h)
+    time.sleep(120); import rotacao
+    for _ in range(20):
+        try:
+            if rotacao.atualizar([t for j in N["JOGOS"].values() for t in j["times"]]): return
+        except Exception as ex: N["log"]("rotacao:", type(ex).__name__, ex)
+        time.sleep(1800)
+
+
+def _principal(o):   # linha mais equilibrada de cada jogador/estatística
+    p = {}
+    for (n, s, L), v in o.items():
+        d = abs(v["Mais"] - v["Menos"])
+        if (n, s) not in p or d < p[(n, s)][0]: p[(n, s)] = (d, L, v["Mais"], v["Menos"])
+    return p
+
+
+def movimento(g, ant, novo):
+    a, b = _principal(ant), _principal(novo)
+    for k in a.keys() & b.keys():
+        if a[k][1] != b[k][1]: DIARIO["movimentos"].append(dict(t=time.time(), g=g, n=k[0], s=k[1], de=a[k][1], para=b[k][1], odd=b[k][2]))
+    DIARIO["movimentos"] = DIARIO["movimentos"][-250:]
+
+
+def noticia(mud):
+    hoje = {t: j for j in N["JOGOS"].values() for t in j["times"]}
+    for n, (de, para) in mud.items():
+        for t in hoje:
+            if n in N["B_NOMES"].get(t, ()): DIARIO["noticias"].append(dict(t=time.time(), time=t, n=n, de=de, para=para)); break
+
+
+def _cresce(t, q, joga):
+    H = N["hist"][t][-30:]; nome = next((n for _, b in H for n in b if N["nn"](n) == q), None)
+    if not nome: return None
+    sem, com = [b for _, b in H if nome not in b], [b for _, b in H if nome in b]; ult10 = sum(nome in b for _, b in H[-10:]); out = []
+    for n in {n for _, b in H[-4:] for n in b if N["nn"](n) in joga and N["nn"](n) != q}:
+        a, c = [b[n] for b in sem if n in b], [b[n] for b in com if n in b]
+        if len(c) >= 3 and a: m = lambda v, k: round(sum(x[k] for x in v) / len(v), 1); out.append(dict(n=n, sem=m(a, "m"), com=m(c, "m"), jogos=len(a), pts=[m(c, "PTS"), m(a, "PTS")]))
+    return dict(jogou10=ult10, sem=len(sem), cresce=[x for x in sorted(out, key=lambda x: x["com"] - x["sem"]) if x["sem"] - x["com"] >= 1.5][:4])
+
+
+def alertas():
+    o = []
+    try: linhas = (AQUI / "alertas.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError: return o
+    for l in linhas:
+        x = json.loads(l)
+        if N["datetime"].fromisoformat(x["ini"]) > datetime.now() - timedelta(hours=20): o.append(x)
+    for x in o:
+        f = N["FOTOS"].get(x.get("g")); v = f and f[-1][1].get((x["n"], x["stat"], x["linha"])); x["agora"] = v and v[x["lado"]]
+        b = BOX.get(x["time"])
+        if b:
+            p = b["j"].get(x["n"]); x["min"], x["val"], x["final"] = (p or {}).get("MIN"), p and sum(int(str(p[k] or 0).split("-")[0]) for k in {"PRA": ("PTS", "REB", "AST"), "PR": ("PTS", "REB"), "PA": ("PTS", "AST"), "RA": ("REB", "AST")}.get(x["stat"], (x["stat"],))), b["final"]
+            if b["final"]: x["res"] = "nao_jogou" if not p or p["MIN"] in ("0", "0:00", "") else "green" if (x["val"] > x["linha"]) == (x["lado"] == "Mais") else "red"
+    return o
+
+
+def _placar():
+    while True:
+        try:
+            ag = datetime.now(); js = [j for j in N["JOGOS"].values() if j["ini"] < ag]
+            if js and DIARIO["balanco"] is None:
+                for r in B.jogos_do_dia(B.dia_eua(js[0]["ini"].isoformat())):
+                    for lado in ("casa", "fora"): BOX[r[lado]] = dict(final=r["final"], status=r["status"], placar=[r["pts_fora"], r["pts_casa"]], j={N["nn"](n): p for n, p in r["jogadores"].items() if p["time"] == r[lado]})
+                todos = list(N["JOGOS"].values())
+                if len(js) == len(todos) and all(BOX.get(t, {}).get("final") for j in todos for t in j["times"]): balanco()
+        except Exception as ex: N["log"]("placar:", type(ex).__name__, ex)
+        time.sleep(150)
+
+
+def balanco():
+    A = alertas(); c = collections.Counter(x.get("res") for x in A); lu = sum(x["odd"] - 1 if x["res"] == "green" else -1 if x["res"] == "red" else 0 for x in A if x.get("res"))
+    saiu = [x for x in DIARIO["noticias"] if x["para"] == "out"]; L = ["🏀 <b>Balanço dos avisos de NBA</b>"]
+    if A:
+        L.append(f"{len(A)} props avisadas: {c['green']} green, {c['red']} red" + (f", {c['nao_jogou']} não jogou" if c["nao_jogou"] else "") + f"\nCom 1u em cada: <b>{lu:+.2f}u</b>".replace(".", ","))
+        L.append("\n".join(f"{'✅' if x['res'] == 'green' else '❌' if x['res'] == 'red' else '➖'} {x['n'].title()} {x['lado']} {x['linha']} {N['NOME'][x['stat']]} @{x['odd']:.2f} · deu {x['val']}" for x in A[:25]))
+    else: L.append(f"Nenhum aviso hoje. Desfalques anunciados depois que liguei: {len(saiu)}.")
+    N["enviar"]("\n\n".join(L)); DIARIO["balanco"] = dict(n=len(A), green=c["green"], red=c["red"], u=round(lu, 2)); _guardar()
+
+
+def montar(est):
+    st, T = est; o = []; hj = {(d, t): a for d, t, a, _, _ in N["jogos"]}
+    for g, j in sorted(N["JOGOS"].items(), key=lambda x: x[1]["ini"]):
+        times = {}; proj_ = {}
+        for t in j["times"]:
+            tit = T.get(t, []); pm, B_ = N["proj"](t, st, tit); J = []; proj_.update({n: (m, B_[n]["taxa"]) for n, m in pm.items()}); nomes = {N["nn"](n): n for _, b in N["hist"][t][-24:] for n in b}
+            for n, b in sorted(B_.items(), key=lambda x: -pm.get(x[0], 0)):
+                if n not in pm: continue
+                ult = [(d, x[nomes[n]]) for d, x in N["hist"][t][-14:] if nomes[n] in x][-10:][::-1]
+                J.append(dict(n=n, nome=nomes[n], m0=round(b["m"], 1), m1=round(pm[n], 1), tit=n in tit, st=st.get(n), ult=[[d[8:] + "/" + d[5:7], hj.get((d, t)), round(x["m"]), x["PTS"], x["REB"], x["AST"], x["3PT"]] for d, x in ult]))
+            fora = [dict(n=n, nome=nomes.get(n, n), st=st.get(n) or "sumiu", m=round(b["m"]), **(_cresce(t, n, pm) or {})) for n, b in sorted(B_.items(), key=lambda x: -x[1]["m"]) if n not in pm and b["m"] >= 10 and st.get(n) in ("out", "doubtful")]
+            duv = [dict(n=n, nome=nomes.get(n, n), st=st[n], m=round(B_[n]["m"]), **(_cresce(t, n, pm) or {})) for n in pm if st.get(n) == "questionable"]
+            b = BOX.get(t); times[t] = dict(jog=J, fora=fora, duvida=duv, tit=tit, defesa=DEF.get(t), final=bool(b and b["final"]))
+        f = N["FOTOS"].get(g); od = f[-1][1] if f else {}; ab = _principal(ABERTURA.get(g, {})); P = []
+        for (n, s, L), v in od.items():
+            if n in proj_: m, tx = proj_[n]; P.append([n, s, L, v["Mais"], v["Menos"], round(tx[s] * m, 1), ab.get((n, s), (0, None))[1]])
+        bx = BOX.get(j["times"][0]); o.append(dict(g=g, nome=j["nome"], times=j["times"], ini=j["ini"].timestamp(), link=f"{N['CASA']}/jogo/{g}?aba=jogadores", lido=f[-1][0] if f else None, dados=times, props=P, placar=bx and bx["placar"], status=bx and bx["status"]))
+    return dict(jogos=o, noticias=DIARIO["noticias"][-80:][::-1], movimentos=DIARIO["movimentos"][-120:][::-1], alertas=alertas()[::-1], balanco=DIARIO["balanco"], bloqueio=N['BLOQ']['desde'], rot=sorted(p.stem for p in (AQUI / "rot").glob("*.json")))
+
+
+def gravar(est):
+    if not est or not N["JOGOS"]: return
+    d = montar(est); tx = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
+    if tx != ULT[1] or time.time() - ULT[0] > 60:
+        ULT[:] = [time.time(), tx]; tmp = AQUI / "site.tmp"; tmp.write_text(json.dumps(dict(v=time.time(), d=d), ensure_ascii=False, separators=(",", ":")), encoding="utf-8"); tmp.replace(AQUI / "site.json"); _guardar()

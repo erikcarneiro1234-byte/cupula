@@ -1,0 +1,7 @@
+rot/
+fotos.json
+site.json
+diario_*.json
+*.log
+*.tmp
+__pycache__/

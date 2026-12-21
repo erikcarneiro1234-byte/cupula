@@ -23,6 +23,11 @@ S = requests.Session(); S.headers["User-Agent"] = "Mozilla/5.0"
 trava = threading.Lock()
 
 
+class site:   # trocado pelo site_nba quando roda de verdade (nos ensaios não faz nada)
+    ABERTURA = {}
+    movimento = noticia = gravar = dia_novo = staticmethod(lambda *a: None)
+
+
 def log(*a): print(datetime.now().strftime("%H:%M:%S"), *a, flush=True)
 
 
@@ -34,7 +39,7 @@ def nn(s):
 
 # ---- notícias ----
 def status(pag, texto_canais):
-    st, hoje = {}, datetime.now(timezone.utc) - timedelta(hours=5); ontem = hoje - timedelta(days=1)
+    st, hoje = {}, datetime.now(timezone.utc) - timedelta(hours=10); ontem = hoje - timedelta(days=1)
     dn, on, dm = hoje.strftime("%A"), ontem.strftime("%A"), f"{hoje:%b}. {hoje.day}"
     ini = (hoje.replace(hour=0, minute=0) + timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M"); ont = (ontem + timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M")
     for lin in re.findall(r"<tr[^>]*>(.*?)</tr>", pag, re.S):
@@ -70,19 +75,39 @@ def titulares(h):
 
 
 # ---- odds ----
+# 21/12 13h29: a Bota Ficha respondeu 403 ao servidor (10 páginas a cada 3 min + ensaios = pesado demais). Regra da casa: NÃO contornar
+# (nem outro endereço, nem outro navegador). Com 403, para tudo e só confere 1 página por hora; liberando, volta bem mais leve.
+class Bloqueio(Exception): pass
+
+
+BLOQ = dict(desde=None, tenta=0.0)
+VOLTA = 1200   # s entre leituras de todos os jogos (era 180)
+
+
+def casa(url):
+    if BLOQ["desde"] and time.time() < BLOQ["tenta"]: raise Bloqueio("esperando")
+    r = S.get(url, timeout=30)
+    if r.status_code in (401, 403, 429, 503):
+        if not BLOQ["desde"]: BLOQ["desde"] = time.time(); log("CASA BLOQUEOU", r.status_code)
+        BLOQ["tenta"] = time.time() + 3600; raise Bloqueio(str(r.status_code))
+    r.raise_for_status()
+    if BLOQ["desde"]: log("casa voltou a responder"); BLOQ["desde"] = None
+    return r.text
+
+
 def lista():
-    h = S.get(CASA + "?esporte=basquete", timeout=25).text; o = {}; nba = "|".join(TM)
+    h = casa(CASA + "?esporte=basquete"); o = {}; nba = "|".join(TM)
     for b in h.split("<article")[1:]:
         m = re.search(r'/esportes/odds/jogo/(\d+)"[^>]*aria-label="Ver todos os mercados de ([^"]+)"', b); q = re.search(r"(Hoje|Amanh\S+|\d\d/\d\d)\s*<b>(\d\d):(\d\d)</b>", b)
         if not m or not q or not re.fullmatch(rf".*({nba}) x .*({nba})", html.unescape(m[2])): continue
         ag = datetime.now(); d = ag.date() if q[1] == "Hoje" else ag.date() + timedelta(days=1)
-        if q[1][0].isdigit(): continue
+        if q[1][0].isdigit() or datetime(d.year, d.month, d.day, int(q[2]), int(q[3])) > (ag - timedelta(hours=6)).replace(hour=6, minute=0) + timedelta(days=1): continue  # só a rodada de hoje
         o[m[1]] = dict(nome=html.unescape(m[2]), ini=datetime(d.year, d.month, d.day, int(q[2]), int(q[3])), times=[TM[next(k for k in TM if x.endswith(k))] for x in html.unescape(m[2]).split(" x ")])
     return o
 
 
 def ler_jogo(g):
-    h = S.get(f"{CASA}/jogo/{g}", timeout=30).text; o = {}
+    h = casa(f"{CASA}/jogo/{g}"); o = {}
     for m in re.finditer(r'<button[^>]*data-combo-chave="(jogador_[^"|]+)\|\d+"[^>]*>', h):
         if m[1] not in MK or "disabled" in m[0].split(">")[0].replace("aria-disabled=\"false\"", ""): continue
         a = dict(re.findall(r'data-(odd|rotulo)="([^"]*)"', m[0])); r = re.match(r"(.+?) — (Mais|Menos) de ([\d,]+)$", html.unescape(a.get("rotulo", "")))
@@ -97,11 +122,25 @@ def fotografar(g):
     o = ler_jogo(g); t = time.time()
     with trava:
         ant = FOTOS[g][-1][1] if FOTOS[g] else {}
-        FOTOS[g].append((t, o)); FOTOS[g][:] = [x for x in FOTOS[g] if t - x[0] < 4500]
+        FOTOS[g].append((t, o)); FOTOS[g][:] = FOTOS[g][-6:]
     mud = {"|".join(map(str, k)): [ant.get(k), o.get(k)] for k in ant.keys() | o.keys() if ant.get(k) != o.get(k)}
+    if ant and mud: site.movimento(g, ant, o)
+    site.ABERTURA.setdefault(g, o)
     if mud:
         with open(f"odds_{datetime.now():%Y-%m-%d}.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(dict(t=datetime.now().isoformat(timespec="seconds"), jogo=g, nome=JOGOS[g]["nome"], mudou=mud), ensure_ascii=False) + "\n")
     return o
+
+
+def guardar_fotos():
+    (AQUI / "fotos.json").write_text(json.dumps({g: dict(nome=j["nome"], ini=j["ini"].isoformat(), times=j["times"], t=FOTOS[g][-1][0], o=[[*k, v["Mais"], v["Menos"]] for k, v in FOTOS[g][-1][1].items()]) for g, j in list(JOGOS.items()) if FOTOS[g]}), encoding="utf-8")
+
+
+def ler_fotos():
+    try: d = json.loads((AQUI / "fotos.json").read_text(encoding="utf-8"))
+    except Exception: return
+    for g, x in d.items():
+        ini = datetime.fromisoformat(x["ini"])
+        if ini > datetime.now() - timedelta(hours=6): JOGOS[g] = dict(nome=x["nome"], ini=ini, times=x["times"]); FOTOS[g].append((x["t"], {(n, s, L): {"Mais": a, "Menos": b} for n, s, L, a, b in x["o"]}))
 
 
 def coletor():
@@ -109,13 +148,18 @@ def coletor():
         ini = time.time()
         try:
             n = lista()
-            with trava: JOGOS.clear(); JOGOS.update(n)
+            with trava:
+                for g in [g for g, j in JOGOS.items() if j["ini"] < datetime.now() - timedelta(hours=6)]: JOGOS.pop(g)
+                JOGOS.update({g: j for g, j in n.items() if g not in JOGOS or j["ini"] != JOGOS[g]["ini"]})  # o que já começou continua no site
+        except Bloqueio: time.sleep(60); continue
         except Exception as ex: log("lista:", type(ex).__name__, ex)
         for g in [g for g, j in list(JOGOS.items()) if j["ini"] > datetime.now()]:
             try: fotografar(g)
+            except Bloqueio: break
             except Exception as ex: log("jogo", g, type(ex).__name__, ex)
-            time.sleep(1.5)
-        time.sleep(max(20, 180 - (time.time() - ini)))
+            time.sleep(6)
+        guardar_fotos()
+        time.sleep(max(60, VOLTA - (time.time() - ini)))
 
 
 # ---- modelo ----
@@ -165,7 +209,7 @@ def comparar(t, a, d, antes, agora):
 def br(x): return f"{x:.2f}".replace(".", ",")
 
 
-def mensagem(t, r, sai, volta, novos_tit, j, g):
+def mensagem(t, r, sai, volta, novos_tit, j, g, velha=None):
     nome = lambda n: " ".join(p.capitalize() for p in n.split()); m = []
     if sai: m.append("❌ Fora: " + ", ".join(map(nome, sai)))
     if volta: m.append("✅ Vai jogar: " + ", ".join(map(nome, volta)))
@@ -175,8 +219,9 @@ def mensagem(t, r, sai, volta, novos_tit, j, g):
     for x in r: por.setdefault(x["n"], []).append(x)
     for n, xs in list(por.items())[:4]:
         L.append(f"<b>{nome(n)}</b> · {xs[0]['min0']:.0f} → {xs[0]['min1']:.0f} min\n" + "\n".join(
-            f"{x['lado']} {str(x['linha']).replace('.', ',')} {NOME[x['stat']]} <b>@{br(x['odd'])}</b> · justa {br(x['justa'])} · EV +{x['ev'] * 100:.0f}%" for x in xs[:2]))
-    return "\n\n".join(L), [("Abrir o jogo", f"{CASA}/jogo/{g}")]
+            f"{x['lado']} {str(x['linha']).replace('.', ',')} {NOME[x['stat']]} <b>@{br(x['odd'])}</b> · justa {br(x['justa'])} · " + (f"vale a partir de <b>{br(x['justa'] * (1 + EV_MIN))}</b>" if velha else f"EV +{x['ev'] * 100:.0f}%") for x in xs[:2]))
+    if velha: L.append(f"⚠️ Odds vistas às {datetime.fromtimestamp(velha):%H:%M}. Não consigo ler a casa agora: confira a linha e a odd no botão antes.")
+    return "\n\n".join(L), [("Abrir as props do jogo", f"{CASA}/jogo/{g}?aba=jogadores")]
 
 
 def enviar(txt, links=None):
@@ -199,12 +244,12 @@ def vigia():
                 r1, r2 = S.get(BM + "injuries.aspx", timeout=25), S.get(BM + "nbalineups.aspx", timeout=25)
                 if r1.status_code != 200 or r1.text.count("<tr") < 20 or r2.status_code != 200: raise RuntimeError("página de lesões incompleta")  # senão os desfalques "sumiriam" e voltariam como notícia
                 pag = r1.text; T = {**T, **titulares(r2.text)}; tpag = time.time()
-            dia = (datetime.now(timezone.utc) - timedelta(hours=5)).date()
-            if dia != DIA[0]: DIA[0] = dia; ant, avisados, T = None, set(), {}; eventos.clear(); tpag = 0; continue  # dia novo nos EUA: começa do zero
+            dia = (datetime.now(timezone.utc) - timedelta(hours=10)).date()
+            if dia != DIA[0]: DIA[0] = dia; site.dia_novo(); ant, avisados, T = None, set(), {}; eventos.clear(); tpag = 0; continue  # dia novo nos EUA: começa do zero
             st = status(pag, LESOES.read_text(encoding="utf-8")); novo = (st, T)
             if ant:
                 mud = {k: [ant[0].get(k), v] for k, v in st.items() if ant[0].get(k) != v}
-                if mud: log("mudou", mud)
+                if mud: log("mudou", mud); site.noticia(mud)
                 for g, j in list(JOGOS.items()):
                     for t in j["times"]:
                         a, d = (ant[0], ant[1].get(t) or T.get(t, [])), (st, T.get(t, []))
@@ -219,21 +264,25 @@ def vigia():
             for t, ev in list(eventos.items()):
                 j, idade = JOGOS.get(ev["g"]), time.time() - ev["t"]
                 if not j or j["ini"] <= datetime.now() or idade > ESPERA * 60: eventos.pop(t); continue
-                if time.time() - ev["lido"] < (30 if idade < 900 else 120): continue
-                agora = fotografar(ev["g"]); ev["lido"] = time.time(); r, sai, volta = comparar(t, ev["a"], ev["d"], ev["antes"], agora)
+                if time.time() - ev["lido"] < (60 if idade < 300 else 300): continue
+                try: agora, velha = fotografar(ev["g"]), None
+                except Exception: velha, agora = FOTOS[ev["g"]][-1]   # sem leitura ao vivo: usa a última linha vista e avisa a hora dela
+                ev["lido"] = time.time(); r, sai, volta = comparar(t, ev["a"], ev["d"], ev["antes"], agora)
                 bons = [x for x in r if x["ev"] >= EV_MIN and (x["n"], x["stat"], x["lado"]) not in avisados]
                 if idade < 40: log(t, "sai", sai, "volta", volta, "props", len(r), "melhor", r[:1], "avisar", len(bons))
                 if not bons: continue
-                txt, links = mensagem(t, bons, sai, volta, [n for n in ev["d"][1] if n not in ev["a"][1]], j, ev["g"]); enviar(txt, links)
+                txt, links = mensagem(t, bons, sai, volta, [n for n in ev["d"][1] if n not in ev["a"][1]], j, ev["g"], velha); enviar(txt, links)
                 for x in bons: avisados.add((x["n"], x["stat"], x["lado"]))
                 with open("alertas.jsonl", "a", encoding="utf-8") as f:
-                    for x in bons: f.write(json.dumps(dict(quando=datetime.now().isoformat(timespec="seconds"), jogo=j["nome"], ini=j["ini"].isoformat(), sai=sai, volta=volta, **x), ensure_ascii=False) + "\n")
+                    for x in bons: f.write(json.dumps(dict(g=ev["g"], odd_de=velha, quando=datetime.now().isoformat(timespec="seconds"), jogo=j["nome"], ini=j["ini"].isoformat(), sai=sai, volta=volta, **x), ensure_ascii=False) + "\n")
         except Exception as ex: log("vigia:", type(ex).__name__, ex)
         if datetime.now().hour == 7 and time.time() - LIGOU > 7200: os._exit(0)   # o systemd religa: pega os jogos da noite
+        try: site.gravar(ant)
+        except Exception as ex: log("site:", type(ex).__name__, ex)
         time.sleep(15)
 
 
-LIGOU = time.time(); DIA = [(datetime.now(timezone.utc) - timedelta(hours=5)).date()]
+LIGOU = time.time(); DIA = [(datetime.now(timezone.utc) - timedelta(hours=10)).date()]  # a rodada vira às 7h, depois do último jogo
 if __name__ == "__main__":
     if "teste" not in sys.argv:
         import hist; hist.atualizar()
@@ -247,4 +296,4 @@ if __name__ == "__main__":
             mexeu = {k: ({"Mais": 1.45, "Menos": 2.4} if any(k[0] == x["n"] for x in r) else v) for k, v in o.items()}; print("se a casa ja mexeu:", len([x for x in comparar(t, (st, T[t]), d, o, mexeu)[0] if x["ev"] >= EV_MIN and x["lado"] == "Mais"]))
         sys.exit()
     if "avisar" in sys.argv: enviar("🏀 <b>Avisos de NBA ligados</b> (teste)\nQuando sair um desfalque e a Bota Ficha ainda não tiver mexido na linha, chega aqui com a odd, a justa e o EV.")
-    log("ligado:", len(LIN), "linhas de historico"); threading.Thread(target=coletor, daemon=True).start(); vigia()
+    log("ligado:", len(LIN), "linhas de historico"); import site_nba as site; ler_fotos(); site.ligar(globals()); threading.Thread(target=coletor, daemon=True).start(); vigia()
