@@ -1,8 +1,6 @@
 """Servidor de prova do visual novo: serve a página com apostas INVENTADAS (nada do Track de verdade)."""
 import json
 import random
-import subprocess
-import sys
 import time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -77,8 +75,7 @@ class S(BaseHTTPRequestHandler):
         self.wfile.write(x)
 
     def do_GET(self):
-        r = subprocess.run([sys.executable, str(AQUI / "aplicar.py"), str(AQUI.parents[2] / "track_modelo.html"), str(AQUI / "prova.html")], capture_output=True, text=True)
-        self._manda((AQUI / "prova.html").read_bytes().replace(b"<script>", b"<script>{const D0=Date,k=%d;window.Date=class extends D0{constructor(...a){a.length?super(...a):super(D0.now()+k)}static now(){return D0.now()+k}}}</script><script>" % int(DESV.total_seconds() * 1000), 1) if r.returncode == 0 else (r.stdout + r.stderr).encode(), "text/html")
+        self._manda((AQUI.parents[2] / "track_modelo.html").read_bytes().replace(b"<script>", b"<script>{const D0=Date,k=%d;window.Date=class extends D0{constructor(...a){a.length?super(...a):super(D0.now()+k)}static now(){return D0.now()+k}}}</script><script>" % int(DESV.total_seconds() * 1000), 1), "text/html")
 
     def do_POST(self):
         c = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
