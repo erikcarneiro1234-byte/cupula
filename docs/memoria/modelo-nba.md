@@ -15,3 +15,14 @@ Pedido do dono em 21/12/2026: apostar em props de jogadores que ganham minutos c
 
 **Why:** a vantagem é a janela entre a notícia e a casa mexer; medir essa demora vem antes de apostar.
 **How to apply:** ler `alertas.jsonl` e `journalctl -u cupula-nba`. Ver [[vigia-victor]].
+
+## Site e bloqueio da Bota Ficha (21/12/2026)
+- **Site:** https://150-230-229-46.sslip.io/track/nba/ (login do Track, por enquanto só o dono: `track_web.py`, nomes `nba` e `nba_rot`).
+  Página `modelo_nba/site.html` (o `cupula-nba` copia para `site/track/nba/` ao ligar); dados em `site.json`, feitos por `site_nba.py`:
+  jogos, desfalques e quem cresce, linhas, movimentações, avisos com placar ao vivo e o balanço no privado quando o último jogo acaba.
+- **13h29: a Bota Ficha respondeu 403 ao servidor.** Provável causa: leitura pesada demais (10 páginas a cada 3 min + ensaios).
+  **NÃO contornar** (nem outro IP, nem o navegador do PC). O serviço para, confere 1 página por hora e, liberando, lê a cada 20 min.
+  Enquanto isso usa as últimas odds vistas (`fotos.json`) e o aviso diz a hora delas e a partir de que odd vale.
+  Sem odds nenhumas, a grade vem da página de escalações (`grade()`).
+- **Rotação animada:** `rotacao.py`, dados do PBP Stats (api.pbpstats.com), 1 pedido por vez; em 21/12 a API estava fora (502): tenta a cada 30 min.
+- Subir: scp de `modelo_nba/` + `sudo systemctl restart cupula-nba` (cada reinício faz 1 pedido à casa: evitar repetir).

@@ -24,4 +24,4 @@
 - [Aposta automática do Chimpa](aposta-auto-chimpa.md) — 15/12: Cloudbet/Golazo pela API, 1u=R$50, começa em simulação; dono liga com 'apostas on'
 - 20/12/2026: prints em dúvida do Track lidos pelo Codex CLI do PC (fila_codex.py no servidor + codex_leitor.py no PC, tarefa "Cupula - Leitor Codex" no logon, log codex_leitor.log). PC desligado: Sonnet só quando o Haiku fica em dúvida; conferência dupla pelo Sonnet desligada (custo da API).
 - [Visual novo do Track](design-track-pen.md) — no ar desde 21/12; editar track_modelo.html direto
-- [Modelo NBA](modelo-nba.md) — props por desfalque na Bota Ficha, em teste desde 21/12; partir da linha antes da notícia
+- [Modelo NBA](modelo-nba.md) — props por desfalque + site /track/nba/ (21/12); Bota Ficha bloqueou o servidor (403): não contornar, ler leve

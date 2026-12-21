@@ -108,6 +108,8 @@ def balanco():
     if A:
         L.append(f"{len(A)} props avisadas: {c['green']} green, {c['red']} red" + (f", {c['nao_jogou']} não jogou" if c["nao_jogou"] else "") + f"\nCom 1u em cada: <b>{lu:+.2f}u</b>".replace(".", ","))
         L.append("\n".join(f"{'✅' if x['res'] == 'green' else '❌' if x['res'] == 'red' else '➖'} {x['n'].title()} {x['lado']} {x['linha']} {N['NOME'][x['stat']]} @{x['odd']:.2f} · deu {x['val']}" for x in A[:25]))
+        v = sum(1 for x in A if x.get("odd_de"))
+        if v: L.append(f"⚠️ {v} com odd antiga, sem eu conseguir confirmar na casa: esse resultado pode não ser real.")
     else: L.append(f"Nenhum aviso hoje. Desfalques anunciados depois que liguei: {len(saiu)}.")
     N["enviar"]("\n\n".join(L)); DIARIO["balanco"] = dict(n=len(A), green=c["green"], red=c["red"], u=round(lu, 2)); _guardar()
 
@@ -128,7 +130,7 @@ def montar(est):
         f = N["FOTOS"].get(g); od = f[-1][1] if f else {}; ab = _principal(ABERTURA.get(g, {})); P = []
         for (n, s, L), v in od.items():
             if n in proj_: m, tx = proj_[n]; P.append([n, s, L, v["Mais"], v["Menos"], round(tx[s] * m, 1), ab.get((n, s), (0, None))[1]])
-        bx = BOX.get(j["times"][0]); o.append(dict(g=g, nome=j["nome"], times=j["times"], ini=j["ini"].timestamp(), link=f"{N['CASA']}/jogo/{g}?aba=jogadores", lido=f[-1][0] if f else None, dados=times, props=P, placar=bx and bx["placar"], status=bx and bx["status"]))
+        bx = BOX.get(j["times"][0]); o.append(dict(g=g, nome=j["nome"], times=j["times"], ini=j["ini"].timestamp(), link=N['link'](g), lido=f[-1][0] if f else None, dados=times, props=P, placar=bx and bx["placar"], status=bx and bx["status"]))
     return dict(jogos=o, noticias=DIARIO["noticias"][-80:][::-1], movimentos=DIARIO["movimentos"][-120:][::-1], alertas=alertas()[::-1], balanco=DIARIO["balanco"], bloqueio=N['BLOQ']['desde'], rot=sorted(p.stem for p in (AQUI / "rot").glob("*.json")))
 
 

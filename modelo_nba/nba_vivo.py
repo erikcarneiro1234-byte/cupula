@@ -131,6 +131,18 @@ def fotografar(g):
     return o
 
 
+def link(g): return f"{CASA}?esporte=basquete" if g[0] == "x" else f"{CASA}/jogo/{g}?aba=jogadores"
+
+
+def grade():
+    """Jogos do dia pela página de escalações, para o site não ficar vazio quando a casa não responde (sem odds; o código começa com x)."""
+    tx = html.unescape(re.sub(r"<[^>]+>", " ", S.get(BM + "nbalineups.aspx", timeout=25).text)); et = datetime.now(timezone.utc) - timedelta(hours=5); n = {}
+    nome = {v: k for k, v in TM.items()}
+    for f, c, h, m, ap in re.findall(r"\b([A-Z]{3}) @ ([A-Z]{3})\s+(\d+):(\d\d) (AM|PM) ET", tx):
+        if f in nome and c in nome: n["x" + c] = dict(nome=f"{nome[c]} x {nome[f]}", times=[c, f], ini=datetime(et.year, et.month, et.day, int(h) % 12 + 12 * (ap == "PM"), int(m)) + timedelta(hours=2))
+    return n
+
+
 def guardar_fotos():
     (AQUI / "fotos.json").write_text(json.dumps({g: dict(nome=j["nome"], ini=j["ini"].isoformat(), times=j["times"], t=FOTOS[g][-1][0], o=[[*k, v["Mais"], v["Menos"]] for k, v in FOTOS[g][-1][1].items()]) for g, j in list(JOGOS.items()) if FOTOS[g]}), encoding="utf-8")
 
@@ -149,9 +161,16 @@ def coletor():
         try:
             n = lista()
             with trava:
-                for g in [g for g, j in JOGOS.items() if j["ini"] < datetime.now() - timedelta(hours=6)]: JOGOS.pop(g)
+                for g in [g for g, j in JOGOS.items() if g[0] == "x" or j["ini"] < datetime.now() - timedelta(hours=6)]: JOGOS.pop(g)
                 JOGOS.update({g: j for g, j in n.items() if g not in JOGOS or j["ini"] != JOGOS[g]["ini"]})  # o que já começou continua no site
-        except Bloqueio: time.sleep(60); continue
+        except Bloqueio:
+            try:
+                if not any(j["ini"] > datetime.now() - timedelta(hours=6) for j in JOGOS.values()):
+                    n = grade()
+                    with trava: JOGOS.clear(); JOGOS.update(n)
+                    log("grade sem a casa:", len(n), "jogos")
+            except Exception as ex: log("grade:", type(ex).__name__, ex)
+            time.sleep(60); continue
         except Exception as ex: log("lista:", type(ex).__name__, ex)
         for g in [g for g, j in list(JOGOS.items()) if j["ini"] > datetime.now()]:
             try: fotografar(g)
@@ -221,7 +240,7 @@ def mensagem(t, r, sai, volta, novos_tit, j, g, velha=None):
         L.append(f"<b>{nome(n)}</b> · {xs[0]['min0']:.0f} → {xs[0]['min1']:.0f} min\n" + "\n".join(
             f"{x['lado']} {str(x['linha']).replace('.', ',')} {NOME[x['stat']]} <b>@{br(x['odd'])}</b> · justa {br(x['justa'])} · " + (f"vale a partir de <b>{br(x['justa'] * (1 + EV_MIN))}</b>" if velha else f"EV +{x['ev'] * 100:.0f}%") for x in xs[:2]))
     if velha: L.append(f"⚠️ Odds vistas às {datetime.fromtimestamp(velha):%H:%M}. Não consigo ler a casa agora: confira a linha e a odd no botão antes.")
-    return "\n\n".join(L), [("Abrir as props do jogo", f"{CASA}/jogo/{g}?aba=jogadores")]
+    return "\n\n".join(L), [("Abrir as props do jogo", link(g))]
 
 
 def enviar(txt, links=None):
