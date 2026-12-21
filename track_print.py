@@ -332,6 +332,16 @@ def _leitura(a, casa, odd):
                                  parte, re.I):
                 s_.update(tipo="total", periodo="1t")
                 T.log.info(f"Track print: '{parte}' = total do 1º tempo")
+    # 20/12 Track 12853 (Kalshi "3 MARKETS COMBO": "Podziemski: 6+ as... / 20+ ... / 6+ re..."): o print corta a estatística
+    # do número maior. Mesmo jogador, as outras pernas são só assistências e rebotes e a que falta é 15+ ou mais = pontos
+    if re.search(r"kalshi", str(casa or ""), re.I) and len(sels) >= 3 and \
+            all(s_ and s_.get("esporte") == "basketball" and s_.get("tipo") == "jogador" and s_.get("jogador") for s_ in sels) and \
+            len({r._norm(s_["jogador"]) for s_ in sels}) == 1:
+        falta = [s_ for s_ in sels if not s_.get("stat")]
+        if len(falta) == 1 and sorted(s_["stat"] for s_ in sels if s_.get("stat")) == ["AST", "REB"] and \
+                falta[0].get("lado") == "over" and (falta[0].get("linha") or 0) >= 14.5:
+            falta[0]["stat"] = "PTS"
+            T.log.info(f"Track print: combo Kalshi {falta[0]['jogador']} {falta[0]['linha']} sem estatística = pontos")
     # 20/12 Track 12486 ("Vence sem sofrer gols": Brighton + PSV) saía sem_suporte. "X vence sem sofrer gols" / "win to nil"
     # = 2 pernas: vencedor (time) + sem_sofrer (time), igual ao "criar aposta" da CopaWin no resultados. Só futebol, jogo todo
     vsg = re.compile(r"\bvencer?\w* sem sofrer gols?\b|\bwin to nil\b|\bvencer?\w* a zero\b", re.I)
