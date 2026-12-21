@@ -119,6 +119,20 @@ def _justas(g, k):   # [pinnacle, fanduel] do Mais e do Menos
     return x.get("Mais"), x.get("Menos")
 
 
+def _nossas(st, T):
+    """Linhas que o método aponta, com a justa: as que valem (EV >= 3%) e as que ainda não valem (com a odd mínima)."""
+    M, o = N["mercado"], []
+    for g, j in N["JOGOS"].items():
+        f = N["FOTOS"].get(g)
+        if not f or j["ini"] <= datetime.now(): continue
+        P = N["metodo"](g, st, T)
+        for k, v in f[-1][1].items():
+            for l in ("Mais", "Menos"):
+                x = N["do_metodo"](P, k, l); q = x and M.valor(g, k, l, v[l])
+                if q: o.append(dict(g=g, n=k[0], s=k[1], L=k[2], l=l, o=v[l], ev=round(q[0], 4), ju=q[1], f=q[2], time=x["time"], m0=x["m0"], m1=x["m1"], pq=x["pq"], proj=x["proj"]))
+    o.sort(key=lambda x: -x["ev"]); return [x for i, x in enumerate(o) if x["ev"] >= M.EV_MIN or i < 40]
+
+
 def montar(est):
     st, T = est; o = []; hj = {(d, t): a for d, t, a, _, _ in N["jogos"]}
     for g, j in sorted(N["JOGOS"].items(), key=lambda x: x[1]["ini"]):
@@ -136,7 +150,7 @@ def montar(est):
         for (n, s, L), v in od.items():
             if n in proj_: m, tx = proj_[n]; P.append([n, s, L, v["Mais"], v["Menos"], round(tx[s] * m, 1), ab.get((n, s), (0, None))[1], *_justas(g, (n, s, L))])
         bx = BOX.get(j["times"][0]); o.append(dict(g=g, nome=j["nome"], times=j["times"], ini=j["ini"].timestamp(), link=N['link'](g), lido=f[-1][0] if f else None, dados=times, props=P, placar=bx and bx["placar"], status=bx and bx["status"]))
-    return dict(jogos=o, noticias=DIARIO["noticias"][-80:][::-1], movimentos=DIARIO["movimentos"][-120:][::-1], alertas=alertas()[::-1], balanco=DIARIO["balanco"], bloqueio=N['BLOQ']['desde'], rot=sorted(p.stem for p in (AQUI / "rot").glob("*.json")))
+    return dict(jogos=o, nossas=_nossas(st, T), noticias=DIARIO["noticias"][-80:][::-1], movimentos=DIARIO["movimentos"][-120:][::-1], alertas=alertas()[::-1], balanco=DIARIO["balanco"], bloqueio=N['BLOQ']['desde'], rot=sorted(p.stem for p in (AQUI / "rot").glob("*.json")))
 
 
 def gravar(est):

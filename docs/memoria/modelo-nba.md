@@ -29,6 +29,8 @@ Pedido do dono em 21/12/2026: apostar em props de jogadores que ganham minutos c
 
 ## Valor = Pinnacle/FanDuel (regra do dono, 21/12/2026)
 - "A gente precisa sempre comparar com a Pinna e a FanDuel, é assim que a gente sabe se a aposta tem valor." `modelo_nba/mercado.py`: justa pela
-  MESMA linha (estimada não conta); com as duas fontes vale a mais alta; aviso com EV ≥ 3%, com ou sem desfalque. Cobertura: 742 de 1.179 linhas.
+  MESMA linha (estimada não conta); com as duas fontes vale a mais alta; aviso com EV ≥ 3%. Cobertura: 742 de 1.179 linhas.
 - Cartões e avisos mostram odd da tela → justa de cada casa e o "Vale" (¼ Kelly, %): o dono confundiu a justa com a odd crua quando só ela aparecia.
-- O modelo de minutos só aponta quem muda com o desfalque; não avisa sozinho sem a justa confirmar.
+- **Dois filtros juntos** (dono: "nosso diferencial é esse, quero só apostas que tenham valor dentro disso"): `metodo()` = minutos mudam ≥ 2 no lado
+  da aposta COM motivo (colega fora, virou/perdeu titular, volta) e projeção do lado certo da linha; e a justa confirma EV ≥ 3%. Aposta só de preço não entra.
+- "Volta" só vale para quem está nos titulares de hoje: em 21/12 o Derik Queen passou por "volta" de reserva que só tinha ficado no banco (falso).

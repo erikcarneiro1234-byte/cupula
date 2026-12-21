@@ -230,6 +230,37 @@ def comparar(t, a, d, antes, agora):
 def br(x): return f"{x:.2f}".replace(".", ",")
 
 
+EST = [None]   # (status, titulares) mais novo, posto pelo vigia
+
+
+def metodo(g, st, T):
+    """21/12 (dono: "quero só apostas que tenham valor dentro disso", minutagem/rotação/desfalques). {(jogador, lado): {...}} de quem o nosso
+    método aponta HOJE: minutos mudam >= GANHO_MIN no lado da aposta E há um motivo concreto (colega fora, colega voltando, virou/perdeu titular)."""
+    out = {}
+    for t in JOGOS[g]["times"]:
+        tit = T.get(t, []); pm, B = proj(t, st, tit); H = hist[t]
+        nomes = {nn(n): n for _, b in H[-24:] for n in b}; ult = {nn(n): b[n] for b in [H[-1][1]] for n in b}
+        fora = [n for n in B if n not in pm and B[n]["m"] >= 12 and B[n]["sumiu"] <= 10]
+        volta = [n for n in pm if n in tit and n in B and 1 <= B[n]["sumiu"] <= 10 and B[n]["m"] >= 12]   # só quem está na escalação de hoje: ter ficado no banco no último jogo não é "volta"
+        for n, m in pm.items():
+            b = B.get(n)
+            if not b or abs(m - b["m"]) < GANHO_MIN: continue
+            lado = "Mais" if m > b["m"] else "Menos"; era = (ult.get(n) or {}).get("tit"); pq = []
+            if lado == "Mais" and tit and n in tit and era is not None and not era: pq.append("virou titular")
+            if lado == "Menos" and tit and n not in tit and era: pq.append("perdeu a vaga de titular")
+            quem = [q for q in (fora if lado == "Mais" else volta) if q != n]
+            if quem: pq.append(("sem " if lado == "Mais" else "volta de ") + ", ".join(nomes.get(q, q.title()) for q in sorted(quem, key=lambda q: -B[q]["m"])[:3]))
+            if pq: out[(n, lado)] = dict(time=t, m0=round(b["m"], 1), m1=round(m, 1), taxa=b["taxa"], pq=pq)
+    return out
+
+
+def do_metodo(M, k, lado):
+    """A projeção também precisa estar do lado certo da linha."""
+    x = M.get((k[0], lado))
+    if not x: return None
+    p = x["taxa"][k[1]] * x["m1"]; return dict(x, proj=round(p, 1)) if (p > k[2]) == (lado == "Mais") else None
+
+
 def fontes(x):
     v = x.get("fontes") or [None] * 4
     return " · ".join(f"{nome} {br(v[i + 2]) + ' → ' if v[i + 2] else ''}{br(v[i])}" for i, nome in enumerate(("Pinnacle", "FanDuel")) if v[i]) or "modelo"
@@ -242,11 +273,13 @@ def varrer():
             try:
                 if j["ini"] <= datetime.now() or not FOTOS[g]: continue
                 mercado.atualizar(g, j, FOTOS[g][-1][1])
-                quais = lambda o: [(v, k, l) for k, x in o.items() for l in ("Mais", "Menos") for v in [mercado.valor(g, k, l, x[l])] if v and v[0] >= mercado.EV_MIN and (k[0], k[1], l) not in AVISADOS]
+                if not EST[0]: continue
+                M = metodo(g, *EST[0])
+                quais = lambda o: [(v, k, l) for k, x in o.items() for l in ("Mais", "Menos") for v in [mercado.valor(g, k, l, x[l])] if v and v[0] >= mercado.EV_MIN and (k[0], k[1], l) not in AVISADOS and do_metodo(M, k, l)]
                 if BLOQ["desde"] or not quais(FOTOS[g][-1][1]): continue
                 o = fotografar(g); mercado.atualizar(g, j, o); xs = sorted(quais(o), key=lambda q: -q[0][0])
                 if not xs: continue
-                r = [dict(time=next((t for t in j["times"] if k[0] in B_NOMES.get(t, ())), ""), n=k[0], stat=k[1], linha=k[2], lado=l, odd=o[k][l], justa=v[1], ev=round(v[0], 3), fontes=v[2], vale=mercado.vale(o[k][l], v[1])) for v, k, l in xs]
+                r = [dict(time=M[(k[0], l)]["time"], min0=M[(k[0], l)]["m0"], min1=M[(k[0], l)]["m1"], pq=M[(k[0], l)]["pq"], n=k[0], stat=k[1], linha=k[2], lado=l, odd=o[k][l], justa=v[1], ev=round(v[0], 3), fontes=v[2], vale=mercado.vale(o[k][l], v[1])) for v, k, l in xs]
                 txt, links = mensagem("", r, [], [], [], j, g); enviar(txt, links); anotar(r, g, j, [], [], None)
             except Bloqueio: break
             except Exception as ex: log("varrer", g, type(ex).__name__, ex)
@@ -268,7 +301,7 @@ def mensagem(t, r, sai, volta, novos_tit, j, g, velha=None):
     por = collections.OrderedDict()
     for x in r: por.setdefault(x["n"], []).append(x)
     for n, xs in list(por.items())[:4]:
-        L.append(f"<b>{nome(n)}</b>" + (f" · {xs[0]['min0']:.0f} → {xs[0]['min1']:.0f} min" if xs[0].get("min0") else "") + "\n" + "\n".join(
+        L.append(f"<b>{nome(n)}</b>" + (f" · {xs[0]['min0']:.0f} → {xs[0]['min1']:.0f} min" if xs[0].get("min0") else "") + (f"\n<i>{html.escape('; '.join(xs[0]['pq']))}</i>" if xs[0].get("pq") else "") + "\n" + "\n".join(
             f"{x['lado']} {str(x['linha']).replace('.', ',')} {NOME[x['stat']]} <b>@{br(x['odd'])}</b> · justa {br(x['justa'])} ({fontes(x)}) · " + (f"vale a partir de <b>{br(x['justa'] * (1 + mercado.EV_MIN))}</b>" if velha else f"EV +{x['ev'] * 100:.1f}% · 💰 Vale <b>{br(mercado.vale(x['odd'], x['justa']))}%</b>".replace(".", ",")) for x in xs[:2]))
     if velha: L.append(f"⚠️ Odds vistas às {datetime.fromtimestamp(velha):%H:%M}. Não consigo ler a casa agora: confira a linha e a odd no botão antes.")
     return "\n\n".join(L), [("Abrir as props do jogo", link(g))]
@@ -309,7 +342,7 @@ def vigia():
                         else:
                             velhas = [o for q, o in FOTOS[g] if time.time() - q >= 600] or [o for _, o in FOTOS[g][:1]]
                             if velhas: eventos[t] = dict(a=a, d=d, g=g, t=time.time(), antes=velhas[-1], lido=0)
-            ant = novo
+            ant = novo; EST[0] = novo
             ESTADO.write_text(json.dumps(dict(t=time.time(), st=st, T=T, avisados=[list(x) for x in list(avisados)])), encoding="utf-8")
             for t, ev in list(eventos.items()):
                 j, idade = JOGOS.get(ev["g"]), time.time() - ev["t"]
