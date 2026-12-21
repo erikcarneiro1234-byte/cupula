@@ -66,7 +66,10 @@ INSTRUCOES = ("Você lê o PRINT de um bilhete de aposta esportiva e devolve JSO
               "valor pago); o ✓/check ao lado da seleção é só a marca da escolha, NÃO é ganha.\n"
               "selecoes: a mesma aposta na forma estruturada; se algum mercado não couber nos tipos, use tipo 'sem_suporte' nele.\n"
               # 17/12 (Track 11460 'Linha asiática de gols' 'Mais de 3.5, 4.0' saía sem_suporte)
-              "\"Over/Acima/Mais\" = over; \"Under/Abaixo/Menos\" = under; \"3+\" = over 2.5; linha asiática dupla "
+              "\"Over/Acima/Mais\" = over; \"Under/Abaixo/Menos\" = under; \"3+\" = over 2.5; "
+              # 21/12 Track 13064 (Fut365): "30 Dylan Harper" sem o "+" saía sem a linha
+              "mercado de jogador com \"marcos\" (GiroCerto/Fut365: '30 Dylan Harper' / 'Pontos + rebotes + assistências do jogador – marcos'): "
+              "o número antes do nome é a linha, 30 = 30+ = over 29.5 (ponha '30+' na aposta); linha asiática dupla "
               "(\"Linha asiática de gols\" 'Mais de 3.5, 4.0') = tipo total com linha = a média das duas (over 3.75); \"marca a qualquer momento\" = "
               "jogador G over 0.5. \"Marcará de fora da área\" = stat G_FORA, \"de cabeça\" = G_CAB, \"de pênalti\" = G_PEN (é GOL "
               "de um jeito, NÃO chute; over 0.5); \"de falta\" = tipo 'sem_suporte'. \"times\" = sempre os 2 times do jogo daquela seleção.\n"
@@ -385,6 +388,15 @@ def _leitura(a, casa, odd):
                 T.log.info(f"Track print: '{a.get('mercado')}' = vencedor do {pv['set']}º set ({pv['time']})")
                 pernas.append(pv)
                 continue
+        # 21/12 Track 13104 (Betonline "Kenneth Walker First Touchdown Scorer"): 1º touchdown do jogo (resultados._primeiro_td)
+        if s_ and s_.get("esporte") == "football" and s_.get("jogador") and len(s_.get("times") or []) == 2 and \
+                s_.get("tipo") in ("sem_suporte", "jogador") and s_.get("stat") in (None, "ANY_TD") and \
+                re.search(r.PRIMEIRO_TD_RE, f"{a.get('mercado') or ''} {parte or ''}", re.I) and \
+                not re.search(r"d[oa] (?:time|equipe)|team", f"{a.get('mercado') or ''} {parte or ''}", re.I):
+            T.log.info(f"Track print: '{a.get('mercado')}' = 1º touchdown de {s_['jogador']}")
+            pernas.append({"tipo": "primeiro_td", "esporte": "football", "times": s_["times"], "periodo": "ft",
+                           "jogador": s_["jogador"].strip(), "candidatos": [s_["jogador"].strip()]})
+            continue
         if s_ and s_.get("tipo") == "sem_suporte" and s_.get("esporte") == "soccer" and s_.get("time") and \
                 (s_.get("periodo") or "ft") == "ft" and not s_.get("jogador") and \
                 (vsg.search(str(a.get("mercado") or "")) or vsg.search(str(parte or ""))):

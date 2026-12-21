@@ -417,7 +417,8 @@ def _linha_lado(t):
     if m := re.search(r"(?<![\w.])([OU])\s{0,4}0?(\d+[.,]5)(?![\d.,])", t):
         return ("over" if m.group(1) == "O" else "under"), _num(m.group(2))
     # (não "Bidu - 2+": o traço separa o nome; "2+" é Over 1.5 — regra abaixo)
-    if m := re.search(r"(?<![\w.])([+-])\s*(\d+(?:[.,]\d+)?)\b(?!\s*\+)", t):
+    # (nem a data do bilhete: 21/12 GiroCerto "Simples - 21/12, 15:09" virava Under 21)
+    if m := re.search(r"(?<![\w.])([+-])\s*(\d+(?:[.,]\d+)?)\b(?!\s*\+|\s*/\s*\d{1,2}\b)", t):
         return ("over" if m.group(1) == "+" else "under"), _num(m.group(2))
     if m := re.search(r"(?<![\d.,])(\d+[.,]5)\s*\+", t):  # "1.5+" (Cloudbet) = Over 1.5, não "5+"
         return "over", _num(m.group(1))
@@ -1504,6 +1505,8 @@ def _perna_completa(p):
         return True
     if tipo == "gol_contra":
         return p.get("sim") is not None
+    if tipo == "primeiro_td":
+        return bool(p.get("jogador"))
     if tipo in ("primeiro_gol", "primeiro_cartao", "vence_tempos", "marca_tempos", "primeiro_escanteio", "classificar"):
         return bool(p.get("time"))
     if tipo == "jogador":
@@ -2853,6 +2856,33 @@ def _multipla_cloudbet(texto, ocr):
     return tip
 
 
+PRIMEIRO_TD_RE = (r"\bprimeir[oa]\s+(?:jogador\s+a\s+(?:marcar|fazer)\s+(?:um\s+|o\s+)?)?(?:touchdown|td)\b|"
+                  r"\b(?:first|1st)\s+(?:touchdown|td)\b|\b1\s*[ºo°]\s+(?:touchdown|td)\b")
+
+
+def _marcos_jogador(bruto, tip):
+    """GiroCerto/Fut365 (21/12 Lemos 45662-45673): bilhete "15 Julian Champagnie | Pontos do jogador — marcos (incluindo
+    Prorrogação) | MIL Bucks x SA Spurs" = 15+ pontos (over 14.5). O número vem ANTES do nome, sem "+". Só bilhete simples e
+    com as leituras do OCR iguais."""
+    if not re.search(r"\bmarcos\b", bruto) or re.search(r"m[uú]ltipla\s*-\s*\d", bruto, re.I):
+        return None
+    nome = r"[A-ZÀ-Ú][\w'’.-]+(?: [A-ZÀ-Ú][\w'’.-]+){1,3}"
+    achados = {}
+    for m in re.finditer(rf"(?:^|[|\n])\s*(\d{{1,2}})\s+({nome})[^|\n]{{0,30}}\|\s*([^|\n]{{3,60}}?)\s+do jogador\s*[—–-]+\s*marcos"
+                         r"[^|\n]*(?:\|\s*([^|\n]{3,40}?)\s+x\s+([^|\n]{3,40}?)\s*(?=\||\n|$))?", bruto):
+        stat = next((k for p, k in STATS_JOGADOR if re.search(p, _norm(m.group(3)).replace(" + ", "+"))), None)
+        achados.setdefault((int(m.group(1)), _norm(m.group(2)), stat), m)
+    if len(achados) != 1:
+        return None
+    (n, _, stat), m = next(iter(achados.items()))
+    if not stat or not n:
+        return None
+    novo = dict(tip, tipo="jogador", jogador=m.group(2), candidatos=[m.group(2)], stat=stat, lado="over", linha=n - 0.5)
+    if m.group(4):
+        novo["times"] = [m.group(4).strip(), m.group(5).strip()]
+    return novo
+
+
 def _entender(texto, ocr=""):
     """Tip -> dict com o que é preciso para conferir. Sem dado suficiente, devolve parcial (vai para 'conferir')."""
     # o nome do canal encaminhado ("📍 2% - Alts · ver original 👤 Andershow") não é unidade: "2%" ≠ 2u
@@ -2880,6 +2910,13 @@ def _entender(texto, ocr=""):
             return geral
         return vl
     r = _entender_geral(texto, ocr)
+    if mc := _marcos_jogador(bruto, r):
+        return mc
+    if r.get("tipo") == "jogador" and r.get("stat") == "ANY_TD" and re.search(PRIMEIRO_TD_RE, bruto, re.I):
+        # 21/12: "primeiro jogador a marcar touchdown" não é touchdown a qualquer momento
+        if re.search(r"d[oa] (?:time|equipe)|team", bruto, re.I):
+            return dict(r, tipo=None)
+        return dict({k: v for k, v in r.items() if k not in ("stat", "lado", "linha")}, tipo="primeiro_td")
     if r.get("tipo") == "total" and r.get("linha") is not None and not r.get("times") and \
             (m := re.search(r"(?:^|[|\n])\s*([A-ZÀ-Ú][a-zà-ú'.\-]+(?: [A-ZÀ-Ú][a-zà-ú'.\-]+){1,3})\s+(?:mais|menos|over|under)"
                             r"(?: de)?\s+" + re.escape(f"{r['linha']:g}") + r"\b", texto or "")) and \
@@ -6768,6 +6805,49 @@ def _escanteios_janela(tip):
     return (1 if (n > linha) == (lado == "over") else -1), f"{n} escanteio(s) até os {ate} min"
 
 
+def _primeiro_td(tip):
+    """21/12 (Track 13104 Betonline "Kenneth Walker First Touchdown Scorer"): 1º touchdown do jogo pelos lances do 365scores
+    (evento 16, em ordem; playerId = quem marcou, o passador vem em extraPlayers). A ESPN bloqueia o servidor. Red só com o
+    jogador na tabela de estatísticas (jogou); se não aparece = conferir (a casa costuma devolver)."""
+    g = _achar365(tip)
+    if not g:
+        return None
+    g = _get(f"{S365}/game/?{P365}&gameId={g['id']}", None, validade=60)["game"]
+    if re.search(r"adiad|cancel|abandon", (g.get("statusText") or ""), re.I):
+        return "conferir", "jogo cancelado/adiado"
+    if g.get("statusGroup") not in (3, 4):
+        return None
+    fim = g["statusGroup"] == 4
+    lances = sorted(g.get("events") or [], key=lambda e: e.get("order") or 0)
+    k = next((i for i, e in enumerate(lances) if (e.get("eventType") or {}).get("id") == 16), None)
+    if k is None:
+        return ("conferir", "terminou sem touchdown: confira a regra da casa") if fim else None
+    if not fim and k == len(lances) - 1:
+        return None  # acabou de sair: espera o próximo lance (a revisão do vídeo pode anular)
+    membros = {m.get("id"): m for m in g.get("members") or []}
+    autor = membros.get(lances[k].get("playerId"))
+    if not autor:
+        return ("conferir", "365scores não diz quem marcou o 1º touchdown") if fim else None
+    eh = lambda m: any(_mesmo_nome(tip["jogador"], m.get(c) or "") for c in ("name", "shortName"))
+    txt = f"1º touchdown: {autor.get('name')}"
+    if eh(autor):
+        return 1, txt
+    ids = {m["id"] for m in membros.values() if eh(m)}
+    if len(ids) != 1:
+        return ("conferir", f"{tip['jogador']} não encontrado no 365scores ({txt})") if fim else None
+    if not _tem_id([(g[l].get("lineups") or {}).get("playersStatistics") for l in ("homeCompetitor", "awayCompetitor")],
+                   next(iter(ids))):
+        return ("conferir", f"não sei se {tip['jogador']} jogou ({txt})") if fim else None
+    return -1, txt
+
+
+def _tem_id(x, jid):
+    """O id do jogador aparece em algum lugar da tabela de estatísticas do 365scores?"""
+    if isinstance(x, dict):
+        return any(k in ("id", "playerId", "athleteId", "entityId") and v == jid or _tem_id(v, jid) for k, v in x.items())
+    return isinstance(x, list) and any(_tem_id(v, jid) for v in x)
+
+
 def _primeiro_escanteio(tip):
     """08/12 (superodd br365 "1º escanteio: Sevilla"): pela narração da ESPN ("Corner, Malaga. Conceded by ..."),
     em ordem. O 365scores não tem escanteio nos lances. Saiu o 1º = decidido; acabou sem escanteio = conferir."""
@@ -8430,6 +8510,9 @@ def _resultado_bruto(tip):
         tip["_fonte"] = "365scores"
         r = _resultado365(tip)
         return None if r in (None, ("aguardar",)) else r
+    if tip.get("tipo") == "primeiro_td":  # 21/12: lances do 365scores
+        tip["_fonte"] = "365scores"
+        return _primeiro_td(tip)
     if tip.get("tipo") == "primeiro_escanteio":  # 08/12: narração da ESPN
         tip["_fonte"] = "ESPN"
         return _primeiro_escanteio(tip)
@@ -8756,6 +8839,7 @@ def descricao(t):
         "pag_antecipado": f"{t.get('time') or ''} vence (pagamento antecipado com 1 gol)",
         "classificar": f"{t.get('time') or ''} se classifica",
         "primeiro_cartao": f"Primeiro cartão: {t.get('time') or ''}",
+        "primeiro_td": f"{t.get('jogador') or ''} marca o 1º touchdown",
         "primeiro_escanteio": f"Primeiro escanteio: {t.get('time') or ''}",
         "esc_janela": f"Escanteios{' – ' + t['time'] if t.get('time') else ''} até os {t.get('ate_min')} min{linha}",
         "gol_contra": f"Gol contra no jogo: {'Sim' if t.get('sim') else 'Não'}",
