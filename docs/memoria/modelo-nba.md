@@ -26,3 +26,8 @@ Pedido do dono em 21/12/2026: apostar em props de jogadores que ganham minutos c
   Sem odds nenhumas, a grade vem da página de escalações (`grade()`).
 - **Rotação animada:** `rotacao.py`, dados do PBP Stats (api.pbpstats.com), 1 pedido por vez; em 21/12 a API estava fora (502): tenta a cada 30 min.
 - Subir: scp de `modelo_nba/` + `sudo systemctl restart cupula-nba` (cada reinício faz 1 pedido à casa: evitar repetir).
+
+## Valor = Pinnacle/FanDuel (regra do dono, 21/12/2026)
+- "A gente precisa sempre comparar com a Pinna e a FanDuel, é assim que a gente sabe se a aposta tem valor." `modelo_nba/mercado.py`: justa pela
+  MESMA linha (estimada não conta); com as duas fontes vale a mais alta; aviso com EV ≥ 3%, com ou sem desfalque. Cobertura: 742 de 1.179 linhas.
+- O modelo de minutos só aponta quem muda com o desfalque; não avisa sozinho sem a justa confirmar.

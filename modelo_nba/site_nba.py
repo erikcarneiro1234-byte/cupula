@@ -114,6 +114,11 @@ def balanco():
     N["enviar"]("\n\n".join(L)); DIARIO["balanco"] = dict(n=len(A), green=c["green"], red=c["red"], u=round(lu, 2)); _guardar()
 
 
+def _justas(g, k):   # [pinnacle, fanduel] do Mais e do Menos
+    x = (N["mercado"].MERC.get(g) or (0, {}))[1].get(k) or {}
+    return x.get("Mais"), x.get("Menos")
+
+
 def montar(est):
     st, T = est; o = []; hj = {(d, t): a for d, t, a, _, _ in N["jogos"]}
     for g, j in sorted(N["JOGOS"].items(), key=lambda x: x[1]["ini"]):
@@ -129,7 +134,7 @@ def montar(est):
             b = BOX.get(t); times[t] = dict(jog=J, fora=fora, duvida=duv, tit=tit, defesa=DEF.get(t), final=bool(b and b["final"]))
         f = N["FOTOS"].get(g); od = f[-1][1] if f else {}; ab = _principal(ABERTURA.get(g, {})); P = []
         for (n, s, L), v in od.items():
-            if n in proj_: m, tx = proj_[n]; P.append([n, s, L, v["Mais"], v["Menos"], round(tx[s] * m, 1), ab.get((n, s), (0, None))[1]])
+            if n in proj_: m, tx = proj_[n]; P.append([n, s, L, v["Mais"], v["Menos"], round(tx[s] * m, 1), ab.get((n, s), (0, None))[1], *_justas(g, (n, s, L))])
         bx = BOX.get(j["times"][0]); o.append(dict(g=g, nome=j["nome"], times=j["times"], ini=j["ini"].timestamp(), link=N['link'](g), lido=f[-1][0] if f else None, dados=times, props=P, placar=bx and bx["placar"], status=bx and bx["status"]))
     return dict(jogos=o, noticias=DIARIO["noticias"][-80:][::-1], movimentos=DIARIO["movimentos"][-120:][::-1], alertas=alertas()[::-1], balanco=DIARIO["balanco"], bloqueio=N['BLOQ']['desde'], rot=sorted(p.stem for p in (AQUI / "rot").glob("*.json")))
 
