@@ -33,3 +33,6 @@ atalho_peixe/*.txt
 
 # Coordenação local Claude e Codex
 /equipe/estado/
+modelo_nba/nba_hist.json
+modelo_nba/estado.json
+modelo_nba/*.jsonl

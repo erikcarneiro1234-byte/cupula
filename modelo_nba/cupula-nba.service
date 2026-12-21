@@ -1,0 +1,15 @@
+[Unit]
+Description=Cupula NBA (props por desfalque, so avisa)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/cupula/modelo_nba
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/cupula/venv/bin/python -u /opt/cupula/modelo_nba/nba_vivo.py
+Restart=always
+RestartSec=20
+
+[Install]
+WantedBy=multi-user.target
