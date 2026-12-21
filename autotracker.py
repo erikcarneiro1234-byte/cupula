@@ -714,7 +714,7 @@ def guardar_link(o, mid):
         d = json.loads(ARQ_SO_LINKS.read_text(encoding="utf-8"))
     except Exception:
         d = {}
-    d[str(mid)] = {"url": o["url"], "era": o.get("normal")}
+    d[str(mid)] = {"url": o["url"], "era": o.get("normal"), "vale": _stake_u(o), "justa": (o.get("pinna") or (None,))[0]}
     tmp = ARQ_SO_LINKS.with_suffix(".tmp")
     tmp.write_text(json.dumps(dict(list(d.items())[-600:])), encoding="utf-8")
     tmp.replace(ARQ_SO_LINKS)

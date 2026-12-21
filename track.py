@@ -578,6 +578,12 @@ def link_casa(chave):
     return _so_links["d"].get(m.group(1)) or {}
 
 
+def _so_extra(k):
+    """21/12 (dono: "aparecer quanto a aposta vale"): odd de antes, quanto vale em u (1/4 Kelly, igual ao post) e a justa."""
+    x = link_casa(k)
+    return {"era": x.get("era"), "vale": x.get("vale"), "justa": x.get("justa")}
+
+
 def _so_abertas():
     """Superodds do Envios (e as cópias delas em outras casas) com jogo ainda por começar. Cache de 5 s."""
     if time.time() - _so_cache["t"] < 5:
@@ -600,12 +606,12 @@ def _so_abertas():
         base = {"chave": k, "jogo": jogo, "inicio": dt.astimezone(BRT).isoformat(timespec="minutes"), "aposta": txt,
                 "recebida": t.get("recebida")}
         lista.append(dict(base, id=k, origem="", casa=t.get("casa"), odd=t.get("odd"), link=link_tip(k), site=link_casa(k).get("url"),
-                          era=link_casa(k).get("era")))
+                          **_so_extra(k)))
         for c in t.get("copias") or []:
             o = f"{t.get('tipster')}:{c.get('msg')}"
             lista.append(dict(base, id=f"{k}|{o}", origem=o, casa=c.get("casa") or t.get("casa"),
                               odd=c.get("odd") or t.get("odd"), link=link_tip(o), site=link_casa(o).get("url"),
-                              era=link_casa(o).get("era")))
+                              **_so_extra(o)))
     lista.sort(key=lambda x: x.get("recebida") or "", reverse=True)
     _so_cache.update(t=time.time(), lista=lista, versao=",".join(x["id"] for x in lista))
     return lista

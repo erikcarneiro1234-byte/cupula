@@ -54,7 +54,7 @@ nova(dia0 + timedelta(days=1, hours=16), "pendente")
 nova(dia0 - timedelta(days=1), "pendente"); aps[-1].update(id="999", aposta="Zubac Duplo-duplo (ao vivo)", mercado="", jogo="Clippers x Pacers", casa="Br365")
 SO = [("99play", "Jogador - Erling Haaland (MCI) Marca a qualquer momento: Sim", "Man City x Leeds", 1.5, .8), ("Betaro", "Jogador - Stephen Curry (GSW) Bolas de três: Mais de 2,5", "Warriors x Nuggets", 1.6, 4),
       ("Br365", "Total de gols: Mais de 2,5", "Chelsea x Aston Villa", 1.65, 26)]
-novas = [{"id": f"so{i}", "chave": f"so{i}", "origem": "", "casa": c, "aposta": a, "jogo": j, "odd": o, "inicio": (agora + timedelta(hours=h)).isoformat(), "recebida": agora.isoformat(), "site": "https://example.com/jogo", "era": round(o - .3, 2)} for i, (c, a, j, o, h) in enumerate(SO)]
+novas = [{"id": f"so{i}", "chave": f"so{i}", "origem": "", "casa": c, "aposta": a, "jogo": j, "odd": o, "inicio": (agora + timedelta(hours=h)).isoformat(), "recebida": agora.isoformat(), "site": "https://example.com/jogo", "era": round(o - .3, 2), **[{"vale": 5.89, "justa": 1.342}, {"vale": None, "justa": None}, {"vale": None, "justa": 1.7}][i]} for i, (c, a, j, o, h) in enumerate(SO)]
 V, FORA = [1], []
 
 

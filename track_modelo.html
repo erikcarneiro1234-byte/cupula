@@ -391,6 +391,7 @@
   .bil-t { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; font-size:14px; font-weight:700; } .bil-t > span:last-child { color:var(--suave); font-size:13px; font-weight:600; text-align:right; } .bil-t > .ja { color:var(--amarelo) !important; }
   .bil-m { display:flex; justify-content:space-between; align-items:center; gap:14px; } .bil-m > div:not(.bil-o) { flex:1; min-width:0; } .bil-m small { display:block; color:var(--suave); font-size:13px; font-weight:600; overflow-wrap:anywhere; } .bil-m strong { display:block; font-size:19px; line-height:1.22; font-weight:800; margin:3px 0; overflow-wrap:anywhere; }
   .bil-o { text-align:right; flex:none; } .bil-o b { display:block; font-size:44px; line-height:1.05; letter-spacing:-.045em; font-weight:800; color:var(--verde); font-variant-numeric:tabular-nums; }
+  .bil-v { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:2px 10px; margin-top:12px; padding:9px 13px; border-radius:13px; background:var(--card2); font-variant-numeric:tabular-nums; } .bil-v b { font-size:16px; font-weight:800; } .bil-v span { color:var(--suave); font-size:13px; font-weight:600; } .bil-v.sim { background:var(--fverde); } .bil-v.sim b { color:var(--verde); } .bil-v.nao b { color:var(--vermelho); }
   .pic { height:18px; position:relative; } .pic::before, .pic::after { content:""; position:absolute; top:0; width:18px; height:18px; border-radius:50%; background:var(--bg); } .pic::before { left:-9px; } .pic::after { right:-9px; } .pic i { position:absolute; left:18px; right:18px; top:8px; border-top:2px dashed var(--borda); }
   .bil-c { padding:8px 18px 18px; } .bil-p { display:flex; justify-content:space-between; align-items:center; font-weight:700; margin-bottom:8px; }
   .ctas { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:8px; }
@@ -1546,14 +1547,22 @@ function abreCasa(x) {
   const a = el("a", "abc", `Abrir na ${x.casa} ↗`); a.href = x.site; a.target = "_blank"; a.rel = "noopener noreferrer"; a.onclick = e => e.stopPropagation(); return a;
 }
 function oddNova(x) { const o = el("div", "bil-o"); o.append(el("b", "", dec(x.odd || 0, 2))); if (x.era) o.append(el("small", "", "era " + dec(x.era, 2))); return o; }
+/* 21/12 (dono: "quanto a aposta vale também"): o mesmo "Vale X%" do post (1/4 Kelly pela justa), na unidade da pessoa */
+function valeNova(x) {
+  const din = u => modo === "u" ? dec(u, 2) + "u" : rsR(u * (D.unidade || 0));
+  if (x.vale) return [`Vale ${din(x.vale)}`, modo === "u" ? rsR(x.vale * (D.unidade || 0)) : dec(x.vale, 2) + "u", `justa ${dec(x.justa || 0, 2)}`, "sim"];
+  return x.justa ? ["Sem valor", "", `justa ${dec(x.justa, 2)}`, "nao"] : [`Vale ${din(1)}`, "padrão", "sem justa", ""];
+}
+function tiraVale(x) { const [a, b, c, k] = valeNova(x), o = el("div", "bil-v " + k); o.append(el("b", "", a), el("span", "", [b, c].filter(Boolean).join(" · "))); return o; }
 function cartaoNova(x, aberto) {
   const k = el("div", "bil" + (aberto ? "" : " fec")), a = el("div", "bil-a"), m = el("div", "bil-m"), tx = el("div"), [me, se] = partesAposta(x.aposta), [q, ja] = comecaEm(x.inicio);
   if (!aberto) {
-    tx.append(el("strong", "", se), el("small", "", [me, x.casa, x.jogo, q].filter(Boolean).join(", "))); m.append(logoCasa(x.casa, "g"), tx, oddNova(x)); a.append(m); k.append(a);
+    tx.append(el("strong", "", se), el("small", "", [valeNova(x)[0], me, x.casa, x.jogo, q].filter(Boolean).join(", "))); m.append(logoCasa(x.casa, "g"), tx, oddNova(x)); a.append(m); k.append(a);
     k.tabIndex = 0; k.setAttribute("role", "button"); k.onclick = () => { CEN_AB.add(x.id); pintaCentral(); }; k.onkeydown = e => { if (e.key === "Enter") k.onclick(); }; return k;
   }
   const t = el("div", "bil-t"); t.append(comLogo(x.casa), el("span", ja ? "ja" : "", q));
   if (me) tx.append(el("small", "", me)); tx.append(el("strong", "", se), el("small", "", x.jogo || "")); m.append(tx, oddNova(x)); a.append(t, m);
+  a.append(tiraVale(x));
   const ir = abreCasa(x); if (ir) a.append(ir);
   const p = el("div", "pic"); p.append(el("i"));
   const c = el("div", "bil-c"), T = contasAtivas(x.casa), S = selNova(x), pg = el("div", "bil-p"), td = el("button", "lk", "Todas"); td.type = "button";
@@ -1630,7 +1639,7 @@ function resumoTopo(l) {
     const k = el("div", "mini"), m = el("div", "bil-m"), t = el("div"), [me, se] = partesAposta(x.aposta), S = selNova(x), o = oddNova(x), s = el("strong", "", se);
     o.firstChild.style.fontSize = "25px"; s.style.fontSize = "15px"; t.append(s, el("small", "", [me, x.jogo, comecaEm(x.inicio)[0]].filter(Boolean).join(", "))); m.append(logoCasa(x.casa, "g"), t, o);
     const ir = abreCasa(x); if (ir) { ir.style.marginBottom = "0"; }
-    k.append(m, ...(ir ? [ir] : []), botoesConta("cur", contasAtivas(x.casa), i => S.has(i), i => { vira(S, i); pinta(); }), acoesNova(x, S)); N.append(k); });
+    k.append(m, tiraVale(x), ...(ir ? [ir] : []), botoesConta("cur", contasAtivas(x.casa), i => S.has(i), i => { vira(S, i); pinta(); }), acoesNova(x, S)); N.append(k); });
   H.append(N); return H;
 }
 let LDX = null;  /* onde a pessoa deixou a linha do dia rolada */
