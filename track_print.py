@@ -342,6 +342,24 @@ def _leitura(a, casa, odd):
                 falta[0].get("lado") == "over" and (falta[0].get("linha") or 0) >= 14.5:
             falta[0]["stat"] = "PTS"
             T.log.info(f"Track print: combo Kalshi {falta[0]['jogador']} {falta[0]['linha']} sem estatística = pontos")
+        # 21/12 Track 12845 ("Dyson Daniels: 10+ ..." três vezes): 3 mercados DIFERENTES do mesmo jogador, todos 10+ =
+        # pontos, rebotes e assistências (cestas de 3, roubos e tocos não têm linha de 10)
+        elif len(sels) == 3 and len(falta) == 3 and all(s_.get("lado") == "over" and s_.get("linha") == 9.5 for s_ in sels):
+            for s_, st in zip(sels, ("PTS", "REB", "AST")):
+                s_["stat"] = st
+            T.log.info(f"Track print: combo Kalshi {sels[0]['jogador']} 10+ três vezes = pontos, rebotes e assistências")
+    # 21/12 Track 12850 (Stake "Acima 2.5 Pontos do Primeiro Quarto"): jogador num quarto vinha sem_suporte
+    for s_ in sels:
+        if s_ and s_.get("tipo") == "sem_suporte" and s_.get("esporte") == "basketball" and s_.get("jogador") and s_.get("quarto") \
+                and s_.get("stat") in A.STATS_QUARTO and s_.get("lado") in ("over", "under") and s_.get("linha") is not None:
+            s_["tipo"] = "jogador"
+    # o texto fala de um quarto e nenhuma seleção de jogador ficou com ele: a leitura perdeu o quarto (viraria jogo todo)
+    if any(s_ and s_.get("esporte") == "basketball" and s_.get("tipo") == "jogador" for s_ in sels) and \
+            not any(s_ and s_.get("quarto") for s_ in sels) and \
+            re.search(r"\b(?:[1-4]\s*[ºo°]|primeiro|segundo|terceiro)\s*quarto\b|\b[1-4](?:st|nd|rd|th) quarter\b",
+                      f"{a.get('mercado') or ''} {a.get('aposta') or ''}", re.I):
+        T.log.info("Track print: a leitura perdeu o quarto da aposta: fica sem conferência")
+        return None
     # 20/12 Track 12486 ("Vence sem sofrer gols": Brighton + PSV) saía sem_suporte. "X vence sem sofrer gols" / "win to nil"
     # = 2 pernas: vencedor (time) + sem_sofrer (time), igual ao "criar aposta" da CopaWin no resultados. Só futebol, jogo todo
     vsg = re.compile(r"\bvencer?\w* sem sofrer gols?\b|\bwin to nil\b|\bvencer?\w* a zero\b", re.I)

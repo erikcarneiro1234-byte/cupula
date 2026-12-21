@@ -6164,7 +6164,9 @@ def _stats_da_tip(resumo, tip):
 
 
 def _so_do_quarto(resumo, nome, s, quarto):
-    """Pontos e cestas de 3 do jogador SÓ naquele quarto, pelo lance a lance da ESPN (quem marcou = 1º participante)."""
+    """Pontos, cestas de 3, assistências e rebotes do jogador SÓ naquele quarto, pelo lance a lance da ESPN (quem marcou /
+    pegou o rebote = 1º participante; quem deu a assistência = 2º). 21/12 (Track 12850): assistência e rebote entraram;
+    só valem se a soma do lance a lance no jogo todo bate com o box score do jogador (senão "--" = sem número)."""
     ids = {a["athlete"]["id"] for time in (resumo.get("boxscore") or {}).get("players", []) for g in time.get("statistics", [])
            for a in g.get("athletes", []) if _norm(a["athlete"].get("displayName", "")) == _norm(nome)
            or _parecido(nome, a["athlete"].get("displayName", "")) >= 0.9}
@@ -6177,10 +6179,20 @@ def _so_do_quarto(resumo, nome, s, quarto):
                 and x["participants"][0].get("athlete", {}).get("id") == jid:
             pts += x.get("scoreValue") or 0
             tres += 1 if x.get("scoreValue") == 3 else 0
+    conta = {"AST": [0, 0], "REB": [0, 0]}  # [no quarto, no jogo todo]
+    for x in resumo.get("plays") or []:
+        quem = [p.get("athlete", {}).get("id") for p in x.get("participants") or []]
+        frase = str(x.get("text") or "").lower()
+        for st, foi in (("AST", x.get("scoringPlay") and len(quem) > 1 and quem[1] == jid and "assist" in frase),
+                        ("REB", "rebound" in frase and quem and quem[0] == jid)):
+            if foi:
+                conta[st][1] += 1
+                conta[st][0] += 1 if (x.get("period") or {}).get("number") == quarto else 0
+    outros = {st: str(q) if str(s.get(st)) == str(tot) else "--" for st, (q, tot) in conta.items()}
     # quarto ainda não terminou: o número só pode subir (Over passou = green; Under só no fim do quarto/jogo)
-    # o resto da linha (minutos, se jogou) continua o do jogo; só pontos e cestas de 3 viram os do quarto
+    # o resto da linha (minutos, se jogou) continua o do jogo; só pontos, cestas de 3, assistências e rebotes viram os do quarto
     # (tentativas de arremesso do quarto não dá para saber: FG em branco deixa 3PA/2PA/2PM/FGA sem número)
-    return dict(s, PTS=str(pts), FG="--", **{"3PT": f"{tres}-0"})
+    return dict(s, PTS=str(pts), FG="--", FT="--", STL="--", BLK="--", TO="--", **{"3PT": f"{tres}-0"}, **outros)
 
 
 # palavra final que muitos clubes têm: sozinha não identifica o time ("Lion City" ≠ "Polokwane City", 03/11 Envios 6534)
