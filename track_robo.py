@@ -84,6 +84,31 @@ def aplicar_saldos(p):
     return f"{len(feitos)} saldos"
 
 
+def aplicar_nova(p):
+    """21/12 (dono): aposta da aba EV+ do AutoTracker feita pelo bot do PC -> aposta nova no Track (igual ao "Nova" do painel).
+    p["nova"] = {jogo, mercado, aposta, odd, valor, casa, esporte, inicio, tipster}; p["ev_id"] evita planilhar 2 vezes."""
+    import track_web as W
+    u, c, ev_id = str(p["u"]), dict(p["nova"]), str(p.get("ev_id") or "")
+    with T._trava:
+        d = T._ler()
+        if ev_id:
+            for i, b in d["apostas"].items():
+                if b.get("usuario") == u and b.get("ev_id") == ev_id and not b.get("excluida"):
+                    return i
+        b = {"usuario": u, "tip": None, "criada": T._agora(), "mao": [], "status": "pendente",
+             "unidade": d["usuarios"][u].get("unidade")}
+        W._mexer(b, c, d["usuarios"][u])
+        if ev_id:
+            b["ev_id"] = ev_id
+        b["origem"] = "AutoTracker EV+"
+        d["seq"] += 1
+        i = str(d["seq"])
+        d["apostas"][i] = b
+        T._gravar(d)
+    log.info(f"Track robô: aposta EV+ {i} ({c.get('casa')} {c.get('aposta')})")
+    return i
+
+
 def _laco():
     PASTA.mkdir(exist_ok=True)
     FEITOS.mkdir(exist_ok=True)
@@ -91,7 +116,7 @@ def _laco():
         for f in sorted(PASTA.glob("*.json")):
             try:
                 p = json.loads(f.read_text(encoding="utf-8"))
-                i = aplicar_saldos(p) if "saldos" in p else aplicar(p)
+                i = aplicar_saldos(p) if "saldos" in p else aplicar_nova(p) if "nova" in p else aplicar(p)
                 if i is None and time.time() - float(p.get("quando") or 0) < ESPERA_TIP:
                     continue  # tenta de novo na próxima volta
                 p["resultado"] = i or "tip não achada"
