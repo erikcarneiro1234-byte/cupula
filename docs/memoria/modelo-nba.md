@@ -42,3 +42,7 @@ Pedido do dono em 21/12/2026: apostar em props de jogadores que ganham minutos c
   (print do dono). Saíram os 7 primeiros avisos reais às 15:11. Jogo com notícia: justa a cada 3 min; os outros a cada 10.
 - Futamina (sugestão do dono, boa em props): `/esportes` tem verificação "Confirme que é humano" (Cloudflare). Não ler; comparar por print.
 - Site: time por extenso (o dono não conhece as siglas: nunca mostrar só a sigla) e apito em notícia nova/aposta nova (botão "Ativar som"; o navegador exige 1 clique).
+- 21/12 tarde: a Bota Ficha fechou as linhas do Spurs antes de o dono pegar (aviso com justa só às 15:11). Criado o **pré-aviso** (`pre_aviso`): sai na hora da
+  notícia, SEM justa e dizendo isso, com projeção, última odd vista e odd mínima do modelo (folga `PRE_EV` 10%); depois vem o aviso confirmado. Laço a cada 3 s
+  (era 15); justa a cada 90 s nos 40 min depois da notícia. O dono pediu para contornar o bloqueio usando o PC dele: recusado, continua valendo não contornar.
+- A ponte com o Codex (`equipe/ponte.py`) agora acha o programa no npm, como o `codex_leitor.py`.

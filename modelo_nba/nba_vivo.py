@@ -333,11 +333,27 @@ def enviar(txt, links=None):
     return privado.enviar(txt, links=links)
 
 
+PRE_EV = .10   # pré-aviso: sem a justa, só o que o modelo dá com folga
+
+
+def pre_aviso(t, r, sai, j, g, visto):
+    """21/12: a casa ficou poucos minutos com a odd velha e a justa só voltou 17 min depois da notícia. Este sai NA HORA, sem justa, e diz isso."""
+    nome = lambda n: " ".join(p.capitalize() for p in n.split()); por = collections.OrderedDict()
+    for x in r:
+        if x["lado"] == "Mais" and x["ev"] >= PRE_EV: por.setdefault(x["n"], []).append(x)
+    if not sai or not por: return None
+    L = [f"🚨 <b>NBA · abra a casa AGORA</b>\n<b>{html.escape(j['nome'])}</b> · {j['ini']:%H:%M}\n❌ Fora: {', '.join(map(nome, sai))}"]
+    for n, xs in list(por.items())[:3]:
+        L.append(f"<b>{nome(n)}</b>\n" + "\n".join(f"Mais {str(x['linha']).replace('.', ',')} {NOME[x['stat']]} · projeção {str(x['proj']).replace('.', ',')} · estava <b>@{br(x['odd'])}</b> · só a partir de <b>{br(x['justa'] * (1 + PRE_EV))}</b>" for x in xs[:2]))
+    L.append(f"⚠️ <b>Sem confirmação</b> da Pinnacle/FanDuel: é só o nosso modelo. Se confirmarem, mando outro aviso. Odd vista às {datetime.fromtimestamp(visto):%H:%M}.")
+    return "\n\n".join(L), [("Abrir as props do jogo", link(g))]
+
+
 ESTADO = AQUI / "estado.json"; AVISADOS = set()
 
 
 def vigia():
-    ant, eventos, avisados, pag, tpag, T = None, {}, AVISADOS, "", 0, {}
+    ant, eventos, avisados, pag, tpag, T, tsite = None, {}, AVISADOS, "", 0, {}, 0
     try:
         e = json.loads(ESTADO.read_text(encoding="utf-8"))
         if time.time() - e["t"] < 3 * 3600: ant = (e["st"], e["T"]); avisados.update(tuple(x) for x in e["avisados"])
@@ -368,10 +384,15 @@ def vigia():
             for t, ev in list(eventos.items()):
                 j, idade = JOGOS.get(ev["g"]), time.time() - ev["t"]
                 if not j or j["ini"] <= datetime.now() or idade > ESPERA * 60: eventos.pop(t); continue
-                if time.time() - ev["lido"] < (60 if idade < 300 else 300 if idade < 3600 else 900): continue   # a Pinnacle/FanDuel tiram as linhas depois da notícia: segue tentando até voltarem
-                try: agora, velha = fotografar(ev["g"]), None
+                if time.time() - ev["lido"] < (60 if idade < 300 else 90 if idade < 2400 else 300 if idade < 3600 else 900): continue   # a Pinnacle/FanDuel tiram as linhas depois da notícia: segue tentando até voltarem
+                try:   # a casa: no máximo 1 página a cada 5 min (a justa é que se confere mais vezes)
+                    if ev["lido"] and time.time() - FOTOS[ev["g"]][-1][0] < 300: agora, velha = FOTOS[ev["g"]][-1][1], None
+                    else: agora, velha = fotografar(ev["g"]), None
                 except Exception: velha, agora = FOTOS[ev["g"]][-1]   # sem leitura ao vivo: usa a última linha vista e avisa a hora dela
                 ev["lido"] = time.time(); r, sai, volta = comparar(t, ev["a"], ev["d"], ev["antes"], agora)
+                if sai and set(sai) - ev.setdefault("pre", set()):
+                    ev["pre"] |= set(sai); pa = pre_aviso(t, r, sai, j, ev["g"], FOTOS[ev["g"]][-1][0])
+                    if pa: enviar(*pa); log(t, "pre-aviso", sai)
                 # 21/12 (dono): quem decide se tem valor é a Pinnacle/FanDuel na MESMA linha; o modelo só aponta quem mudou
                 mercado.atualizar(ev["g"], j, agora, fresco=True); bons = []
                 for x in r:
@@ -384,9 +405,11 @@ def vigia():
                 anotar(bons, ev["g"], j, sai, volta, velha)
         except Exception as ex: log("vigia:", type(ex).__name__, ex)
         if datetime.now().hour == 7 and time.time() - LIGOU > 7200: os._exit(0)   # o systemd religa: pega os jogos da noite
-        try: site.gravar(ant)
-        except Exception as ex: log("site:", type(ex).__name__, ex)
-        time.sleep(15)
+        if time.time() - tsite > 15:
+            try: site.gravar(ant)
+            except Exception as ex: log("site:", type(ex).__name__, ex)
+            tsite = time.time()
+        time.sleep(3)   # o canal de lesões é arquivo local: olhar toda hora não custa nada
 
 
 LIGOU = time.time(); DIA = [(datetime.now(timezone.utc) - timedelta(hours=10)).date()]  # a rodada vira às 7h, depois do último jogo

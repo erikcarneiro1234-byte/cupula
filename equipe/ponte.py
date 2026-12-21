@@ -108,7 +108,8 @@ def consultar(destino, pedido):
                    "--no-session-persistence", "--tools", "", "--permission-mode", "dontAsk",
                    "--max-turns", "1", "--output-format", "json", "--model", "haiku"]
         else:
-            exe = shutil.which("codex.exe")
+            npm = Path(env.get("APPDATA", "")) / "npm/node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe"
+            exe = str(npm) if npm.exists() else shutil.which("codex.exe")
             exigir(exe, "Codex CLI indisponível")
             status = rodar([exe, "login", "status"])
             exigir(status.returncode == 0 and b"Logged in using ChatGPT" in status.stdout + status.stderr,
