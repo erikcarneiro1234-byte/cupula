@@ -67,6 +67,23 @@ def aplicar(p):
     return i
 
 
+def aplicar_saldos(p):
+    """21/12 (dono: "deixe alterado o saldo certo lá no Track"): saldo lido no site de cada conta -> Bancas > conta
+    (igual a corrigir o saldo à mão: a conta recomeça daqui; aposta aberta antes não é descontada de novo)."""
+    u, feitos = str(p["u"]), []
+    with T._trava:
+        d = T._ler()
+        for x in p["saldos"]:
+            try:
+                T.mov_banca(d, u, "saldo", x["casa"], round(float(x["valor"]), 2), conta=str(x["conta"]))
+                feitos.append(x["conta"])
+            except ValueError as ex:
+                log.error(f"Track robô: saldo {x} não gravado ({ex})")
+        T._gravar(d)
+    log.info(f"Track robô: saldo de {len(feitos)} contas atualizado")
+    return f"{len(feitos)} saldos"
+
+
 def _laco():
     PASTA.mkdir(exist_ok=True)
     FEITOS.mkdir(exist_ok=True)
@@ -74,7 +91,7 @@ def _laco():
         for f in sorted(PASTA.glob("*.json")):
             try:
                 p = json.loads(f.read_text(encoding="utf-8"))
-                i = aplicar(p)
+                i = aplicar_saldos(p) if "saldos" in p else aplicar(p)
                 if i is None and time.time() - float(p.get("quando") or 0) < ESPERA_TIP:
                     continue  # tenta de novo na próxima volta
                 p["resultado"] = i or "tip não achada"
