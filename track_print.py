@@ -353,6 +353,13 @@ def _leitura(a, casa, odd):
         if s_ and s_.get("tipo") == "sem_suporte" and s_.get("esporte") == "basketball" and s_.get("jogador") and s_.get("quarto") \
                 and s_.get("stat") in A.STATS_QUARTO and s_.get("lado") in ("over", "under") and s_.get("linha") is not None:
             s_["tipo"] = "jogador"
+    # 21/12 Track 12935 (MyStake "2º quarto - Empate anula": Magic / Timberwolves): dnb num quarto vinha sem_suporte
+    if re.fullmatch(r"\s*[1-4]\s*[ºo°]\s*quarto\s*-\s*empate (?:anula|devolve|n[aã]o tem aposta)(?: a)?(?: aposta)?\s*", str(a.get("mercado") or ""), re.I):
+        for s_ in sels:
+            if s_ and s_.get("tipo") == "sem_suporte" and s_.get("esporte") == "basketball" and s_.get("quarto") and s_.get("time") \
+                    and len(s_.get("times") or []) == 2 and not s_.get("jogador") and s_.get("linha") is None and s_.get("handicap") is None:
+                s_["tipo"] = "dnb"
+                T.log.info(f"Track print: {s_['time']} no {s_['quarto']}º quarto, empate anula = dnb")
     # o texto fala de um quarto e nenhuma seleção de jogador ficou com ele: a leitura perdeu o quarto (viraria jogo todo)
     if any(s_ and s_.get("esporte") == "basketball" and s_.get("tipo") == "jogador" for s_ in sels) and \
             not any(s_ and s_.get("quarto") for s_ in sels) and \

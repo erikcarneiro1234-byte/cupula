@@ -192,6 +192,11 @@ STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     (r"points?(?:\W{1,5}|\s+and\s+)(rebounds?|assists?)(?:\W{1,5}|\s+and\s+)(rebounds?|assists?)", "PRA"),
     (r"points?(?:\W{1,5}|\s+and\s+)rebounds?", "PR"), (r"points?(?:\W{1,5}|\s+and\s+)assists?", "PA"),
     (r"rebounds?(?:\W{1,5}|\s+and\s+)assists?|assists?(?:\W{1,5}|\s+and\s+)rebounds?", "RA"),
+    # 21/12 Lemos 45503 (Futamina/Giro Certo): "Pontos do jogador + rebotes" virava só REB, "Pontos do jogador +
+    # assistências" / "Pontos e Assistências" só AST e "Pontos, assistências do jogador + rebotes" (= PRA) só PA
+    (r"pontos(?: do jogador)?[\s+,]+(?:rebotes|assist\w*)(?: do jogador)?[\s+,]+(?:e )?(?:rebotes|assist\w*)", "PRA"),
+    (r"pontos do jogador[\s+]+rebotes|pontos e rebotes", "PR"), (r"pontos do jogador[\s+]+assist|pontos e assist", "PA"),
+    (r"rebotes do jogador[\s+]+assist|assist\w* do jogador[\s+]+rebotes", "RA"),
     (r"p\s*\+\s*r\s*\+\s*a|pontos\s*\+?\s*(rebotes|assist\w*)\s*\+?\s*(rebotes|assist\w*)|pra\b|pts\W{0,3}reb\W{0,3}ast", "PRA"),
     (r"p\s*\+\s*r\b|pontos\s*\+?\s*rebotes|pts\W{0,3}reb\b", "PR"), (r"p\s*\+\s*a\b|pontos\s*\+?\s*assist|pts\W{0,3}ast", "PA"),
     (r"r\s*\+\s*a\b|rebotes\s*\+?\s*assist|assist\w*\s*\+?\s*rebotes|reb\W{0,3}ast", "RA"),
@@ -3336,6 +3341,8 @@ def _entender_geral(texto, ocr=""):
         candidatos = [re.sub(r"\s(?!(?:II|III|IV|JR|SR)$)[A-Z]{2,3}$", "", c) for c in candidatos]
         # o mercado não é nome ("Acima 0.5 Duplo-Duplo | 4,05 | Yaxel Lendeborg": "Duplo-Duplo" vinha antes do jogador)
         candidatos = [c for c in candidatos if not re.search(r"duplo|triplo|double|acima|abaixo|\btotal\b", c, re.I)]
+        # 21/12 Lemos 45503/45449: "Giro Certo" (a casa) e "Baixar Ww" (botão do bilhete) vinham antes do jogador
+        candidatos = [c for c in candidatos if not re.search(r"^giro ?certo$|^(?:baixar|compartilhar|repetir)\b", c.strip(), re.I)]
         # o nome de um dos times não é jogador ("Caicedo desarmes ... Chelsea x Manchester United")
         candidatos = [c for c in candidatos if not any(_parecido(c, x) >= 0.85 or _norm(c) == _norm(x) for x in tip.get("times") or [])
                       and not re.search(r"\s[x×]\s\W{0,3}" + re.escape(c) + r"|" + re.escape(c) + r"\W{0,3}\s[x×]\s", bruto)
