@@ -130,6 +130,7 @@ def ler_jogo(g):
 # Ivibet, pela mesma API aberta que a página dela usa (o ivibet.py da Cúpula já lê assim). Jogo da Ivibet = código "i" + id.
 IVI_API = "https://platform.ivi-betwins.com/api"; IVI_LIGA = 1008918
 IVI_MK = {981: "PTS", 217: "REB", 1014: "AST", 751: "3PT", 2602: "PRA", 3236: "PR", 3235: "PA", 3237: "RA"}   # total "jogador: mais/menos de X"
+IVI_DEGRAU = {398: "PTS", 1057: "REB", 743: "AST", 94: "3PT"}   # "Fulano 15+" = Mais de 14,5 (só o lado do Mais)
 IVI_VOLTA = 180
 
 
@@ -163,6 +164,14 @@ def ler_jogo_ivi(g):
         n = pl[int(mp[1])]; n = " ".join(reversed([x.strip() for x in n.split(",", 1)])) if "," in n else n   # "Grimes, Quentin"
         x = {("Mais" if oc["vendorOutcomeId"] == "12" else "Menos"): oc["odds"] for oc in m["outcomes"] if oc.get("active") and oc["vendorOutcomeId"] in ("12", "13")}
         if len(x) == 2: o[(nn(n), s, float(mt[1]))] = x
+    for m in (d["relations"].get("odds") or {}).get(g[1:]) or []:   # 22/12 (dono: "o máximo de props"): linhas alternativas N+
+        s, spec = IVI_DEGRAU.get(m["id"]), m.get("specifiers") or ""
+        mp = re.search(r"playerprops:\d+:(\d+)$", spec)
+        if not s or m.get("status") != 1 or not mp or int(mp[1]) not in pl: continue
+        n = pl[int(mp[1])]; n = nn(" ".join(reversed([x.strip() for x in n.split(",", 1)])) if "," in n else n)
+        for oc in m["outcomes"]:
+            q = str(oc.get("vendorOutcomeId") or "").rsplit(":", 1)[-1]
+            if oc.get("active") and q.isdigit() and int(q) >= 1: o.setdefault((n, s, int(q) - 0.5), {"Mais": oc["odds"], "Menos": None})
     return o
 
 
@@ -281,7 +290,7 @@ def comparar(t, a, d, antes, agora):
     perda = {k: (sum(B[n]["taxa"][k] * B[n]["m"] for n in sai) - sum(B[n]["taxa"][k] * B[n]["m"] for n in volta)) / (sum(b["taxa"][k] * b["m"] for b in top) or 1) for k in USO}
     mu = collections.defaultdict(list)
     for (n, s, L), o in antes.items():
-        if n in pa and n in pd: mu[(n, s)].append(media_da_casa((1 / o["Mais"]) / (1 / o["Mais"] + 1 / o["Menos"]), s, L))
+        if n in pa and n in pd and o["Mais"] and o["Menos"]: mu[(n, s)].append(media_da_casa((1 / o["Mais"]) / (1 / o["Mais"] + 1 / o["Menos"]), s, L))
     out = []
     for (n, s, L), o in agora.items():
         if (n, s) not in mu or fora(d, n): continue
@@ -289,7 +298,9 @@ def comparar(t, a, d, antes, agora):
         m0 = sum(mu[(n, s)]) / len(mu[(n, s)]); pt = CB.get(s, (s,)); tx = B[n]["taxa"]; tot = sum(tx[k] for k in pt) or 1
         m1 = m0 * (pa[n] + dm) / pa[n] * (1 + w * sum(tx[k] / tot * USO.get(k, 0) * perda.get(k, 0) for k in pt))
         if abs(dm) < GANHO_MIN and abs(m1 / m0 - 1) < GANHO_USO: continue
-        lado = "Mais" if m1 > m0 else "Menos"; p = pmais(m1, s, L); p = p if lado == "Mais" else 1 - p; ev = p * o[lado] - 1
+        lado = "Mais" if m1 > m0 else "Menos"
+        if not o.get(lado): continue   # linha alternativa só tem o Mais
+        p = pmais(m1, s, L); p = p if lado == "Mais" else 1 - p; ev = p * o[lado] - 1
         out.append(dict(time=t, n=n, stat=s, linha=L, lado=lado, odd=o[lado], justa=round(1 / p, 2), ev=round(ev, 3), min0=round(pa[n], 1), min1=round(pa[n] + dm, 1),
                         antes=antes.get((n, s, L), {}).get(lado), casa=round(m0, 1), proj=round(m1, 1)))
     return sorted(out, key=lambda x: -x["ev"]), sai, volta
@@ -352,7 +363,7 @@ def varrer():
                 mercado.atualizar(g, j, FOTOS[g][-1][1], fresco=quente)
                 if not EST[0]: continue
                 M = metodo(g, *EST[0])
-                quais = lambda o: [(v, k, l) for k, x in o.items() for l in ("Mais", "Menos") for v in [mercado.valor(g, k, l, x[l])] if mercado.passa(v) and (k[0], k[1], l) not in AVISADOS and do_metodo(M, k, l)]
+                quais = lambda o: [(v, k, l) for k, x in o.items() for l in ("Mais", "Menos") for v in [x[l] and mercado.valor(g, k, l, x[l])] if mercado.passa(v) and (k[0], k[1], l) not in AVISADOS and do_metodo(M, k, l)]
                 if not quais(FOTOS[g][-1][1]): continue
                 velha = None
                 if BLOQ["desde"] and g[0] != "i": velha, o = FOTOS[g][-1]   # casa bloqueada: avisa com a odd mínima e a hora da última odd vista

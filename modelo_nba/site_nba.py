@@ -44,6 +44,7 @@ def _rotacoes():   # times de hoje primeiro; se a API estiver fora, tenta de nov
 def _principal(o):   # linha mais equilibrada de cada jogador/estatística
     p = {}
     for (n, s, L), v in o.items():
+        if not v["Mais"] or not v["Menos"]: continue   # linha alternativa (só Mais)
         d = abs(v["Mais"] - v["Menos"])
         if (n, s) not in p or d < p[(n, s)][0]: p[(n, s)] = (d, L, v["Mais"], v["Menos"])
     return p
@@ -128,7 +129,7 @@ def _nossas(st, T):
         P = N["metodo"](g, st, T)
         for k, v in f[-1][1].items():
             for l in ("Mais", "Menos"):
-                x = N["do_metodo"](P, k, l); q = x and M.valor(g, k, l, v[l])
+                x = N["do_metodo"](P, k, l); q = x and v[l] and M.valor(g, k, l, v[l])
                 if x and not q and x["time"] in novos and x["proj"] / k[2] - 1 >= .04 and l == "Mais": sem.append(dict(g=g, n=k[0], s=k[1], L=k[2], o=v[l], time=x["time"], pq=x["pq"], proj=x["proj"]))
                 if q: o.append(dict(g=g, n=k[0], s=k[1], L=k[2], l=l, o=v[l], antiga=any(q0["time"] == x["time"] and q0["t"] > f[-1][0] for q0 in DIARIO["noticias"]), ok=M.passa(q), mi=round(q[1] * (1 + M.minimo(q[2])) + .0049, 2), ev=round(q[0], 4), ju=q[1], f=q[2], time=x["time"], m0=x["m0"], m1=x["m1"], pq=x["pq"], proj=x["proj"]))
     o.sort(key=lambda x: -x["ev"]); return [x for i, x in enumerate(o) if x["ok"] or i < 40], sorted(sem, key=lambda x: -x["proj"] / x["L"])[:15]
