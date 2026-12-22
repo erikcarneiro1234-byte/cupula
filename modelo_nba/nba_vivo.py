@@ -501,4 +501,4 @@ if __name__ == "__main__":
             mexeu = {k: ({"Mais": 1.45, "Menos": 2.4} if any(k[0] == x["n"] for x in r) else v) for k, v in o.items()}; print("se a casa ja mexeu:", len([x for x in comparar(t, (st, T[t]), d, o, mexeu)[0] if x["ev"] >= EV_MIN and x["lado"] == "Mais"]))
         sys.exit()
     if "avisar" in sys.argv: enviar("🏀 <b>Avisos de NBA ligados</b> (teste)\nQuando sair um desfalque e a Bota Ficha ainda não tiver mexido na linha, chega aqui com a odd, a justa e o EV.")
-    log("ligado:", len(LIN), "linhas de historico"); import site_nba as site; ler_fotos(); site.ligar(globals()); ler_bloqueio(); threading.Thread(target=coletor, daemon=True).start(); threading.Thread(target=varrer, daemon=True).start(); vigia()
+    log("ligado:", len(LIN), "linhas de historico"); import site_nba as site; ler_fotos(); site.ligar(globals()); import nba_live; nba_live.ligar(globals()); ler_bloqueio(); threading.Thread(target=coletor, daemon=True).start(); threading.Thread(target=varrer, daemon=True).start(); vigia()
