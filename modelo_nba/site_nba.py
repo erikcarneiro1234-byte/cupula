@@ -90,8 +90,59 @@ def alertas():
     return o
 
 
+# ---- CLV e resultado de cada aviso (22/12, dono) ----
+# clv.json guarda TODOS os avisos de todos os dias: odd do aviso, odd da casa e justa (Pinnacle/FanDuel) no FECHAMENTO
+# (última leitura antes do jogo começar), CLV contra os dois e o resultado. É a prova de se o modelo ganha.
+ARQ_CLV = AQUI / "clv.json"
+
+
+def _ch(x): return f"{x['ini'][:10]}|{x['n']}|{x['stat']}|{x['linha']}|{x['lado']}"
+
+
+def ler_clv():
+    try: return json.loads(ARQ_CLV.read_text(encoding="utf-8"))
+    except Exception: return {}
+
+
+def fechar():
+    """Quando o jogo começa: grava o fechamento. Quando acaba: grava o resultado."""
+    C, mudou, agora = ler_clv(), False, datetime.now()
+    for x in alertas():
+        k, ini = _ch(x), N["datetime"].fromisoformat(x["ini"])
+        r = C.get(k)
+        if r is None and ini <= agora:
+            f = N["FOTOS"].get(x.get("g")) or []; ult = f[-1] if f else None
+            if ult and ult[0] < N["datetime"].fromisoformat(x["quando"]).timestamp(): ult = None   # odd parada (casa bloqueada): não é fechamento
+            v = ult and ult[1].get((x["n"], x["stat"], x["linha"])); casa_f = v and v.get(x["lado"])
+            q = casa_f and N["mercado"].valor(x["g"], (x["n"], x["stat"], x["linha"]), x["lado"], casa_f)
+            justa_f = q[1] if q else None
+            r = C[k] = dict(dia=x["ini"][:10], quando=x["quando"], jogo=x["jogo"], casa=N["nome_casa"](x["g"]) if x.get("g") else "", n=x["n"], stat=x["stat"],
+                            linha=x["linha"], lado=x["lado"], odd=x["odd"], justa=x["justa"], ev=x["ev"], antiga=bool(x.get("odd_de")),
+                            casa_fech=casa_f, justa_fech=justa_f, lido_fech=ult[0] if ult else None,
+                            clv_justa=round(x["odd"] / justa_f - 1, 4) if justa_f else None,
+                            clv_casa=round(x["odd"] / casa_f - 1, 4) if casa_f else None)
+            mudou = True
+        if r is not None and x.get("res") and r.get("res") != x["res"]:
+            r.update(res=x["res"], val=x.get("val"), u=round(x["odd"] - 1, 2) if x["res"] == "green" else -1 if x["res"] == "red" else 0); mudou = True
+    if mudou: ARQ_CLV.write_text(json.dumps(C, ensure_ascii=False, indent=0), encoding="utf-8")
+    return C
+
+
+def resumo_clv(C=None):
+    """Totais de todos os dias: avisos, green/red, unidades, CLV médio e quantas bateram o fechamento."""
+    L = list((C if C is not None else ler_clv()).values())
+    cj = [r["clv_justa"] for r in L if r.get("clv_justa") is not None]; cc = [r["clv_casa"] for r in L if r.get("clv_casa") is not None]
+    fe = [r for r in L if r.get("res") in ("green", "red")]
+    return dict(n=len(L), green=sum(r["res"] == "green" for r in fe), red=sum(r["res"] == "red" for r in fe), u=round(sum(r["u"] for r in fe), 2),
+                clv_justa=round(sum(cj) / len(cj), 4) if cj else None, bateu_justa=sum(c > 0 for c in cj), n_justa=len(cj),
+                clv_casa=round(sum(cc) / len(cc), 4) if cc else None, bateu_casa=sum(c > 0 for c in cc), n_casa=len(cc),
+                dias=len({r["dia"] for r in L}))
+
+
 def _placar():
     while True:
+        try: fechar()
+        except Exception as ex: N["log"]("clv:", type(ex).__name__, ex)
         try:
             ag = datetime.now(); js = [j for j in N["JOGOS"].values() if j["ini"] < ag]
             if js and DIARIO["balanco"] is None:
@@ -103,6 +154,14 @@ def _placar():
         time.sleep(150)
 
 
+def _com_clv(A):
+    C = ler_clv()
+    for x in A:
+        r = C.get(_ch(x))
+        if r: x.update(casa_fech=r.get("casa_fech"), justa_fech=r.get("justa_fech"), clv_justa=r.get("clv_justa"), clv_casa=r.get("clv_casa"))
+    return A
+
+
 def balanco():
     A = alertas(); c = collections.Counter(x.get("res") for x in A); lu = sum(x["odd"] - 1 if x["res"] == "green" else -1 if x["res"] == "red" else 0 for x in A if x.get("res"))
     saiu = [x for x in DIARIO["noticias"] if x["para"] == "out"]; L = ["🏀 <b>Balanço dos avisos de NBA</b>"]
@@ -112,6 +171,14 @@ def balanco():
         v = sum(1 for x in A if x.get("odd_de"))
         if v: L.append(f"⚠️ {v} com odd antiga, sem eu conseguir confirmar na casa: esse resultado pode não ser real.")
     else: L.append(f"Nenhum aviso hoje. Desfalques anunciados depois que liguei: {len(saiu)}.")
+    try:   # 22/12: CLV de hoje e o acumulado de todos os dias
+        C = fechar(); hoje = {k: r for k, r in C.items() if any(_ch(x) == k for x in A)}; h, t = resumo_clv(hoje), resumo_clv(C)
+        pc = lambda v: "—" if v is None else f"{v * 100:+.1f}%".replace(".", ",")
+        if h["n_justa"] or h["n_casa"]: L.append(f"📈 CLV de hoje: {pc(h['clv_justa'])} contra a justa de fechamento ({h['bateu_justa']} de {h['n_justa']} bateram)"
+                                                 f" · {pc(h['clv_casa'])} contra a odd da casa no fechamento ({h['bateu_casa']} de {h['n_casa']})")
+        L.append(f"📚 Desde o começo ({t['dias']} dias, {t['n']} avisos): {t['green']} green, {t['red']} red, {t['u']:+.2f}u".replace(".", ",")
+                 + f" · CLV médio {pc(t['clv_justa'])} (justa) e {pc(t['clv_casa'])} (casa)")
+    except Exception as ex: N["log"]("clv balanço:", type(ex).__name__, ex)
     N["enviar"]("\n\n".join(L)); DIARIO["balanco"] = dict(n=len(A), green=c["green"], red=c["red"], u=round(lu, 2)); _guardar()
 
 
@@ -153,7 +220,7 @@ def montar(est):
             if n in proj_: m, tx = proj_[n]; P.append([n, s, L, v["Mais"], v["Menos"], round(tx[s] * m, 1), ab.get((n, s), (0, None))[1], *_justas(g, (n, s, L))])
         bx = BOX.get(j["times"][0]); o.append(dict(g=g, nome=j["nome"], times=j["times"], ini=j["ini"].timestamp(), link=N['link'](g), casa=N['nome_casa'](g), lido=f[-1][0] if f else None, dados=times, props=P, placar=bx and bx["placar"], status=bx and bx["status"]))
     nossas, espera = _nossas(st, T)
-    return dict(jogos=o, nossas=nossas, espera=espera, noticias=DIARIO["noticias"][-80:][::-1], movimentos=DIARIO["movimentos"][-120:][::-1], alertas=alertas()[::-1], balanco=DIARIO["balanco"], bloqueio=None if any(g[0] == 'i' for g in N['JOGOS']) else N['BLOQ']['desde'], rot=sorted(p.stem for p in (AQUI / "rot").glob("*.json")))
+    return dict(jogos=o, nossas=nossas, espera=espera, noticias=DIARIO["noticias"][-80:][::-1], movimentos=DIARIO["movimentos"][-120:][::-1], alertas=_com_clv(alertas())[::-1], balanco=DIARIO["balanco"], clv=resumo_clv(), bloqueio=None if any(g[0] == 'i' for g in N['JOGOS']) else N['BLOQ']['desde'], rot=sorted(p.stem for p in (AQUI / "rot").glob("*.json")))
 
 
 def gravar(est):
