@@ -214,6 +214,10 @@ def balanco():
         v = sum(1 for x in A if x.get("odd_de"))
         if v: L.append(f"⚠️ {v} com odd antiga, sem eu conseguir confirmar na casa: esse resultado pode não ser real.")
     else: L.append(f"Nenhum aviso hoje. Desfalques anunciados depois que liguei: {len(saiu)}.")
+    try:   # 22/12: resultado dos avisos do LIVE (de hoje)
+        import nba_live
+        L += nba_live.resumo(nba_live.conferir(BOX), time.time() - 20 * 3600)
+    except Exception as ex: N["log"]("live res:", type(ex).__name__, ex)
     try:   # 22/12: demora da Ivibet e das notícias
         D_ = demora()
         if D_:

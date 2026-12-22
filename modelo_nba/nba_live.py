@@ -73,7 +73,7 @@ def _bloco(nome, p, odds, lado, rot, rest=None):
     nn = N["nn"]; L = _linhas(odds, nn(nome)); tx, m0 = _taxa(p["time"], nome); partes, reg = [], []
     for s, (l, x) in L.items():
         f = _feito(p, s); txt = f"{NOME_ST[s]} {f} → {lado} {str(l).replace('.', ',')} @{x[lado]:.2f}".replace(".", ",", 1)
-        r = dict(n=nome, stat=s, linha=l, lado=lado, odd=x[lado], feito=f)
+        r = dict(n=nome, stat=s, linha=l, lado=lado, odd=x[lado], feito=f, min=round(_mn(p.get("MIN")), 1), time=p["time"])
         if tx and rest is not None:
             pm = _chance(s, tx, rest, f, l, lado); pc = (1 / x[lado]) / (1 / x["Mais"] + 1 / x["Menos"])
             pr = (pm + pc) / 2   # meio a meio com a linha da casa sem margem: o modelo do live é cru, não deixa um exagero virar EV gigante
@@ -242,6 +242,64 @@ def rodada():
                 JA.add((g, N["nn"](n), "lesao"))
                 ex = _normal(J[n]["time"], n, J[n], q) * (1 if re.search(r"(won.t|will not|ruled out).{0,20}return", x["texto"], re.I) else .5)
                 _avisar(r, g, f"🚑 {x['texto']}", _reservas(J, J[n]["time"], q, ex, sem=(n,), quem=(n,)), [])
+
+
+# ---- 22/12 (dono: "faz a conferência de resultado dos avisos do live") ----
+ARQ_RES = AQUI / "live_res.json"
+
+
+def _val(p, s):
+    return sum(_num(p.get(k)) for k in ("PTS", "REB", "AST")) if s == "PRA" else _num(p.get(s))
+
+
+def conferir(BOX):
+    """Confere os avisos do live com o placar final (BOX[time] = {final, j: {nome normalizado: estatísticas}}, do site_nba).
+    Cada linha: green/red/nao_jogou + minutos previstos x jogados. Guarda em live_res.json (chave = hora|jogador|stat|linha|lado)."""
+    try: R = json.loads(ARQ_RES.read_text(encoding="utf-8"))
+    except Exception: R = {}
+    nn = N["nn"]; novo = 0
+    try: avs = [json.loads(l) for l in ARQ.read_text(encoding="utf-8").splitlines() if l.strip()]
+    except Exception: avs = []
+    for a in avs:
+        for x in a.get("linhas") or []:
+            k = f"{int(a['t'])}|{x['n']}|{x['stat']}|{x['linha']}|{x['lado']}"
+            if k in R: continue
+            t = x.get("time") or next((t for t in a.get("times", []) if nn(x["n"]) in (BOX.get(t) or {}).get("j", {})), None)
+            bx = BOX.get(t) if t else None
+            if not bx or not bx.get("final"): continue
+            p = bx["j"].get(nn(x["n"]))
+            if not p or _mn(p.get("MIN")) == 0: res, v, m = "nao_jogou", 0, 0
+            else:
+                v, m = _val(p, x["stat"]), _mn(p.get("MIN"))
+                res = "green" if (v > x["linha"]) == (x["lado"] == "Mais") else "red"
+            mo = a.get("motivo", ""); tipo = "faltas" if "falta" in mo else "lavada" if "Lavada" in mo else "lesão"
+            R[k] = dict(t=a["t"], tipo=tipo, q=(a.get("q") or [0])[0], jogo=a.get("jogo"), motivo=re.sub(r"<[^>]+>", "", a.get("motivo", ""))[:120], n=x["n"], stat=x["stat"], linha=x["linha"],
+                        lado=x["lado"], odd=x["odd"], ev=x.get("ev"), robo=x.get("ev", -1) >= EV_LIVE and x["odd"] >= 1.6, res=res, val=v,
+                        min_prev=round(x["min"] + x["rest"], 1) if x.get("rest") is not None and x.get("min") is not None else None, min_real=round(m, 1))
+            novo += 1
+    if novo: ARQ_RES.write_text(json.dumps(R, ensure_ascii=False), encoding="utf-8")
+    return R
+
+
+def resumo(R, desde=0):
+    """linhas de texto para o balanço: tudo o que foi avisado e só o que iria para o robô (EV >= 10%)."""
+    L = [x for x in R.values() if x["t"] >= desde]
+    if not L: return []
+    def conta(X):
+        X = [x for x in X if x["res"] in ("green", "red")]; g = sum(x["res"] == "green" for x in X)
+        return len(X), g, sum(x["odd"] - 1 if x["res"] == "green" else -1 for x in X)
+    n, g, u = conta(L); nr, gr, ur = conta([x for x in L if x["robo"]])
+    mp = [(x["min_prev"], x["min_real"]) for x in L if x.get("min_prev") is not None and x["res"] != "nao_jogou"]
+    out = [f"🔴 <b>Live</b>: {n} linhas avisadas, {g} green · 1u em cada: <b>{u:+.2f}u</b>".replace(".", ",")
+           + (f"\n🤖 Só as com EV ≥ {int(EV_LIVE * 100)}% (as do robô): {nr} linhas, {gr} green · <b>{ur:+.2f}u</b>".replace(".", ",") if nr else "")]
+    por = collections.defaultdict(list)   # 22/12 (dono): qual gatilho/quarto funciona
+    for x in L: por[f"{x.get('tipo', '?')} no {x.get('q', 0)}º quarto"].append(x)
+    if len(por) > 1:
+        out.append("📊 Por gatilho: " + " · ".join(f"{k}: {conta(v)[1]}/{conta(v)[0]} green, {conta(v)[2]:+.2f}u".replace(".", ",") for k, v in sorted(por.items())))
+    if mp: out.append(f"⏱️ Minutos: o modelo previu {sum(a for a, _ in mp) / len(mp):.1f}, jogaram {sum(b for _, b in mp) / len(mp):.1f} (erro médio {sum(abs(a - b) for a, b in mp) / len(mp):.1f})".replace(".", ","))
+    out.append("\n".join(f"{'✅' if x['res'] == 'green' else '❌' if x['res'] == 'red' else '➖'}{'🤖' if x['robo'] else ''} {x['n']} {x['lado']} {x['linha']} {NOME_ST.get(x['stat'], x['stat'])} @{x['odd']:.2f} · deu {x['val']}"
+                         + (f" · min {x['min_prev']:.0f}→{x['min_real']:.0f}" if x.get("min_prev") is not None else "") for x in sorted(L, key=lambda x: x["t"])[:25]))
+    return out
 
 
 def laco():
