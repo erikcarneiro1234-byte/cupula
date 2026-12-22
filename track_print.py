@@ -665,6 +665,22 @@ def _gol_marcado(texto):
     return bool(re.search(r"\bmarca|\bgol", t))
 
 
+def _perna_perdida(aposta, t):
+    """22/12 Track 13374 (Kalshi, 6 pernas: "... 1+ roubo de bola e 1+; Anthony Davis - 15+ pontos"): o print cortou a estatística
+    de um "1+" e a releitura pelo texto simplesmente largou a perna (green errado se só ela falhasse). True = a leitura tem
+    menos pernas que os "N+" escritos, ou um "N+" pequeno está sem estatística (15+ sozinho é pontos) ao lado de outros com."""
+    marcos = re.findall(r"(?<![\d.,])(\d+)\+(?=\s*(e\b|[,;/&+]|$)?)", str(aposta or ""))
+    if len(marcos) < 2:
+        return False
+    if len(marcos) > len(t.get("pernas") or [t]):
+        return True
+    sem = [int(n) for n, corte in marcos if corte]
+    ultimo_sem = re.search(r"\d\+\s*$", str(aposta or ""))
+    if ultimo_sem:
+        sem.append(int(marcos[-1][0]))
+    return any(n < 10 for n in sem) and len(sem) < len(marcos)
+
+
 def leitura_pelo_texto(b):
     """Aposta já planilhada sem conferência automática: pergunta de novo só pelo texto (mercado, aposta, jogo) — para as
     que chegaram antes de o mercado ser ensinado. Devolve a leitura (formato do resultados) ou None."""
@@ -681,6 +697,9 @@ def leitura_pelo_texto(b):
     if t and _gol_marcado(f"{b.get('mercado')} {b.get('aposta')}") and \
             any(x.get("stat") in ("SH_FORA", "SH_DENTRO", "SH", "SOT", "SOG", "SH_OFF") for x in [t, *(t.get("pernas") or [])]):
         return None  # gol de um jeito lido como chute: não confio
+    if t and _perna_perdida(b.get("aposta"), t):
+        T.log.info(f"Track print: releitura perdeu/adivinhou uma perna de '{_curto(b.get('aposta'))}': fica sem conferência")
+        return None
     if t and b.get("inicio"):
         t["inicio"] = b["inicio"]
     return t
