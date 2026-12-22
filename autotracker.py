@@ -350,6 +350,11 @@ _STAT_N = [
     (r"pts\.?\s*[-+/]\s*reb|pontos\s*\+\s*rebotes|points\s*\+\s*rebounds", "PR"),
     (r"pts\.?\s*[-+/]\s*ast|pontos\s*\+\s*assist|points\s*\+\s*assists", "PA"),
     (r"reb\.?\s*[-+/]\s*ast|rebotes\s*\+\s*assist|assist\w*\s*\+\s*rebotes|rebounds\s*\+\s*assists", "RA"),
+    # 22/12 (Poeltl "Tentativas de Lances Livres"): tentativas ANTES de pontos/3 pontos/faltas
+    (r"tentativas? de lances? livres?|lances? livres? tentad|free throws? attempt", "FTA"),
+    (r"lances? livres?|free throws?", "FTM"),
+    (r"tentativas? de (?:3|tres) pontos|tentativas? de cestas? de 3|three point (?:field goals? )?attempt|3-point attempt", "3PA"),
+    (r"tentativas? de arremess\w*|arremessos? (?:de campo )?tentad\w*|field goals? attempt", "FGA"),
     (r"3\s*pt|3\s*pontos|cestas? de 3|arremessos? de 3|bolas? de 3|three|3-point|triplos?|3pm", "3PM"),
     (r"chutes? (?:a|ao|no|em) gol|finaliza\w* (?:a|ao|no) gol|shots? on (?:goal|target)|remates? (?:a|à) baliza", "SOG"),
     (r"total de chutes|chutes|finaliza\w*|remates?|\bshots?\b", "SH"),
@@ -1230,8 +1235,11 @@ _PROP_STAT = {"PTS": {"points"}, "REB": {"rebounds"}, "AST": {"assists"}, "PRA":
               "3PM": {"3 point fg", "threes made"}, "STL": {"steals"}, "BLK": {"blocked shots", "blocks"},
               "PR": {"pts rebs", "points rebounds"}, "PA": {"pts asts", "points assists"},
               "RA": {"rebs asts", "rebounds assists"}, "G": {"goals"}, "SOG": {"shots on goal"}, "SV": {"saves"},
-              "A": {"assists"}, "P": {"points"}}
-_PROP_CONTA = {"STL", "BLK", "3PM", "G", "A", "AST", "P", "PTS"}  # (no hóquei PTS = gols+assistências: contagem pequena)
+              "A": {"assists"}, "P": {"points"},
+              # 22/12 (Jenkins turnovers, Poeltl lances livres): nomes possíveis na Pinnacle
+              "TOV": {"turnovers", "turnover"}, "FTA": {"free throws attempted", "free throw attempts", "fta"},
+              "FTM": {"free throws made", "free throws", "ftm"}}
+_PROP_CONTA = {"STL", "BLK", "3PM", "G", "A", "AST", "P", "PTS", "TOV", "FTA", "FTM"}  # (no hóquei PTS = gols+assistências: contagem pequena)
 _pinna_props = {}
 
 
@@ -1571,7 +1579,11 @@ _fd_cache = {}
 FD_STAT = {"PTS": ("player-points", "TOTAL_POINTS"), "REB": ("player-rebounds", "TOTAL_REBOUNDS"),
            "AST": ("player-assists", "TOTAL_ASSISTS"), "3PM": ("player-threes", "MADE_THREES"),
            "PRA": ("player-combos", "PTS_+_REB_+_AST"), "PR": ("player-combos", "PTS_+_REB"),
-           "PA": ("player-combos", "PTS_+_AST"), "RA": ("player-combos", "REB_+_AST")}
+           "PA": ("player-combos", "PTS_+_AST"), "RA": ("player-combos", "REB_+_AST"),
+           # 22/12: turnovers / lances livres (a aba muda; procura em várias)
+           "TOV": ("player-defense", "TURNOVERS"), "FTA": ("player-points", "FREE_THROWS_ATTEMPTED"),
+           "FTM": ("player-points", "FREE_THROWS_MADE")}
+FD_ABAS_EXTRA = ("player-defense", "player-points", "popular", "player-props", "player-combos")
 
 
 def _fd_get(caminho, seg=120, **params):
@@ -1658,6 +1670,10 @@ _FD_SOMA = {"P": "PTS", "R": "REB", "A": "AST", "PR": "PR", "PA": "PA", "RA": "R
 def _fd_stat_n(s):
     """Pedaço da stat no marketType da FanDuel -> stat do leitor ("POINTS_+_ASSISTS" e "PTS_+_AST" = PA). Dúvida = None."""
     s = (s or "").upper().strip("_ ")
+    if re.search(r"TURNOVER", s):   # 22/12
+        return "TOV"
+    if re.search(r"FREE_?THROW", s):
+        return "FTA" if re.search(r"ATTEMPT", s) else "FTM" if re.search(r"MADE", s) else None
     if re.search(r"THREE|3_POINT|3PT|3_PT|3PM", s):
         return "3PM"
     letras = set()
@@ -1712,6 +1728,10 @@ def _fd_justa_perna(t, times, ini):
             par_ = {(r.get("result") or {}).get("type"): r for r in (p_ or {}).get("runners") or []}
             return par_ if "OVER" in par_ and "UNDER" in par_ else None
         meus = mercados(aba, t["stat"])
+        if not meus and t["stat"] in ("TOV", "FTA", "FTM"):   # 22/12: aba incerta -> procura nas outras
+            for ab in FD_ABAS_EXTRA:
+                if ab != aba and (meus := mercados(ab, t["stat"])):
+                    break
         par = principal_de(meus)
         tem_principal = par is not None
         if par is None and t["stat"] in ("PR", "PA", "RA", "PRA"):
@@ -1918,6 +1938,74 @@ def _avisar_sem_valor(o, casa):
         log.error(f"AutoTracker: aviso sem valor falhou ({type(ex).__name__}: {ex})")
 
 
+# ---- 22/12 (dono: "edita a mensagem com o valor que vale"): superodd postada SEM justa é reconferida a cada 10 min até
+# o jogo começar; quando a justa aparece (Pinnacle/FanDuel abrem as props mais tarde), a mensagem do Envios é editada.
+ARQ_SEM_JUSTA = ARQ.with_name("superodd_sem_justa.json")
+
+
+def _sem_justa_ler():
+    try:
+        return json.loads(ARQ_SEM_JUSTA.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _sem_justa_gravar(d):
+    tmp = ARQ_SEM_JUSTA.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, default=str), encoding="utf-8")
+    tmp.replace(ARQ_SEM_JUSTA)
+
+
+def guardar_sem_justa(o, casa, mid, quem=None, bts=None):
+    if not mid or (o.get("pinna") or (None,))[0]:
+        return
+    d = _sem_justa_ler()
+    d[str(mid)] = {"o": {k: v for k, v in o.items() if k != "pinna"}, "casa": casa, "quem": quem or [], "bts": bts or [], "t": 0}
+    _sem_justa_gravar(d)
+
+
+def rejustar(forcar=False):
+    """Reconfere a justa das superodds postadas sem justa; achou -> edita a mensagem (Vale certo ou 'não vale')."""
+    d = _sem_justa_ler()
+    if not d:
+        return
+    agora, mudou = time.time(), False
+    for mid, x in list(d.items()):
+        o = x["o"]
+        ini = _ini(o)
+        if not ini or ini < datetime.now(timezone.utc):
+            d.pop(mid); mudou = True
+            continue
+        if not forcar and agora - x.get("t", 0) < 600:
+            continue
+        x["t"] = agora; mudou = True
+        try:
+            o["pinna"] = _justa(o, x["casa"])
+        except Exception as ex:
+            log.error(f"AutoTracker: rejustar {mid}: {type(ex).__name__}: {ex}")
+            continue
+        j, ev = (o["pinna"] or (None, None))[:2]
+        if not j:
+            continue
+        texto = _texto(o, [tuple(q) for q in x.get("quem") or []])
+        if ev is None or ev <= 0:
+            texto = texto.replace("💰 Vale <b>1%</b> (padrão, sem justa)", "🚫 <b>NÃO VALE</b> (abaixo da justa)")
+        texto += "\n✏️ <i>justa achada depois do post</i>"
+        try:
+            cupula._api("editMessageText", chat_id=cupula.GRUPO, message_id=int(mid), parse_mode="HTML", text=texto,
+                        disable_web_page_preview=True,
+                        **({"reply_markup": {"inline_keyboard": [[b] for b in x["bts"]]}} if x.get("bts") else {}))
+            guardar_link(o, mid)
+            log.info(f"AutoTracker: superodd msg {mid} editada com a justa {j} (EV {ev})")
+        except Exception as ex:
+            if "not modified" not in str(ex):
+                log.error(f"AutoTracker: editar {mid}: {ex}")
+                continue
+        d.pop(mid)
+    if mudou:
+        _sem_justa_gravar(d)
+
+
 def _postar(ofertas, casa, e, chave_ini):
     """Posta no Envios Cúpula as superodds NOVAS de uma casa. 1ª vez da casa: marca as atuais como vistas, SEM postar."""
     agora, agora_dt = time.time(), datetime.now(timezone.utc)
@@ -1964,6 +2052,10 @@ def _postar(ofertas, casa, e, chave_ini):
                                **({"reply_markup": {"inline_keyboard": [[x] for x in bts]}} if bts else {}))
             postadas += 1
             try:
+                guardar_sem_justa(o, casa, (resp or {}).get("message_id"), quem, bts)
+            except Exception as ex:
+                log.error(f"AutoTracker: sem justa {o.get('id')}: {ex}")
+            try:
                 guardar_link(o, (resp or {}).get("message_id"))
             except Exception as ex:
                 log.error(f"AutoTracker: link de {o.get('id')} não guardado ({type(ex).__name__}: {ex})")
@@ -1976,6 +2068,10 @@ def _postar(ofertas, casa, e, chave_ini):
             log.error(f"AutoTracker: falha ao postar {o.get('id')} ({type(ex).__name__}: {ex})")
     if postadas:
         log.info(f"AutoTracker: {postadas} superodds novas da {casa} postadas no Envios Cúpula")
+    try:
+        rejustar()
+    except Exception as ex:
+        log.error(f"AutoTracker: rejustar: {type(ex).__name__}: {ex}")
 
 
 def postar_99play():
