@@ -11,7 +11,7 @@ from pathlib import Path
 import bmonster as B
 
 AQUI = Path(__file__).resolve().parent; ARQ = AQUI / "live.jsonl"
-FALTA = {1: 2, 2: 3, 3: 4, 4: 5}; LAVADA = 20; CADA = 8   # 22/12 (dono: "tinha que ser instantâneo"): placar a cada 8 s
+FALTA = {1: 2, 2: 3, 3: 4, 4: 5}; LAVADA = 20; CADA = 4   # 22/12 (dono: "tinha que ser instantâneo"): placar a cada 8 s
 EV_LIVE = .10   # o modelo do live é mais grosseiro que o do pré-jogo: só aposta com folga
 ARQ_AL = AQUI / "live_alertas.jsonl"   # o robô do PC lê este (nba_ponte, /live real|teste)
 STATS = ("PTS", "REB", "AST", "PRA"); NOME_ST = {"PTS": "pontos", "REB": "rebotes", "AST": "assist.", "PRA": "pts+reb+ast"}
@@ -131,6 +131,15 @@ def _reservas(J, time_, q, extra=0.0, sem=()):
     return [(n, p, "reserva", _normal(time_, n, p, q) + extra * (.35 if i < 2 else .1)) for i, (n, p) in enumerate(rs)]
 
 
+def _placares(js):
+    """22/12: ESPN ao vivo (o robô do PC manda a cada 5 s em live_box.json); se não estiver fresca, Basketball Monster (~1 min)."""
+    try:
+        d = json.loads((AQUI / "live_box.json").read_text(encoding="utf-8"))
+        if time.time() - d["t"] < 20 and d["jogos"]: return d["jogos"]
+    except Exception: pass
+    return B.jogos_do_dia(B.dia_eua(min(j["ini"] for j in js).isoformat()))
+
+
 def rodada():
     ag = datetime.now(); js = [j for j in N["JOGOS"].values() if j["ini"] < ag]
     if not js: return
@@ -139,15 +148,15 @@ def rodada():
         canal = [x for x in json.loads(N["LESOES"].read_text(encoding="utf-8"))["noticias"]
                  if re.search(r"return", x["texto"], re.I) and time.time() - datetime.fromisoformat(x["data"]).timestamp() < 900]
     except Exception: pass
-    for r in B.jogos_do_dia(B.dia_eua(min(j["ini"] for j in js).isoformat())):
+    for r in _placares(js):
         q = _q(r["status"]); g = _jogo_ivi([r["fora"], r["casa"]])
         if r["final"] or not q or not g: continue
         J = r["jogadores"]; dif = abs(int(r["pts_fora"] or 0) - int(r["pts_casa"] or 0))
         # 1) faltas
         for n, p in J.items():
             pf = _num(p.get("PF"))
-            if p.get("titular") and q[0] in FALTA and pf >= FALTA[q[0]] and (g, n, "falta", q[0]) not in JA:
-                JA.add((g, n, "falta", q[0]))
+            if p.get("titular") and q[0] in FALTA and pf >= FALTA[q[0]] and (g, N["nn"](n), "falta", q[0]) not in JA:
+                JA.add((g, N["nn"](n), "falta", q[0]))
                 nor = _normal(p["time"], n, p, q); perde = min(nor, q[1] * nor / max(1, _resto_jogo(q)) * 1.5 + (2 if q[0] <= 2 else 0))   # fica fora o resto do quarto
                 _avisar(r, g, f"⚠️ <b>{n}</b> ({p['time']}, titular) com <b>{pf} faltas</b> no {q[0]}º quarto: deve ir para o banco.",
                         _reservas(J, p["time"], q, perde), [(n, p, "titular", nor - perde)])
@@ -161,8 +170,8 @@ def rodada():
         # 3) lesão no jogo (canal)
         for x in canal:
             n = next((n for n in J if N["nn"](n) == N["nn"](x["nome"])), None)
-            if n and (g, n, "lesao") not in JA:
-                JA.add((g, n, "lesao"))
+            if n and (g, N["nn"](n), "lesao") not in JA:
+                JA.add((g, N["nn"](n), "lesao"))
                 ex = _normal(J[n]["time"], n, J[n], q) * (1 if re.search(r"(won.t|will not|ruled out).{0,20}return", x["texto"], re.I) else .5)
                 _avisar(r, g, f"🚑 {x['texto']}", _reservas(J, J[n]["time"], q, ex, sem=(n,)), [])
 
