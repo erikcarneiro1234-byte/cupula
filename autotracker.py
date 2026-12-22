@@ -1332,6 +1332,51 @@ def _justa_pinna_extra(e, inv, t, times):
     return None
 
 
+def _justa_marca_tempos(mid, lado, sim=True):
+    """22/12 (dono: "isso aqui também tem na pinna"): 'time marca nos dois tempos' não existe pronto na Pinnacle; sai das
+    partes dela (sem margem): P(marca no 1º tempo) pela especial "<time> To Score? 1st Half" e o total de gols do time no
+    jogo (team total) -> Poisson: λ2 = λ jogo - λ 1º tempo; P = P1 x (1 - e^-λ2). Estimada (aparece como progressão)."""
+    import math
+    import winnil as w
+    c = _pinna_qualif.get("esp")
+    if not c or time.time() - c[0] > 120:
+        c = (time.time(), w._get(f"{w.API}/sports/29/matchups?withSpecials=true&brandId=0"),
+             w._get(f"{w.API}/sports/29/markets/straight?primaryOnly=false&withSpecials=true"))
+        _pinna_qualif["esp"] = c
+    _, ms, mk = c
+    pai = next((m for m in ms if m.get("id") == mid), None)
+    if not pai:
+        return None
+    nome = next((p.get("name") for p in pai.get("participants") or [] if p.get("alignment") == lado), None)
+    sp = next((m for m in ms if m.get("parentId") == mid and m.get("special")
+               and (m["special"].get("description") or "").strip().lower() == f"{nome} to score? 1st half".lower()), None)
+    if not nome or not sp:
+        return None
+    ids = {p["id"]: (p.get("name") or "").lower() for p in sp.get("participants") or []}
+    pr = {ids.get(q.get("participantId")): q.get("price") for x in mk if x.get("matchupId") == sp["id"] for q in x.get("prices") or []}
+    if "yes" not in pr or "no" not in pr:
+        return None
+    f1 = w.fair_power([w.decimal(pr["yes"]), w.decimal(pr["no"])])
+    p1 = 1 / f1[0]
+    tt = _pinna_extras()["tt"].get((mid, lado)) or {}   # totais de time do futebol (mesma fonte do time_total)
+    if not tt or p1 >= 1:
+        return None
+    L = min(tt, key=lambda x: abs(x - 1.5))
+    po = 1 / w.fair_power(list(tt[L]))[0]   # P(gols do time > L)
+
+    def p_mais(lam):
+        return 1 - sum(math.exp(-lam) * lam ** k / math.factorial(k) for k in range(int(L) + 1))
+    lo, hi = 0.01, 8.0
+    for _ in range(60):
+        mid_ = (lo + hi) / 2
+        lo, hi = (mid_, hi) if p_mais(mid_) < po else (lo, mid_)
+    lam = (lo + hi) / 2
+    lam1 = -math.log(1 - p1)
+    p2 = 1 - math.exp(-max(lam - lam1, 0.01))
+    p = p1 * p2 if sim else 1 - p1 * p2
+    return round(1 / p, 3) if 0 < p < 1 else None
+
+
 _pinna_qualif = {}
 
 
@@ -1386,7 +1431,7 @@ def _justa_pinnacle(o):
             f = None
             if t and t.get("periodo", "ft") == "ft":
                 lado = None
-                if t["tipo"] in ("vencedor", "handicap", "dnb", "classificar") or (t["tipo"] == "chance_dupla" and t.get("time")):
+                if t["tipo"] in ("vencedor", "handicap", "dnb", "classificar", "marca_tempos") or (t["tipo"] == "chance_dupla" and t.get("time")):
                     lado = "home" if t.get("time") == times[0] else "away"
                     if inv:
                         lado = "away" if lado == "home" else "home"
@@ -1394,6 +1439,9 @@ def _justa_pinnacle(o):
                     f = OC._justa_perna(e, "1x2" if esp == "soccer" else "ML", lado, None, esp)
                 elif t["tipo"] == "empate" and esp == "soccer":
                     f = OC._justa_perna(e, "1x2", "draw", None, esp)
+                elif t["tipo"] == "marca_tempos" and esp == "soccer" and lado:   # 22/12 Sporting "marcar em ambos os tempos"
+                    f = _justa_marca_tempos(e["id"], lado, t.get("sim", True))
+                    _PROG["usou"] = _PROG["usou"] or bool(f)
                 elif t["tipo"] == "classificar" and esp == "soccer":   # 22/12 Leicester "para qualificar" (Pinnacle: período 8)
                     f = _justa_qualificar(e["id"], lado)
                 elif t["tipo"] == "dnb" and esp == "soccer":
