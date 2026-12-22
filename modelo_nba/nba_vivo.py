@@ -131,7 +131,7 @@ def ler_jogo(g):
 IVI_API = "https://platform.ivi-betwins.com/api"; IVI_LIGA = 1008918
 IVI_MK = {981: "PTS", 217: "REB", 1014: "AST", 751: "3PT", 2602: "PRA", 3236: "PR", 3235: "PA", 3237: "RA"}   # total "jogador: mais/menos de X"
 IVI_DEGRAU = {398: "PTS", 1057: "REB", 743: "AST", 94: "3PT"}   # "Fulano 15+" = Mais de 14,5 (só o lado do Mais)
-IVI_VOLTA = 180
+IVI_VOLTA = 15   # 22/12 (dono: "ler as odds da Ivibet o maior tempo possível"): cada jogo a cada ~15 s (API aberta, 1 pedido por jogo)
 USA_BOTAFICHA = False   # 22/12 (dono: "esquece a Bota Ficha, vamos focar na Ivibet"): nenhum pedido à Bota Ficha
 
 
@@ -186,7 +186,10 @@ def fotografar(g):
     o = ler_jogo_ivi(g) if g[0] == "i" else ler_jogo(g); t = time.time()
     with trava:
         ant = FOTOS[g][-1][1] if FOTOS[g] else {}
-        FOTOS[g].append((t, o)); FOTOS[g][:] = FOTOS[g][-6:]
+        # 22/12: leitura a cada ~15 s, mas o histórico guarda 1 foto a cada 3 min (a linha de ANTES da notícia) + a mais nova
+        if len(FOTOS[g]) >= 2 and t - FOTOS[g][-2][0] < 170: FOTOS[g][-1] = (t, o)
+        else: FOTOS[g].append((t, o))
+        FOTOS[g][:] = FOTOS[g][-26:]
     mud = {"|".join(map(str, k)): [ant.get(k), o.get(k)] for k in ant.keys() | o.keys() if ant.get(k) != o.get(k)}
     if ant and mud: site.movimento(g, ant, o)
     site.ABERTURA.setdefault(g, o)
@@ -242,8 +245,8 @@ def coletor():
                     for g in [g for g, j in list(JOGOS.items()) if g[0] == "i" and j["ini"] > datetime.now()]:
                         try: fotografar(g)
                         except Exception as ex: log("ivibet", g, type(ex).__name__, ex)
-                        time.sleep(3)
-                    guardar_fotos(); time.sleep(max(30, IVI_VOLTA - (time.time() - ini))); continue
+                        time.sleep(1)
+                    guardar_fotos(); time.sleep(max(5, IVI_VOLTA - (time.time() - ini))); continue
             except Exception as ex: log("ivibet:", type(ex).__name__, ex)
             try:
                 if not any(j["ini"] > datetime.now() - timedelta(hours=6) for j in JOGOS.values()):
@@ -458,7 +461,7 @@ def vigia():
                 if not j or j["ini"] <= datetime.now() or idade > ESPERA * 60: eventos.pop(t); continue
                 if time.time() - ev["lido"] < (60 if idade < 300 else 90 if idade < 2400 else 300 if idade < 3600 else 900): continue   # a Pinnacle/FanDuel tiram as linhas depois da notícia: segue tentando até voltarem
                 try:   # a casa: no máximo 1 página a cada 5 min (a justa é que se confere mais vezes)
-                    if ev["lido"] and time.time() - FOTOS[ev["g"]][-1][0] < 300: agora, velha = FOTOS[ev["g"]][-1][1], None
+                    if ev["lido"] and time.time() - FOTOS[ev["g"]][-1][0] < (20 if ev["g"][0] == "i" else 300): agora, velha = FOTOS[ev["g"]][-1][1], None
                     else: agora, velha = fotografar(ev["g"]), None
                 except Exception: velha, agora = FOTOS[ev["g"]][-1]   # sem leitura ao vivo: usa a última linha vista e avisa a hora dela
                 ev["lido"] = time.time(); r, sai, volta = comparar(t, ev["a"], ev["d"], ev["antes"], agora)
