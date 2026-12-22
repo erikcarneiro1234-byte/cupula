@@ -150,9 +150,9 @@ def montar(est):
         f = N["FOTOS"].get(g); od = f[-1][1] if f else {}; ab = _principal(ABERTURA.get(g, {})); P = []
         for (n, s, L), v in od.items():
             if n in proj_: m, tx = proj_[n]; P.append([n, s, L, v["Mais"], v["Menos"], round(tx[s] * m, 1), ab.get((n, s), (0, None))[1], *_justas(g, (n, s, L))])
-        bx = BOX.get(j["times"][0]); o.append(dict(g=g, nome=j["nome"], times=j["times"], ini=j["ini"].timestamp(), link=N['link'](g), lido=f[-1][0] if f else None, dados=times, props=P, placar=bx and bx["placar"], status=bx and bx["status"]))
+        bx = BOX.get(j["times"][0]); o.append(dict(g=g, nome=j["nome"], times=j["times"], ini=j["ini"].timestamp(), link=N['link'](g), casa=N['nome_casa'](g), lido=f[-1][0] if f else None, dados=times, props=P, placar=bx and bx["placar"], status=bx and bx["status"]))
     nossas, espera = _nossas(st, T)
-    return dict(jogos=o, nossas=nossas, espera=espera, noticias=DIARIO["noticias"][-80:][::-1], movimentos=DIARIO["movimentos"][-120:][::-1], alertas=alertas()[::-1], balanco=DIARIO["balanco"], bloqueio=N['BLOQ']['desde'], rot=sorted(p.stem for p in (AQUI / "rot").glob("*.json")))
+    return dict(jogos=o, nossas=nossas, espera=espera, noticias=DIARIO["noticias"][-80:][::-1], movimentos=DIARIO["movimentos"][-120:][::-1], alertas=alertas()[::-1], balanco=DIARIO["balanco"], bloqueio=None if any(g[0] == 'i' for g in N['JOGOS']) else N['BLOQ']['desde'], rot=sorted(p.stem for p in (AQUI / "rot").glob("*.json")))
 
 
 def gravar(est):

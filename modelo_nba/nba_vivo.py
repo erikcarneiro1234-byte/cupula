@@ -126,11 +126,54 @@ def ler_jogo(g):
     return {k: v for k, v in o.items() if len(v) == 2}
 
 
+# 22/12 (dono: "as odds sempre tão desatualizadas, faz alguma coisa"): com a Bota Ficha bloqueada, a casa do modelo passa a ser a
+# Ivibet, pela mesma API aberta que a página dela usa (o ivibet.py da Cúpula já lê assim). Jogo da Ivibet = código "i" + id.
+IVI_API = "https://platform.ivi-betwins.com/api"; IVI_LIGA = 1008918
+IVI_MK = {981: "PTS", 217: "REB", 1014: "AST", 751: "3PT", 2602: "PRA", 3236: "PR", 3235: "PA", 3237: "RA"}   # total "jogador: mais/menos de X"
+IVI_VOLTA = 180
+
+
+def ivi(params):
+    r = S.get(IVI_API + "/event/list", params=params, timeout=25); r.raise_for_status(); d = r.json()
+    if d.get("status") != "ok": raise RuntimeError(f"Ivibet: {d.get('error') or d.get('code')}")
+    return d["data"]
+
+
+def lista_ivi():
+    d = ivi({"period": 0, "status_in": 0, "limit": 150, "main": 1, "relations": ["competitors"], "sportId_eq": 2, "leagueId_eq": IVI_LIGA, "oddsExists_eq": 1, "lang": "pt"})
+    comp = {c["id"]: c["name"] for c in d["relations"].get("competitors") or []}; o = {}; ag = datetime.now()
+    for e in d["items"]:
+        if e.get("leagueId") != IVI_LIGA: continue
+        nomes = [comp.get(e["competitor1Id"], ""), comp.get(e["competitor2Id"], "")]
+        ts = [next((TM[k] for k in TM if x.endswith(k)), None) for x in nomes]
+        if None in ts: continue
+        ini = datetime.fromisoformat(e["time"]).replace(tzinfo=timezone.utc).astimezone(timezone(timedelta(hours=-3))).replace(tzinfo=None)
+        if ini > (ag - timedelta(hours=6)).replace(hour=6, minute=0) + timedelta(days=1): continue   # só a rodada de hoje
+        o[f"i{e['id']}"] = dict(nome=" x ".join(nomes), ini=ini, times=ts)
+    return o
+
+
+def ler_jogo_ivi(g):
+    d = ivi({"eventId_eq": g[1:], "main": 0, "relations": ["odds", "players"], "lang": "pt"}); o = {}
+    pl = {p["id"]: p["name"] for p in d["relations"].get("players") or []}
+    for m in (d["relations"].get("odds") or {}).get(g[1:]) or []:
+        s, spec = IVI_MK.get(m["id"]), m.get("specifiers") or ""
+        mp, mt = re.search(r"player=(\d+)", spec), re.search(r"total=([\d.]+)", spec)
+        if not s or m.get("status") != 1 or not mp or not mt or int(mp[1]) not in pl: continue
+        n = pl[int(mp[1])]; n = " ".join(reversed([x.strip() for x in n.split(",", 1)])) if "," in n else n   # "Grimes, Quentin"
+        x = {("Mais" if oc["vendorOutcomeId"] == "12" else "Menos"): oc["odds"] for oc in m["outcomes"] if oc.get("active") and oc["vendorOutcomeId"] in ("12", "13")}
+        if len(x) == 2: o[(nn(n), s, float(mt[1]))] = x
+    return o
+
+
+def nome_casa(g): return "Ivibet" if g[0] == "i" else "Bota Ficha"
+
+
 JOGOS, FOTOS = {}, collections.defaultdict(list)   # FOTOS[jogo] = [(hora, odds)], última ~1h15
 
 
 def fotografar(g):
-    o = ler_jogo(g); t = time.time()
+    o = ler_jogo_ivi(g) if g[0] == "i" else ler_jogo(g); t = time.time()
     with trava:
         ant = FOTOS[g][-1][1] if FOTOS[g] else {}
         FOTOS[g].append((t, o)); FOTOS[g][:] = FOTOS[g][-6:]
@@ -142,7 +185,9 @@ def fotografar(g):
     return o
 
 
-def link(g): return f"{CASA}?esporte=basquete" if g[0] == "x" else f"{CASA}/jogo/{g}?aba=jogadores"
+def link(g):
+    if g[0] == "i": return f"https://ivi-betwins.com/pt/prematch/basketball/{IVI_LIGA}/{g[1:]}"
+    return f"{CASA}?esporte=basquete" if g[0] == "x" else f"{CASA}/jogo/{g}?aba=jogadores"
 
 
 def grade():
@@ -172,9 +217,23 @@ def coletor():
         try:
             n = lista()
             with trava:
-                for g in [g for g, j in JOGOS.items() if g[0] == "x" or j["ini"] < datetime.now() - timedelta(hours=6)]: JOGOS.pop(g)
+                tem = {tuple(sorted(j["times"])) for j in n.values()}   # a Bota Ficha voltou: sai a Ivibet dos mesmos jogos
+                for g in [g for g, j in JOGOS.items() if g[0] == "x" or (g[0] == "i" and tuple(sorted(j["times"])) in tem) or j["ini"] < datetime.now() - timedelta(hours=6)]: JOGOS.pop(g)
                 JOGOS.update({g: j for g, j in n.items() if g not in JOGOS or j["ini"] != JOGOS[g]["ini"]})  # o que já começou continua no site
         except Bloqueio:
+            try:   # 22/12: Bota Ficha bloqueada -> Ivibet (troca os jogos da Bota Ficha que ainda não começaram pelos da Ivibet)
+                n = lista_ivi()
+                if n:
+                    with trava:
+                        tem = {tuple(sorted(j["times"])) for j in n.values()}
+                        for g in [g for g, j in JOGOS.items() if g[0] != "i" and (g[0] == "x" or tuple(sorted(j["times"])) in tem or j["ini"] < datetime.now() - timedelta(hours=6))]: JOGOS.pop(g)
+                        JOGOS.update({g: j for g, j in n.items() if g not in JOGOS or j["ini"] != JOGOS[g]["ini"]})
+                    for g in [g for g, j in list(JOGOS.items()) if g[0] == "i" and j["ini"] > datetime.now()]:
+                        try: fotografar(g)
+                        except Exception as ex: log("ivibet", g, type(ex).__name__, ex)
+                        time.sleep(3)
+                    guardar_fotos(); time.sleep(max(30, IVI_VOLTA - (time.time() - ini))); continue
+            except Exception as ex: log("ivibet:", type(ex).__name__, ex)
             try:
                 if not any(j["ini"] > datetime.now() - timedelta(hours=6) for j in JOGOS.values()):
                     n = grade()
@@ -296,7 +355,7 @@ def varrer():
                 quais = lambda o: [(v, k, l) for k, x in o.items() for l in ("Mais", "Menos") for v in [mercado.valor(g, k, l, x[l])] if mercado.passa(v) and (k[0], k[1], l) not in AVISADOS and do_metodo(M, k, l)]
                 if not quais(FOTOS[g][-1][1]): continue
                 velha = None
-                if BLOQ["desde"]: velha, o = FOTOS[g][-1]   # casa bloqueada: avisa com a odd mínima e a hora da última odd vista
+                if BLOQ["desde"] and g[0] != "i": velha, o = FOTOS[g][-1]   # casa bloqueada: avisa com a odd mínima e a hora da última odd vista
                 else: o = fotografar(g); mercado.atualizar(g, j, o)
                 xs = sorted(quais(o), key=lambda q: -q[0][0])
                 if not xs: continue
@@ -318,7 +377,7 @@ def mensagem(t, r, sai, volta, novos_tit, j, g, velha=None):
     if sai: m.append("❌ Fora: " + ", ".join(map(nome, sai)))
     if volta: m.append("✅ Vai jogar: " + ", ".join(map(nome, volta)))
     if novos_tit: m.append("⭐ Titular provável: " + ", ".join(map(nome, novos_tit)))
-    L = [f"🏀 <b>NBA · Bota Ficha</b>\n<b>{html.escape(j['nome'])}</b> · {j['ini']:%H:%M}"] + (["\n".join(m)] if m else [])
+    L = [f"🏀 <b>NBA · {nome_casa(g)}</b>\n<b>{html.escape(j['nome'])}</b> · {j['ini']:%H:%M}"] + (["\n".join(m)] if m else [])
     por = collections.OrderedDict()
     for x in r: por.setdefault(x["n"], []).append(x)
     for n, xs in list(por.items())[:4]:
