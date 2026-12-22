@@ -118,7 +118,8 @@ def alertas():
     except OSError: return o
     for l in linhas:
         x = json.loads(l)
-        if N["datetime"].fromisoformat(x["ini"]) > datetime.now() - timedelta(hours=20): o.append(x)
+        # 22/12 (dono: "tem coisas de ontem aqui ainda"): só os jogos da rodada de hoje (a rodada vira às 7h de Brasília)
+        if N["datetime"].fromisoformat(x["ini"]) >= datetime.combine(N["DIA"][0], datetime.min.time()) + timedelta(hours=7) and x.get("odd", 9) >= 1.6: o.append(x)
     for x in o:
         f = N["FOTOS"].get(x.get("g")); v = f and f[-1][1].get((x["n"], x["stat"], x["linha"])); x["agora"] = v and v[x["lado"]]
         b = BOX.get(x["time"])
