@@ -12,6 +12,8 @@ import bmonster as B
 
 AQUI = Path(__file__).resolve().parent; ARQ = AQUI / "live.jsonl"
 FALTA = {1: 2, 2: 3, 3: 4, 4: 5}; LAVADA = 20; CADA = 30
+EV_LIVE = .10   # o modelo do live é mais grosseiro que o do pré-jogo: só aposta com folga
+ARQ_AL = AQUI / "live_alertas.jsonl"   # o robô do PC lê este (nba_ponte, /live real|teste)
 STATS = ("PTS", "REB", "AST", "PRA"); NOME_ST = {"PTS": "pontos", "REB": "rebotes", "AST": "assist.", "PRA": "pts+reb+ast"}
 N = {}; ARQ_JA = AQUI / "live_ja.json"
 try: JA = {tuple(x) for x in json.loads(ARQ_JA.read_text(encoding="utf-8"))}   # não repete aviso depois de reiniciar
@@ -47,12 +49,37 @@ def _feito(p, s):
     return sum(_num(p.get(k)) for k in ("PTS", "REB", "AST")) if s == "PRA" else _num(p.get(s))
 
 
-def _bloco(nome, p, odds, lado, rot):
-    nn = N["nn"]; L = _linhas(odds, nn(nome))
-    tem = " · ".join(f"{NOME_ST[s]} {_feito(p, s)} → {lado} {str(l).replace('.', ',')} @{x[lado]:.2f}".replace(".", ",", 1)
-                     for s, (l, x) in L.items())
-    return f"• <b>{nome}</b> ({rot}, {_mn(p.get('MIN')):.0f} min, {_num(p.get('PF'))} falta{'s' if _num(p.get('PF')) != 1 else ''}): " + (tem or "sem linha ao vivo na Ivibet"), \
-        [dict(n=nome, stat=s, linha=l, lado=lado, odd=x[lado], feito=_feito(p, s)) for s, (l, x) in L.items()]
+def _taxa(t, nome):
+    """ritmo por minuto da temporada (histórico do modelo)."""
+    try:
+        B = N["base"](t)[0]; nn = N["nn"]
+        return next((b["taxa"], b["m"]) for n, b in B.items() if nn(n) == nn(nome))
+    except Exception: return None, None
+
+
+def _chance(s, tx, rest, feito, L, lado):
+    """P(lado) com o que ele já fez + ritmo × minutos que faltam (mesma distribuição do pré-jogo)."""
+    pt = {"PRA": ("PTS", "REB", "AST")}.get(s, (s,)); mu = sum(tx[k] for k in pt) * max(0, rest); falta = L - feito
+    if falta < 0: p = 1.0
+    else: p = N["pmais"](mu, s, falta) if mu > 0 else 0.0
+    return p if lado == "Mais" else 1 - p
+
+
+def _bloco(nome, p, odds, lado, rot, rest=None):
+    """rest = minutos que ele ainda deve jogar (pela situação). Com isso: projeção, justa e EV de cada linha ao vivo."""
+    nn = N["nn"]; L = _linhas(odds, nn(nome)); tx, m0 = _taxa(p["time"], nome); partes, reg = [], []
+    for s, (l, x) in L.items():
+        f = _feito(p, s); txt = f"{NOME_ST[s]} {f} → {lado} {str(l).replace('.', ',')} @{x[lado]:.2f}".replace(".", ",", 1)
+        r = dict(n=nome, stat=s, linha=l, lado=lado, odd=x[lado], feito=f)
+        if tx and rest is not None:
+            pm = _chance(s, tx, rest, f, l, lado); pc = (1 / x[lado]) / (1 / x["Mais"] + 1 / x["Menos"])
+            pr = (pm + pc) / 2   # meio a meio com a linha da casa sem margem: o modelo do live é cru, não deixa um exagero virar EV gigante
+            if 0 < pm < 1:
+                r.update(justa=round(1 / pr, 3), ev=round(pr * x[lado] - 1, 3), proj=round(f + sum(tx[k] for k in {"PRA": ("PTS", "REB", "AST")}.get(s, (s,))) * rest, 1), rest=round(rest, 1))
+                txt += f" (proj. {r['proj']:.1f}, justa {r['justa']:.2f}, EV {r['ev'] * 100:+.0f}%{' ✅' if r['ev'] >= EV_LIVE else ''})".replace(".", ",")
+        partes.append(txt); reg.append(r)
+    return f"• <b>{nome}</b> ({rot}, {_mn(p.get('MIN')):.0f} min, {_num(p.get('PF'))} falta{'s' if _num(p.get('PF')) != 1 else ''}" \
+        + (f", deve jogar mais {rest:.0f}" if rest is not None else "") + "): " + (" · ".join(partes) or "sem linha ao vivo na Ivibet"), reg
 
 
 def _jogo_ivi(times):
@@ -68,24 +95,40 @@ def _avisar(r, g, motivo, ganham, perdem):
     if ganham:
         L.append("\n📈 <b>Ganham minutos (Mais):</b>")
         n0 = len(L)
-        for nome, p, rot in ganham:
-            t, x = _bloco(nome, p, odds, "Mais", rot)
+        for nome, p, rot, rest in ganham:
+            t, x = _bloco(nome, p, odds, "Mais", rot, rest)
             if x and len(L) - n0 < 3: L.append(t); reg += x   # só quem tem linha ao vivo na Ivibet
         if len(L) == n0: L.append("• nenhum reserva tem linha ao vivo na Ivibet agora")
     if perdem:
         L.append("\n📉 <b>Perdem minutos (Menos):</b>")
-        for nome, p, rot in perdem: t, x = _bloco(nome, p, odds, "Menos", rot); L.append(t); reg += x
-    L.append(f"\n🧪 Teste do live: só aviso, robô não aposta. Odds ao vivo lidas às {datetime.now():%H:%M:%S}.")
+        for nome, p, rot, rest in perdem: t, x = _bloco(nome, p, odds, "Menos", rot, rest); L.append(t); reg += x
+    bons = [x for x in reg if x.get("ev", -1) >= EV_LIVE and x["odd"] >= 1.6]
+    L.append(f"\n{'🤖 Vai para o robô: ' + str(len(bons)) + ' linha(s) com EV ≥ ' + str(int(EV_LIVE * 100)) + '%' if bons else 'Nenhuma linha com valor suficiente para o robô'}. Odds ao vivo lidas às {datetime.now():%H:%M:%S}.")
+    with open(ARQ_AL, "a", encoding="utf-8") as f:
+        for x in bons:
+            f.write(json.dumps(dict(x, g=g, jogo=j["nome"], ini=j["ini"].isoformat(), quando=datetime.now().isoformat(timespec="seconds"), pq=[re.sub(r"<[^>]+>", "", motivo)[:80]], vale=round((x["odd"] / x["justa"] - 1) / (x["odd"] - 1) / 4 * 100, 2), live=True), ensure_ascii=False) + "\n")
     N["enviar"]("\n".join(L), links=[("Abrir o jogo na Ivibet", N["link"](g))])
     with open(ARQ, "a", encoding="utf-8") as f:
         f.write(json.dumps(dict(t=time.time(), g=g, jogo=j["nome"], times=[r["fora"], r["casa"]], status=r["status"], q=q, motivo=motivo, linhas=reg), ensure_ascii=False) + "\n")
     N["log"]("live aviso:", j["nome"], motivo, len(reg), "linhas")
 
 
-def _reservas(J, time_, sem=()):
-    """reservas do time que mais estão jogando HOJE (quem entra na rotação)."""
+def _resto_jogo(q):
+    """minutos de jogo que faltam (sem prorrogação)."""
+    return max(0, (4 - q[0]) * 12 + q[1]) if q[0] <= 4 else q[1]
+
+
+def _normal(time_, nome, p, q):
+    """minutos que ele jogaria daqui ao fim num jogo normal: o costume dele menos o que já jogou, no máximo o ritmo dele no que falta."""
+    _, m0 = _taxa(time_, nome); m0 = m0 or _mn(p.get("MIN")) or 15; R = _resto_jogo(q)
+    return max(0, min(m0 - _mn(p.get("MIN")), R * m0 / 48 * 1.3))
+
+
+def _reservas(J, time_, q, extra=0.0, sem=()):
+    """reservas do time que mais estão jogando HOJE (quem entra na rotação); dividem os minutos extras (os 2 primeiros ficam com 70%)."""
     rs = [(n, p) for n, p in J.items() if p["time"] == time_ and not p.get("titular") and n not in sem and _mn(p.get("MIN")) >= 3]
-    return [(n, p, "reserva") for n, p in sorted(rs, key=lambda x: -_mn(x[1].get("MIN")))[:6]]
+    rs = sorted(rs, key=lambda x: -_mn(x[1].get("MIN")))[:6]
+    return [(n, p, "reserva", _normal(time_, n, p, q) + extra * (.35 if i < 2 else .1)) for i, (n, p) in enumerate(rs)]
 
 
 def rodada():
@@ -105,20 +148,23 @@ def rodada():
             pf = _num(p.get("PF"))
             if p.get("titular") and q[0] in FALTA and pf >= FALTA[q[0]] and (g, n, "falta", q[0]) not in JA:
                 JA.add((g, n, "falta", q[0]))
+                nor = _normal(p["time"], n, p, q); perde = min(nor, q[1] * nor / max(1, _resto_jogo(q)) * 1.5 + (2 if q[0] <= 2 else 0))   # fica fora o resto do quarto
                 _avisar(r, g, f"⚠️ <b>{n}</b> ({p['time']}, titular) com <b>{pf} faltas</b> no {q[0]}º quarto: deve ir para o banco.",
-                        _reservas(J, p["time"]), [(n, p, "titular")])
+                        _reservas(J, p["time"], q, perde), [(n, p, "titular", nor - perde)])
         # 2) lavada
         if dif >= LAVADA and (q[0] == 4 or (q[0] == 3 and q[1] <= 3)) and (g, "lavada") not in JA:
             JA.add((g, "lavada"))
             for t in (r["fora"], r["casa"]):
-                tit = [(n, p, "titular") for n, p in sorted(J.items(), key=lambda x: -_mn(x[1].get("MIN"))) if p["time"] == t and p.get("titular")][:3]
-                _avisar(r, g, f"💤 <b>Lavada</b>: {dif} pontos de diferença no {q[0]}º quarto. Titulares do {t} devem descansar.", _reservas(J, t), tit)
+                R = _resto_jogo(q); tit = [(n, p, "titular", min(_normal(t, n, p, q), max(0, R - 8) * .5)) for n, p in sorted(J.items(), key=lambda x: -_mn(x[1].get("MIN"))) if p["time"] == t and p.get("titular")][:3]
+                ganho = sum(_normal(t, n, p, q) - x for n, p, _, x in tit)
+                _avisar(r, g, f"💤 <b>Lavada</b>: {dif} pontos de diferença no {q[0]}º quarto. Titulares do {t} devem descansar.", _reservas(J, t, q, ganho), tit)
         # 3) lesão no jogo (canal)
         for x in canal:
             n = next((n for n in J if N["nn"](n) == N["nn"](x["nome"])), None)
             if n and (g, n, "lesao") not in JA:
                 JA.add((g, n, "lesao"))
-                _avisar(r, g, f"🚑 {x['texto']}", _reservas(J, J[n]["time"], sem=(n,)), [])
+                ex = _normal(J[n]["time"], n, J[n], q) * (1 if re.search(r"(won.t|will not|ruled out).{0,20}return", x["texto"], re.I) else .5)
+                _avisar(r, g, f"🚑 {x['texto']}", _reservas(J, J[n]["time"], q, ex, sem=(n,)), [])
 
 
 def laco():
