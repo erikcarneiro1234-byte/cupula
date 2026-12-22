@@ -48,3 +48,7 @@ Pedido do dono em 21/12/2026: apostar em props de jogadores que ganham minutos c
 - A ponte com o Codex (`equipe/ponte.py`) agora acha o programa no npm, como o `codex_leitor.py`.
 - Erro medido da progressão (21/12, ~90 linhas): ~1 p.p. em pontos/somas, 3 a 6 p.p. em assistências e 3PT. Jogador sem NENHUMA linha nas duas (ex.: Demin) não tem como.
 - Odd vista antes da notícia: o cartão não mostra EV/Vale, só a odd mínima.
+- **22/12 (dono: "odds sempre desatualizadas, faz alguma coisa"): com a Bota Ficha bloqueada, a casa do modelo vira a Ivibet** — API aberta
+  `platform.ivi-betwins.com/api/event/list` (liga NBA 1008918; mercados total de jogador 981 PTS, 217 REB, 1014 AST, 751 3PT), a cada 3 min.
+  Jogo da Ivibet = código "i"+id; `nome_casa(g)`/`link(g)`; botões e títulos do site mostram a casa do jogo. Quando a Bota Ficha voltar, os jogos
+  da Ivibet dos mesmos times saem. O site mostra "Vale X%" em cada linha com EV ≥ 3% (5% se justa estimada). Não é contornar bloqueio: outra casa.
