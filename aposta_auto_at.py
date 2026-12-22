@@ -34,26 +34,50 @@ PASTA = Path(__file__).resolve().parent
 ESTADO = PASTA / "aposta_auto_at_estado.json"
 REGISTRO = PASTA / "aposta_auto_at.json"
 CASA_FEED = "golazo44"
-CASAS_FEED = {"golazo44": "Golazo"}  # 17/12 (dono): Cloudbet desligada ("cloudbet": "Cloudbet")  # 16/12 (dono): Cloudbet também, no mesmo filtro
+CASAS_FEED = {"golazo44": "Golazo", "4casters": "Golazo"}  # 22/12 (dono, filtros do OddsHub do amigo): 4casters = o mesmo livro da Golazo  # 17/12 (dono): Cloudbet desligada ("cloudbet": "Cloudbet")  # 16/12 (dono): Cloudbet também, no mesmo filtro
 ODD_MIN = 1.60  # 16/12 (dono): só odd acima de 1.60 (ontem pegou Kris Murray @1.26)
 EV_MIN = 0.02        # EV na odd líquida (depois da comissão)
 # 19/12 (dono: "foi mais um dia ruim", aprovou): handicap/total de JOGO pede 4% (CLV pela Pinnacle ~0% desde o começo,
 # -1,1% em 18/12); props seguem com 2% (CLV +7% em 18/12). A sombra continua medindo as de 2-4% que ficam de fora.
 EV_MIN_LINHA = 0.04
+# 22/12 (dono: "copia tudo [os filtros do amigo no OddsHub], menos a odd: mínimo 1.60"): EV 3,5% em props e linhas,
+# 5% em liga universitária, EV até 15%, odd até 5.00, Pinnacle MAX >= ~€75, props até 72 h antes, sem filtro de nº de
+# sharps/tendência/idade, ¼ Kelly em degraus de 0,25u (arredonda p/ cima a 0,05u do degrau), 0,25u a 2u, para com saldo < US$10,
+# veto da FanDuel nas props (FanDuel diz que não tem valor = não pega).
+EV_MIN = EV_MIN_LINHA = 0.035
+EV_MIN_NCAA = 0.05
+ODD_MAX = 5.00
+U_MAX = 2.0
+SALDO_MIN_USD = 10.0
+RE_NCAA = re.compile(r"ncaa|college|universit|collegiate", re.I)
+# 22/12 (arquivo do amigo): exposição e travas de preço
+U_MAX_JOGO, U_MAX_JOGO_NCAA = 4.0, 1.0
+ODD_ACIMA_FEED = {"prop": 0.02, "outro": 0.005}   # odd da casa acima da do feed além disso = linha quebrada/velha: não pega
 
 
 def _ev_min(i):
+    if RE_NCAA.search(f"{i.get('liga') or ''} {i.get('liga_nome') or ''}"):
+        return EV_MIN_NCAA
     return EV_MIN if (i.get("chave") or [None])[0] == "prop" else EV_MIN_LINHA
-EV_MAX_FEED = 0.10
-SHARPS_MIN = 2
-CONF_MIN = 1
-FRESCOR_H = 6
-PINNA_LIMITE_MIN = 500  # 16/12 (dono): MAX da Pinnacle em vermelho (ex.: $300) = pouca liquidez -> NUNCA pegar
+
+
+def _veto_fanduel(i, odd_liq):
+    """Todos os mercados (arquivo do amigo): a FanDuel tem a linha e, pela justa dela, não há valor -> não pega."""
+    for s_ in i.get("sharps") or []:
+        j = (s_.get("justas") or {}).get(i.get("lado"))
+        if s_.get("nome") == "fanduel" and not s_.get("alt") and j and odd_liq / float(j) - 1 <= 0:
+            return f"FanDuel veta (justa dela {float(j):.3f})"
+    return None
+EV_MAX_FEED = 0.15
+SHARPS_MIN = 1
+CONF_MIN = 0
+FRESCOR_H = 10 ** 6
+PINNA_LIMITE_MIN = 80  # 22/12: ~€75 (era 500)  # 16/12 (dono): MAX da Pinnacle em vermelho (ex.: $300) = pouca liquidez -> NUNCA pegar
 ANTES_MIN = 3        # jogo a menos de 3 min: não aposta (17/12, dono: era 10)
-PROP_ANTES_H = 2     # 18/12 (dono): prop de jogador só nas últimas 2 h antes do jogo (era 4; mais cedo o valor some: CLV -7% com 12h+)
+PROP_ANTES_H = 72  # 22/12 (era 2)     # 18/12 (dono): prop de jogador só nas últimas 2 h antes do jogo (era 4; mais cedo o valor some: CLV -7% com 12h+)
 KELLY_FRACAO = 0.25
-U_MIN = 0.1          # menos que isso não vale a ordem
-USD_MIN = 1.0
+U_MIN = 0.25  # 22/12 (era 0.1)          # menos que isso não vale a ordem
+USD_MIN = 5.0  # 22/12 (amigo): ordem mínima US$ 5 (era 1)
 INTERVALO = 3  # 18/12 (dono: "não pode demorar... NUNCA"): era 60 s; agora laço próprio (iniciar) a cada 3 s
 ESPORTE = {"basquete": "basketball", "hoquei": "hockey", "fut_americano": "football", "futebol": "soccer",
            "tenis": "tennis", "volei": "volleyball", "handebol": "handball", "beisebol": "baseball",
@@ -115,7 +139,8 @@ def bruta_para(liq):
 def unidades(odd_liq, justa):
     p = 1 / justa
     f = (odd_liq * p - 1) / (odd_liq - 1)
-    return math.floor(max(0.0, f * KELLY_FRACAO * 100) * 20 + 1e-9) / 20
+    x = max(0.0, f * KELLY_FRACAO * 100)
+    return min(U_MAX, math.floor((x + 0.05) / 0.25 + 1e-9) * 0.25)   # 22/12: degraus de 0,25u, sobe se faltar <= 0,05u
 
 
 # ---------------------------------------------------------------- feed -> seleção
@@ -138,8 +163,6 @@ def _boa(i):
             and (s.get("odd") or s.get("justa") or s.get("odds"))]
     if len(bons) < SHARPS_MIN:
         return f"só {len(bons)} sharp"
-    if AT._tendencia(i.get("tendencia")) == "caindo":
-        return "odd caindo"
     if i.get("confianca") is not None and i["confianca"] < CONF_MIN:
         return "confiança 0"
     if i.get("suspeito"):
@@ -1031,7 +1054,7 @@ def _uma(i, reg, feitos, chimpa):
     casa = CASAS_FEED.get(i.get("casa"))
     if not lt or (casa == "Golazo" and not _url(i)):
         return
-    if float(i["odd"]) < ODD_MIN - 1e-9:  # 16/12 (dono): só odd acima de 1.60
+    if float(i["odd"]) < ODD_MIN - 1e-9 or float(i["odd"]) > ODD_MAX + 1e-9:  # 16/12 (dono): só odd acima de 1.60; 22/12: até 5.00
         return
     # 1ª conta pelo feed (sem chamar a casa): na odd do feed, depois da comissão, ainda tem EV?
     # 16/12 (dono, opção A): vale a justa ESPERADA ("justa_esp": o AutoTracker desconta o valor que costuma sumir até o
@@ -1060,6 +1083,8 @@ def _uma(i, reg, feitos, chimpa):
         return _falhou(i, casa, motivo or f"mercado não achado na {casa}")
     if sel["odd"] < ODD_MIN - 1e-9:
         return _falhou(i, casa, f"{casa} paga só @{sel['odd']:g} agora (abaixo de {ODD_MIN:g})")
+    if sel["odd"] > ODD_MAX + 1e-9:
+        return _falhou(i, casa, f"{casa} paga @{sel['odd']:g} (acima de {ODD_MAX:g})", tenta=False)
     if casa == "Cloudbet" and A.cb_liga_motivo(sel):  # liga pequena ou props travadas: em silêncio
         return
     chave = sel["id_selecao"]
@@ -1083,7 +1108,19 @@ def _uma(i, reg, feitos, chimpa):
     if sel["odd"] < odd_min - 1e-9:
         return _falhou(i, casa, f"{casa} paga @{sel['odd']:g} agora, sem os {evm * 100:g}% de valor (precisa de @{odd_min:g})")
     odd_liq = _liq(casa, sel["odd"])
+    if vt := _veto_fanduel(i, odd_liq):
+        return _falhou(i, casa, vt)
+    tol = ODD_ACIMA_FEED["prop" if (i.get("chave") or [None])[0] == "prop" else "outro"]
+    if sel["odd"] > float(i["odd"]) * (1 + tol) + 1e-9:
+        return _falhou(i, casa, f"{casa} paga @{sel['odd']:g}, bem acima do feed (@{i['odd']}): linha estranha, não pego")
     un = unidades(odd_liq, justa)
+    teto = U_MAX_JOGO_NCAA if RE_NCAA.search(f"{i.get('liga') or ''} {i.get('liga_nome') or ''}") else U_MAX_JOGO
+    no_jogo = sum(float(y.get("unidades") or 0) for y in reg.values()
+                  if y.get("status") in ("apostada", "simulada") and y.get("jogo") == i.get("jogo") and y.get("inicio") == i.get("inicio"))
+    if no_jogo + un > teto:
+        un = math.floor((teto - no_jogo) / 0.25 + 1e-9) * 0.25
+        if un < U_MIN:
+            return _falhou(i, casa, f"já tenho {no_jogo:g}u nesse jogo (teto {teto:g}u)", tenta=False)
     if un < U_MIN:
         return _falhou(i, casa, f"stake pequena demais ({un:g}u)")
     m = modo()
@@ -1108,7 +1145,7 @@ def _uma(i, reg, feitos, chimpa):
         _anotar(chave, **dados, status="simulada")
         return _avisar(dados, None, extra)
     saldo = A._gz_saldo() if casa == "Golazo" else A._cb_saldo()
-    if saldo < USD_MIN:
+    if saldo < max(USD_MIN, SALDO_MIN_USD):   # 22/12: para abaixo de US$ 10
         _anotar(chave, **dados, status="sem_saldo")
         feitos.discard(mid)
         return _falhou(i, casa, f"sem saldo na {casa} (US$ {saldo:.2f})")
