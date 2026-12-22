@@ -297,6 +297,46 @@ def _legenda(texto, unidade):
     return tipster, casa, valor
 
 
+# nomes que a casa traduz ao pé da letra -> nome nas fontes (só para achar o jogo do adversário cortado)
+TIME_TRADUZIDO = {"wolfpack do estado da carolina do norte": "NC State"}
+
+
+def _adversario_cortado(a, s_):
+    """22/12 Track 13468 (Cocobet "Wolfpack do Estado da Carolina do Norte - Al..."): o print corta o adversário, a seleção
+    vem com um time só e a aposta ficava sem conferência. Completa com o jogo do 365scores (de 4 h atrás a 2 dias) em que um
+    time é o escrito e o outro começa com o pedaço que aparece. Só se houver UM jogo; senão não mexe."""
+    ts = [str(x).strip() for x in (s_ or {}).get("times") or [] if x]
+    if not ts or len(ts) > 2 or s_.get("esporte") not in r.SPORT365:
+        return
+    if len(ts) == 2 and not re.search(r"(?:\.{3}|…)$", ts[1]):
+        return
+    m = re.search(re.escape(ts[0]) + r"\s*(?:-|–|x|vs\.?|@)\s*([^/]{2,}?)\s*(?:\.{3}|…)", str(a.get("jogo") or ""), re.I)
+    if not m or s_.get("time") not in (None, "", ts[0]):
+        return
+    pedaco, nome = r._norm(m.group(1)).strip(), TIME_TRADUZIDO.get(r._norm(ts[0]).strip(), ts[0])
+    if len(pedaco) < 2:
+        return
+    agora, achados = datetime.now(T.BRT), {}
+    for n in (-1, 0, 1, 2):
+        for g in r._jogos365(s_["esporte"], agora + timedelta(days=n)):
+            try:
+                if not agora - timedelta(hours=4) <= datetime.fromisoformat(g["startTime"]) <= agora + timedelta(days=2):
+                    continue
+            except Exception:
+                continue
+            h, f = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+            for eu, outro in ((h, f), (f, h)):
+                if r._norm(outro).strip().startswith(pedaco) and r._parecido(nome, eu) >= 0.9:
+                    achados[g["id"]] = (eu, outro)
+    if len(achados) != 1:
+        return
+    eu, outro = next(iter(achados.values()))
+    if s_.get("time"):
+        s_["time"] = eu
+    s_["times"] = [eu, outro]
+    T.log.info(f"Track print: adversário cortado '{_curto(m.group(0), 80)}' = {eu} x {outro}")
+
+
 def _leitura(a, casa, odd):
     """Selecoes -> a aposta no formato que resultados._resultado confere; None se algum mercado não tem suporte."""
     # 09/12 Betaro "Pagamento Antecipado com 1 Gol: <time>" (dono): green se o time fizer o 1º gol; senão vale o 1x2
@@ -304,6 +344,11 @@ def _leitura(a, casa, odd):
         for s_ in a.get("selecoes") or []:
             if s_.get("tipo") in (None, "sem_suporte", "vencedor") and s_.get("time"):
                 s_["tipo"] = "pag_antecipado"
+    for s_ in a.get("selecoes") or []:
+        try:
+            _adversario_cortado(a, s_)
+        except Exception as ex:
+            T.log.error(f"Track print: adversário cortado ({type(ex).__name__}: {ex})")
     # 12/12 (dono: "voce errou ... MUITA ATENÇÃO"): MyStake/Cocobet "Mais escanteios" + escolha "1"/"2" = 1X2 de escanteios
     # (qual time tem mais), mas o Claude às vezes lia "mais de 2 escanteios". Total do JOGO com linha inteira 1 ou 2, sem
     # time, não existe na prática: vira o 1X2 de escanteios do time 1/2
@@ -693,6 +738,7 @@ def leitura_pelo_texto(b):
         return None
     a = resp["apostas"][0]
     a["situacao"] = "aberta"
+    a["jogo"] = jogo or a.get("jogo")
     t = _leitura(a, b.get("casa"), b.get("odd"))
     if t and _gol_marcado(f"{b.get('mercado')} {b.get('aposta')}") and \
             any(x.get("stat") in ("SH_FORA", "SH_DENTRO", "SH", "SOT", "SOG", "SH_OFF") for x in [t, *(t.get("pernas") or [])]):
