@@ -10,6 +10,7 @@ import requests
 AQUI = Path(__file__).resolve().parent; os.chdir(AQUI); sys.path.insert(0, "/opt/cupula")
 LESOES = Path("/opt/cupula/lesoes_canal.json"); CASA = "https://botaficha.bet/esportes/odds"; BM = "https://basketballmonster.com/"
 GANHO_USO = .06   # 21/12 (Wembanyama fora): titular de 30+ min não ganha minuto, ganha arremesso; +6% de produção esperada também conta
+ODD_MIN = 1.60   # 22/12 (dono: "nada de odd abaixo de 1.60"): nem avisa
 EV_MIN, GANHO_MIN, ESPERA = .07, 2.0, 180   # EV para avisar; minutos a mais/menos; minutos seguindo cada notícia
 USO = {"PTS": .29, "AST": .25}             # produção por minuto sem o companheiro (uso.py: só pontos e assistências se confirmaram)
 NOME = {"PTS": "pontos", "REB": "rebotes", "AST": "assistências", "3PT": "cestas de 3", "PRA": "pts+reb+ast", "PR": "pts+reb", "PA": "pts+ast", "RA": "reb+ast"}
@@ -368,7 +369,7 @@ def varrer():
                 mercado.atualizar(g, j, FOTOS[g][-1][1], fresco=quente)
                 if not EST[0]: continue
                 M = metodo(g, *EST[0])
-                quais = lambda o: [(v, k, l) for k, x in o.items() for l in ("Mais", "Menos") for v in [x[l] and mercado.valor(g, k, l, x[l])] if mercado.passa(v) and (k[0], k[1], l) not in AVISADOS and do_metodo(M, k, l)]
+                quais = lambda o: [(v, k, l) for k, x in o.items() for l in ("Mais", "Menos") for v in [x[l] and x[l] >= ODD_MIN and mercado.valor(g, k, l, x[l])] if mercado.passa(v) and (k[0], k[1], l) not in AVISADOS and do_metodo(M, k, l)]
                 if not quais(FOTOS[g][-1][1]): continue
                 velha = None
                 if BLOQ["desde"] and g[0] != "i": velha, o = FOTOS[g][-1]   # casa bloqueada: avisa com a odd mínima e a hora da última odd vista
@@ -415,7 +416,7 @@ def pre_aviso(t, r, sai, j, g, visto):
     """21/12: a casa ficou poucos minutos com a odd velha e a justa só voltou 17 min depois da notícia. Este sai NA HORA, sem justa, e diz isso."""
     nome = lambda n: " ".join(p.capitalize() for p in n.split()); por = collections.OrderedDict()
     for x in r:
-        if x["lado"] == "Mais" and x["ev"] >= PRE_EV: por.setdefault(x["n"], []).append(x)
+        if x["lado"] == "Mais" and x["ev"] >= PRE_EV and x["odd"] >= ODD_MIN: por.setdefault(x["n"], []).append(x)
     if not sai or not por: return None
     L = [f"🚨 <b>NBA · abra a casa AGORA</b>\n<b>{html.escape(j['nome'])}</b> · {j['ini']:%H:%M}\n❌ Fora: {', '.join(map(nome, sai))}"]
     for n, xs in list(por.items())[:3]:
@@ -472,7 +473,7 @@ def vigia():
                 mercado.atualizar(ev["g"], j, agora, fresco=True); bons = []
                 for x in r:
                     v = mercado.valor(ev["g"], (x["n"], x["stat"], x["linha"]), x["lado"], x["odd"])
-                    if mercado.passa(v) and x["ev"] > 0 and (x["n"], x["stat"], x["lado"]) not in avisados: bons.append(dict(x, ev=round(v[0], 3), justa=v[1], fontes=v[2], vale=mercado.vale(x["odd"], v[1])))
+                    if mercado.passa(v) and x["ev"] > 0 and x["odd"] >= ODD_MIN and (x["n"], x["stat"], x["lado"]) not in avisados: bons.append(dict(x, ev=round(v[0], 3), justa=v[1], fontes=v[2], vale=mercado.vale(x["odd"], v[1])))
                 bons.sort(key=lambda x: -x["ev"])
                 if idade < 40: log(t, "sai", sai, "volta", volta, "props", len(r), "melhor", r[:1], "avisar", len(bons))
                 if not bons: continue
