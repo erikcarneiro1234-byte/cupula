@@ -132,6 +132,7 @@ IVI_API = "https://platform.ivi-betwins.com/api"; IVI_LIGA = 1008918
 IVI_MK = {981: "PTS", 217: "REB", 1014: "AST", 751: "3PT", 2602: "PRA", 3236: "PR", 3235: "PA", 3237: "RA"}   # total "jogador: mais/menos de X"
 IVI_DEGRAU = {398: "PTS", 1057: "REB", 743: "AST", 94: "3PT"}   # "Fulano 15+" = Mais de 14,5 (só o lado do Mais)
 IVI_VOLTA = 180
+USA_BOTAFICHA = False   # 22/12 (dono: "esquece a Bota Ficha, vamos focar na Ivibet"): nenhum pedido à Bota Ficha
 
 
 def ivi(params):
@@ -224,6 +225,7 @@ def coletor():
     while True:
         ini = time.time()
         try:
+            if not USA_BOTAFICHA: raise Bloqueio("desligada")   # 22/12 (dono): foco na Ivibet; a Bota Ficha não é mais consultada
             n = lista()
             with trava:
                 tem = {tuple(sorted(j["times"])) for j in n.values()}   # a Bota Ficha voltou: sai a Ivibet dos mesmos jogos
