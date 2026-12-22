@@ -11,7 +11,7 @@ from pathlib import Path
 import bmonster as B
 
 AQUI = Path(__file__).resolve().parent; ARQ = AQUI / "live.jsonl"
-FALTA = {1: 2, 2: 3, 3: 4, 4: 5}; LAVADA = 20; CADA = 30
+FALTA = {1: 2, 2: 3, 3: 4, 4: 5}; LAVADA = 20; CADA = 8   # 22/12 (dono: "tinha que ser instantâneo"): placar a cada 8 s
 EV_LIVE = .10   # o modelo do live é mais grosseiro que o do pré-jogo: só aposta com folga
 ARQ_AL = AQUI / "live_alertas.jsonl"   # o robô do PC lê este (nba_ponte, /live real|teste)
 STATS = ("PTS", "REB", "AST", "PRA"); NOME_ST = {"PTS": "pontos", "REB": "rebotes", "AST": "assist.", "PRA": "pts+reb+ast"}
