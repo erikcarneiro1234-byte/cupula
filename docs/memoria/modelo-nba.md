@@ -52,3 +52,29 @@ Pedido do dono em 21/12/2026: apostar em props de jogadores que ganham minutos c
   `platform.ivi-betwins.com/api/event/list` (liga NBA 1008918; mercados total de jogador 981 PTS, 217 REB, 1014 AST, 751 3PT), a cada 3 min.
   Jogo da Ivibet = código "i"+id; `nome_casa(g)`/`link(g)`; botões e títulos do site mostram a casa do jogo. Quando a Bota Ficha voltar, os jogos
   da Ivibet dos mesmos times saem. O site mostra "Vale X%" em cada linha com EV ≥ 3% (5% se justa estimada). Não é contornar bloqueio: outra casa.
+
+- 22/12 post do DCRACKS (@danicrack18_, guia de props por consenso): consenso = MEDIANA de 5 fontes (FanDuel, Novig, DraftKings, Circa, Pinnacle), só com >=3 pares de odds na MESMA linha (senão alerta pendente), sem margem proporcional; anota CLV e resultado por mercado/casa; usa assistências/rebotes potenciais (NBA tracking). Ideias para o nosso modelo.
+
+- 22/12: **CLV e resultado** de cada aviso em `modelo_nba/clv.json` (todos os dias): odd e justa do aviso, odd da casa e justa no fechamento (última leitura antes do jogo, só se lida DEPOIS do aviso), CLV e green/red. Balanço do privado e site mostram o de hoje e o acumulado. Avisos de 21/12 com Bota Ficha parada: sem fechamento válido.
+
+- 22/12 (dono: "esquece a Bota Ficha, foco na Ivibet"): `USA_BOTAFICHA = False` em nba_vivo.py, nenhum pedido mais à Bota Ficha. Para religar: True + restart (cuidado: leitura leve).
+
+- 22/12 (dono): **DraftKings = 3ª fonte da justa.** A DK dá 403 fora dos EUA (não contornar). O robô do PC (ev_autotracker `_dk_indice/_dk_enviar`, a cada 2 min) manda as justas da DK que vêm no AutoTracker (campo `sharps`, só linha com as duas odds) para `modelo_nba/dk_justas.json`; `mercado.dk()` usa se < 40 min. fs[5] = DK; vale a justa mais alta das 3; DK na linha exata vence a progressão. Cobertura parcial (só linhas que o AutoTracker lista).
+
+- 22/12 (dono: "ler as odds da Ivibet o maior tempo possível"): Ivibet a cada ~15 s por jogo (IVI_VOLTA); FOTOS guarda 1 foto a cada 3 min + a mais nova (26), para a linha de antes da notícia; na notícia relê se a foto tem > 20 s.
+
+- 22/12: **demora** medida (site_nba.demora/_fonte): por notícia de desfalque em jogo Ivibet, minutos até a 1ª mudança forte (linha nova/tirada ou odd ±0,08) nas props do time, se já tinha mexido antes de nós, e atraso do canal (hora da mensagem). Vai no balanço e no site.json (demora). Backtest 22/12: ganho de minutos calibrado (+5,9 previsto/real); lavada e 2º dia seguido quase não mudam o GANHO (a linha da casa já embute adversário/cansaço) -> não mexi no modelo. Live: Ivibet tem props de jogador AO VIVO (669 mercados num jogo em andamento); ESPN e cdn.nba.com dão 403 no servidor (no PC a ESPN abre).
+
+- 22/12 (dono: "monta o aviso do live pra HOJE... testar devagar"): **nba_live.py** (thread no cupula-nba), SÓ AVISO no privado: a cada 30 s placar ao vivo do Basketball Monster (MIN/PF); gatilhos: titular com 2/3/4/5 faltas no 1º/2º/3º/4º quarto, lavada 20+ no 4º (ou fim do 3º), canal "return" (lesão no jogo). Mostra linhas ao vivo da Ivibet (só quem tem linha). Grava live.jsonl; live_ja.json evita repetir. Falta: conferir no fim se as linhas avisadas bateram.
+
+- 22/12: live com conta: proj = feito + taxa/min × minutos que faltam (_normal; faltas: perde o resto do quarto ×1,5 +2; lavada: titular joga metade de (resto-8)); p = média(modelo, linha da casa sem margem); EV>=10% e odd>=1,60 -> live_alertas.jsonl -> nba_ponte (chave "L|", link /live/, 90 s de validade, tipster "Modelo NBA Live", modo live_modo.txt, /live real|teste = DONO). ivibet.py aceita /live/ no link. Sem o meio a meio o modelo dava EV +30–77% (exagero).
+
+- 22/12 (dono: "tinha que ser instantâneo"): Basketball Monster atualiza ~1x/min (gargalo). **espn_live.py no PC** (task no bot.py) lê ESPN scoreboard+summary a cada 5 s e manda live_box.json ao servidor (ESPN dá 403 no servidor); nba_live usa se < 20 s, senão BM; roda a cada 4 s; chaves JA com nn(). Ponte do robô olha live_alertas a cada 3 s (pré-jogo continua 30 s). Atraso total ~5–15 s + o da ESPN.
+
+- 22/12 (dono): gatilho de faltas só com **4+ min restantes no quarto** (FALTA_MIN). Motivo: Doncic 3ª falta a 2:47 do 2º quarto ficou em quadra; o aviso do Grimes não fazia sentido.
+
+- 22/12 (dono: "liga a rotação no live"): nba_live usa rot/TIME.json (10 últimos jogos completos): `rot_resto(t,n,a,b)` = minutos que ele costuma jogar entre os segundos a..b (substitui a média reta em _normal); `substitutos(t,quem)` = P(colega em quadra | quem no banco) − P(colega | quem em quadra), peso>=0,08, divide os minutos extras; faltas: perde o que costuma jogar no resto do quarto (+2 no 1º/2º). Ex.: Doncic->Sexton 0,74, Jokic->Bagley 0,79, Siakam->Toppin 0,83.
+
+- 22/12 (dono: "faz a conferência de resultado dos avisos do live"): nba_live.conferir(BOX) no balanço do fim da noite (site_nba.balanco): cada linha green/red/nao_jogou, robo (EV>=10%), tipo (faltas/lavada/lesão), quarto, min previstos x jogados -> live_res.json; resumo() com u de 1u em cada, só robô, por gatilho/quarto. Hipótese do dono: live melhor no 4º quarto (lavada); faltas valem mais no 1º/2º.
+
+- 22/12 PENDENTE (esperando o dono): **Overtime Markets** (overtimemarkets.xyz) mantém props de jogador AO VIVO mesmo em lavada (Ivibet suspende). API pede chave (401); dá para ler pelo site no PC. É cripto (carteira/USDC): robô NÃO aposta lá, só avisos. Proposta feita: Overtime como 2ª casa nos avisos do live, com projeção/justa/EV.
