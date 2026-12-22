@@ -405,6 +405,22 @@ def _leitura(a, casa, odd):
                 T.log.info(f"Track print: '{s_['time']} vence sem sofrer gols' = vencedor + sem_sofrer")
                 pernas += [pv, dict(pv, tipo="sem_sofrer")]
                 continue
+        # 22/12 Track 13287 (CopaWin "Braga Não Sofre Gols": Não): "Não" = o ADVERSÁRIO marca (mais de 0,5 gol dele);
+        # "Sim" = o time não sofre gol. Só futebol, jogo todo, com o Sim/Não escrito
+        if s_ and s_.get("esporte") == "soccer" and len(s_.get("times") or []) == 2 and (s_.get("periodo") or "ft") == "ft" and \
+                not s_.get("jogador"):
+            escrito = str(parte or "").strip()
+            if len(sels) == 1 and re.fullmatch(r"sim|n[aã]o", escrito, re.I):
+                escrito = f"{a.get('mercado') or ''}: {escrito}"
+            nsg = re.fullmatch(r"(.+?)\s+n[aã]o sofre gols?\s*[:\-–]\s*(sim|n[aã]o)", escrito, re.I)
+            dono = r._time_citado(nsg.group(1), s_["times"]) if nsg and not re.search(r"tempo|metade", escrito, re.I) else None
+            if dono in s_["times"]:
+                outro = s_["times"][1 - s_["times"].index(dono)]
+                pt = {"esporte": "soccer", "times": s_["times"], "periodo": "ft"}
+                pernas.append(dict(pt, tipo="sem_sofrer", time=dono) if nsg.group(2).lower() == "sim" else
+                              dict(pt, tipo="time_total", time=outro, lado="over", linha=0.5))
+                T.log.info(f"Track print: '{escrito}' = {'sem sofrer gols' if nsg.group(2).lower() == 'sim' else outro + ' marca'}")
+                continue
         pernas.append(A._valida(s_))
     if not pernas or None in pernas:
         return None
