@@ -351,6 +351,7 @@ _STAT_N = [
     (r"pts\.?\s*[-+/]\s*ast|pontos\s*\+\s*assist|points\s*\+\s*assists", "PA"),
     (r"reb\.?\s*[-+/]\s*ast|rebotes\s*\+\s*assist|assist\w*\s*\+\s*rebotes|rebounds\s*\+\s*assists", "RA"),
     # 22/12 (Poeltl "Tentativas de Lances Livres"): tentativas ANTES de pontos/3 pontos/faltas
+    (r"turnovers?|perdas? de (?:bola|posse)|\btov\b", "TOV"),
     (r"tentativas? de lances? livres?|lances? livres? tentad|free throws? attempt", "FTA"),
     (r"lances? livres?|free throws?", "FTM"),
     (r"tentativas? de (?:3|tres) pontos|tentativas? de cestas? de 3|three point (?:field goals? )?attempt|3-point attempt", "3PA"),
@@ -1331,6 +1332,30 @@ def _justa_pinna_extra(e, inv, t, times):
     return None
 
 
+_pinna_qualif = {}
+
+
+def _justa_qualificar(mid, lado):
+    """22/12 (dono: "tem mercado na pinna"): 'para qualificar' = moneyline de 2 lados do período 8 (prorrogação/pênaltis
+    inclusos) no jogo da Pinnacle; justa pelo power (igual à extensão)."""
+    import winnil as w
+    c = _pinna_qualif.get("x")
+    if not c or time.time() - c[0] > 120:
+        mk = {}
+        for x in w._get(f"{w.API}/sports/29/markets/straight?primaryOnly=false&withSpecials=false"):
+            if x.get("period") == 8 and x.get("type") == "moneyline":
+                pr = {q.get("designation"): q.get("price") for q in x.get("prices") or []}
+                if "home" in pr and "away" in pr and "draw" not in pr:
+                    mk[x.get("matchupId")] = pr
+        c = (time.time(), mk)
+        _pinna_qualif["x"] = c
+    pr = c[1].get(mid)
+    if not pr or lado not in ("home", "away"):
+        return None
+    f = w.fair_power([w.decimal(pr["home"]), w.decimal(pr["away"])])
+    return f[0] if lado == "home" else f[1]
+
+
 def _justa_pinnacle(o):
     """(justa, ev, motivo): justa da Pinnacle da superodd inteira (produto das pernas). motivo = por que não tem."""
     try:
@@ -1361,7 +1386,7 @@ def _justa_pinnacle(o):
             f = None
             if t and t.get("periodo", "ft") == "ft":
                 lado = None
-                if t["tipo"] in ("vencedor", "handicap", "dnb") or (t["tipo"] == "chance_dupla" and t.get("time")):
+                if t["tipo"] in ("vencedor", "handicap", "dnb", "classificar") or (t["tipo"] == "chance_dupla" and t.get("time")):
                     lado = "home" if t.get("time") == times[0] else "away"
                     if inv:
                         lado = "away" if lado == "home" else "home"
@@ -1369,6 +1394,8 @@ def _justa_pinnacle(o):
                     f = OC._justa_perna(e, "1x2" if esp == "soccer" else "ML", lado, None, esp)
                 elif t["tipo"] == "empate" and esp == "soccer":
                     f = OC._justa_perna(e, "1x2", "draw", None, esp)
+                elif t["tipo"] == "classificar" and esp == "soccer":   # 22/12 Leicester "para qualificar" (Pinnacle: período 8)
+                    f = _justa_qualificar(e["id"], lado)
                 elif t["tipo"] == "dnb" and esp == "soccer":
                     f = OC._justa_perna(e, "DNB", lado, None, esp)
                 elif t["tipo"] == "chance_dupla" and esp == "soccer":
