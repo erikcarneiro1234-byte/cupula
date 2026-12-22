@@ -1134,6 +1134,13 @@ function dashboard(l) {
 }
 /* ---------- ao vivo ---------- */
 let VIVO = {vivo:{}, atualizado:null};
+/* 22/12: a fonte ao vivo às vezes não diz o esporte (aparecia 🏆): deduz pelo nome da liga */
+function esporteDaLiga(t) {
+  const r = [[/\b(KHL|NHL|AHL|SHL|Liiga|DEL)\b|h[óo]quei|hockey|extraliga/i, "hockey"], [/\b(NBA|WNBA|NBB|ACB|FIBA|NCAAB|G League|VTB|BSL|LNB)\b|basquete|basket|euroli(ga|gue)|eurocup|copa europeia/i, "basketball"],
+    [/\b(ATP|WTA|ITF)\b|t[êe]nis|tennis|challenger/i, "tennis"], [/v[ôo]lei|volley/i, "volleyball"], [/\b(NFL|NCAAF)\b/i, "football"], [/\b(MLB|KBO|NPB)\b|beisebol|baseball/i, "baseball"],
+    [/handebol|handball/i, "handball"], [/\b(UFC|MMA)\b/i, "mma"], [/\b(CS2?|LoL|Dota|Valorant)\b|e-?sports?/i, "esports"]];
+  const a = r.find(([x]) => x.test(t || "")); return a ? a[1] : null;
+}
 function esporteVivo(codigo) {
   const conhecido = Object.prototype.hasOwnProperty.call(EMO, codigo);
   const icone = el("span", "esp-vivo", conhecido ? EMO[codigo] : "🏆");
@@ -1152,7 +1159,7 @@ function pintaVivo() {
   $("vInfo").textContent = vivas.length ? `${vivas.length} aposta${vivas.length > 1 ? "s" : ""} em jogo · ${rs(so(b => b.valor))} apostados · lucro possível ${rs(so(b => b.valor && b.odd ? b.valor * (b.odd - 1) : 0))}${VIVO.atualizado ? " · " + VIVO.atualizado : ""}` : "";
   $("vLista").replaceChildren(...[...jogos.values()].map(({p, l}) => {
     const j = el("div", "jogo"), c = el("div", "cab");
-    const icone = esporteVivo(l.find(b => Object.prototype.hasOwnProperty.call(EMO, b.esporte))?.esporte || p?.esporte);
+    const icone = esporteVivo(l.find(b => Object.prototype.hasOwnProperty.call(EMO, b.esporte))?.esporte || (Object.prototype.hasOwnProperty.call(EMO, p?.esporte) ? p.esporte : esporteDaLiga(`${p?.liga || ""} ${l.map(b => `${b.jogo || ""} ${b.mercado || ""}`).join(" ")}`)));
     if (p) {
       const li = el("div", "lig"), liga = el("span");
       liga.append(icone, p.liga === "ALL" ? "" : p.liga || "");

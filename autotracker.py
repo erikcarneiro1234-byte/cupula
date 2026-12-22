@@ -354,7 +354,7 @@ _STAT_N = [
     (r"turnovers?|perdas? de (?:bola|posse)|\btov\b", "TOV"),
     (r"tentativas? de lances? livres?|lances? livres? tentad|free throws? attempt", "FTA"),
     (r"lances? livres?|free throws?", "FTM"),
-    (r"tentativas? de (?:3|tres) pontos|tentativas? de cestas? de 3|three point (?:field goals? )?attempt|3-point attempt", "3PA"),
+    (r"tentativas? de (?:arremess\w* de |cestas? de )?(?:3|tres) pontos|tentativas? de cestas? de 3|three point (?:field goals? )?attempt|3-point attempt", "3PA"),
     (r"tentativas? de arremess\w*|arremessos? (?:de campo )?tentad\w*|field goals? attempt", "FGA"),
     (r"3\s*pt|3\s*pontos|cestas? de 3|arremessos? de 3|bolas? de 3|three|3-point|triplos?|3pm", "3PM"),
     (r"chutes? (?:a|ao|no|em) gol|finaliza\w* (?:a|ao|no) gol|shots? on (?:goal|target)|remates? (?:a|à) baliza", "SOG"),
