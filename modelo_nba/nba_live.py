@@ -23,7 +23,9 @@ except Exception: JA = set()
 def _q(status):
     """('2nd 05:12') -> (quarto, minutos que faltam no quarto). None se não está rolando."""
     m = re.search(r"(1st|2nd|3rd|4th|OT)\D*(\d{1,2}):(\d{2})", status or "")
-    if not m: return None
+    if not m:   # 22/12: no último minuto a ESPN mostra só os segundos ("2nd 12.6")
+        m2 = re.search(r"(1st|2nd|3rd|4th|OT)\s+(\d{1,2}(?:\.\d)?)$", status or "")
+        return ({"1st": 1, "2nd": 2, "3rd": 3, "4th": 4, "OT": 5}[m2[1]], float(m2[2]) / 60) if m2 else None
     return {"1st": 1, "2nd": 2, "3rd": 3, "4th": 4, "OT": 5}[m[1]], int(m[2]) + int(m[3]) / 60
 
 
