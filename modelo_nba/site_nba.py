@@ -57,11 +57,49 @@ def movimento(g, ant, novo):
     DIARIO["movimentos"] = DIARIO["movimentos"][-250:]
 
 
+def _fonte(n, para):
+    """22/12: de onde veio a notícia e quanto demoramos. Canal de lesões (hora da mensagem) ou Basketball Monster."""
+    try:
+        cs = [x for x in json.loads(N["LESOES"].read_text(encoding="utf-8"))["noticias"] if N["nn"](x["nome"]) == n and x["status"] == para]
+        if cs:
+            x = max(cs, key=lambda x: x["data"]); tm = datetime.fromisoformat(x["data"]).timestamp()
+            if time.time() - tm < 6 * 3600: return dict(fonte=x.get("canal") or "canal", t_msg=tm, atraso=round(time.time() - tm))
+    except Exception: pass
+    return dict(fonte="Basketball Monster")
+
+
+def _forte(v):   # mudança de verdade: linha nova/tirada ou odd mexendo 0,08+ (não o tremido de cada leitura)
+    a, b = v
+    if not a or not b: return True
+    return any(abs((a.get(l) or 0) - (b.get(l) or 0)) >= .08 for l in ("Mais", "Menos"))
+
+
+def demora():
+    """22/12 (dono): quanto a Ivibet leva para mexer nas props do time depois de cada notícia nossa.
+    Lê odds_AAAA-MM-DD.jsonl (cada mudança de odd, lida a cada ~15 s). Devolve uma linha por notícia de jogo da Ivibet."""
+    mud = []
+    for f in sorted(AQUI.glob("odds_*.jsonl"))[-2:]:
+        for l in f.read_text(encoding="utf-8").splitlines():
+            try: x = json.loads(l); mud.append((datetime.fromisoformat(x["t"]).timestamp(), x["jogo"], {k: v for k, v in x["mudou"].items() if _forte(v)}))
+            except Exception: pass
+    out = []
+    for nt in DIARIO["noticias"]:
+        if nt.get("para") not in ("out", "doubtful") and nt.get("de") not in ("out", "doubtful"): continue
+        g = next((g for g, j in N["JOGOS"].items() if g[0] == "i" and nt["time"] in j["times"]), None)
+        if not g: continue
+        ini = N["JOGOS"][g]["ini"].timestamp(); time_ = set(N["B_NOMES"].get(nt["time"], ())) | {nt["n"]}
+        prim = next(((t, k) for t, jg, m in sorted(mud) if jg == g and nt["t"] - 30 <= t <= ini for k in m if k.split("|")[0] in time_), None)
+        antes = next(((t, k) for t, jg, m in sorted(mud) if jg == g and nt["t"] - 1800 <= t < nt["t"] - 30 for k in m if k.split("|")[0] in time_), None)
+        out.append(dict(n=nt["n"], time=nt["time"], para=nt["para"], t=nt["t"], fonte=nt.get("fonte"), atraso=nt.get("atraso"),
+                        mexeu=round((prim[0] - nt["t"]) / 60, 1) if prim else None, primeiro=prim and prim[1], ja_tinha=bool(antes)))
+    return out
+
+
 def noticia(mud):
     hoje = {t: j for j in N["JOGOS"].values() for t in j["times"]}
     for n, (de, para) in mud.items():
         for t in hoje:
-            if n in N["B_NOMES"].get(t, ()): DIARIO["noticias"].append(dict(t=time.time(), time=t, n=n, de=de, para=para)); break
+            if n in N["B_NOMES"].get(t, ()): DIARIO["noticias"].append(dict(t=time.time(), time=t, n=n, de=de, para=para, **_fonte(n, para))); break
 
 
 def _cresce(t, q, joga):
@@ -162,6 +200,11 @@ def _com_clv(A):
     return A
 
 
+def _dem():
+    try: return demora()[-40:][::-1]
+    except Exception: return []
+
+
 def balanco():
     A = alertas(); c = collections.Counter(x.get("res") for x in A); lu = sum(x["odd"] - 1 if x["res"] == "green" else -1 if x["res"] == "red" else 0 for x in A if x.get("res"))
     saiu = [x for x in DIARIO["noticias"] if x["para"] == "out"]; L = ["🏀 <b>Balanço dos avisos de NBA</b>"]
@@ -171,6 +214,15 @@ def balanco():
         v = sum(1 for x in A if x.get("odd_de"))
         if v: L.append(f"⚠️ {v} com odd antiga, sem eu conseguir confirmar na casa: esse resultado pode não ser real.")
     else: L.append(f"Nenhum aviso hoje. Desfalques anunciados depois que liguei: {len(saiu)}.")
+    try:   # 22/12: demora da Ivibet e das notícias
+        D_ = demora()
+        if D_:
+            ms = sorted(x["mexeu"] for x in D_ if x["mexeu"] is not None)
+            L.append(f"⏱️ Ivibet depois das nossas {len(D_)} notícias: mexeu em {len(ms)}" + (f", mediana {ms[len(ms) // 2]:.1f} min".replace(".", ",") if ms else "")
+                     + f"; não mexeu até o jogo em {sum(x['mexeu'] is None for x in D_)}; já tinha mexido antes de nós em {sum(x['ja_tinha'] for x in D_)}")
+            at = [x["atraso"] for x in D_ if x.get("atraso") is not None]
+            if at: L.append(f"📰 Notícias: {len(at)} vieram do canal, chegando em média {sum(at) / len(at):.0f} s depois da mensagem; {len(D_) - len(at)} do Basketball Monster")
+    except Exception as ex: N["log"]("demora:", type(ex).__name__, ex)
     try:   # 22/12: CLV de hoje e o acumulado de todos os dias
         C = fechar(); hoje = {k: r for k, r in C.items() if any(_ch(x) == k for x in A)}; h, t = resumo_clv(hoje), resumo_clv(C)
         pc = lambda v: "—" if v is None else f"{v * 100:+.1f}%".replace(".", ",")
@@ -220,7 +272,7 @@ def montar(est):
             if n in proj_: m, tx = proj_[n]; P.append([n, s, L, v["Mais"], v["Menos"], round(tx[s] * m, 1), ab.get((n, s), (0, None))[1], *_justas(g, (n, s, L))])
         bx = BOX.get(j["times"][0]); o.append(dict(g=g, nome=j["nome"], times=j["times"], ini=j["ini"].timestamp(), link=N['link'](g), casa=N['nome_casa'](g), lido=f[-1][0] if f else None, dados=times, props=P, placar=bx and bx["placar"], status=bx and bx["status"]))
     nossas, espera = _nossas(st, T)
-    return dict(jogos=o, nossas=nossas, espera=espera, noticias=DIARIO["noticias"][-80:][::-1], movimentos=DIARIO["movimentos"][-120:][::-1], alertas=_com_clv(alertas())[::-1], balanco=DIARIO["balanco"], clv=resumo_clv(), bloqueio=None if any(g[0] == 'i' for g in N['JOGOS']) else N['BLOQ']['desde'], rot=sorted(p.stem for p in (AQUI / "rot").glob("*.json")))
+    return dict(jogos=o, nossas=nossas, espera=espera, noticias=DIARIO["noticias"][-80:][::-1], demora=_dem(), movimentos=DIARIO["movimentos"][-120:][::-1], alertas=_com_clv(alertas())[::-1], balanco=DIARIO["balanco"], clv=resumo_clv(), bloqueio=None if any(g[0] == 'i' for g in N['JOGOS']) else N['BLOQ']['desde'], rot=sorted(p.stem for p in (AQUI / "rot").glob("*.json")))
 
 
 def gravar(est):
