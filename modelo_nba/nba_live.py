@@ -11,6 +11,7 @@ from pathlib import Path
 import bmonster as B
 
 AQUI = Path(__file__).resolve().parent; ARQ = AQUI / "live.jsonl"
+FALTA_MIN = 4   # 22/12 (dono): faltas só valem com 4+ min no quarto (perto do intervalo o titular fica em quadra: Doncic 3ª falta a 2:47)
 FALTA = {1: 2, 2: 3, 3: 4, 4: 5}; LAVADA = 20; CADA = 4   # 22/12 (dono: "tinha que ser instantâneo"): placar a cada 8 s
 EV_LIVE = .10   # o modelo do live é mais grosseiro que o do pré-jogo: só aposta com folga
 ARQ_AL = AQUI / "live_alertas.jsonl"   # o robô do PC lê este (nba_ponte, /live real|teste)
@@ -157,7 +158,7 @@ def rodada():
         # 1) faltas
         for n, p in J.items():
             pf = _num(p.get("PF"))
-            if p.get("titular") and q[0] in FALTA and pf >= FALTA[q[0]] and (g, N["nn"](n), "falta", q[0]) not in JA:
+            if p.get("titular") and q[0] in FALTA and pf >= FALTA[q[0]] and q[1] >= FALTA_MIN and (g, N["nn"](n), "falta", q[0]) not in JA:
                 JA.add((g, N["nn"](n), "falta", q[0]))
                 nor = _normal(p["time"], n, p, q); perde = min(nor, q[1] * nor / max(1, _resto_jogo(q)) * 1.5 + (2 if q[0] <= 2 else 0))   # fica fora o resto do quarto
                 _avisar(r, g, f"⚠️ <b>{n}</b> ({p['time']}, titular) com <b>{pf} faltas</b> no {q[0]}º quarto: deve ir para o banco.",
