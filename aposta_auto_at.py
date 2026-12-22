@@ -295,7 +295,10 @@ def _fair_pinnacle(x):
         return None
     if not m:
         return None
-    mercados = mk.get(m["id"], [])
+    per = 1 if str(lt.get("periodo") or "ft").lower() in ("1t", "ht", "1h") else 0   # 22/12: só o período certo
+    if str(lt.get("periodo") or "ft").lower() not in ("ft", "1t", "ht", "1h"):
+        return None
+    mercados = [mm for mm in mk.get(m["id"], []) if int(mm.get("period") or 0) == per]
     if tipo in ("total",):
         for mm in mercados:
             if mm.get("type") != "total":
@@ -369,6 +372,70 @@ def resumo_clv():
     pos = sum(v > 0 for v in c)
     return (f"📏 CLV pela Pinnacle ({len(c)} apostas/simulações medidas no fechamento): média <b>{st.mean(c) * 100:+.2f}%</b> · "
             f"{pos} melhores que o fechamento, {len(c) - pos} piores").replace(".", ",")
+
+
+# ---------------------------------------------------------------- CLV das apostas do robô do PC (22/12)
+ARQ_PC_CLV = Path("/opt/cupula/aposta_pc_clv.json")
+
+
+def _pc_clv():
+    try:
+        return json.loads(ARQ_PC_CLV.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _fechamento_pc(itens):
+    """22/12 (dono: "está marcando o CLV das entradas da Ivibet/Betou?"): apostas do robô do PC (tipster "AutoTracker EV+",
+    no Track) -> justa da Pinnacle nos últimos 10 min antes do jogo. Só lê o Track; grava em aposta_pc_clv.json."""
+    try:
+        tr = json.loads(Path("/opt/cupula/cupula_track.json").read_text(encoding="utf-8")).get("apostas") or {}
+    except Exception:
+        return
+    feito, agora, novos = _pc_clv(), datetime.now(timezone.utc), {}
+    por_id = {i.get("id"): i for i in itens}
+    for k, x in tr.items():
+        if "AutoTracker EV+" not in str(x.get("tipster") or "") or k in feito or not x.get("leitura") or not x.get("odd"):
+            continue
+        try:
+            ini = datetime.fromisoformat(str(x.get("inicio")).replace("Z", "+00:00"))
+        except Exception:
+            continue
+        falta = ini - agora
+        if not timedelta(0) < falta <= timedelta(minutes=FECH_MIN):
+            continue
+        try:
+            j = _fair_pinnacle({"jogo": x.get("jogo"), "inicio": x.get("inicio"), "leitura": x["leitura"]})
+        except Exception:
+            j = None
+        fonte = "Pinnacle" if j else None
+        if not j and x.get("ev_id") in por_id and por_id[x["ev_id"]].get("justa"):
+            j, fonte = float(por_id[x["ev_id"]]["justa"]), "AutoTracker"
+        if not j:
+            if falta < timedelta(minutes=2):
+                novos[k] = {"sem_justa": True, "casa": x.get("casa"), "valor": x.get("valor")}
+            continue
+        novos[k] = {"casa": x.get("casa"), "odd": float(x["odd"]), "valor": x.get("valor"), "justa_fech": round(j, 4),
+                    "clv": round(float(x["odd"]) / j - 1, 4), "fonte": fonte, "esporte": x["leitura"].get("esporte"),
+                    "em": agora.isoformat(timespec="seconds")}
+    if novos:
+        feito.update(novos)
+        ARQ_PC_CLV.write_text(json.dumps(feito, ensure_ascii=False), encoding="utf-8")
+
+
+def resumo_pc():
+    r = [x for x in _pc_clv().values() if x.get("clv") is not None]
+    if not r:
+        return "📏 CLV do robô do PC (Ivibet/Betou): ainda nenhuma aposta medida no fechamento."
+    import statistics as st
+    out = [f"📏 CLV do robô do PC ({len(r)} apostas medidas):"]
+    for nome, f in (("Pinnacle", lambda x: x["fonte"] == "Pinnacle"), ("AutoTracker (só se ainda tinha valor: otimista)", lambda x: x["fonte"] != "Pinnacle")):
+        for casa in sorted({x["casa"] for x in r}):
+            c = [x["clv"] for x in r if f(x) and x["casa"] == casa]
+            if c:
+                out.append(f"• {casa} · {nome}: {len(c)} apostas, média <b>{st.mean(c) * 100:+.2f}%</b>, "
+                           f"{sum(v > 0 for v in c)} melhores que o fechamento")
+    return "\n".join(out).replace(".", ",")
 
 
 # ---------------------------------------------------------------- sombra (17/12)
@@ -696,6 +763,12 @@ def iniciar():
 
 def rodar(itens=None):
     """Chamado pelo laço do OddsCup; roda no máximo a cada INTERVALO s."""
+    if time.time() - _ultima.get("pc", 0) >= 60:   # 22/12: CLV do robô do PC roda mesmo com este robô desligado
+        _ultima["pc"] = time.time()
+        try:
+            _fechamento_pc(itens or [])
+        except Exception as ex:
+            log.error(f"Aposta auto AutoTracker: CLV do PC falhou ({type(ex).__name__}: {ex})")
     if modo() == "desligado" or time.time() - _ultima["t"] < INTERVALO:
         return
     _ultima["t"] = time.time()
@@ -1193,5 +1266,5 @@ def comando(n):
     total = sum(x.get("stake_usd", 0) * x.get("cotacao", 0) for x in feitas)
     nome = {"real": "LIGADO (real)", "simulacao": "SIMULAÇÃO", "desligado": "DESLIGADO"}.get(modo(), modo())
     return (f"🤖 AutoTracker → Golazo: <b>{nome}</b>\nHoje: " + (", ".join(f"{k} {v}" for k, v in sorted(cont.items())) or "nada")
-            + (f"\nApostado hoje: R$ {total:.2f} em {len(feitas)}" if feitas else "") + "\n" + resumo_clv() + "\n" + resumo_sombra()
+            + (f"\nApostado hoje: R$ {total:.2f} em {len(feitas)}" if feitas else "") + "\n" + resumo_clv() + "\n" + resumo_sombra() + "\n" + resumo_pc()
             + "\nComandos: autotracker on · autotracker off · autotracker teste")
