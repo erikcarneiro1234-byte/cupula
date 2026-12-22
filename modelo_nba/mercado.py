@@ -17,6 +17,20 @@ def _fd(odds): ULT["k"] = _fk(odds); return ULT["k"]
 W.fair_power, A._fd_k = _pin, _fd
 EV_MIN = 0.03; EV_EST = 0.05; EV_EST2 = 0.10;   # erro medido da progressão (21/12): ~1 p.p. em pontos/somas, 3 a 6 em assistências e bolas de 3
 MERC = {}; trava = threading.Lock(); CADA = 600
+# 22/12 (dono): DraftKings = 3ª fonte. Ela bloqueia fora dos EUA; o robô do PC manda a justa dela que vem no AutoTracker
+# (só linha com as duas odds) para dk_justas.json. Vale só se lida há menos de 40 min.
+import json as _json
+from pathlib import Path as _Path
+ARQ_DK = _Path(__file__).resolve().parent / "dk_justas.json"; _DK = [0.0, {}]
+
+
+def dk(n, s, L, lado):
+    try:
+        mt = ARQ_DK.stat().st_mtime
+        if mt != _DK[0]: _DK[:] = [mt, _json.loads(ARQ_DK.read_text(encoding="utf-8")).get("linhas", {})]
+    except Exception: return None
+    x = _DK[1].get(f"{' '.join(sorted(n.split()))}|{s}|{float(L)}")
+    return round(x[lado], 3) if x and time.time() - x.get("t", 0) < 2400 and x.get(lado, 0) > 1 else None
 
 
 def _uma(e, ts, ini, n, s, L, lado):
@@ -29,8 +43,10 @@ def _uma(e, ts, ini, n, s, L, lado):
         est.append(round(j, 3) if j and j > 1 and A._PROG["usou"] else None)
         ok = j and j > 1 and not A._PROG["usou"]; r.append(round(j, 3) if ok else None)
         crua.append(None if not ok else round(ULT["p"][lado == "under"], 2) if len(ULT.get("p") or []) == 2 else round(j ** (1 / ULT["k"]), 2) if ULT.get("k") else None)
-    if not any(r) and any(est): return est + [None, None, EV_EST2 if s in ("AST", "3PT") else EV_EST]
-    return r + crua + [False]
+    d = dk(n, s, L, lado)
+    if not any(r) and d: return [None, None, None, None, False, d]   # a DraftKings tem a linha exata: vale mais que a progressão
+    if not any(r) and any(est): return est + [None, None, EV_EST2 if s in ("AST", "3PT") else EV_EST, None]
+    return r + crua + [False, d]
 
 
 def atualizar(g, j, odds, fresco=False):
@@ -43,13 +59,13 @@ def atualizar(g, j, odds, fresco=False):
         d = {}
         for n, s, L in odds:
             x = {"Mais": _uma(e, ts, ini, n, s, L, "over"), "Menos": _uma(e, ts, ini, n, s, L, "under")}
-            if any(x["Mais"][:2] + x["Menos"][:2]): d[(n, s, L)] = x
+            if any(x["Mais"][:2] + x["Menos"][:2] + x["Mais"][5:6] + x["Menos"][5:6]): d[(n, s, L)] = x
         MERC[g] = (time.time(), d); return d
 
 
 def valor(g, k, lado, odd):
     """(ev, justa, [justas e odds da tela, como em _uma]) ou None se não dá nem para estimar."""
-    fs = (MERC.get(g) or (0, {}))[1].get(k, {}).get(lado) or [None] * 4 + [False]; v = [f for f in fs[:2] if f]
+    fs = (MERC.get(g) or (0, {}))[1].get(k, {}).get(lado) or [None] * 4 + [False]; v = [f for f in fs[:2] + fs[5:6] if f]   # Pinnacle, FanDuel e DraftKings: vale a mais alta (a mais exigente)
     return (odd / max(v) - 1, max(v), fs) if v else None
 
 

@@ -351,7 +351,7 @@ def do_metodo(M, k, lado):
 
 def fontes(x):
     v = x.get("fontes") or [None] * 4
-    return " · ".join(f"{nome} {br(v[i + 2]) + ' → ' if v[i + 2] else ''}{br(v[i])}" for i, nome in enumerate(("Pinnacle", "FanDuel")) if v[i]) + (", estimada pela progressão" if len(v) > 4 and v[4] else "") or "modelo"
+    return " · ".join(f"{nome} {br(v[i + 2]) + ' → ' if v[i + 2] else ''}{br(v[i])}" for i, nome in enumerate(("Pinnacle", "FanDuel")) if v[i]) + (f"{' · ' if any(v[:2]) else ''}DraftKings {br(v[5])}" if len(v) > 5 and v[5] else "") + (", estimada pela progressão" if len(v) > 4 and v[4] else "") or "modelo"
 
 
 def varrer():
