@@ -63,7 +63,15 @@ def _uma_volta():
         if not p.get("html"):
             texto = html.escape(texto)
         try:
-            privado.enviar(texto[:4000], silencioso=bool(p.get("silencioso")))
+            try:
+                privado.enviar(texto[:4000], silencioso=bool(p.get("silencioso")))
+            except Exception as ex1:
+                # 23/12: HTML que o Telegram recusa ("can't parse entities") travava a fila inteira -> vai como texto simples
+                if "parse entities" not in str(ex1):
+                    raise
+                import re
+                simples = html.unescape(re.sub(r"<[^>]*>?", "", texto))
+                privado.enviar(html.escape(simples)[:4000], silencioso=bool(p.get("silencioso")))
             f.unlink(missing_ok=True)
         except Exception as ex:
             cupula.log.error(f"Avisos do robô: não mandei ({type(ex).__name__}: {ex})")
