@@ -15,6 +15,17 @@ from pathlib import Path
 
 PASTA = Path(__file__).resolve().parent
 ARQ = PASTA / "aguas_curtidas.json"  # {nº do post: nº da aposta no Track}
+# 23/12 (dono: "sempre que pegar as apostas da Cocobet e Botaficha dos grupos do peixe, dê LIKE"): o robô de apostas
+# (/opt/robo/coco_ponte.py) já planilha a aposta e depois dá o 👍; ele anota o post aqui -> esse 👍 NÃO vira outra aposta
+ROBO = Path("/opt/robo/coco_curtidas.json")  # {"<canal>:<nº do post>": ...}
+CANAL_AGUAS = -1002455542600
+
+
+def _do_robo(pid, prefixo=""):
+    try:
+        return f"{prefixo or f'{CANAL_AGUAS}:'}{pid}" in json.loads(ROBO.read_text(encoding="utf-8"))
+    except Exception:
+        return False
 DONO = "1358662817"
 TIPSTER = "Peixe Águas"
 BRT = timezone(timedelta(hours=-3))
@@ -194,7 +205,7 @@ def chave(pid, prefixo=""):
 def falta(pid, prefixo=""):
     """Post curtido que ainda não virou aposta (o Caçador só abre a tip nesse caso)."""
     feitas = _ler_arq()
-    return f"_inicio{prefixo}" in feitas and chave(pid, prefixo) not in feitas
+    return f"_inicio{prefixo}" in feitas and chave(pid, prefixo) not in feitas and not _do_robo(pid, prefixo)
 
 
 def curtidas(posts, link_de, tipster=TIPSTER, prefixo=""):
@@ -212,13 +223,17 @@ def curtidas(posts, link_de, tipster=TIPSTER, prefixo=""):
         for pid, (texto, curtido) in sorted(posts.items()):
             k = chave(pid, prefixo)
             if curtido and k not in feitas:
+                if _do_robo(pid, prefixo):   # 23/12: o robô pegou e curtiu; a aposta já está no Track
+                    feitas[k] = "robo"
+                    mudou = True
+                    continue
                 if not texto:  # (Caçador: a tip não abriu agora; tenta no próximo minuto)
                     continue
                 i = _criar(pid, texto, link_de(pid), tipster)
                 feitas[k] = i or "nao_entendi"
                 mudou = True
             elif not curtido and k in feitas:
-                if feitas[k] and feitas[k] != "nao_entendi":
+                if feitas[k] and feitas[k] not in ("nao_entendi", "robo"):
                     _excluir(feitas[k])
                 feitas.pop(k)
                 mudou = True
