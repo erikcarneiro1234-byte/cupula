@@ -366,6 +366,9 @@ def _esporte(texto):
     # o link do bilhete diz o esporte (Stake/Cloudbet: ".../sports/basketball/...")
     if m := re.search(r"/sports/(basketball|ice-hockey|soccer|tennis|volleyball|handball|american-football|mma)/", texto or ""):
         return LINK_ESPORTE[m.group(1)]
+    # 23/12 Cobaias/Lucxs, link da Superbeteiros: o rodapé "Como achar: ... › Basquete › NBA (ou Hóquei › NHL) › ..." vem em
+    # toda tip e fazia a de NBA virar hóquei (não liquidava). É instrução, não diz o esporte da aposta
+    texto = re.sub(r"Basquete\s*›\s*NBA\s*\(\s*ou\s+H[oó]quei\s*›\s*NHL\s*\)", " ", texto or "", flags=re.I)
     t = _norm(texto)
     # ("finalização" sozinha não: "Finalizações do jogador" é chute no futebol)
     if "🥊" in texto or re.search(r"\bufc\b|\bmma\b|fight night|\bpfl\b|bellator|\bluta\b|lutador|nocaute|vence por finaliza", t):
