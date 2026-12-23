@@ -1286,8 +1286,8 @@ def comando(n):
             tmp.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(REGISTRO)
         _ultima["t"] = 0.0
-        return ("🤖 <b>AutoTracker → Golazo LIGADO (dinheiro de verdade)</b>\nEV líquido ≥ 2% · ¼ Kelly · 1u = R$50 · "
-                "até 2 por mercado em cada jogo.\nPara parar: <b>autotracker off</b>")
+        return ("🤖 <b>AutoTracker → Golazo LIGADO (dinheiro de verdade)</b>\nEV ≥ 3,5% (5% em liga universitária) · odd 1,60 a 5,00 · ¼ Kelly de 0,25u a 2u · "
+                "1u = R$50 · até 4u por jogo · veto da FanDuel nas props.\nPara parar: <b>autotracker off</b>")
     if acao in ("off", "desligar"):
         mudar_modo("desligado")
         return "⏹️ AutoTracker → Golazo DESLIGADO."
