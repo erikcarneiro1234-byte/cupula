@@ -39,7 +39,7 @@ def resposta(alvo_txt, txt):
     if not re.search(r"saldo|deposit|\bpega|tenta|de novo|refaz|aposta", txt or "", re.I):
         return False
     # aviso da Cocobet/BotaFicha que NÃO apostou (saldo, odd, seleção...) -> o dono manda tentar de novo
-    if not re.search(r"(coco\s*bet|bota\s*ficha)", alvo_txt or "", re.I) or "❌" not in (alvo_txt or "") \
+    if not re.search(r"(coco\s*bet|bota\s*ficha)", alvo_txt or "", re.I) or not re.search(r"❌|erro na tip|não achei o link", alvo_txt or "") \
             or re.search(r"✅", alvo_txt or ""):
         return False
     m = re.search(r"t\.me/c/(\d+)/(\d+)", alvo_txt or "")

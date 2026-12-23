@@ -235,7 +235,8 @@ def guardar_post(canal, msg_id, texto, data=None, ref=None):
         k = f"{canal}:{msg_id}"
         velho = (ps.get(k) or {}).get("texto") or ""
         ps[k] = {"canal": canal, "id": msg_id, "data": (data or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
-                 "texto": texto if texto in velho else (velho + "\n" + texto).strip()}
+                 "texto": velho if texto in velho else (velho + "\n" + texto).strip()}
+        # 23/12: era "texto if texto in velho" -> ao reler o canal (cada reinício) o post curto apagava o ABRIR TIP
         # 23/12 (dono): APORTE só completa a tip original ("conforme aposta marcada neste post") -> guarda qual é
         if ref:
             ps[k]["ref"] = ref
