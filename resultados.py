@@ -192,9 +192,6 @@ STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     (r"points?(?:\W{1,5}|\s+and\s+)(rebounds?|assists?)(?:\W{1,5}|\s+and\s+)(rebounds?|assists?)", "PRA"),
     (r"points?(?:\W{1,5}|\s+and\s+)rebounds?", "PR"), (r"points?(?:\W{1,5}|\s+and\s+)assists?", "PA"),
     (r"rebounds?(?:\W{1,5}|\s+and\s+)assists?|assists?(?:\W{1,5}|\s+and\s+)rebounds?", "RA"),
-    # 23/12 Track 14071 (Cloudbet "Total de Roubos + Tocos"): os dois somados; antes virava só roubos
-    (r"(?:roubos?|roubadas?)(?: de bola)?\s*(?:\+|&|\be\b)\s*(?:tocos?|bloqueios?)|(?:tocos?|bloqueios?)\s*(?:\+|&|\be\b)\s*(?:roubos?|roubadas?)|"
-     r"steals?\s*(?:\+|&|\band\b)\s*blocks?|blocks?\s*(?:\+|&|\band\b)\s*steals?", "SB"),
     # 21/12 Lemos 45503 (Futamina/Giro Certo): "Pontos do jogador + rebotes" virava só REB, "Pontos do jogador +
     # assistências" / "Pontos e Assistências" só AST e "Pontos, assistências do jogador + rebotes" (= PRA) só PA
     (r"pontos(?: do jogador)?[\s+,]+(?:rebotes|assist\w*)(?: do jogador)?[\s+,]+(?:e )?(?:rebotes|assist\w*)", "PRA"),
