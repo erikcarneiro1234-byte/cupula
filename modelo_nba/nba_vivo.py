@@ -10,6 +10,7 @@ import requests
 AQUI = Path(__file__).resolve().parent; os.chdir(AQUI); sys.path.insert(0, "/opt/cupula")
 LESOES = Path("/opt/cupula/lesoes_canal.json"); CASA = "https://botaficha.bet/esportes/odds"; BM = "https://basketballmonster.com/"
 GANHO_USO = .06   # 21/12 (Wembanyama fora): titular de 30+ min não ganha minuto, ganha arremesso; +6% de produção esperada também conta
+AVISO_DIRETO = False   # 23/12 (dono: "pq sempre vem um aviso primeiro e depois a aposta?"): o robô já manda o aviso com o resultado
 SO_MODELO_EV = 0.08   # 23/12: aviso só pelo modelo (sem Pinnacle/FanDuel)
 ODD_MIN = 1.60   # 22/12 (dono: "nada de odd abaixo de 1.60"): nem avisa
 EV_MIN, GANHO_MIN, ESPERA = .07, 2.0, 180   # EV para avisar; minutos a mais/menos; minutos seguindo cada notícia
@@ -464,7 +465,7 @@ def varrer():
                 xs = sorted(quais(o), key=lambda q: -q[0][0])
                 if not xs: continue
                 r = [dict(time=M[(k[0], l)]["time"], min0=M[(k[0], l)]["m0"], min1=M[(k[0], l)]["m1"], pq=M[(k[0], l)]["pq"], n=k[0], stat=k[1], linha=k[2], lado=l, odd=o[k][l], justa=v[1], ev=round(v[0], 3), fontes=v[2], vale=mercado.vale(o[k][l], v[1])) for v, k, l in xs]
-                txt, links = mensagem("", r, [], [], [], j, g, velha); enviar(txt, links); anotar(r, g, j, [], [], velha)
+                txt, links = mensagem("", r, [], [], [], j, g, velha); AVISO_DIRETO and enviar(txt, links); anotar(r, g, j, [], [], velha)
             except Bloqueio: break
             except Exception as ex: log("varrer", g, type(ex).__name__, ex)
         time.sleep(180)
@@ -565,7 +566,8 @@ def vigia():
                 ev["lido"] = time.time(); r, sai, volta = comparar(t, ev["a"], ev["d"], ev["antes"], agora)
                 if sai and set(sai) - ev.setdefault("pre", set()):
                     ev["pre"] |= set(sai); pa = pre_aviso(t, r, sai, j, ev["g"], FOTOS[ev["g"]][-1][0])
-                    if pa: enviar(*pa); log(t, "pre-aviso", sai)
+                    if pa and AVISO_DIRETO: enviar(*pa)   # 23/12 (dono: "pode desligar o pré-aviso também")
+                    log(t, "pre-aviso", sai)
                 # 21/12 (dono): quem decide se tem valor é a Pinnacle/FanDuel na MESMA linha; o modelo só aponta quem mudou
                 mercado.atualizar(ev["g"], j, agora, fresco=True); bons = []
                 for x in r:
@@ -580,7 +582,7 @@ def vigia():
                 bons.sort(key=lambda x: -x["ev"])
                 if idade < 40: log(t, "sai", sai, "volta", volta, "props", len(r), "melhor", r[:1], "avisar", len(bons))
                 if not bons: continue
-                txt, links = mensagem(t, bons, sai, volta, [n for n in ev["d"][1] if n not in ev["a"][1]], j, ev["g"], velha); enviar(txt, links)
+                txt, links = mensagem(t, bons, sai, volta, [n for n in ev["d"][1] if n not in ev["a"][1]], j, ev["g"], velha); AVISO_DIRETO and enviar(txt, links)
                 anotar(bons, ev["g"], j, sai, volta, velha)
         except Exception as ex: log("vigia:", type(ex).__name__, ex)
         if datetime.now().hour == 7 and time.time() - LIGOU > 7200: os._exit(0)   # o systemd religa: pega os jogos da noite

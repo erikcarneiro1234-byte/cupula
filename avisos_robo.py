@@ -48,6 +48,12 @@ def resposta(alvo_txt, txt):
             privado.enviar("🔁 Beleza, vou tentar essa de novo (se a linha ainda estiver no AutoTracker; odd e justa conferidas de novo).",
                            silencioso=True)
             return True
+    # 23/12 (dono respondeu "pega" no aviso do modelo NBA do Kalkbrenner): aviso NBA sem ✅ -> o robô acha o aviso pelo
+    # jogador + linha + casa e tenta de novo (odd, justa e tetos conferidos de novo)
+    if re.search(r"NBA", alvo_txt or "") and re.search(r"\bpega|tenta|de novo|refaz", txt or "", re.I) and not re.search(r"✅", alvo_txt or ""):
+        comando("/refazer_nba " + " ".join((alvo_txt or "").split())[:700])
+        privado.enviar("🔁 Beleza, vou tentar essa de novo (odd, justa e tetos conferidos de novo).", silencioso=True)
+        return True
     # aviso da Cocobet/BotaFicha que NÃO apostou (saldo, odd, seleção...) -> o dono manda tentar de novo
     # 23/12: "não confirmou ... (contei como feita)" tem ✅ mas pode não ter entrado (a casa recusou) -> o "pega" também vale
     if not re.search(r"(coco\s*bet|bota\s*ficha)", alvo_txt or "", re.I) or not re.search(r"❌|erro na tip|não achei o link|não confirmou", alvo_txt or "") \
