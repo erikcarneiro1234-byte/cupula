@@ -6451,6 +6451,7 @@ def _placar(e, periodo, caminho):
 S365 = "https://webws.365scores.com/web"
 H365 = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36"}
 SPORT365 = {"soccer": [1], "basketball": [2], "tennis": [3], "hockey": [4], "handball": [5], "volleyball": [8], "baseball": [7],
+            "cricket": [],  # o 365scores não tem críquete: só Flashscore
             None: [1, 2, 3, 4, 5, 6, 7, 8]}
 P365 = "appTypeId=5&langId=31&timezoneName=America/Sao_Paulo&userCountryId=21"
 
@@ -7236,7 +7237,7 @@ def _resultado365(tip):
 # ---------------- Flashscore (3ª fonte: ligas pequenas, juvenis, ITF...) ----------------
 
 FS = "https://local-global.flashscore.ninja/2/x/feed/f_{esporte}_{dia}_3_pt_1"
-SPORTFS = {"soccer": [1], "tennis": [2], "basketball": [3], "hockey": [4], "handball": [7], "volleyball": [12],
+SPORTFS = {"soccer": [1], "tennis": [2], "basketball": [3], "hockey": [4], "handball": [7], "volleyball": [12], "cricket": [13],
            None: [1, 3, 4, 2, 7, 12]}
 
 
@@ -7267,7 +7268,7 @@ def _jogosFS(esporte, dia):
             inicio = datetime.fromtimestamp(int(c["AD"]), tz=timezone.utc) if c.get("AD", "").isdigit() else None
             saida.append({"id": c.get("AA"), "casa": c.get("AE", ""), "fora": c.get("AF", ""), "fim": c.get("AB") == "3",
                           "inicio": inicio,
-                          "placar": (c.get("AG"), c.get("AH")), "partes": partes, "esporte": sid})
+                          "placar": (c.get("AG"), c.get("AH")), "partes": partes, "esporte": sid, "vencedor": c.get("AS")})
         _fs_lido[(sid, desloc)] = (texto, [dict(g) for g in saida[n0:]])
     return saida
 
@@ -8361,7 +8362,31 @@ SO_UMA_ESPERA = 1200
 SEM_FS = {"escanteios", "cartoes", "handicap_escanteios", "handicap_cartoes", "booking_vencedor", "booking_total", "estat_time"}
 
 
+def _resultado_criquete(tip):
+    """22/12 Track 13574 (1win "Melbourne Renegades - Hobart Hurricanes", Vencedor): só o vencedor, pelo campo do Flashscore que
+    diz quem ganhou (AS), nunca pela conta das corridas (chuva muda o alvo; empate vai para o super over). Sem vencedor
+    (abandonado, sem resultado) = conferir, a casa costuma devolver."""
+    if tip.get("tipo") != "vencedor":
+        return "conferir", "no críquete só confiro o vencedor"
+    jogo, _ini = _acharFS(tip)
+    if not jogo or not jogo["fim"]:
+        return None
+    txt = f"{jogo['casa']} {jogo['placar'][0]} x {jogo['placar'][1]} {jogo['fora']}"
+    if any(re.search(r"\sW$", jogo[k]) for k in ("casa", "fora")) and \
+            not re.search(r"\bW\b|\bwomen\b|femin|\(F\)", " ".join(tip.get("times") or []), re.I):
+        return "conferir", f"só achei o jogo feminino ({txt})"
+    alvo = _alvo_do_placar(tip, [jogo["casa"], jogo["fora"]])
+    if not alvo:
+        return "conferir", "não sei de qual time é a aposta"
+    if jogo.get("vencedor") not in ("1", "2"):
+        return "conferir", f"jogo de críquete sem vencedor ({txt}): confira a regra da casa"
+    tip["_fonte"] = "Flashscore"
+    return (1 if alvo == jogo["casa" if jogo["vencedor"] == "1" else "fora"] else -1), txt
+
+
 def _resultado_bruto(tip):
+    if tip.get("esporte") == "cricket" and tip.get("tipo") != "combo":
+        return _resultado_criquete(tip)
     if tip.get("tipo") == "rebaixamento":
         return _res_rebaixamento(tip)
     if tip.get("tipo") == "pag_antecipado":

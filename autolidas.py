@@ -55,7 +55,7 @@ STATS = ("REB", "AST", "PTS", "3PM", "RA", "PRA", "PR", "PA", "STL", "BLK", "DD"
          "REC_LONG", "RUSH_LONG",
          "SOG", "SH", "SOT", "SH_FORA", "SH_DENTRO", "SH_OFF", "G", "G_CAB", "G_FORA", "G_PEN", "FC", "FS", "TKL", "OFF", "SV")
 STATS_QUARTO = ("PTS", "AST", "REB", "3PM", "PRA", "PR", "PA", "RA")  # jogador num quarto: lance a lance da ESPN
-ESPORTES = ("soccer", "basketball", "football", "hockey", "tennis", "volleyball", "mma", "handball", "esports", "baseball")
+ESPORTES = ("soccer", "basketball", "football", "hockey", "tennis", "volleyball", "mma", "handball", "esports", "baseball", "cricket")
 
 
 def _ou_nulo(tipo, **extra):
@@ -96,7 +96,7 @@ tipo: jogador (jogador, stat, lado, linha) | total (do jogo: gols/pontos) | time
 quarto (1-4): mercado de UM quarto no basquete/futebol americano, ou de UM PERÍODO no hóquei (1-3: "Total de gols do Time X - 3º período" = time_total com quarto 3) ("Total do 1º quarto" = total com quarto 1; "1º quarto 1x2: Empate" = empate com quarto 1; "2º quarto - Empate anula: Time" = dnb com quarto 2; "Total de pontos do time X - 1º quarto" = time_total com quarto 1; basquete, JOGADOR num quarto: "Fulano - Mais de 2.5 pontos no 1º quarto" = jogador com quarto 1, só PTS, AST, REB, 3PM, PRA, PR, PA, RA; NUNCA omita o quarto). europeu=true: handicap europeu / 3 vias ("Time (+1)" em "Resultado com handicap (3 vias)").
 estat (só estat_*): 3 chutes/finalizações (todas), 4 chutes no gol, 12 faltas, 9 impedimentos, 147 chutes de fora da área, 146 de dentro, 51 desarmes, 23 defesas do goleiro, 14 tiros de meta, 15 laterais.
 stat de jogador: futebol SH chutes, SOT chutes no gol, FC faltas cometidas, FS sofridas, TKL desarmes, OFF impedimentos, SV defesas, G gols, AST assistências; hóquei SOG; basquete REB AST PTS 3PM RA PRA PR PA STL BLK PF, FTA lances livres tentados, FTM convertidos, FGA arremessos tentados (todos), 3PA tentativas de 3 pontos, 2PA tentativas de 2 pontos, 2PM cestas de 2 convertidas; futebol americano REC recepções, REC_YDS, RUSH_YDS, RUSH_ATT, PASS_*, TGT, ANY_TD, FGM field goals feitos, REC_LONG maior recepção (jardas), RUSH_LONG maior corrida (jardas). Gol de um jeito (futebol): G_CAB marcará de cabeça, G_FORA marcará de fora da área, G_PEN marcará de pênalti (é GOL, não chute; over 0.5).
-"Gols exatos - Time: 0" = time_total under 0.5. "Sets exatos: 3"/"Total exato de sets: exatamente 3" = total_sets, lado "exato", linha 3 (lado "exato" só aqui). Qualquer outro mercado (duelo entre jogadores, mapa/round específico, quarto que não seja total/1x2/handicap/empate anula/jogador, gols exatos acima de 0, maior passe, primeiro chute, futuros) = "sem_suporte". periodo "1t" só se o mercado é do 1º tempo. Campos que não se aplicam = null."""
+"Gols exatos - Time: 0" = time_total under 0.5. "Sets exatos: 3"/"Total exato de sets: exatamente 3" = total_sets, lado "exato", linha 3 (lado "exato" só aqui). Qualquer outro mercado (duelo entre jogadores, mapa/round específico, quarto que não seja total/1x2/handicap/empate anula/jogador, gols exatos acima de 0, maior passe, primeiro chute, futuros) = "sem_suporte". periodo "1t" só se o mercado é do 1º tempo. Críquete (cricket: Big Bash, IPL, T20, "Melbourne Renegades x Hobart Hurricanes") NÃO é beisebol; só "vencedor" tem suporte, o resto = "sem_suporte". Campos que não se aplicam = null."""
 
 
 def _env(com_chave=True):
@@ -296,6 +296,8 @@ def _valida(s):
     times = [x.strip() for x in s.get("times") or [] if x and x.strip()]
     if t not in TIPOS or (len(times) != 2 and not (t == "jogador" and not times)):
         return None
+    if s["esporte"] == "cricket" and t != "vencedor":
+        return None  # 22/12 Track 13574: no críquete só o vencedor é conferido
     p = {"tipo": t, "esporte": s["esporte"], "times": times or None, "periodo": s["periodo"]}
     time_ = (s.get("time") or "").strip() or None
     lado, linha, hc = s.get("lado"), s.get("linha"), s.get("handicap")

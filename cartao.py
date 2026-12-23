@@ -41,7 +41,8 @@ AVISOS = -1005679784116
 
 ESPORTE = {"soccer": ("⚽", "Futebol"), "basketball": ("🏀", "Basquete"), "hockey": ("🏒", "Hóquei"),
            "football": ("🏈", "Futebol americano"), "tennis": ("🎾", "Tênis"), "volleyball": ("🏐", "Vôlei"),
-           "mma": ("🥊", "MMA"), "handball": ("🤾", "Handebol"), "esports": ("🎮", "eSports"), "baseball": ("⚾", "Beisebol")}
+           "mma": ("🥊", "MMA"), "handball": ("🤾", "Handebol"), "esports": ("🎮", "eSports"), "baseball": ("⚾", "Beisebol"),
+           "cricket": ("🏏", "Críquete")}
 
 
 def _padrao(chave, texto):

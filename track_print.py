@@ -298,7 +298,8 @@ def _legenda(texto, unidade):
 
 
 # nomes que a casa traduz ao pé da letra -> nome nas fontes (só para achar o jogo do adversário cortado)
-TIME_TRADUZIDO = {"wolfpack do estado da carolina do norte": "NC State"}
+TIME_TRADUZIDO = {"wolfpack do estado da carolina do norte": "NC State",
+                  "buyuksehir belediye erzurumspor": "Erzurumspor"}  # 22/12 Track 13580 (1win, "- Ant...")
 
 
 def _adversario_cortado(a, s_):
