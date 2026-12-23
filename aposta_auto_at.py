@@ -1094,8 +1094,11 @@ def _uma(i, reg, feitos, chimpa):
     chave = sel["id_selecao"]
     if chave in chimpa:
         return
-    x = reg.get(chave) or {}
-    if x.get("status") in ("apostada", "simulada"):
+    # 23/12 (dono: "pegou duas vezes a mesma bet? jamais pode acontecer"): o feed trouxe a mesma linha 2x na mesma volta e
+    # o "reg" lido no começo da volta ainda não tinha a 1ª -> relê o registro na hora; "enviando" = ordem já saiu
+    x = registro().get(chave) or {}
+    reg[chave] = x
+    if x.get("status") in ("apostada", "simulada", "enviando"):
         return
     if x.get("status") == "recusada":  # 16/12 (dono): "fill and kill has no matches" etc. = tenta de novo depois de 5 min
         if not A._retentavel(x):
@@ -1154,6 +1157,7 @@ def _uma(i, reg, feitos, chimpa):
         feitos.discard(mid)
         return _falhou(i, casa, f"sem saldo na {casa} (US$ {saldo:.2f})")
     valor_usd = round(min(valor_usd, saldo), 2)
+    _anotar(chave, **dados, status="enviando")   # 23/12: se a resposta se perder, não manda de novo
     res = (A._gz_apostar if casa == "Golazo" else A._cb_apostar)(sel, valor_usd, odd_min)
     if res.get("ok"):
         dados.update(stake_usd=res["stake_usd"], odd_final=res["odd"], bet_id=res.get("bet_id"), ref=res.get("ref"),

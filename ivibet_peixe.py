@@ -222,7 +222,7 @@ _GENERICAS = {"club", "clube", "united", "city", "sporting", "athletic", "atleti
               "basket", "basketball", "volley", "volleyball", "hockey", "esporte", "sport", "sports", "town", "rovers"}
 
 
-def guardar_post(canal, msg_id, texto, data=None):
+def guardar_post(canal, msg_id, texto, data=None, ref=None):
     """09/12 (dono: "abrir a tip" em TODAS as apostas): guarda os posts do Peixe/Caçador (4 dias) para ligar a aposta de
     print ao post de onde ela veio. No Caçador guarda também o texto de dentro do ABRIR TIP, quando o bot abre."""
     if not texto:
@@ -236,6 +236,9 @@ def guardar_post(canal, msg_id, texto, data=None):
         velho = (ps.get(k) or {}).get("texto") or ""
         ps[k] = {"canal": canal, "id": msg_id, "data": (data or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
                  "texto": texto if texto in velho else (velho + "\n" + texto).strip()}
+        # 23/12 (dono): APORTE só completa a tip original ("conforme aposta marcada neste post") -> guarda qual é
+        if ref:
+            ps[k]["ref"] = ref
         lim = (datetime.now(timezone.utc) - timedelta(days=4)).isoformat()
         ps = {k: v for k, v in ps.items() if v["data"] >= lim}
         tmp = _POSTS.with_suffix(".tmp")  # troca de uma vez: quem lê nunca pega o arquivo pela metade

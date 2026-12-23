@@ -15,7 +15,7 @@ import privado
 FILA = cupula.PASTA / "fila_robo"
 CMD = Path("/opt/robo/comandos_fila")
 ROBO_CMDS = ("/super", "/ev", "/nba", "/live", "/coco", "/bota", "/saldos", "/status", "/parar", "/iniciar", "/ultimas",
-             "/diagnostico")
+             "/diagnostico", "/refazer")
 _th = {"t": None}
 
 
@@ -28,6 +28,26 @@ def comando(txt):
     tmp = CMD / f"{time.time():.6f}.tmp"
     tmp.write_text(t, encoding="utf-8")
     tmp.replace(tmp.with_suffix(".txt"))
+    return True
+
+
+def resposta(alvo_txt, txt):
+    """23/12 (dono: responder o aviso de saldo com "coloquei saldo / agora tem saldo / botei saldo" e o robô tentar de
+    novo): resposta com "saldo" a um aviso da Cocobet/BotaFicha que falhou por saldo -> o robô refaz aquela tip.
+    True = tratei."""
+    import re
+    if not re.search(r"saldo|deposit|\bpega|tenta|de novo|refaz|aposta", txt or "", re.I):
+        return False
+    # aviso da Cocobet/BotaFicha que NÃO apostou (saldo, odd, seleção...) -> o dono manda tentar de novo
+    if not re.search(r"(coco\s*bet|bota\s*ficha)", alvo_txt or "", re.I) or "❌" not in (alvo_txt or "") \
+            or re.search(r"✅", alvo_txt or ""):
+        return False
+    m = re.search(r"t\.me/c/(\d+)/(\d+)", alvo_txt or "")
+    if not m:
+        return False
+    comando(f"/refazer -100{m.group(1)}:{m.group(2)}")
+    privado.enviar("🔁 Beleza, vou tentar essa aposta de novo com o saldo novo (a odd e a justa são conferidas de novo).",
+                   silencioso=True)
     return True
 
 

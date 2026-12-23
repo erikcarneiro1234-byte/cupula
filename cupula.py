@@ -124,6 +124,8 @@ class _TravaArquivo:
         self.__exit__()
 
 
+_REF_POST = [None]  # 23/12: função que acha a tip original de um APORTE (montada junto com os canais do Peixe)
+
 def trava_entre_processos():
     """Liga a trava entre processos (cupula_servidor.py e resultados_servidor.py chamam ao ligar)."""
     global _trava
@@ -1766,6 +1768,10 @@ async def _escutar_async():
                 if not (m.out and m.reply_to and m.message):
                     continue
                 alvo = await m.get_reply_message()
+                import avisos_robo  # 23/12: "coloquei saldo" respondendo um aviso de saldo -> o robô tenta a tip de novo
+                if alvo and await laco.run_in_executor(None, avisos_robo.resposta, alvo.message or "", m.message):
+                    log.info(f"Robô: refazer pedido ('{m.message[:40]}')")
+                    continue
                 txt = await laco.run_in_executor(None, privado.resposta_privado, (alvo.message if alvo else ""), m.message)
                 if txt is None or (txt and txt.startswith("😕")):
                     # 11/12: resposta que os comandos curtos não entendem (ou a uma mensagem qualquer): corretor
@@ -1917,10 +1923,25 @@ async def _escutar_async():
             except Exception as ex:
                 log.error(f"Peixe/Ivibet: sem acesso ao canal {c} ({type(ex).__name__})")
 
+        def _ref_post(chat, m):
+            """23/12: post de APORTE -> "canal:nº" da tip original (link "neste post" ou resposta)."""
+            if not re.search(r"\b(aporte|sobrecarga)\b", m.message or "", re.I):
+                return None
+            for e in (m.entities or []):
+                u = getattr(e, "url", None) or ""
+                if mm := re.search(r"t\.me/c/(\d+)/(\d+)", u):
+                    return f"-100{mm.group(1)}:{mm.group(2)}"
+                if mm := re.search(r"t\.me/(?!c/)[A-Za-z]\w+/(\d+)", u):
+                    return f"{chat}:{mm.group(1)}"
+            r = getattr(m, "reply_to", None)
+            return f"{chat}:{r.reply_to_msg_id}" if r and getattr(r, "reply_to_msg_id", None) else None
+        _REF_POST[0] = _ref_post
+
         async def tratar_peixe_ivibet(ev):
             m = ev.message
             if m.message:
-                await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, ev.chat_id, m.id, m.message, m.date)
+                await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, ev.chat_id, m.id, m.message, m.date,
+                                           _ref_post(ev.chat_id, m))
                 await laco.run_in_executor(_exec_tips, ivibet_peixe.checar, ev.chat_id, m.id, m.message, m.date)
         cliente.add_event_handler(tratar_peixe_ivibet, events.NewMessage(chats=chats_peixe))
     except Exception as ex:
@@ -1933,7 +1954,8 @@ async def _escutar_async():
         async def tratar_cacador_ivibet(ev):
             m = ev.message
             if m.message:
-                await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, ev.chat_id, m.id, m.message, m.date)
+                await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, ev.chat_id, m.id, m.message, m.date,
+                                           _REF_POST[0](ev.chat_id, m) if _REF_POST[0] else None)
             try:
                 if m.date < datetime.now(timezone.utc) - timedelta(minutes=30):
                     return
@@ -1961,7 +1983,9 @@ async def _escutar_async():
                 if m.date < desde:
                     break
                 if m.message:
-                    await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, c, m.id, m.message, m.date)
+                    await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, c, m.id, m.message, m.date,
+                                               _REF_POST[0](c, m)
+                                               if _REF_POST[0] else None)
     except Exception as ex:
         log.error(f"Peixe/Caçador: não li os posts antigos ({type(ex).__name__}: {ex})")
     # 09/12 (dono): "edita o aviso quando a odd cair" -> vigia das odds dos avisos Ivibet (grupo e Track)
