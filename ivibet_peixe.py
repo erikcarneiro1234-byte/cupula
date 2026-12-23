@@ -165,8 +165,8 @@ async def abrir_tip(cliente, m, so_stake=True):
     from telethon import functions, types, utils
     linhas = [re.sub(r"^[^\wÀ-ú]+", "", l).strip() for l in (m.message or "").splitlines()]
     linhas = [l for l in linhas if l and not _n(l).startswith("peixe")]
-    # 23/12: abre também as tips da CocoBet e da MyStake (clone; o robô de apostas do servidor aposta nelas: coco_ponte.py em /opt/robo)
-    if not linhas or (so_stake and not re.match(r"stake|cocobet|my\s*stake", linhas[0], re.I)) or "ADM" not in (m.message or ""):
+    # 23/12: abre também as tips da CocoBet, da MyStake (clone) e da BotaFicha ( o robô de apostas do servidor aposta nelas: coco_ponte.py em /opt/robo)
+    if not linhas or (so_stake and not re.match(r"stake|cocobet|my\s*stake|bota\s*ficha", linhas[0], re.I)) or "ADM" not in (m.message or ""):
         return None
     url = None
     for linha in getattr(m.reply_markup, "rows", None) or []:
