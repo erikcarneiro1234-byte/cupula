@@ -78,6 +78,9 @@ def _bloco(nome, p, odds, lado, rot, rest=None):
             pm = _chance(s, tx, rest, f, l, lado); pc = (1 / x[lado]) / (1 / x["Mais"] + 1 / x["Menos"])
             pr = (pm + pc) / 2   # meio a meio com a linha da casa sem margem: o modelo do live é cru, não deixa um exagero virar EV gigante
             if 0 < pm < 1:
+                # 22/12: chance do modelo nas linhas vizinhas (mesmo lado). Se a Ivibet tirar a linha do aviso, o robô
+                # tenta a vizinha com justa = 1 / (chance do modelo nela + o mesmo ajuste meio a meio que esta linha levou)
+                r["viz"] = {str(l + d): round(min(0.97, max(0.03, pr + _chance(s, tx, rest, f, l + d, lado) - pm)), 4) for d in (-2, -1, 1, 2) if l + d > 0}
                 r.update(justa=round(1 / pr, 3), ev=round(pr * x[lado] - 1, 3), proj=round(f + sum(tx[k] for k in {"PRA": ("PTS", "REB", "AST")}.get(s, (s,))) * rest, 1), rest=round(rest, 1))
                 txt += f" (proj. {r['proj']:.1f}, justa {r['justa']:.2f}, EV {r['ev'] * 100:+.0f}%{' ✅' if r['ev'] >= EV_LIVE else ''})".replace(".", ",")
         partes.append(txt); reg.append(r)
