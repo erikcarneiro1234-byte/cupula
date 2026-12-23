@@ -74,7 +74,7 @@ CONF_MIN = 0
 FRESCOR_H = 10 ** 6
 PINNA_LIMITE_MIN = 80  # 22/12: ~€75 (era 500)  # 16/12 (dono): MAX da Pinnacle em vermelho (ex.: $300) = pouca liquidez -> NUNCA pegar
 ANTES_MIN = 3        # jogo a menos de 3 min: não aposta (17/12, dono: era 10)
-PROP_ANTES_H = 72  # 22/12 (era 2)     # 18/12 (dono): prop de jogador só nas últimas 2 h antes do jogo (era 4; mais cedo o valor some: CLV -7% com 12h+)
+PROP_ANTES_H = 2   # 23/12 (dono: "pegar PROPS NBA na golazo só a partir de 2h antes... quero que seja assim!"); 22/12 tinha ido a 72   # 18/12 (dono): prop de jogador só nas últimas 2 h antes do jogo (era 4; mais cedo o valor some: CLV -7% com 12h+)
 KELLY_FRACAO = 0.25
 U_MIN = 0.25  # 22/12 (era 0.1)          # menos que isso não vale a ordem
 USD_MIN = 5.0  # 22/12 (amigo): ordem mínima US$ 5 (era 1)
