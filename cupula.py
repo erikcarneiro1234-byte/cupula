@@ -1653,6 +1653,10 @@ async def _escutar_async():
     except Exception as ex:
         bot_auto = None
         log.error(f"Privado: sem o bot AUTOMAÇÃO ({ex})")
+    try:   # 23/12 (dono: avisos de todas as automações num lugar só): avisos do robô de apostas -> AUTOMAÇÃO
+        __import__("avisos_robo").iniciar()
+    except Exception as ex:
+        log.error(f"Avisos do robô: não liguei ({ex})")
     res_id = res_mod._ler().get("topico")
     est_priv = privado._ler()
     ult = {"privado": est_priv.get("ultimo_privado"), "resultados": est_priv.get("ultimo_resultados")}
@@ -1737,6 +1741,10 @@ async def _escutar_async():
                 if m.out and not m.reply_to and (m.message or m.photo or m.fwd_from):
                     # mensagem solta no AUTOMAÇÃO: comandos da "Minha banca" (saldo stake 1500 / deposito 99play 300 / banca)
                     if m.message and not m.fwd_from and not m.photo:
+                        import avisos_robo  # 23/12: /super /ev /coco /bota /nba /live /saldos... = comandos do robô
+                        if avisos_robo.comando(m.message):
+                            log.info(f"Robô: comando '{m.message[:40]}'")
+                            continue
                         import aposta_auto  # 15/12: "apostas on/off/teste" (aposta automática)
                         txt = await laco.run_in_executor(None, aposta_auto.comando, m.message)
                         if txt:
