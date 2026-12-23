@@ -187,6 +187,10 @@ def botao(txt):
     if base.lower() in ("painel", "/painel", "🔄 atualizar painel", "menu"):
         painel()
         return True
+    if base.lower() in ("/saldos", "saldos"):
+        base = "💰 Saldos"
+    if base.lower() in ("/fechamento", "fechamento"):
+        base = "📊 Fechamento"
     if base == "💰 Saldos":
         comando("/saldos")
         privado.enviar("💰 Lendo os saldos de todas as casas... (chega em ~1 min)", silencioso=True)

@@ -69,7 +69,7 @@ def enviar(texto, item=None, responder_a=None, silencioso=False, botoes=None, li
                                                      for linha in botoes]}
     elif teclado:  # 23/12: painel de botões fixo embaixo do campo de texto (o clique vira mensagem sua: o servidor lê 24h)
         dados["reply_markup"] = {"keyboard": [[{"text": t} for t in linha] for linha in teclado], "resize_keyboard": True,
-                                 "is_persistent": True}
+                                 "is_persistent": False, "one_time_keyboard": True}   # 23/12 (dono): escondido, abre pelo Menu/⌨
     elif links:  # 16/12: botões de link [(texto, url), ...] (ex.: "📌 Ver a tip" do aviso de aposta automática)
         dados["reply_markup"] = {"inline_keyboard": [[{"text": t, "url": u}] for t, u in links if u]}
     resp = requests.post(f"https://api.telegram.org/bot{_token()}/sendMessage", json=dados, timeout=25).json()
