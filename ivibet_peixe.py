@@ -197,7 +197,10 @@ async def abrir_tip(cliente, m, so_stake=True):
     j = await asyncio.get_running_loop().run_in_executor(None, post)
     if not j.get("ok"):
         return None
-    return html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", j.get("html") or "", flags=re.I)))
+    h = j.get("html") or ""
+    # 23/12: o link da casa (com o bilhete montado, ?peixe=...) fica no href do botão: guarda o endereço junto do texto
+    h = re.sub(r"""<a\b[^>]*?href=["']([^"']+)["'][^>]*>(.*?)</a>""", lambda m: f"{m.group(2)}\n{m.group(1)}\n", h, flags=re.I | re.S)
+    return html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", h, flags=re.I)))
 
 
 def _valor(u, odd_stake):
