@@ -1179,6 +1179,11 @@ function pintaVivo() {
       [p.casa, p.fora].forEach(t => { const d = el("div", "time"); if (/^https:\/\//.test(t.logo || "")) { const im = el("img"); im.src = t.logo; im.alt = ""; im.referrerPolicy = "no-referrer"; d.append(im); }
         d.append(el("span", "", t.nome), el("em", "", t.placar ?? "")); c.append(d); });
     } else c.append(icone, el("b", "", l[0].jogo || "Ao vivo"));
+    /* 23/12 (dono: "quando clicar no jogo ir pra partida DENTRO DO SOFASCORE"): a API do Sofascore bloqueia o servidor e o
+       navegador (403), então abre o 1º resultado do Sofascore para os dois times (DuckDuckGo "!ducky" redireciona direto) */
+    const nomes = p ? `${p.casa.nome} ${p.fora.nome}` : (l[0].jogo || "").replace(/ x /i, " ");
+    c.style.cursor = "pointer"; c.title = "Abrir a partida no Sofascore";
+    c.onclick = () => window.open("https://duckduckgo.com/?q=" + encodeURIComponent("!ducky site:sofascore.com " + nomes), "_blank", "noopener");
     j.append(c); l.forEach(b => j.append(apostaViva(b))); return j; }));
   if (!vivas.length) $("vLista").replaceChildren(el("div", "vazio", "Nenhuma aposta sua com jogo em andamento agora."));
   const h = dia(Date.now()), prox = AP.filter(b => b.status === "pendente" && b.inicio && dia(b.quando) === h && new Date(b.quando) > Date.now()).sort((a, b) => new Date(a.quando) - new Date(b.quando));
