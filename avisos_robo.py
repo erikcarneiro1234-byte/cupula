@@ -38,6 +38,16 @@ def resposta(alvo_txt, txt):
     import re
     if not re.search(r"saldo|deposit|\bpega|tenta|de novo|refaz|aposta", txt or "", re.I):
         return False
+    # 23/12 (dono respondeu "tenta pegar de novo" num aviso da Betako): aviso EV+ (não peguei) -> o robô procura a linha
+    # na lista do AutoTracker pelo link + o 📌 e tenta de novo (odd e justa conferidas de novo)
+    if re.search(r"EV\+ \(não peguei\)", alvo_txt or "") and not re.search(r"✅", alvo_txt or ""):
+        m = re.search(r"https?://\S+", alvo_txt or "")
+        pin = re.search(r"📌\s*([^\n]+)", alvo_txt or "")
+        if m:
+            comando(f"/refazer_ev {m.group(0)} || {pin.group(1) if pin else ''}")
+            privado.enviar("🔁 Beleza, vou tentar essa de novo (se a linha ainda estiver no AutoTracker; odd e justa conferidas de novo).",
+                           silencioso=True)
+            return True
     # aviso da Cocobet/BotaFicha que NÃO apostou (saldo, odd, seleção...) -> o dono manda tentar de novo
     if not re.search(r"(coco\s*bet|bota\s*ficha)", alvo_txt or "", re.I) or not re.search(r"❌|erro na tip|não achei o link", alvo_txt or "") \
             or re.search(r"✅", alvo_txt or ""):
