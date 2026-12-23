@@ -176,6 +176,7 @@
   .fita i { position:absolute; left:0; top:0; bottom:0; border-radius:99px; background:var(--cor); }
   .fita u { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--texto); }
   .vap .fl { gap:8px; align-items:baseline; }
+  .vbt { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .vbt .op { padding:4px 9px; font-size:12px; } .vbt .op i { width:16px; height:16px; font-size:9px; }
   .vap .fl span:last-child { flex-shrink:0; }
   .fl { display:flex; justify-content:space-between; font-size:12px; color:var(--suave); font-variant-numeric:tabular-nums; }
   .irtip { color:var(--azul); font-size:12.5px; font-weight:600; text-decoration:none; white-space:nowrap; margin-right:8px; }
@@ -1161,7 +1162,7 @@ function esporteVivo(codigo) {
   return icone;
 }
 function pintaVivo() {
-  const vivas = AP.filter(b => VIVO.vivo[b.id]), jogos = new Map();
+  const vivas = AP.filter(b => VIVO.vivo[b.id] && b.status === "pendente"), jogos = new Map();   /* 23/12: marcada aqui sai da lista */
   vivas.forEach(b => { const p = VIVO.vivo[b.id].partida, w = sem(p ? p.casa.nome + " " + p.fora.nome : / \/ | - .* \/ /.test(b.jogo || "") ? "" : b.jogo).split(/[^a-z0-9]+/).filter((x, n, t) => x.length > 3 && t.indexOf(x) === n),  /* 09/12: sem repetir ("Madrid" 2x juntava PSV x Atlético com Arsenal x Real Madrid). 15/12 (Bika: Cartagena x Sevilla junto com Man City x Bradford): só os times do JOGO que está rolando; o nome da múltipla ("A x B / C x D / ...") juntava jogos diferentes do mesmo horário */
     /* o mesmo jogo vem de fontes diferentes com outro código e outro nome ("Freiburg" no 365, "SC Freiburg" na ESPN): mesmo horário e 2 palavras em comum = mesmo jogo */
     igual = [...jogos].find(([, g]) => g.l[0].quando && new Date(g.l[0].quando).getTime() === new Date(b.quando).getTime() && w.filter(x => g.w.includes(x)).length >= 2),
@@ -1211,7 +1212,11 @@ function apostaViva(b) {
       const p = el("div", "fl"); p.append(el("span", "", `${f.casa} ${num(f.h)}`), el("span", "", f.rotulo || ""), el("span", "", `${num(f.a)} ${f.fora}`)); d.append(t, p);
     }
   }
-  const s = el("small", "", v.situacao); s.style.marginTop = "4px"; d.append(s); return d;
+  const s = el("small", "", v.situacao); s.style.marginTop = "4px"; d.append(s);
+  /* 23/12 (dono: "libera pra marcar green e red aqui na aba de ao vivo também") */
+  const bt = el("div", "vbt");
+  ["green", "red", "devolvida"].forEach(k => { const x = el("button", "op " + k); x.type = "button"; x.append(el("i", "", ICO[k]), el("span", "", NST[k])); x.onclick = () => marcar([b.id], k); bt.append(x); });
+  d.append(bt); return d;
 }
 /* 11/12: aba Jogos do dia (365scores): lista do dia por liga, odds 1X2; clicar abre forma, médias e H2H */
 const JG = {dia:"", esp:"futebol", q:"", vivo:false, meus:false, dados:null, abertos:new Set(), det:{}, erro:""};

@@ -10,6 +10,7 @@ import requests
 AQUI = Path(__file__).resolve().parent; os.chdir(AQUI); sys.path.insert(0, "/opt/cupula")
 LESOES = Path("/opt/cupula/lesoes_canal.json"); CASA = "https://botaficha.bet/esportes/odds"; BM = "https://basketballmonster.com/"
 GANHO_USO = .06   # 21/12 (Wembanyama fora): titular de 30+ min não ganha minuto, ganha arremesso; +6% de produção esperada também conta
+SO_MODELO_EV = 0.08   # 23/12: aviso só pelo modelo (sem Pinnacle/FanDuel)
 ODD_MIN = 1.60   # 22/12 (dono: "nada de odd abaixo de 1.60"): nem avisa
 EV_MIN, GANHO_MIN, ESPERA = .07, 2.0, 180   # EV para avisar; minutos a mais/menos; minutos seguindo cada notícia
 USO = {"PTS": .29, "AST": .25}             # produção por minuto sem o companheiro (uso.py: só pontos e assistências se confirmaram)
@@ -441,7 +442,7 @@ def do_metodo(M, k, lado):
 
 def fontes(x):
     v = x.get("fontes") or [None] * 4
-    return " · ".join(f"{nome} {br(v[i + 2]) + ' → ' if v[i + 2] else ''}{br(v[i])}" for i, nome in enumerate(("Pinnacle", "FanDuel")) if v[i]) + (f"{' · ' if any(v[:2]) else ''}DraftKings {br(v[5])}" if len(v) > 5 and v[5] else "") + (", estimada pela progressão" if len(v) > 4 and v[4] else "") or "modelo"
+    return " · ".join(f"{nome} {br(v[i + 2]) + ' → ' if v[i + 2] else ''}{br(v[i])}" for i, nome in enumerate(("Pinnacle", "FanDuel")) if v[i]) + (f"{' · ' if any(v[:2]) else ''}DraftKings {br(v[5])}" if len(v) > 5 and v[5] else "") + (", estimada pela progressão" if len(v) > 4 and v[4] else "") or ("🧠 só modelo, sem Pinnacle/FanDuel — 1u" if x.get("so_modelo") else "modelo")
 
 
 def varrer():
@@ -570,6 +571,12 @@ def vigia():
                 for x in r:
                     v = mercado.valor(ev["g"], (x["n"], x["stat"], x["linha"]), x["lado"], x["odd"])
                     if mercado.passa(v) and x["ev"] > 0 and x["odd"] >= ODD_MIN and (x["n"], x["stat"], x["lado"], cs(ev["g"])) not in avisados: bons.append(dict(x, ev=round(v[0], 3), justa=v[1], fontes=v[2], vale=mercado.vale(x["odd"], v[1])))
+                    # 23/12 (dono: "precisamos fazer algo no meio termo... nesses PRA aí"): logo depois da notícia a Pinnacle/FanDuel
+                    # tiram as linhas; se o modelo vê valor claro (EV >= 8%, projeção 2+ acima da linha, só Mais, odd até 3) nos
+                    # primeiros 30 min, avisa como "só modelo" (a ponte aposta 1u)
+                    elif v is None and x["lado"] == "Mais" and x["ev"] >= SO_MODELO_EV and x.get("proj") is not None and x["proj"] - x["linha"] >= 2 \
+                            and ODD_MIN <= x["odd"] <= 3.0 and idade < 1800 and (x["n"], x["stat"], x["lado"], cs(ev["g"])) not in avisados:
+                        bons.append(dict(x, so_modelo=True, fontes=None, vale=mercado.vale(x["odd"], x["justa"])))
                 bons.sort(key=lambda x: -x["ev"])
                 if idade < 40: log(t, "sai", sai, "volta", volta, "props", len(r), "melhor", r[:1], "avisar", len(bons))
                 if not bons: continue
