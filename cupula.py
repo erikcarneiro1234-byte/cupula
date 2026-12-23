@@ -1742,6 +1742,9 @@ async def _escutar_async():
                     # mensagem solta no AUTOMAÇÃO: comandos da "Minha banca" (saldo stake 1500 / deposito 99play 300 / banca)
                     if m.message and not m.fwd_from and not m.photo:
                         import avisos_robo  # 23/12: /super /ev /coco /bota /nba /live /saldos... = comandos do robô
+                        if await laco.run_in_executor(None, avisos_robo.botao, m.message):   # 23/12: painel de botões
+                            log.info(f"Painel: '{m.message[:40]}'")
+                            continue
                         if avisos_robo.comando(m.message):
                             log.info(f"Robô: comando '{m.message[:40]}'")
                             continue

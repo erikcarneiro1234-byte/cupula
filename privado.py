@@ -53,7 +53,7 @@ BOTOES_PENDENTE = [[("✅ Green", "g"), ("❌ Red", "r"), ("↩️ Devolvida", "
 BOTOES_NAO_LIDA = [[("🙈 Não é aposta (ignorar)", "ignorar")]]
 
 
-def enviar(texto, item=None, responder_a=None, silencioso=False, botoes=None, links=None):
+def enviar(texto, item=None, responder_a=None, silencioso=False, botoes=None, links=None, teclado=None):
     """Manda no seu privado pelo AUTOMAÇÃO; 'item' fica guardado para quando você responder a esta mensagem.
     (No privado o número da mensagem é um para o bot e outro para você: a resposta é ligada pelo código "ref #...".)"""
     ref = None
@@ -67,6 +67,9 @@ def enviar(texto, item=None, responder_a=None, silencioso=False, botoes=None, li
     if botoes and ref:  # botões (04/11): o clique chega no bot do PC, que repassa para cá (FILA_BOTOES)
         dados["reply_markup"] = {"inline_keyboard": [[{"text": t, "callback_data": f"pv:{ref}:{a}"} for t, a in linha]
                                                      for linha in botoes]}
+    elif teclado:  # 23/12: painel de botões fixo embaixo do campo de texto (o clique vira mensagem sua: o servidor lê 24h)
+        dados["reply_markup"] = {"keyboard": [[{"text": t} for t in linha] for linha in teclado], "resize_keyboard": True,
+                                 "is_persistent": True}
     elif links:  # 16/12: botões de link [(texto, url), ...] (ex.: "📌 Ver a tip" do aviso de aposta automática)
         dados["reply_markup"] = {"inline_keyboard": [[{"text": t, "url": u}] for t, u in links if u]}
     resp = requests.post(f"https://api.telegram.org/bot{_token()}/sendMessage", json=dados, timeout=25).json()

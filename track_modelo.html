@@ -1065,6 +1065,7 @@ let mesCal = null;
 /* 23/12 (dono: "padronizar, tá muito feio e volumado"): nomes curtos e iguais para o que os robôs fazem */
 function quemTip(b) {
   const t = b.tipster || "", gz = /^(golazo|cloudbet)$/i.test(b.casa || "");
+  if (t === "AutoTracker" && gz) return "🤖 Golazo";
   if (b.robo) return gz ? "🤖 Golazo" : "🤖 Superodds";
   if (t === "AutoTracker EV+") return "🤖 EV+";
   if (/^Modelo NBA/.test(t)) return "🤖 NBA";

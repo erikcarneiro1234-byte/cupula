@@ -53,6 +53,24 @@ def _uma_volta():
             return
 
 
+def _fechamento_diario():
+    """23/12: às 10h, o fechamento de ontem (com os CLVs) no AUTOMAÇÃO, uma vez por dia."""
+    from datetime import datetime
+    agora = datetime.now()
+    if agora.hour < 10:
+        return
+    marca = FILA.parent / "fechamento_enviado.txt"
+    hoje = agora.strftime("%Y-%m-%d")
+    try:
+        if marca.read_text(encoding="utf-8").strip() == hoje:
+            return
+    except Exception:
+        pass
+    marca.write_text(hoje, encoding="utf-8")
+    import fechamento
+    privado.enviar(fechamento.ontem())
+
+
 def iniciar():
     if _th["t"] and _th["t"].is_alive():
         return
@@ -64,6 +82,90 @@ def iniciar():
                 _uma_volta()
             except Exception as ex:
                 cupula.log.error(f"Avisos do robô: {type(ex).__name__}: {ex}")
+            try:
+                _fechamento_diario()
+            except Exception as ex:
+                cupula.log.error(f"Fechamento: {type(ex).__name__}: {ex}")
             time.sleep(1)
     _th["t"] = threading.Thread(target=laco, daemon=True, name="avisos_robo")
     _th["t"].start()
+
+
+# ---------------------------------------------------------------- painel (23/12)
+# Dono (mostrando o painel de botões de outro bot): "queria um painelzinho assim onde eu podia ativar e desativar as
+# funções que temos hoje". Botões fixos embaixo do campo de texto do AUTOMAÇÃO: o toque vira uma mensagem SUA, que o
+# servidor já lê (funciona 24h, sem o PC). 🟢 = apostando de verdade · ⚪ = desligado (o robô só avisa, não aposta).
+ROBO = Path("/opt/robo")
+ON, OFF = "🟢", "⚪"
+FUNCOES = [   # (rótulo, tipo, chave)
+    ("🚀 Superodds", "robo", "super"), ("⚽ Superodds só futebol", "arquivo", "super_so_futebol.txt"),
+    ("🎯 EV+ Ivibet/Betou", "robo", "ev"), ("🏀 Modelo NBA", "robo", "nba"),
+    ("📺 NBA ao vivo", "robo", "live"), ("🥥 Cocobet", "robo", "coco"),
+    ("🦅 BotaFicha", "robo", "bota"), ("🟦 Golazo · tips da Cúpula", "golazo", "apostas"),
+    ("🟦 Golazo · AutoTracker", "golazo", "autotracker"),
+]
+EXTRAS = ["💰 Saldos", "📊 Fechamento", "🔄 Atualizar painel"]
+
+
+def _ligada(tipo, chave):
+    try:
+        if tipo == "robo":
+            return (ROBO / f"{chave}_modo.txt").read_text(encoding="utf-8").strip() == "real"
+        if tipo == "arquivo":
+            return (ROBO / chave).exists()
+        if chave == "apostas":
+            import aposta_auto
+            return aposta_auto.modo() == "real"
+        import aposta_auto_at
+        return aposta_auto_at.modo() == "real"
+    except Exception:
+        return False
+
+
+def _teclado():
+    bts = [f"{r} {ON if _ligada(t, k) else OFF}" for r, t, k in FUNCOES]
+    linhas = [bts[i:i + 2] for i in range(0, len(bts), 2)]
+    return linhas + [EXTRAS]
+
+
+def painel(aviso=""):
+    linhas = [f"{ON if _ligada(t, k) else OFF} {r}" for r, t, k in FUNCOES]
+    privado.enviar((aviso + "\n\n" if aviso else "") + "⚙️ <b>Painel das automações</b>\n" + "\n".join(linhas)
+                   + f"\n\n{ON} apostando de verdade · {OFF} desligado (só avisa)\nToque num botão para ligar/desligar.",
+                   teclado=_teclado(), silencioso=True)
+
+
+def botao(txt):
+    """Toque no painel (ou "painel"). True = era do painel."""
+    t = (txt or "").strip()
+    base = t.removesuffix(ON).removesuffix(OFF).strip()
+    if base.lower() in ("painel", "/painel", "🔄 atualizar painel", "menu"):
+        painel()
+        return True
+    if base == "💰 Saldos":
+        comando("/saldos")
+        privado.enviar("💰 Lendo os saldos de todas as casas... (chega em ~1 min)", silencioso=True)
+        return True
+    if base == "📊 Fechamento":
+        import fechamento
+        privado.enviar(fechamento.relatorio())
+        return True
+    for r, tipo, chave in FUNCOES:
+        if base != r:
+            continue
+        ligar = not _ligada(tipo, chave)
+        if tipo == "robo":
+            comando(f"/{chave} {'real' if ligar else 'teste'}")
+            time.sleep(4)   # o robô lê a fila a cada 1 s e grava o modo
+        elif tipo == "arquivo":
+            if ligar:
+                (ROBO / chave).write_text("ligado pelo painel do AUTOMAÇÃO\n", encoding="utf-8")
+            else:
+                (ROBO / chave).unlink(missing_ok=True)
+        else:
+            import aposta_auto
+            aposta_auto.comando(f"{chave} {'on' if ligar else 'off'}")
+        cupula.log.info(f"Painel: {r} -> {'ligado' if ligar else 'desligado'}")
+        painel(f"{ON if ligar else OFF} <b>{r}</b> {'LIGADO' if ligar else 'DESLIGADO'}")
+        return True
+    return False

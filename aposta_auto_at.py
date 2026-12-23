@@ -418,7 +418,8 @@ def _fechamento_pc(itens):
     feito, agora, novos = _pc_clv(), datetime.now(timezone.utc), {}
     por_id = {i.get("id"): i for i in itens}
     for k, x in tr.items():
-        if "AutoTracker EV+" not in str(x.get("tipster") or "") or k in feito or not x.get("leitura") or not x.get("odd"):
+        tp = str(x.get("tipster") or "")   # 23/12: o Modelo NBA (pré-jogo) também tem o CLV medido
+        if not (tp.startswith("AutoTracker EV+") or tp == "Modelo NBA") or k in feito or not x.get("leitura") or not x.get("odd"):
             continue
         try:
             ini = datetime.fromisoformat(str(x.get("inicio")).replace("Z", "+00:00"))
@@ -788,7 +789,10 @@ def rodar(itens=None):
     """Chamado pelo laço do OddsCup; roda no máximo a cada INTERVALO s."""
     if time.time() - _ultima.get("pc", 0) >= 60:   # 22/12: CLV do robô do PC roda mesmo com este robô desligado
         _ultima["pc"] = time.time()
-        try:
+        try:   # 23/12: com o feed (cache de 12 s): sem a Pinnacle, a justa do AutoTracker no fechamento ainda mede o CLV
+            if itens is None:
+                import autotracker as AT
+                itens = (AT.oportunidades() or {}).get("itens") or []
             _fechamento_pc(itens or [])
         except Exception as ex:
             log.error(f"Aposta auto AutoTracker: CLV do PC falhou ({type(ex).__name__}: {ex})")
