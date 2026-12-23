@@ -184,7 +184,7 @@ def botao(txt):
     """Toque no painel (ou "painel"). True = era do painel."""
     t = (txt or "").strip()
     base = t.removesuffix(ON).removesuffix(OFF).strip()
-    if base.lower() in ("painel", "/painel", "🔄 atualizar painel", "menu"):
+    if base.lower() in ("/automacoes", "automacoes", "automações", "🔄 atualizar painel", "menu"):   # 23/12: "/painel" é o das bancas (bot_telegram)
         painel()
         return True
     if base.lower() in ("/saldos", "saldos"):
