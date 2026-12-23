@@ -43,7 +43,7 @@ def _uma_volta():
         if not p.get("html"):
             texto = html.escape(texto)
         try:
-            privado.enviar(f"🤖 {texto}"[:4000], silencioso=bool(p.get("silencioso")))
+            privado.enviar(texto[:4000], silencioso=bool(p.get("silencioso")))
             f.unlink(missing_ok=True)
         except Exception as ex:
             cupula.log.error(f"Avisos do robô: não mandei ({type(ex).__name__}: {ex})")
