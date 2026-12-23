@@ -9544,6 +9544,34 @@ def _barras_nfl(t, g):
     return barras
 
 
+def _placar_parcial(t, g):
+    """(casa, fora, rótulo) só do 1º tempo / do quarto ou período da aposta, com o jogo rolando (365scores); None = não sei."""
+    try:
+        if not any(re.match(r"Q\d|P\d|Primeiro Tempo|Intervalo", x.get("name") or "") for x in g.get("stages") or []):
+            g = _get(f"{S365}/game/?{P365}&gameId={g['id']}", None, validade=60)["game"]
+        est = {x.get("name"): x for x in g.get("stages") or []}
+        ok = lambda v: v is not None and v >= 0
+        sc = lambda x: (float(x["homeCompetitorScore"]), float(x["awayCompetitorScore"])) if x and \
+            ok(x.get("homeCompetitorScore")) and ok(x.get("awayCompetitorScore")) else None
+        if t.get("quarto"):
+            q = int(t["quarto"])
+            pre = "P" if f"P{q}" in est or t.get("esporte") == "hockey" else "Q"
+            v = sc(est.get(f"{pre}{q}"))
+            return (*v, f"{q}º período" if pre == "P" else f"{q}º quarto") if v else None
+        if g.get("sportId") == 1:  # futebol: placar do intervalo, ou o placar atual enquanto o 1º tempo rola
+            if v := sc(est.get("Intervalo")):
+                return (*v, "1º tempo")
+            if re.search(r"1º tempo|primeiro tempo", g.get("statusText") or "", re.I) or (g.get("gameTime") or 99) <= 45:
+                return (float(g["homeCompetitor"].get("score") or 0), float(g["awayCompetitor"].get("score") or 0), "1º tempo")
+            return None
+        if v := sc(est.get("Primeiro Tempo")):  # basquete universitário
+            return (*v, "1º tempo")
+        q1, q2 = sc(est.get("Q1")), sc(est.get("Q2")) or (0.0, 0.0)
+        return (q1[0] + q2[0], q1[1] + q2[1], "1º tempo") if q1 else None
+    except Exception:
+        return None
+
+
 def _situacao_ao_vivo(t):
     """'3 até agora · Q3 5:21' / 'Flamengo 1 x 0 Palmeiras · 67'' — ou None se o jogo não está em andamento."""
     agora = None
@@ -9639,6 +9667,15 @@ def _situacao_ao_vivo(t):
                     agora += f" · innings 1 a 5: {h5:g} x {a5:g}"
                     if t.get("tipo") == "total":
                         t["_valor"] = h5 + a5
+                elif (t.get("periodo") == "1t" or t.get("quarto")) and t.get("tipo") in ("total", "time_total") and \
+                        (pp := _placar_parcial(t, g)):
+                    # 23/12 (dono: "tem que contar também os mercados de tempos"): barra do 1º tempo / quarto / período
+                    if t["tipo"] == "total":
+                        t["_valor"] = pp[0] + pp[1]
+                    elif t.get("time"):
+                        casa_n, fora_n = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+                        t["_valor"] = pp[0] if _parecido(t["time"], casa_n) >= _parecido(t["time"], fora_n) else pp[1]
+                    agora += f" · {pp[2]}: {pp[0]:g} x {pp[1]:g}"
                 elif t.get("periodo") != "1t" and not t.get("quarto") and t.get("tipo") == "total":
                     t["_valor"] = h + a  # barra do painel: gols/pontos até agora
                 elif t.get("periodo") != "1t" and not t.get("quarto") and t.get("tipo") == "time_total" and t.get("time"):
