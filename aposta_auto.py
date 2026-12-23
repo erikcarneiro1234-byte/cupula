@@ -740,6 +740,25 @@ def checar(tipster, msg_id):
             _anotar(chave, status="erro", motivo=f"{type(ex).__name__}: {str(ex)[:160]}")
 
 
+def _mesmo_jogo(j1, i1, j2, i2):
+    """23/12: os robôs escrevem o jogo diferente ("PACERS VS CLIPPERS" x "Indiana Pacers x Los Angeles Clippers"):
+    mesmo jogo = os dois times batem (palavras) e o início difere em até 3 h."""
+    def times(j):
+        partes = re.split(r"\s+(?:vs\.?|x|@|-)\s+", str(j or "").lower())
+        return [set(re.findall(r"[a-zà-ú0-9]{3,}", p_)) for p_ in partes if p_.strip()]
+    a, b = times(j1), times(j2)
+    if len(a) != 2 or len(b) != 2:
+        return False
+    if not ((a[0] & b[0] and a[1] & b[1]) or (a[0] & b[1] and a[1] & b[0])):
+        return False
+    try:
+        d1 = datetime.fromisoformat(str(i1).replace("Z", "+00:00"))
+        d2 = datetime.fromisoformat(str(i2).replace("Z", "+00:00"))
+        return abs((d1 - d2).total_seconds()) <= 3 * 3600
+    except Exception:
+        return True
+
+
 def _pular(chave, base, motivo):
     """16/12 (dono: "quero saber toda vez que tenta pegar e não dá"): toda tip pulada também avisa."""
     _anotar(chave, **base, status="pulada", motivo=motivo)
@@ -870,6 +889,24 @@ def _uma(chave, t, de_novo=False):
         un, odd_limite = float(t["unidades"]), odd_tip
         if (mn := re.search(r"\bmin(?:imo|ima)?\s*[:.]?\s*@\s*(\d+(?:[.,]\d+)?)", t.get("texto") or "", re.I)):
             odd_limite = min(odd_tip, float(mn.group(1).replace(",", ".")))  # Lemos "Min: @2.02" = pega até essa odd
+    # 23/12 (dono: "coloca o teto por jogo na cúpula também"): mesmo teto do robô AutoTracker — no máximo 4u por jogo
+    # (1u em liga universitária), somando o que este robô e o do AutoTracker já pegaram nesse jogo; corta a stake no que falta
+    try:
+        AT = __import__("aposta_auto_at")
+        teto = AT.U_MAX_JOGO_NCAA if AT.RE_NCAA.search(f"{t.get('liga') or ''} {t.get('texto') or ''}") else AT.U_MAX_JOGO
+        vivos = ("apostada", "simulada", "limite_aberta")
+        with _trava:
+            regs = list(_registro().values())
+        regs += list(AT.registro().values())
+        no_jogo = sum(float(y.get("unidades") or 0) for y in regs
+                      if y.get("status") in vivos and _mesmo_jogo(y.get("jogo"), y.get("inicio"), sel.get("jogo"), sel.get("inicio")))
+    except Exception:
+        teto, no_jogo = 4.0, 0.0
+    if un > 0 and no_jogo + un > teto + 1e-9:
+        sobra = math.floor((teto - no_jogo) * 20 + 1e-9) / 20   # corta em 0,05u
+        if sobra < 0.25:
+            return _pular(chave, dict(base, jogo=sel.get("jogo")), f"já tenho {no_jogo:g}u nesse jogo (teto {teto:g}u)")
+        un = sobra
     valor_brl = round(un * UNIDADE_BRL, 2)
     cot = _brl_por_usd()
     valor_usd = round(valor_brl / cot, 2)
