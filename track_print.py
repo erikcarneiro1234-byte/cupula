@@ -1156,13 +1156,16 @@ def _conferir_uma(i, b):
     _mudar(i, lambda x: x.update(status=st, placar=str(res[1])[:200]))
     T.log.info(f"Track print: aposta {i} {st} ({res[1]})")
     # 23/12 (dono: "green na hora" com aviso): prop que bateu com o jogo rolando -> aviso no AUTOMAÇÃO (só as do dono)
-    if st == "green" and "(ao vivo)" in str(res[1]) and str(b.get("usuario")) == "1358662817":
+    # 23/12 (dono: "vai avisar quando redar também? um under ao vivo por exemplo"): o red decidido no meio do jogo também
+    if st in ("green", "red") and "(ao vivo)" in str(res[1]) and str(b.get("usuario")) == "1358662817":
         try:
             import privado
             lucro = (float(b.get("valor") or 0) * (float(b.get("odd") or 1) - 1))
-            privado.enviar(f"✅ <b>Bateu!</b> {html.escape(str(b.get('descricao') or b.get('aposta') or ''))[:150]}\n"
-                           f"📊 {html.escape(str(res[1]))[:120]}\n💰 +R$ {lucro:.2f} · {html.escape(str(b.get('casa') or ''))} · "
-                           f"já marquei green no Track (aposta {i})", silencioso=True)
+            cab, val = ("✅ <b>Bateu!</b>", f"+R$ {lucro:.2f}") if st == "green" else \
+                ("❌ <b>Estourou</b>", f"−R$ {float(b.get('valor') or 0):.2f}")
+            privado.enviar(f"{cab} {html.escape(str(b.get('descricao') or b.get('aposta') or ''))[:150]}\n"
+                           f"📊 {html.escape(str(res[1]))[:120]}\n💰 {val} · {html.escape(str(b.get('casa') or ''))} · "
+                           f"já marquei {st} no Track (aposta {i})", silencioso=True)
         except Exception as ex:
             T.log.warning(f"Track print: aviso do green ao vivo {i}: {ex}")
 
