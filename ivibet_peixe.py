@@ -166,7 +166,10 @@ async def abrir_tip(cliente, m, so_stake=True):
     linhas = [re.sub(r"^[^\wÀ-ú]+", "", l).strip() for l in (m.message or "").splitlines()]
     linhas = [l for l in linhas if l and not _n(l).startswith("peixe")]
     # 23/12: abre também as tips da CocoBet, da MyStake (clone) e da BotaFicha ( o robô de apostas do servidor aposta nelas: coco_ponte.py em /opt/robo)
-    if not linhas or (so_stake and not re.match(r"stake|cocobet|my\s*stake|bota\s*ficha", linhas[0], re.I)) or "ADM" not in (m.message or ""):
+    # 24/12 (dono): "em casos que tem ALTS ... e a gente tiver automatizado essa casa alternativa, pode pegar a aposta naquela casa"
+    alts = re.search(r"ALTS?:\s*([^\n]+)", m.message or "", re.I)
+    alt_nossa = bool(alts and re.search(r"coco\s*bet|my\s*stake|bota\s*ficha", alts.group(1), re.I))
+    if not linhas or (so_stake and not alt_nossa and not re.match(r"stake|cocobet|my\s*stake|bota\s*ficha", linhas[0], re.I)) or "ADM" not in (m.message or ""):
         return None
     url = None
     for linha in getattr(m.reply_markup, "rows", None) or []:
@@ -199,8 +202,19 @@ async def abrir_tip(cliente, m, so_stake=True):
         return None
     h = j.get("html") or ""
     # 23/12: o link da casa (com o bilhete montado, ?peixe=...) fica no href do botão: guarda o endereço junto do texto
+    bruto = h
     h = re.sub(r"""<a\b[^>]*?href=["']([^"']+)["'][^>]*>(.*?)</a>""", lambda m: f"{m.group(2)}\n{m.group(1)}\n", h, flags=re.I | re.S)
-    return html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", h, flags=re.I)))
+    txt = html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", h, flags=re.I)))
+    # 24/12 (dono): o link da CASA ALTERNATIVA fica num botão (data-*), não num <a> -> guarda todos os links do HTML
+    extras = []
+    for u in re.findall(r"""https?://[^\s"'<>]+""", html.unescape(bruto)):
+        if u not in txt and u not in extras and not re.search(r"\.(png|jpe?g|webp|svg|css|js|woff2?)(\?|$)", u, re.I):
+            extras.append(u)
+    # 24/12: as CASAS ALTERNATIVAS vêm em j["alts"] = [{nome, odd, stake, url}] (o robô pega na que tiver automatizada)
+    for a in j.get("alts") or []:
+        if a.get("url") and a["url"] not in txt:
+            extras.append(f"🔁 ALT {a.get('nome')} @{a.get('odd')} · {a.get('stake')}u\n{a['url']}")
+    return txt + ("\n" + "\n".join(extras) + "\n" if extras else "")
 
 
 def _valor(u, odd_stake):
@@ -234,6 +248,7 @@ def guardar_post(canal, msg_id, texto, data=None, ref=None):
             ps = {}
         k = f"{canal}:{msg_id}"
         velho = (ps.get(k) or {}).get("texto") or ""
+        ref = ref or (ps.get(k) or {}).get("ref")   # 24/12: o ABRIR TIP regravava o post e apagava a tip original do APORTE
         ps[k] = {"canal": canal, "id": msg_id, "data": (data or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
                  "texto": velho if texto in velho else (velho + "\n" + texto).strip()}
         # 23/12: era "texto if texto in velho" -> ao reler o canal (cada reinício) o post curto apagava o ABRIR TIP

@@ -340,6 +340,34 @@ def _ler_avisadas():
         return {}
 
 
+def _fila_bet25(chave, t):
+    """24/12 (dono: "coloquei saldo na bet25 ... começar a pegar as apostas de lá automático"): manda a tip do Chasing
+    que já é da Bet25 Margem Zero para o robô (/opt/robo/chasing_ponte.py), com o link, a fair e a stake da tip."""
+    try:
+        m = re.search(r"https://bet25\.com/\S+", t.get("texto") or "")
+        if not m:
+            _log(f"Bet25 {chave}: tip sem link da Bet25")
+            return
+        with _trava:
+            av = _ler_avisadas()
+            if "bet25|" + chave in av:
+                return
+            av["bet25|" + chave] = {"odd": t.get("odd"), "quando": datetime.now(timezone.utc).isoformat(timespec="seconds"), "assin": "bet25|" + m.group(0)}
+            _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
+        c = _calc(t)
+        pasta = Path(__file__).with_name("fila_chasing")
+        pasta.mkdir(exist_ok=True)
+        pedido = {"casa": "bet25", "chave": chave, "tip": t, "link": m.group(0).rstrip(".,)"), "u": t.get("unidades"),
+                  "fair": c["f"] if c else None, "k": c.get("k") if c else None, "odd_tip": t.get("odd"),
+                  "odd_min": (c["f"] if c else t.get("odd")), "quando": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        nome = pasta / f"{int(datetime.now().timestamp() * 1000)}.json"
+        nome.with_suffix(".tmp").write_text(json.dumps(pedido, ensure_ascii=False, default=str), encoding="utf-8")
+        nome.with_suffix(".tmp").rename(nome)
+        _log(f"Bet25 {chave}: mandei para o robô")
+    except Exception as ex:
+        _log(f"Bet25 {chave}: fila do robô falhou ({ex})")
+
+
 def checar(tipster, msg_id):
     """Chamado depois de registrar a tip: avisa uma vez por tip se a Ivibet tem a mesma aposta."""
     try:
@@ -352,6 +380,9 @@ def checar(tipster, msg_id):
         return
     for chave, t in tips.items():
         if t.get("divergente"):  # 09/12: 2ª leitura discordou -> leitura em dúvida, sem aviso
+            continue
+        if str(chave).split(":")[0] in CHASING_ROBO and "bet25" in str(t.get("casa") or "").lower():
+            _fila_bet25(chave, t)   # 24/12: tip do Chasing na Bet25 Margem Zero -> o robô pega lá
             continue
         if "ivi" in str(t.get("casa") or "").lower():  # 14/12 (dono: "ivibetwins é a mesma casa que ivibet"): tip já na Ivibet
             continue
@@ -413,6 +444,9 @@ def _stake(t, odd=None):
     return f"💰 Apostar <b>{_fmt_u(u)}u</b> (R$ {rs})" + (" — calculadora do Lucxs nessa odd" if _calc(t) else "") + "\n"
 
 
+CHASING_ROBO = {"Chimpa Chasing"}   # 24/12: tipsters cujo aviso da Ivibet vira aposta do robô
+
+
 def _avisar(chave, t, a):
     """08/12 (dono): RESPONDE a tip no grupo, no mesmo tópico, como a "📈 Odd maior na Cloudbet" (pela conta que lê a
     Cúpula). Sem conexão com o grupo: vai para o privado (AUTOMAÇÃO)."""
@@ -448,6 +482,21 @@ def _avisar(chave, t, a):
         for k in [k for k, v in av.items() if v["quando"] < (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()]:
             av.pop(k)
         _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
+    if not ja and str(chave).split(":")[0] in CHASING_ROBO:
+        # 24/12 (dono: "começa a puxar os chasing de lá também e pegar para mim"): o robô de apostas (/opt/robo,
+        # chasing_ponte.py) pega na Ivibet; ele confere a odd de novo no bilhete (mínimo = fair da calculadora ou a odd da tip)
+        try:
+            c = _calc(t)
+            pasta = Path(__file__).with_name("fila_chasing")
+            pasta.mkdir(exist_ok=True)
+            pedido = {"chave": chave, "tip": t, "achado": a, "u": unidades(t, a["odd"]), "fair": c["f"] if c else None,
+                      "k": c.get("k") if c else None, "p": c.get("p") if c else None,
+                      "odd_min": (c["f"] if c else t.get("odd")), "quando": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            nome = pasta / f"{int(datetime.now().timestamp() * 1000)}.json"
+            nome.with_suffix(".tmp").write_text(json.dumps(pedido, ensure_ascii=False, default=str), encoding="utf-8")
+            nome.with_suffix(".tmp").rename(nome)
+        except Exception as ex:
+            _log(f"Ivibet {chave}: fila do robô falhou ({ex})")
     if ja:
         texto = (f"🔁 <b>Essa aposta da Ivibet já foi avisada</b> (tip do {html.escape(ja.rsplit(':', 1)[0])}): "
                  f"<b>não pegue de novo</b>\n<b>{html.escape(aposta)}</b> · Ivibet @{a['odd']:g}")

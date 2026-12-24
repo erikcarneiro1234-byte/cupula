@@ -6959,6 +6959,28 @@ def _cinco_entradas(tip):
     return _liquidar_placar(tip, {home: h, away: a}, f"{home} {h:g} x {a:g} {away} (innings 1 a 5)")
 
 
+def _placar_90(g):
+    """24/12 (Goztepe 0x0 nos 90 min, Corum fez aos 97' na prorrogação): placar do tempo normal no 365scores. Durante a
+    prorrogação o estágio "Fim dos 90 Minutos" diz 0x0, mas depois do jogo ele passa a mostrar o placar FINAL (0x1). Com
+    prorrogação: final menos os gols da prorrogação (lances de gol do estágio dela). None = sem prorrogação ou não sei."""
+    est = {s.get("name"): s for s in g.get("stages") or []}
+    f90 = est.get("Fim dos 90 Minutos")
+    if not f90 or f90.get("homeCompetitorScore") is None:
+        return None
+    pr = est.get("Prorrogação")
+    if not pr:
+        return float(f90["homeCompetitorScore"]), float(f90["awayCompetitorScore"])
+    hid, aid = g["homeCompetitor"].get("id"), g["awayCompetitor"].get("id")
+    fh = float((est.get("Atual") or pr).get("homeCompetitorScore") or 0)
+    fa = float((est.get("Atual") or pr).get("awayCompetitorScore") or 0)
+    gols = [e for e in g.get("events") or [] if (e.get("eventType") or {}).get("id") == 1]
+    if not gols and fh + fa > 0:
+        return None   # sem os lances não dá para separar
+    eh = sum(1 for e in gols if e.get("stageId") == pr.get("id") and e.get("competitorId") == hid)
+    ea = sum(1 for e in gols if e.get("stageId") == pr.get("id") and e.get("competitorId") == aid)
+    return fh - eh, fa - ea
+
+
 def _cedo365(tip, g):
     """Jogo ao vivo no 365scores: liquida o que já não tem volta."""
     if tip.get("periodo") == "1t" and g.get("sportId") == 1 and tip.get("tipo") in (
@@ -7034,6 +7056,15 @@ def _cedo365(tip, g):
     if h is None or a is None or h < 0 or a < 0:
         return None
     home, away = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+    # 24/12 (dono: "esse jogo foi pra PRORROGAÇÃO. Normalmente nenhuma casa conta a prorrogação"; Goztepe 0x0 nos 90 min,
+    # Corum fez aos 97' e o "Corum Menos de 0.5" virou red ao vivo): futebol com o placar "Fim dos 90 Minutos" = o jogo das
+    # casas já acabou -> liquida tudo por esse placar (o gol da prorrogação não conta)
+    f90 = _placar_90(g) if g.get("sportId") == 1 else None
+    if f90 and min(f90) >= 0 and tipo != "classificar" \
+            and not re.search(r"prorroga|classific|\bpassa\b", f"{tip.get('mercado') or ''} {tip.get('texto') or ''}", re.I):
+        r = _liquidar_placar(tip, {home: float(f90[0]), away: float(f90[1])},
+                             f"{home} {f90[0]:g} x {f90[1]:g} {away} (90 min; a prorrogação não conta)")
+        return r if r and isinstance(r[0], (int, float)) else None
     txt = f"{home} {h:g} x {a:g} {away} (ao vivo)"
     if tipo == "total":
         d = _cedo(tip.get("lado"), tip.get("linha"), h + a)
@@ -7123,7 +7154,10 @@ def _resultado365(tip):
         return ("aguardar",)
     home, away = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
     estagio = {s.get("name"): (s.get("homeCompetitorScore"), s.get("awayCompetitorScore")) for s in g.get("stages") or []}
-    ft = estagio.get("Fim dos 90 Minutos") or (g["homeCompetitor"].get("score"), g["awayCompetitor"].get("score"))
+    ft = (_placar_90(g) if g.get("sportId") == 1 and "Fim dos 90 Minutos" in estagio else None) \
+        or estagio.get("Fim dos 90 Minutos") or (g["homeCompetitor"].get("score"), g["awayCompetitor"].get("score"))
+    if g.get("sportId") == 1 and "Prorrogação" in estagio:
+        tip["_prorrog"] = True   # 24/12: o Flashscore soma a prorrogação -> a conferência com ele não vale aqui
     if tip.get("periodo") == "1t":
         ft = estagio.get("Intervalo") or estagio.get("Primeiro Tempo") or (estagio.get("Q1") and estagio.get("Q2") and
                                            (estagio["Q1"][0] + estagio["Q2"][0], estagio["Q1"][1] + estagio["Q2"][1]))
@@ -8644,7 +8678,10 @@ def _resultado_bruto(tip):
                 return None
             log.info(f"Resultados: só o 365scores tem {tip.get('times')} ({r[1]}): vale ele depois de {SO_UMA_ESPERA // 60} min")
         elif decidido(r) and decidido(r2):
-            if r[0] != r2[0]:
+            if r[0] != r2[0] and tip.get("_prorrog") and not re.search(r"prorroga|classific", str(tip.get("mercado") or ""), re.I):
+                log.info(f"Resultados: {tip.get('times')} teve prorrogação: vale o 365scores (90 min) {r[1]}; Flashscore (com a prorrogação) {r2[1]}")
+                r = (r[0], r[1] + " · 90 min, a prorrogação não conta")
+            elif r[0] != r2[0]:
                 log.error(f"Resultados: fontes divergem {tip.get('times')}: 365 {r[1]} / Flashscore {r2[1]}")
                 return "conferir", f"as fontes não batem (365scores: {r[1]} / Flashscore: {r2[1]})"
             tip["_fonte"] = "365scores + Flashscore"

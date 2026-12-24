@@ -52,6 +52,14 @@ SALDO_MIN_USD = 10.0
 RE_NCAA = re.compile(r"ncaa|college|universit|collegiate", re.I)
 # 22/12 (arquivo do amigo): exposição e travas de preço
 U_MAX_JOGO, U_MAX_JOGO_NCAA = 4.0, 1.0
+
+
+def eh_prop(y):
+    """24/12 (dono: props de jogador são individuais, como na NBA): registro de prop não entra no teto por jogo.
+    Prop = "Jogador – Stat ..." (Cúpula) / "Jogador — Stat: ..." (AutoTracker) ou chave "prop"."""
+    if (y.get("chave") or [None])[0] == "prop":
+        return True
+    return bool(re.search(r"\s[–—]\s", f"{y.get('tip') or ''} {y.get('mercado') or ''}"))
 ODD_ACIMA_FEED = {"prop": 0.02, "outro": 0.005}   # odd da casa acima da do feed além disso = linha quebrada/velha: não pega
 
 
@@ -83,12 +91,15 @@ INTERVALO = 3  # 18/12 (dono: "não pode demorar... NUNCA"): era 60 s; agora la�
 ESPORTE = {"basquete": "basketball", "hoquei": "hockey", "fut_americano": "football", "futebol": "soccer",
            "tenis": "tennis", "volei": "volleyball", "handebol": "handball", "beisebol": "baseball",
            "esports": "esports"}  # 16/12: todos os esportes (tênis de mesa/dardos: o Track não confere)
-PROP_ESPORTES = {"basquete", "hoquei"}
+PROP_ESPORTES = {"basquete", "hoquei", "fut_americano"}   # 24/12: + NFL (dono liberou as da Golazo)
 STAT_FEED = {"pontos": "PTS", "rebotes": "REB", "assistencias": "AST", "tocos": "BLK", "roubos": "STL", "roubadas": "STL",
              "cestas_3": "3PM", "triplos": "3PM", "tres": "3PM", "pra": "PRA", "pts_reb_ast": "PRA", "pts_reb": "PR",
              "pts_ast": "PA", "reb_ast": "RA", "pontos_rebotes": "PR", "pontos_assistencias": "PA",
              "rebotes_assistencias": "RA", "pontos_rebotes_assistencias": "PRA", "chutes_gol": "SOG", "gols": "G",
-             "defesas": "SV"}
+             "defesas": "SV",
+             # 24/12: NFL (nomes do AutoTracker -> GZ_STAT; o Track confere ANY_TD/PASS_TD/jardas/recepções pelo box score)
+             "td_qualquer": "ANY_TD", "td_passe": "PASS_TD", "jardas_passe": "PASS_YDS", "jardas_corrida": "RUSH_YDS",
+             "jardas_recepcao": "REC_YDS", "recepcoes": "REC"}
 _trava = threading.Lock()
 _ultima = {"t": 0.0}
 
@@ -154,7 +165,8 @@ def _boa(i):
     if (ini - datetime.now(timezone.utc)).total_seconds() < ANTES_MIN * 60:
         return "jogo começa já"
     # 24/12 (dono: "não quero que você pegue props de jogadores na golazo mais... props só do nosso modelo e do Vitor"):
-    if GZ_SEM_PROPS and (i.get("chave") or [None])[0] == "prop":
+    # 24/12 tarde (dono: "pode liberar pra props de FUTEBOL AMERICANO ... esses da golazo")
+    if GZ_SEM_PROPS and (i.get("chave") or [None])[0] == "prop" and i.get("esporte") != "fut_americano":
         return "props de jogador na Golazo desligadas (dono: props só pelo Modelo NBA e pelo Victor)"
     if (i.get("chave") or [None])[0] == "prop" and (ini - datetime.now(timezone.utc)).total_seconds() > PROP_ANTES_H * 3600:
         return f"prop: só a partir de {PROP_ANTES_H} h antes do jogo"
@@ -1108,7 +1120,11 @@ def _uma(i, reg, feitos, chimpa):
         if not A._retentavel(x):
             return
         try:
-            if datetime.now() - datetime.fromisoformat(str(x.get("quando"))) < timedelta(minutes=A.RETENTAR_MIN):
+            q = datetime.fromisoformat(str(x.get("quando")))
+            gid_ = str(chave).split("|")[1] if str(chave).startswith("gz|") else ""
+            # 24/12: o preço do jogo mudou no feed da Golazo depois da recusa -> tenta já (mínimo 15 s)
+            pelo_feed = gid_ and datetime.now() - q >= timedelta(seconds=A.FEED_MIN_S) and A.feed_mudou_desde(gid_, q.timestamp())
+            if not pelo_feed and datetime.now() - q < timedelta(minutes=A.RETENTAR_MIN):
                 return
         except Exception:
             return
@@ -1127,8 +1143,9 @@ def _uma(i, reg, feitos, chimpa):
     un = unidades(odd_liq, justa)
     teto = U_MAX_JOGO_NCAA if RE_NCAA.search(f"{i.get('liga') or ''} {i.get('liga_nome') or ''}") else U_MAX_JOGO
     no_jogo = sum(float(y.get("unidades") or 0) for y in reg.values()
-                  if y.get("status") in ("apostada", "simulada") and y.get("jogo") == i.get("jogo") and y.get("inicio") == i.get("inicio"))
-    if no_jogo + un > teto:
+                  if y.get("status") in ("apostada", "simulada") and not eh_prop(y)
+                  and y.get("jogo") == i.get("jogo") and y.get("inicio") == i.get("inicio"))
+    if (i.get("chave") or [None])[0] != "prop" and no_jogo + un > teto:
         un = math.floor((teto - no_jogo) / 0.25 + 1e-9) * 0.25
         if un < U_MIN:
             return _falhou(i, casa, f"já tenho {no_jogo:g}u nesse jogo (teto {teto:g}u)", tenta=False)

@@ -410,7 +410,8 @@ def _gz_selecao(tip, gid):
                 achou.append(p)
         return achou
 
-    if tipo == "jogador" and GZ_SEM_PROPS:   # 24/12 (dono: "não quero que você pegue props de jogadores na golazo mais")
+    # 24/12 tarde (dono: "pode liberar pra props de FUTEBOL AMERICANO tanto no autotracker quanto na cupula, esses da golazo")
+    if tipo == "jogador" and GZ_SEM_PROPS and esporte_gz not in ("football", "american football", "americanfootball", "american_football") and tip.get("esporte") != "football":   # 24/12 (dono: "não quero que você pegue props de jogadores na golazo mais")
         return None, "props de jogador na Golazo desligadas (dono: props só pelo Modelo NBA e pelo Victor)"
     if tipo == "jogador":
         rot = (GZ_STAT_FUTEBOL if esporte_gz == "soccer" else {}).get(tip.get("stat")) or GZ_STAT.get(tip.get("stat"))
@@ -777,6 +778,38 @@ RETENTAR_H = 3
 _quieto = threading.local()
 
 
+# 24/12 (dono: "pode ir pro próximo passo, mete marcha"): feed em tempo real da Golazo (golazo_feed.py). Se o preço do
+# jogo de uma tip "sem valor/sem oferta" mudou depois da última tentativa, tenta de novo já (a cada 5 s, mínimo 15 s
+# entre tentativas da mesma tip) em vez de esperar os RETENTAR_MIN min.
+_GID = {}            # chave da tip -> gameID da Golazo (guardado na 1ª tentativa)
+FEED_MUDOU = PASTA / "golazo_feed_mudou.json"
+FEED_MIN_S = 15
+_feed_cache = {"mt": 0, "d": {}}
+
+
+def feed_mudou_desde(gid, desde_ts):
+    """True = o feed viu mudança de preço nesse jogo depois de desde_ts (e o feed está vivo)."""
+    try:
+        mt = FEED_MUDOU.stat().st_mtime
+        if mt != _feed_cache["mt"]:
+            _feed_cache["d"], _feed_cache["mt"] = json.loads(FEED_MUDOU.read_text(encoding="utf-8")), mt
+        d = _feed_cache["d"]
+        if time.time() - float(d.get("atualizado") or 0) > 30:
+            return False
+        return float((d.get("jogos") or {}).get(gid) or 0) > desde_ts
+    except Exception:
+        return False
+
+
+def _laco_feed():
+    while True:
+        time.sleep(5)
+        try:
+            retentar(so_feed=True)
+        except Exception as ex:
+            log.error(f"Aposta auto: laço do feed ({type(ex).__name__}: {ex})")
+
+
 def _retentavel(x):
     st, mo = (x or {}).get("status"), str((x or {}).get("motivo") or "")
     return (st == "sem_valor" or (st == "pulada" and mo.startswith("odd ")) or (st == "sem_mercado" and "sem oferta" in mo)
@@ -784,12 +817,16 @@ def _retentavel(x):
             or (st == "pulada" and mo.startswith("tip sem link")))  # 17/12: o jogo pode aparecer depois na Golazo
 
 
-def retentar():
-    """Chamado a cada minuto pelo bot (cupula.rever)."""
-    try:
-        gerenciar_ordens_limite()
-    except Exception as ex:
-        log.error(f"Aposta auto: gerenciar ordens limitadas falhou ({type(ex).__name__}: {ex})")
+def retentar(so_feed=False):
+    """Chamado a cada minuto pelo bot (cupula.rever); so_feed=True: laço de 5 s (só as tips cujo jogo mudou no feed)."""
+    if not so_feed:
+        if not getattr(_laco_feed, "rodando", False):
+            _laco_feed.rodando = True
+            threading.Thread(target=_laco_feed, daemon=True).start()
+        try:
+            gerenciar_ordens_limite()
+        except Exception as ex:
+            log.error(f"Aposta auto: gerenciar ordens limitadas falhou ({type(ex).__name__}: {ex})")
     if modo() == "desligado":
         return
     import resultados
@@ -803,8 +840,16 @@ def retentar():
             ultima = datetime.fromisoformat(str(x.get("quando")))
         except Exception:
             continue
-        if primeira.tzinfo or agora - primeira > timedelta(hours=RETENTAR_H) or agora - ultima < timedelta(minutes=RETENTAR_MIN):
+        if primeira.tzinfo or agora - primeira > timedelta(hours=RETENTAR_H):
             continue
+        pelo_feed = (chave in _GID and agora - ultima >= timedelta(seconds=FEED_MIN_S)
+                     and feed_mudou_desde(_GID[chave], ultima.timestamp()))
+        if so_feed and not pelo_feed:
+            continue
+        if not pelo_feed and agora - ultima < timedelta(minutes=RETENTAR_MIN):
+            continue
+        if pelo_feed:
+            log.info(f"Aposta auto {chave}: preço mudou no feed da Golazo -> tento de novo agora")
         tips = tips if tips is not None else resultados._ler()["tips"]
         t = tips.get(chave)
         if not t:
@@ -851,6 +896,8 @@ def _uma(chave, t, de_novo=False):
     if not t.get("odd") or not t.get("unidades"):
         return _pular(chave, base, "tip sem odd ou unidades")
     gid = _link_id(t, casa) or (_gz_achar(t) if casa == "Golazo" else None)  # 16/12: sem link, acha pelos times
+    if gid and casa == "Golazo":
+        _GID[chave] = gid
     if not gid:
         return _pular(chave, base, f"tip sem link da {casa}")
     if t.get("tipo") == "jogador" and (st := duvida(t.get("jogador"))):
@@ -901,8 +948,12 @@ def _uma(chave, t, de_novo=False):
         with _trava:
             regs = list(_registro().values())
         regs += list(AT.registro().values())
+        # 24/12 (dono): "é a mesma coisa da NBA: os props de jogadores são individuais" -> prop fora do teto e fora da soma
         no_jogo = sum(float(y.get("unidades") or 0) for y in regs
-                      if y.get("status") in vivos and _mesmo_jogo(y.get("jogo"), y.get("inicio"), sel.get("jogo"), sel.get("inicio")))
+                      if y.get("status") in vivos and not AT.eh_prop(y)
+                      and _mesmo_jogo(y.get("jogo"), y.get("inicio"), sel.get("jogo"), sel.get("inicio")))
+        if t.get("tipo") == "jogador":
+            no_jogo, teto = 0.0, max(teto, float(t.get("unidades") or 0) + 99)
     except Exception:
         teto, no_jogo = 4.0, 0.0
     if un > 0 and no_jogo + un > teto + 1e-9:

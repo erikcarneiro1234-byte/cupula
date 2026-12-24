@@ -14,7 +14,7 @@ import privado
 
 FILA = cupula.PASTA / "fila_robo"
 CMD = Path("/opt/robo/comandos_fila")
-ROBO_CMDS = ("/super", "/ev", "/nba", "/live", "/coco", "/bota", "/saldos", "/status", "/parar", "/iniciar", "/ultimas",
+ROBO_CMDS = ("/super", "/ev", "/nba", "/live", "/coco", "/bota", "/luck", "/kalshi", "/chasing", "/saldos", "/status", "/parar", "/iniciar", "/ultimas",
              "/diagnostico", "/refazer")
 _th = {"t": None}
 
@@ -22,6 +22,13 @@ _th = {"t": None}
 def comando(txt):
     """Comando do robô escrito no AUTOMAÇÃO -> fila do robô. True = era do robô."""
     t = (txt or "").strip()
+    if t.lower().split(" ")[0] == "/dd":   # 24/12: duplo/triplo-duplo da Kalshi (serviço cupula-dd, não é o robô)
+        dd = Path("/opt/cupula/modelo_nba/dd/comandos")
+        dd.mkdir(exist_ok=True)
+        tmp = dd / f"{time.time():.6f}.tmp"
+        tmp.write_text(t, encoding="utf-8")
+        tmp.replace(tmp.with_suffix(".txt"))
+        return True
     if not t.lower().startswith(ROBO_CMDS):
         return False
     CMD.mkdir(exist_ok=True)
