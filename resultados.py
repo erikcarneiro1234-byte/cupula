@@ -212,6 +212,10 @@ STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     (r"chutes? ao gol|chutes? a gol|shots? on (goal|target)|\bsog\b", "SOG"),
     # futebol: finalizações/remates (todas); "chutes" sozinho também (03/11: Oca Alisson/Lisbie/Maximiliano não eram lidas)
     (r"remate|finaliza|total de chutes|\bshots?\b|\bchutes?\b", "SH"),
+    # 23/12 Track 14071 (Cloudbet "Total de Roubos + Tocos"): os dois somados; antes virava só roubos
+    # (_norm tira o "+": "roubos + tocos" chega como "roubos tocos")
+    (r"(?:roubos?|roubadas?)(?: de bola)?(?:\s*[+&]\s*|\s+e\s+|\s+)(?:tocos?|bloqueios?)\b|\b(?:tocos?|bloqueios?)(?:\s*[+&]\s*|\s+e\s+|\s+)(?:roubos?|roubadas?)|"
+     r"steals?(?:\s*[+&]\s*|\s+and\s+|\s+)blocks?|blocks?(?:\s*[+&]\s*|\s+and\s+|\s+)steals?", "SB"),
     (r"rebot|rebound", "REB"), (r"assist", "AST"), (r"roubo|roubada|steal", "STL"), (r"toco|bloqueio|block", "BLK"),
     (r"\bgols?\b|goals?", "G"), (r"ponto|point|\bpts\b", "PTS"), (r"recep", "REC"), (r"defesa|save", "SV"),
     # abreviações por último (06/11 Lucxs 9034 "Scoot Henderson — Mais de 2.5 ast" não era lida)
@@ -1330,7 +1334,7 @@ def _entender_bruto(texto, ocr=""):
         if p.get("tipo") == "jogador" and p.get("stat"):
             tip.update({k: p[k] for k in ("tipo", "jogador", "candidatos", "stat", "lado", "linha") if k in p})
         elif (st := next((k for pad, k in STATS_JOGADOR if re.search(pad, _norm(stat))), None)) and \
-                ("+" not in stat or st in ("PA", "PR", "RA", "PRA")):
+                ("+" not in stat or st in ("PA", "PR", "RA", "PRA", "SB")):
             # ("RJ Barrett"/"T.J. McConnell": nome com sigla não é visto como jogador pelo leitor de texto)
             tip.update(tipo="jogador", jogador=nome, candidatos=[nome], stat=st,
                        lado="over" if acima else "under", linha=_num(linha))
