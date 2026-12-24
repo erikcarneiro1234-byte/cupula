@@ -6592,8 +6592,12 @@ def _nota_times(tip, casa, fora):
     casa, fora = _canon(casa), _canon(fora)
     originais = dict(zip([_canon(x) for x in tip.get("times") or []], tip.get("times") or []))
     tip = dict(tip, times=[_canon(x) for x in tip["times"]]) if tip.get("times") else tip
+    # 23/12 Track 14190: 'Minas Tenis Clube MG' / 'SC Corinthians Paulista' na tip, 'Minas' / 'Corinthians' no 365scores
+    # (o nome curto da fonte dentro do nome longo da tip; só times, os dois têm que bater)
+    dentro = lambda t, n: 0.85 if tip.get("esporte") not in ("tennis", "mma") and len(nn := _norm(n).replace(" ", "")) >= 5 \
+        and nn in _norm(t).replace(" ", "") else 0
     nota = lambda t, n: max(_parecido(_ultimo_time(t), n) if len(_ultimo_time(t)) > 3 else 0, _parecido(t, n),
-                            _bate_abrev(originais.get(t, t), abrev.get(n)))
+                            _bate_abrev(originais.get(t, t), abrev.get(n)), dentro(t, n))
     n = 0
     if tip.get("times") and len(tip["times"]) == 2:
         n = max(min(nota(tip["times"][0], casa), nota(tip["times"][1], fora)),
