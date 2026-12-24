@@ -1220,8 +1220,13 @@ function apostaViva(b) {
   const s = el("small", "", v.situacao); s.style.marginTop = "4px"; d.append(s);
   /* 23/12 (dono: "libera pra marcar green e red aqui na aba de ao vivo também") */
   const bt = el("div", "vbt");
-  ["green", "red", "devolvida"].forEach(k => { const x = el("button", "op " + k); x.type = "button"; x.append(el("i", "", ICO[k]), el("span", "", NST[k])); x.onclick = () => marcar([b.id], k); bt.append(x); });
+  ["green", "red", "devolvida"].forEach(k => { const x = el("button", "op " + k); x.type = "button"; x.append(el("i", "", ICO[k]), el("span", "", NST[k])); x.onclick = () => marcarVivo(b, k); bt.append(x); });
   d.append(bt); return d;
+}
+/* 23/12 (dono: "quando eu clico aqui no RED ele demora muito pra mudar"): pinta NA HORA, o servidor confirma por trás */
+function marcarVivo(b, k) {
+  const antes = b.status; b.status = k; pinta(); pintaVivo();
+  api("editar", {ids:[b.id], campos:{status:k}}).then(j => { recebe(j); avisa(NST[k]); }).catch(x => { b.status = antes; pinta(); pintaVivo(); avisa(x.message); });
 }
 /* 11/12: aba Jogos do dia (365scores): lista do dia por liga, odds 1X2; clicar abre forma, médias e H2H */
 const JG = {dia:"", esp:"futebol", q:"", vivo:false, meus:false, dados:null, abertos:new Set(), det:{}, erro:""};

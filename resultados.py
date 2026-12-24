@@ -6991,6 +6991,14 @@ def _cedo365(tip, g):
             r = _liquidar_placar(tip, {home: float(iv[0]), away: float(iv[1])},
                                  f"{home} {iv[0]:g} x {iv[1]:g} {away} (1º tempo)")
             return r if r and isinstance(r[0], (int, float)) else None
+        # 23/12 (dono, Seton Hall x St. John's "Menos de 35.5" do time no 1º tempo com 42 já feitos): com o 1º tempo ROLANDO,
+        # Over que já passou / Under que já estourou decide na hora (o placar só sobe)
+        if tip.get("tipo") in ("total", "time_total") and (pp := _placar_parcial(tip, g)):
+            home, away = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+            r = _liquidar_placar(tip, {home: pp[0], away: pp[1]}, f"{home} {pp[0]:g} x {pp[1]:g} {away} (1º tempo)")
+            if r and isinstance(r[0], (int, float)) and \
+                    ((tip.get("lado") == "over" and r[0] > 0) or (tip.get("lado") == "under" and r[0] < 0)):
+                return r[0], r[1] + " (ao vivo)"
         return None
     if tip.get("set") and tip.get("tipo") in ("total", "handicap", "vencedor", "time_total"):
         # aposta de UM set (vôlei/tênis): o set seguinte começou -> aquele set acabou, decide já
