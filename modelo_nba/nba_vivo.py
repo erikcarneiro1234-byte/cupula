@@ -452,7 +452,8 @@ def varrer():
         for g, j in list(JOGOS.items()):
             try:
                 if j["ini"] <= datetime.now() or not FOTOS[g]: continue
-                quente = any(x["time"] in j["times"] and time.time() - x["t"] < 3 * 3600 for x in getattr(site, "DIARIO", {}).get("noticias", []))
+                quente = any(x["time"] in j["times"] and time.time() - x["t"] < 3 * 3600 for x in getattr(site, "DIARIO", {}).get("noticias", [])) \
+                    or j["ini"] - datetime.now() < timedelta(minutes=20)   # 23/12: perto do jogo a justa a cada 3 min (fechamento do CLV)
                 if time.time() - mercado.MERC.get(g, (0,))[0] < (150 if quente else mercado.CADA - 30): continue   # jogo com notícia: a cada 3 min; os outros, 10
                 mercado.atualizar(g, j, FOTOS[g][-1][1], fresco=quente)
                 if not EST[0]: continue

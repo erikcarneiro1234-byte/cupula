@@ -133,6 +133,7 @@ def alertas():
 # clv.json guarda TODOS os avisos de todos os dias: odd do aviso, odd da casa e justa (Pinnacle/FanDuel) no FECHAMENTO
 # (última leitura antes do jogo começar), CLV contra os dois e o resultado. É a prova de se o modelo ganha.
 ARQ_CLV = AQUI / "clv.json"
+PRE = {}   # fechamento provisório dos 12 min antes do jogo
 
 
 def _ch(x): return f"{x['ini'][:10]}|{x['n']}|{x['stat']}|{x['linha']}|{x['lado']}"
@@ -149,12 +150,25 @@ def fechar():
     for x in alertas():
         k, ini = _ch(x), N["datetime"].fromisoformat(x["ini"])
         r = C.get(k)
+        if r is None and ini - timedelta(minutes=12) <= agora < ini:
+            # 23/12 (dono: "errarmos cada vez menos as odds justas"): nos últimos 12 min antes do jogo guarda a justa da Pinnacle/FanDuel
+            # e a odd da casa a cada volta; a Bota Ficha/Betako tiram a linha quando o jogo começa e o fechamento ficava vazio
+            kk = (x["n"], x["stat"], x["linha"]); q = x.get("g") and N["mercado"].valor(x["g"], kk, x["lado"], 2.0)
+            f = N["FOTOS"].get(x.get("g")) or []; v = f and f[-1][1].get(kk); casa_p = v and v.get(x["lado"])
+            ant = PRE.get(k) or {}
+            PRE[k] = dict(justa=(q[1] if q else ant.get("justa")), casa=casa_p or ant.get("casa"),
+                          t=(N["mercado"].MERC.get(x["g"]) or (0,))[0] if q else ant.get("t"))
         if r is None and ini <= agora:
             f = N["FOTOS"].get(x.get("g")) or []; ult = f[-1] if f else None
             if ult and ult[0] < N["datetime"].fromisoformat(x["quando"]).timestamp(): ult = None   # odd parada (casa bloqueada): não é fechamento
             v = ult and ult[1].get((x["n"], x["stat"], x["linha"])); casa_f = v and v.get(x["lado"])
             q = casa_f and N["mercado"].valor(x["g"], (x["n"], x["stat"], x["linha"]), x["lado"], casa_f)
             justa_f = q[1] if q else None
+            pre = PRE.pop(k, None) or {}
+            casa_f = casa_f or pre.get("casa")
+            justa_f = justa_f or pre.get("justa")
+            if not justa_f and x.get("g"):   # sem a linha da casa: a justa da Pinnacle/FanDuel do jeito que está
+                q2 = N["mercado"].valor(x["g"], (x["n"], x["stat"], x["linha"]), x["lado"], 2.0); justa_f = q2[1] if q2 else None
             r = C[k] = dict(dia=x["ini"][:10], quando=x["quando"], jogo=x["jogo"], casa=N["nome_casa"](x["g"]) if x.get("g") else "", n=x["n"], stat=x["stat"],
                             linha=x["linha"], lado=x["lado"], odd=x["odd"], justa=x["justa"], ev=x["ev"], antiga=bool(x.get("odd_de")),
                             casa_fech=casa_f, justa_fech=justa_f, lido_fech=ult[0] if ult else None,
