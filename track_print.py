@@ -315,8 +315,9 @@ def _adversario_cortado(a, s_):
     if not m or s_.get("time") not in (None, "", ts[0]):
         return
     pedaco, nome = r._norm(m.group(1)).strip(), TIME_TRADUZIDO.get(r._norm(ts[0]).strip(), ts[0])
-    if len(pedaco) < 2:
+    if not pedaco:
         return
+    minimo = 0.9 if len(pedaco) >= 2 else 1  # 24/12 Track 14419 (Bulls "Al Nasr Dubai vs K..."): 1 letra só com o nome igualzinho
     agora, achados = datetime.now(T.BRT), {}
     for n in (-1, 0, 1, 2):
         for g in r._jogos365(s_["esporte"], agora + timedelta(days=n)):
@@ -327,7 +328,8 @@ def _adversario_cortado(a, s_):
                 continue
             h, f = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
             for eu, outro in ((h, f), (f, h)):
-                if r._norm(outro).strip().startswith(pedaco) and r._parecido(nome, eu) >= 0.9:
+                if r._norm(outro).strip().startswith(pedaco) and r._parecido(nome, eu) >= minimo and \
+                        (minimo < 1 or r._norm(nome).strip() == r._norm(eu).strip()):
                     achados[g["id"]] = (eu, outro)
     if len(achados) != 1:
         return
@@ -336,6 +338,35 @@ def _adversario_cortado(a, s_):
         s_["time"] = eu
     s_["times"] = [eu, outro]
     T.log.info(f"Track print: adversário cortado '{_curto(m.group(0), 80)}' = {eu} x {outro}")
+
+
+def _jogo_cortado(a, s_):
+    """24/12 Track 14421 (Bulls "Odd Turbinada": "ZED FC: mais de 0.5 gol", "Petrojet: mais de 0.5 gol"; a linha dos jogos acaba
+    em "Al Ittihad Alexandr..."): o jogo da perna nem aparece no print. Múltipla de futebol, linha dos jogos cortada: completa
+    com o jogo do 365scores (de 4 h atrás a 24 h) de um time com o nome IGUAL. Só se houver UM jogo; senão não mexe."""
+    nome = r._norm((s_ or {}).get("time") or "").strip()
+    if not nome or s_.get("esporte") != "soccer" or s_.get("jogador") or [x for x in s_.get("times") or [] if x] \
+            or len(a.get("selecoes") or []) < 2 or not re.search(r"(?:\.{3}|…)\s*$", str(a.get("jogo") or "")):
+        return
+    agora, achados = datetime.now(T.BRT), {}
+    for n in (-1, 0, 1):
+        for g in r._jogos365("soccer", agora + timedelta(days=n)):
+            try:
+                if not agora - timedelta(hours=4) <= datetime.fromisoformat(g["startTime"]) <= agora + timedelta(hours=24):
+                    continue
+            except Exception:
+                continue
+            h, f = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+            if nome in (r._norm(h).strip(), r._norm(f).strip()):
+                achados[g["id"]] = (h, f, g.get("competitionDisplayName") or "")
+    if len(achados) != 1:
+        return
+    h, f, comp = next(iter(achados.values()))
+    if re.search(r.BASE_RE, f"{h} {f} {comp}", re.I):
+        return
+    s_["time"] = h if r._norm(h).strip() == nome else f
+    s_["times"] = [h, f]
+    T.log.info(f"Track print: jogo cortado de '{s_['time']}' = {h} x {f}")
 
 
 def _leitura(a, casa, odd):
@@ -348,6 +379,7 @@ def _leitura(a, casa, odd):
     for s_ in a.get("selecoes") or []:
         try:
             _adversario_cortado(a, s_)
+            _jogo_cortado(a, s_)
         except Exception as ex:
             T.log.error(f"Track print: adversário cortado ({type(ex).__name__}: {ex})")
     # 12/12 (dono: "voce errou ... MUITA ATENÇÃO"): MyStake/Cocobet "Mais escanteios" + escolha "1"/"2" = 1X2 de escanteios
