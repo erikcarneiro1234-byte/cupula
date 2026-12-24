@@ -1164,6 +1164,9 @@ function esporteVivo(codigo) {
   return icone;
 }
 const ABERTO365 = new Set();
+/* 24/12 (dono: "parece que o mapa anda um pouquinho e depois para"): a página do 365 para de atualizar sozinha depois de
+   um tempo (acontece no próprio site deles) -> recarrega o jogo aberto a cada 60 s enquanto a tela está visível */
+setInterval(() => { if (document.hidden) return; document.querySelectorAll("#vLista .j365[open] iframe").forEach(f => { f.src = f.src; }); }, 60000);
 function pintaVivo(forcar) {
   /* 23/12 (dono: "ele acabou de recarregar a página sozinho, tem como deixar sempre rodando"): com um jogo do 365 aberto,
      nenhum redesenho automático (troca de aba, dados novos, outra aposta) refaz a lista — só o clique em Green/Red/Devolvida */
