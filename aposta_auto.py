@@ -271,6 +271,7 @@ def _liga_pequena(sel, pedido, aceito):
     log.info(f"Aposta auto: Cloudbet aceitou US$ {aceito:.2f} de {pedido:.2f} em {liga}: liga pequena, não aposto mais nela")
 
 
+GZ_SEM_PROPS = True  # 24/12 (dono): tips da Cúpula na Golazo só mercado normal (handicap, ML, total, escanteio); props não
 CB_SEM_PROPS = True  # 16/12 19h40 (dono: "pode pausar, deixa só mercado normal, handicap etc"): sem props na Cloudbet
 CB_TRAVA_PROPS_H = 24  # 16/12: a Cloudbet recusou 49 props da NBA seguidas (LIABILITY_LIMIT_EXCEEDED, nenhuma aceita)
 
@@ -409,6 +410,8 @@ def _gz_selecao(tip, gid):
                 achou.append(p)
         return achou
 
+    if tipo == "jogador" and GZ_SEM_PROPS:   # 24/12 (dono: "não quero que você pegue props de jogadores na golazo mais")
+        return None, "props de jogador na Golazo desligadas (dono: props só pelo Modelo NBA e pelo Victor)"
     if tipo == "jogador":
         rot = (GZ_STAT_FUTEBOL if esporte_gz == "soccer" else {}).get(tip.get("stat")) or GZ_STAT.get(tip.get("stat"))
         if not rot:
