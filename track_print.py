@@ -1121,7 +1121,16 @@ def _conferir_uma(i, b):
     t = b["leitura"]
     if "inicio" in b["mao"] and b.get("inicio"):  # a pessoa corrigiu a data
         x = datetime.fromisoformat(b["inicio"])
-        t["inicio"] = (x.astimezone(T.BRT) if x.tzinfo else x).replace(tzinfo=None).isoformat(timespec="seconds")
+        x = (x.astimezone(T.BRT) if x.tzinfo else x).replace(tzinfo=None)
+        # 24/12 (dono: "gosto de deixar os jogos da mesma rodada da NBA todos no mesmo dia"): data mudada à mão só para
+        # agrupar no painel (até 36 h da hora do jogo lida) não troca o jogo que confiro — vale a hora lida
+        try:
+            li = datetime.fromisoformat(str(t.get("inicio")))
+            li = (li.astimezone(T.BRT) if li.tzinfo else li).replace(tzinfo=None)
+        except Exception:
+            li = None
+        if not li or abs((li - x).total_seconds()) > 36 * 3600:
+            t["inicio"] = x.isoformat(timespec="seconds")
     if not t.get("inicio"):
         if time.time() - _tentado.get(i, 0) < 1800 or datetime.now(timezone.utc) - datetime.fromisoformat(b["criada"]) > timedelta(days=6):
             return
