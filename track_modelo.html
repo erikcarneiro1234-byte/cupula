@@ -1164,7 +1164,10 @@ function esporteVivo(codigo) {
   return icone;
 }
 const ABERTO365 = new Set();
-function pintaVivo() {
+function pintaVivo(forcar) {
+  /* 23/12 (dono: "ele acabou de recarregar a página sozinho, tem como deixar sempre rodando"): com um jogo do 365 aberto,
+     nenhum redesenho automático (troca de aba, dados novos, outra aposta) refaz a lista — só o clique em Green/Red/Devolvida */
+  if (!forcar && document.querySelector("#vLista .j365[open] iframe")) return;
   const vivas = AP.filter(b => VIVO.vivo[b.id] && b.status === "pendente"), jogos = new Map();   /* 23/12: marcada aqui sai da lista */
   vivas.forEach(b => { const p = VIVO.vivo[b.id].partida, w = sem(p ? p.casa.nome + " " + p.fora.nome : / \/ | - .* \/ /.test(b.jogo || "") ? "" : b.jogo).split(/[^a-z0-9]+/).filter((x, n, t) => x.length > 3 && t.indexOf(x) === n),  /* 09/12: sem repetir ("Madrid" 2x juntava PSV x Atlético com Arsenal x Real Madrid). 15/12 (Bika: Cartagena x Sevilla junto com Man City x Bradford): só os times do JOGO que está rolando; o nome da múltipla ("A x B / C x D / ...") juntava jogos diferentes do mesmo horário */
     /* o mesmo jogo vem de fontes diferentes com outro código e outro nome ("Freiburg" no 365, "SC Freiburg" na ESPN): mesmo horário e 2 palavras em comum = mesmo jogo */
@@ -1238,8 +1241,8 @@ function apostaViva(b) {
 }
 /* 23/12 (dono: "quando eu clico aqui no RED ele demora muito pra mudar"): pinta NA HORA, o servidor confirma por trás */
 function marcarVivo(b, k) {
-  const antes = b.status; b.status = k; pinta(); pintaVivo();
-  api("editar", {ids:[b.id], campos:{status:k}}).then(j => { recebe(j); avisa(NST[k]); }).catch(x => { b.status = antes; pinta(); pintaVivo(); avisa(x.message); });
+  const antes = b.status; b.status = k; pinta(); pintaVivo(true);
+  api("editar", {ids:[b.id], campos:{status:k}}).then(j => { recebe(j); avisa(NST[k]); }).catch(x => { b.status = antes; pinta(); pintaVivo(true); avisa(x.message); });
 }
 /* 11/12: aba Jogos do dia (365scores): lista do dia por liga, odds 1X2; clicar abre forma, médias e H2H */
 const JG = {dia:"", esp:"futebol", q:"", vivo:false, meus:false, dados:null, abertos:new Set(), det:{}, erro:""};
