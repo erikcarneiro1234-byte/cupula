@@ -85,35 +85,56 @@ def _bloco(nome, p, odds, lado, rot, rest=None):
                 txt += f" (proj. {r['proj']:.1f}, justa {r['justa']:.2f}, EV {r['ev'] * 100:+.0f}%{' ✅' if r['ev'] >= EV_LIVE else ''})".replace(".", ",")
         partes.append(txt); reg.append(r)
     return f"• <b>{nome}</b> ({rot}, {_mn(p.get('MIN')):.0f} min, {_num(p.get('PF'))} falta{'s' if _num(p.get('PF')) != 1 else ''}" \
-        + (f", deve jogar mais {rest:.0f}" if rest is not None else "") + "): " + (" · ".join(partes) or "sem linha ao vivo na Ivibet"), reg
+        + (f", deve jogar mais {rest:.0f}" if rest is not None else "") + "): " + (" · ".join(partes) or "sem linha ao vivo nas casas"), reg
 
 
 def _jogo_ivi(times):
     return next((g for g, j in list(N["JOGOS"].items()) if g[0] == "i" and sorted(j["times"]) == sorted(times)), None)
 
 
+def _jogo_bk(times):
+    return next((g for g, j in list(N["JOGOS"].items()) if g[0] == "k" and sorted(j["times"]) == sorted(times)), None)
+
+
+def _melhor(nome, p, casas, lado, rot, rest):
+    """23/12 (dono: "é pra ler linhas ao vivo na betako e botaficha tbm"): o bloco do jogador na casa de maior EV (Ivibet ou
+    Betako; a Bota Ficha não tem props de jogador ao vivo). Cada linha leva o código da casa (g) para o robô apostar nela."""
+    best = None
+    for gc, odds, nm in casas:
+        t, x = _bloco(nome, p, odds, lado, rot, rest)
+        for y in x: y["g"] = gc
+        sc = max([y.get("ev", -9) for y in x] or [-99])
+        if best is None or sc > best[0]: best = (sc, t.replace("): ", f") · {nm}: ", 1) if x else t, x)
+    return best[1], best[2]
+
+
 def _avisar(r, g, motivo, ganham, perdem):
     try: odds = N["ler_jogo_ivi"](g)
     except Exception as e: N["log"]("live ivibet:", e); odds = {}
+    casas = [(g, odds, "Ivibet")]
+    gk = _jogo_bk([r["fora"], r["casa"]])
+    if gk:
+        try: casas.append((gk, N["ler_jogo_bk"](gk), "Betako"))
+        except Exception as e: N["log"]("live betako:", e)
     q = _q(r["status"]); j = N["JOGOS"][g]
-    cab = f"🔴 <b>NBA AO VIVO</b> · Ivibet · {j['nome']}\n{r['status']} · {r['fora']} {r['pts_fora']} x {r['pts_casa']} {r['casa']}\n{motivo}"
+    cab = f"🔴 <b>NBA AO VIVO</b> · {' + '.join(c[2] for c in casas)} · {j['nome']}\n{r['status']} · {r['fora']} {r['pts_fora']} x {r['pts_casa']} {r['casa']}\n{motivo}"
     L, reg = [cab], []
     if ganham:
         L.append("\n📈 <b>Ganham minutos (Mais):</b>")
         n0 = len(L)
         for nome, p, rot, rest in ganham:
-            t, x = _bloco(nome, p, odds, "Mais", rot, rest)
-            if x and len(L) - n0 < 3: L.append(t); reg += x   # só quem tem linha ao vivo na Ivibet
-        if len(L) == n0: L.append("• nenhum reserva tem linha ao vivo na Ivibet agora")
+            t, x = _melhor(nome, p, casas, "Mais", rot, rest)
+            if x and len(L) - n0 < 3: L.append(t); reg += x   # só quem tem linha ao vivo
+        if len(L) == n0: L.append("• nenhum reserva tem linha ao vivo agora")
     if perdem:
         L.append("\n📉 <b>Perdem minutos (Menos):</b>")
-        for nome, p, rot, rest in perdem: t, x = _bloco(nome, p, odds, "Menos", rot, rest); L.append(t); reg += x
+        for nome, p, rot, rest in perdem: t, x = _melhor(nome, p, casas, "Menos", rot, rest); L.append(t); reg += x
     bons = [x for x in reg if x.get("ev", -1) >= EV_LIVE and x["odd"] >= 1.6]
     L.append(f"\n{'🤖 Vai para o robô: ' + str(len(bons)) + ' linha(s) com EV ≥ ' + str(int(EV_LIVE * 100)) + '%' if bons else 'Nenhuma linha com valor suficiente para o robô'}. Odds ao vivo lidas às {datetime.now():%H:%M:%S}.")
     with open(ARQ_AL, "a", encoding="utf-8") as f:
         for x in bons:
-            f.write(json.dumps(dict(x, g=g, jogo=j["nome"], ini=j["ini"].isoformat(), quando=datetime.now().isoformat(timespec="seconds"), pq=[re.sub(r"<[^>]+>", "", motivo)[:80]], vale=round((x["odd"] / x["justa"] - 1) / (x["odd"] - 1) / 4 * 100, 2), live=True), ensure_ascii=False) + "\n")
-    N["enviar"]("\n".join(L), links=[("Abrir o jogo na Ivibet", N["link"](g))])
+            f.write(json.dumps(dict(x, g=x.get("g") or g, sel=N["BK_SEL"].get((x.get("g"), N["nn"](x["n"]), x["stat"], x["linha"], x["lado"])) if str(x.get("g"))[0] == "k" else None, jogo=j["nome"], ini=j["ini"].isoformat(), quando=datetime.now().isoformat(timespec="seconds"), pq=[re.sub(r"<[^>]+>", "", motivo)[:80]], vale=round((x["odd"] / x["justa"] - 1) / (x["odd"] - 1) / 4 * 100, 2), live=True), ensure_ascii=False) + "\n")
+    N["enviar"]("\n".join(L), links=[("Abrir o jogo na Ivibet", N["link"](g))] + ([("Abrir o jogo na Betako", N["link"](gk))] if gk else []))
     with open(ARQ, "a", encoding="utf-8") as f:
         f.write(json.dumps(dict(t=time.time(), g=g, jogo=j["nome"], times=[r["fora"], r["casa"]], status=r["status"], q=q, motivo=motivo, linhas=reg), ensure_ascii=False) + "\n")
     N["log"]("live aviso:", j["nome"], motivo, len(reg), "linhas")
