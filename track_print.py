@@ -1226,6 +1226,57 @@ def _mudar(i, f):
             T._recibo(d, i)
 
 
+_fim_visto = {}
+
+
+def _revisar_ao_vivo():
+    """23/12 (dono: "pode marcar red assim que passar a linha e, após 10 minutos do jogo finalizado, revise as stats pra
+    ver se foram corrigidas"): aposta liquidada "(ao vivo)" -> 10 min depois de o jogo acabar confere de novo com o
+    número final; se mudou, corrige o status e avisa no AUTOMAÇÃO. Status marcado à mão não é mexido."""
+    agora = datetime.now(timezone.utc)
+    with T._trava:
+        d = T._ler()
+        lista = [(i, copy.deepcopy(b)) for i, b in d["apostas"].items()
+                 if b.get("leitura") and b["status"] in ("green", "red") and "(ao vivo)" in str(b.get("placar") or "")
+                 and not b.get("revisada") and not b.get("excluida") and "status" not in (b.get("mao") or [])
+                 and agora - datetime.fromisoformat(b["criada"]) < timedelta(days=3)]
+    for i, b in lista:
+        if time.time() - _tentado.get("v" + i, 0) < 120:
+            continue
+        _tentado["v" + i] = time.time()
+        t = copy.deepcopy(b["leitura"]); t["status"] = "aberta"
+        try:
+            res = r._resultado(t)
+        except Exception as ex:
+            T.log.warning(f"Track print: revisar {i}: {ex}")
+            continue
+        if res is None or res[0] == "conferir" or re.search(r"\(ao vivo|excluído|substituído|\(saiu|lesionad", str(res[1])):
+            continue   # jogo ainda não acabou (ou sem número final)
+        if time.time() - _fim_visto.setdefault(i, time.time()) < 600:
+            continue   # acabou há menos de 10 min: a fonte ainda pode corrigir
+        st = r._status(res[0])
+        with T._trava:
+            d = T._ler()
+            x = d["apostas"].get(i)
+            if not x or x["status"] not in ("green", "red") or "status" in (x.get("mao") or []):
+                continue
+            antes = x["status"]
+            x["revisada"] = True
+            if st != antes:
+                x.update(status=st, placar=f"{str(res[1])[:150]} (corrigido no fim; ao vivo: {x.get('placar')})"[:200])
+            T._gravar(d)
+        if st != antes:
+            T.log.error(f"Track print: aposta {i} CORRIGIDA {antes} -> {st} ({b.get('placar')} -> {res[1]})")
+            if str(b.get("usuario")) == "1358662817":
+                try:
+                    import privado
+                    privado.enviar(f"🔄 <b>Corrigi no fim do jogo:</b> {html.escape(str(b.get('descricao') or ''))[:150]}\n"
+                                   f"ao vivo: {html.escape(str(b.get('placar')))[:80]} → final: {html.escape(str(res[1]))[:80]}\n"
+                                   f"{antes} → <b>{st}</b> no Track (aposta {i})", silencioso=True)
+                except Exception as ex:
+                    T.log.warning(f"Track print: aviso da correção {i}: {ex}")
+
+
 def _laco_resultados():
     while True:
         time.sleep(60)
@@ -1234,6 +1285,10 @@ def _laco_resultados():
                 _conferir_uma(i, b)
             except Exception as ex:
                 T.log.error(f"Track print: conferir {i} ({type(ex).__name__}: {ex})")
+        try:
+            _revisar_ao_vivo()
+        except Exception as ex:
+            T.log.error(f"Track print: revisar ao vivo ({type(ex).__name__}: {ex})")
         # aposta sem leitura (mercado que não confiro / múltipla) sem data ou com a data estimada: procura de novo a cada
         # 30 min (27/11 Bika: busca que falhou na hora deixava "falta" na data para sempre)
         try:

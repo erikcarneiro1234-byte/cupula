@@ -176,6 +176,8 @@
   .fita i { position:absolute; left:0; top:0; bottom:0; border-radius:99px; background:var(--cor); }
   .fita u { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--texto); }
   .vap .fl { gap:8px; align-items:baseline; }
+  .j365 { margin:8px 0 2px; } .j365 summary { cursor:pointer; color:var(--azul, #7cb4ff); font-size:13px; list-style:none; padding:4px 0; }
+  .j365[open] summary { margin-bottom:6px; } .j365 iframe { width:100%; height:620px; border:0; border-radius:10px; background:#111; }
   .vbt { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .vbt .op { padding:4px 9px; font-size:12px; } .vbt .op i { width:16px; height:16px; font-size:9px; }
   .vap .fl span:last-child { flex-shrink:0; }
   .fl { display:flex; justify-content:space-between; font-size:12px; color:var(--suave); font-variant-numeric:tabular-nums; }
@@ -1161,6 +1163,7 @@ function esporteVivo(codigo) {
   icone.setAttribute("aria-label", icone.title);
   return icone;
 }
+const ABERTO365 = new Set();
 function pintaVivo() {
   const vivas = AP.filter(b => VIVO.vivo[b.id] && b.status === "pendente"), jogos = new Map();   /* 23/12: marcada aqui sai da lista */
   vivas.forEach(b => { const p = VIVO.vivo[b.id].partida, w = sem(p ? p.casa.nome + " " + p.fora.nome : / \/ | - .* \/ /.test(b.jogo || "") ? "" : b.jogo).split(/[^a-z0-9]+/).filter((x, n, t) => x.length > 3 && t.indexOf(x) === n),  /* 09/12: sem repetir ("Madrid" 2x juntava PSV x Atlético com Arsenal x Real Madrid). 15/12 (Bika: Cartagena x Sevilla junto com Man City x Bradford): só os times do JOGO que está rolando; o nome da múltipla ("A x B / C x D / ...") juntava jogos diferentes do mesmo horário */
@@ -1184,7 +1187,17 @@ function pintaVivo() {
     const nomes = p ? `${p.casa.nome} ${p.fora.nome}` : (l[0].jogo || "").replace(/ x /i, " ");
     c.style.cursor = "pointer"; c.title = "Abrir a partida no Sofascore";
     c.onclick = () => window.open("https://duckduckgo.com/?q=" + encodeURIComponent("!ducky site:sofascore.com " + nomes), "_blank", "noopener");
-    j.append(c); l.forEach(b => j.append(apostaViva(b))); return j; }));
+    j.append(c);
+    /* 23/12 (dono: "é possível colocar esse mapinha aqui na 365 scores? em tempo real?"): a página do jogo no 365scores
+       dentro do cartão (carrega só ao abrir; aberto/fechado guardado por jogo para não sumir a cada atualização) */
+    if (p && /^https:\/\/www\.365scores\.com\//.test(p.link365 || "")) {
+      const dt = el("details", "j365"), sm = el("summary", "", "▸ Ver o jogo ao vivo (365scores)"); dt.append(sm);
+      const abre = () => { if (!dt.querySelector("iframe")) { const f = el("iframe"); f.src = p.link365; f.loading = "lazy"; f.referrerPolicy = "no-referrer"; f.title = "365scores"; dt.append(f); } };
+      if (ABERTO365.has(p.id)) { dt.open = true; abre(); }
+      dt.ontoggle = () => { if (dt.open) { ABERTO365.add(p.id); abre(); } else ABERTO365.delete(p.id); };
+      j.append(dt);
+    }
+    l.forEach(b => j.append(apostaViva(b))); return j; }));
   if (!vivas.length) $("vLista").replaceChildren(el("div", "vazio", "Nenhuma aposta sua com jogo em andamento agora."));
   const h = dia(Date.now()), prox = AP.filter(b => b.status === "pendente" && b.inicio && dia(b.quando) === h && new Date(b.quando) > Date.now()).sort((a, b) => new Date(a.quando) - new Date(b.quando));
   const P = $("vProx"); P.replaceChildren();
@@ -1374,7 +1387,7 @@ function detalheJogo(g) {
 function lacoJogos() { if (aba === "jog" && !document.hidden) carregaJogos(); setTimeout(lacoJogos, 30000); }
 setTimeout(lacoJogos, 30000);
 async function buscaVivo() {
-  if (D && !document.hidden) { try { const antes = Object.keys(VIVO.vivo).join(); VIVO = await api("vivo"); if ((aba === "dash" || aba === "cen") && antes !== Object.keys(VIVO.vivo).join() && !document.querySelector("dialog[open]")) pinta(); const n = TODAS.filter(b => VIVO.vivo[b.id]).length; $("nViv").textContent = n ? `(${n})` : ""; if (aba === "viv" && !document.querySelector("dialog[open]")) pintaVivo(); } catch (e) {} }
+  if (D && !document.hidden) { try { const antes = Object.keys(VIVO.vivo).join(); VIVO = await api("vivo"); if ((aba === "dash" || aba === "cen") && antes !== Object.keys(VIVO.vivo).join() && !document.querySelector("dialog[open]")) pinta(); const n = TODAS.filter(b => VIVO.vivo[b.id]).length; $("nViv").textContent = n ? `(${n})` : ""; if (aba === "viv" && !document.querySelector("dialog[open]") && !document.querySelector(".j365[open]")) pintaVivo(); } catch (e) {} }   /* 23/12: com o 365 aberto não redesenha (recarregaria o jogo) */
   setTimeout(buscaVivo, !D ? 700 : aba === "viv" ? 2000 : 15000);
 }
 buscaVivo();

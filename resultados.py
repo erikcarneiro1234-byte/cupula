@@ -5940,8 +5940,8 @@ def _jogador_365_hoquei(tip):
         valor = float(st.get(1) or 0) + float(st.get(2) or 0)
     else:
         valor = float(st.get(tipo) or 0)
-    if not fim:
-        d = _cedo(tip["lado"], tip["linha"], valor - 1)
+    if not fim:   # 23/12 (dono: "pode marcar red assim que passar a linha"): sem folga; reconferir_ao_vivo() revisa no fim
+        d = _cedo(tip["lado"], tip["linha"], valor)
         return (d, f"{valor:g} (ao vivo, 365scores)") if d is not None else None
     return _liquidar(tip["lado"], tip["linha"], valor), f"{valor:g} ({nome}, 365scores)"
 
@@ -6000,7 +6000,7 @@ def _jogador_nhl(tip):
             return 0, "jogador não jogou (devolvida)"
         return _liquidar(tip["lado"], tip["linha"], valor), txt
     # ao vivo: só o que já está decidido, com folga de 1 (a liga corrige número no meio do jogo, igual à ESPN)
-    dec = _cedo(tip["lado"], tip["linha"], valor - 1)
+    dec = _cedo(tip["lado"], tip["linha"], valor)   # 23/12 (dono): sem folga; reconferir_ao_vivo() revisa no fim
     return (dec, f"{valor:g} (ao vivo, NHL)") if dec is not None else None
 
 
@@ -7700,7 +7700,7 @@ def _jogador_365_basquete(tip):
     valor = _valor_stat(st, tip["stat"]) if jogou else None
     if not fim:
         # 10/12 (dono: "liquide sempre ao vivo as que derem green"): Over que passou da linha = green na hora
-        d = _cedo(tip["lado"], tip["linha"], valor if tip["lado"] == "over" else valor - 1) if valor is not None else None
+        d = _cedo(tip["lado"], tip["linha"], valor) if valor is not None else None   # 23/12 (dono): sem folga no Under
         return (d, f"{valor:g} (ao vivo)") if d is not None else None
     if not jogou:
         return 0, "jogador não jogou (devolvida)"
@@ -8716,7 +8716,9 @@ def _resultado_bruto(tip):
             # a ESPN corrige estatística no meio do jogo (31/10: Markkanen 7 rebotes ao vivo -> 6 no final): só decide
             # ao vivo com folga de 1 além da linha; no fim do jogo reconferir_ao_vivo() confere de novo
             # 10/12 (dono: "liquide sempre ao vivo as que derem green"): basquete, Over que passou da linha = green na hora
-            folga = 0 if ("basketball" in caminho and tip.get("lado") == "over") else 1
+            # 23/12 (dono: "pode marcar red assim que passar a linha e, após 10 minutos do jogo finalizado, revise as stats"):
+            # basquete sem folga também no Under; o fim do jogo + 10 min é revisado em reconferir_ao_vivo()
+            folga = 0 if "basketball" in caminho else 1
             d = _cedo(tip["lado"], tip["linha"], valor - folga) if valor is not None else None
             if d is not None:
                 return d, f"{valor:g} (ao vivo)"
@@ -9227,6 +9229,11 @@ def reconferir_ao_vivo():
         _conferida_mem["re:" + chave] = agora.isoformat(timespec="seconds")
         if not final:
             continue  # jogo ainda não acabou: tenta na próxima volta (sem regravar o arquivo)
+        # 23/12 (dono: "após 10 minutos do jogo finalizado, revise as stats pra ver se foram corrigidas"): o número final
+        # só vale 10 min depois de o jogo acabar (a fonte corrige logo depois do apito)
+        fim_visto = _conferida_mem.setdefault("fim:" + chave, agora.isoformat(timespec="seconds"))
+        if agora - datetime.fromisoformat(fim_visto) < timedelta(minutes=10):
+            continue
         with cupula._trava:
             d = _ler()
             t2 = d["tips"].get(chave)
@@ -9648,6 +9655,14 @@ def _situacao_ao_vivo(t):
                                  "relogio": _RELOGIO[("365", g.get("id"))],
                                  "casa": {"nome": g["homeCompetitor"]["name"], "placar": h, "logo": logo(g["homeCompetitor"])},
                                  "fora": {"nome": g["awayCompetitor"]["name"], "placar": a, "logo": logo(g["awayCompetitor"])}}
+                # 23/12 (dono: "é possível colocar esse mapinha aqui na 365 scores?"): link da página do jogo para o Track
+                # embutir (o 365 só olha o nº da liga e dos times no endereço; os nomes podem ser qualquer coisa)
+                _esp = {1: "football", 2: "basketball", 3: "tennis", 4: "hockey", 5: "handball", 6: "american-football",
+                        7: "baseball", 8: "volleyball", 9: "rugby"}.get(g.get("sportId"))
+                _ids = sorted(x for x in (g["homeCompetitor"].get("id"), g["awayCompetitor"].get("id")) if x)
+                if _esp and g.get("competitionId") and len(_ids) == 2:
+                    t["_partida"]["link365"] = (f"https://www.365scores.com/pt-br/{_esp}/match/liga-{g['competitionId']}/"
+                                                f"jogo-{_ids[0]}-{_ids[1]}-{g['competitionId']}#id={g.get('id')}")
                 if t.get("esporte") == "football" and t.get("tipo") in ("combo", "jogador"):
                     try:
                         props = _barras_nfl(t, g)
