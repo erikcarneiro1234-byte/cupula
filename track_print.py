@@ -499,6 +499,22 @@ def _leitura(a, casa, odd):
                               dict(pt, tipo="time_total", time=outro, lado="over", linha=0.5))
                 T.log.info(f"Track print: '{escrito}' = {'sem sofrer gols' if nsg.group(2).lower() == 'sim' else outro + ' marca'}")
                 continue
+        # 24/12 Track 14458 (MyStake "Baliza inviolada no 1º tempo — Ironi Nesher": Não / "Baliza inviolada — Young Africanos": Sim):
+        # "Sim" = o time não sofre gol; "Não" = o ADVERSÁRIO marca. No 1º tempo vira total do adversário (0,5) no 1º tempo.
+        # Só futebol, com o time escrito no mercado e o Sim/Não na aposta
+        mercs = [x.strip() for x in str(a.get("mercado") or "").split(" / ")]
+        i_ = next((j for j, x in enumerate(sels) if x is s_), None)
+        if s_ and s_.get("tipo") == "sem_suporte" and s_.get("esporte") == "soccer" and len(s_.get("times") or []) == 2 and \
+                not s_.get("jogador") and s_.get("time") in s_["times"] and len(mercs) == len(sels) == len(partes) and \
+                (bi := re.fullmatch(r"baliza inviolada(\s+no 1\s*[ºo°]\s*tempo)?\s*[—–-]\s*(.+)", mercs[i_], re.I)) and \
+                r._time_citado(bi.group(2), s_["times"]) == s_["time"] and re.fullmatch(r"sim|n[aã]o", partes[i_], re.I) and \
+                (s_.get("periodo") or "ft") == ("1t" if bi.group(1) else "ft"):
+            sim, outro = partes[i_].lower() == "sim", s_["times"][1 - s_["times"].index(s_["time"])]
+            pt = {"esporte": "soccer", "times": s_["times"], "periodo": "1t" if bi.group(1) else "ft"}
+            pernas.append(dict(pt, tipo="sem_sofrer", time=s_["time"]) if sim and not bi.group(1) else
+                          dict(pt, tipo="time_total", time=outro, lado="under" if sim else "over", linha=0.5))
+            T.log.info(f"Track print: '{mercs[i_]}: {partes[i_]}' = {r.descricao(pernas[-1])}")
+            continue
         pernas.append(A._valida(s_))
     if not pernas or None in pernas:
         return None

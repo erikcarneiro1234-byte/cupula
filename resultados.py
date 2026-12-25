@@ -186,6 +186,8 @@ STATS_JOGADOR = [  # (padrão, chave) — combinações antes das simples
     (r"faltas? cometidas?|fouls? committed", "FC"), (r"faltas? sofridas?|fouls? (drawn|suffered)", "FS"),
     # basquete: faltas do jogador (ESPN "PF"); só vale com esporte basquete (no futebol "faltas" segue sem registrar)
     (r"\bfaltas?\b|\bfouls?\b", "PF"),
+    # 25/12 Track 14942 (Cloudbet NFL "Total de tackles + assistências de Dillon Thieneman"): tackles sozinhos + assistidos
+    (r"tackles?(?:\s*[+&]\s*|\s+e\s+|\s+and\s+|\s+)(?:assist\w*|ast\b)", "TCK"),
     (r"desarmes?|tackles?|placage(?:m|ns)", "TKL"), (r"impedimentos?|offsides?", "OFF"),
     (r"triplo[- ]?duplo|triple[- ]?double", "TD"), (r"duplo[- ]?duplo|double[- ]?double", "DD"),
     # (99play: "Pts-Reb-Ast", "Pts-Reb", "Pts-Ast", "Reb-Ast")
@@ -541,6 +543,35 @@ def _jogo_do_time(time, tip, cartao=""):
     melhor = max(n for n, _ in achados.values())
     bons = [j for n, j in achados.values() if n == melhor]
     return bons[0] if len(bons) == 1 else None  # dois jogos igualmente bons: não escolhe
+
+
+def _super_odd_margem(texto, ocr, recebida=None):
+    """"Super Odd: Trabzonspor e Besiktas vencem por 3 ou mais gols de diferença? Sim" (24/12 Padovan All Sports 49018): cada time
+    vence o SEU jogo por N+ = handicap -(N-0.5) nos dois. Só futebol, só com "Sim" na legenda, odd e unidade escritas, e só
+    se cada time tem um único jogo no 365scores (e não é um contra o outro)."""
+    m = re.search(r"super\s*odd:?\s*([A-ZÀ-Ú][^|:?\n]{2,30}?)\s+e\s+([A-ZÀ-Ú][^|:?\n]{2,30}?)\s+vencem\s*\|?\s*por\s+(\d)\s+ou\s+mais\s+go[li]s\s+"
+                  r"de\s+diferen[cç]a", (ocr or "").replace("\n", " | "), re.I)
+    cab = re.search(r"super\s*odd:\s*sim\b", texto or "", re.I)
+    odd = re.search(r"@\s*(\d+[.,]\d+)", texto or "")
+    un = re.search(r"(\d+(?:[.,]\d+)?)\s*u\s*@", texto or "", re.I)
+    casa = re.search(r"🔗\s*([A-Za-zÀ-ú0-9][\w .-]*)", texto or "")
+    if not (m and cab and odd and un and casa) or not re.search(r"futebol", texto, re.I) or int(m.group(3)) < 1 or \
+            re.search(r"tempo|metade", m.group(0), re.I):
+        return None
+    base = {"esporte": "soccer", "recebida": recebida or datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    pernas = []
+    for nome in (m.group(1).strip(), m.group(2).strip()):
+        jogo = _jogo_do_time(nome, base, ocr or "")
+        if not jogo:
+            return None
+        dono = max(jogo, key=lambda x: max(_parecido(nome, x), _parecido(x, nome)))
+        pernas.append({"tipo": "handicap", "esporte": "soccer", "times": list(jogo), "time": dono, "periodo": "ft",
+                       "handicap": -(int(m.group(3)) - 0.5)})
+    if pernas[0]["times"] == pernas[1]["times"]:
+        return None
+    return {"tipo": "combo", "esporte": "soccer", "pernas": pernas, "periodo": "ft", "times": pernas[0]["times"], "alternativas": [],
+            "casa": casa.group(1).strip(), "odd": _num(odd.group(1)), "unidades": _num(un.group(1)),
+            "texto": " ".join(f"{texto or ''} {ocr or ''}".split())[:600]}
 
 
 MERCADOS_COPAWIN = r"VENCEDOR \(SEM EMPATE\)|CHANCE DUPLA|HANDICAP EUROPEU DE ESCANTEIOS|HANDICAP ASI[AÁ]TICO DE ESCANTEIOS|" \
@@ -4917,6 +4948,11 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     if tip_pronta is None and "#" not in str(msg_id) and (tp := _tp_props(texto, ocr)):
         log.info(f"Resultados: {tipster}:{msg_id} TP Props -> {descricao(tp)} @{tp['odd']} {tp['unidades']:g}u")
         tip_pronta = tp
+    # "Super Odd: A e B vencem por 3 ou mais gols de diferença?" (24/12 Padovan All Sports 49018)
+    margem = _super_odd_margem(texto, ocr, recebida) if tip_pronta is None and "#" not in str(msg_id) and ocr else None
+    if margem:
+        log.info(f"Resultados: {tipster}:{msg_id} super odd de margem -> {descricao(margem)} @{margem['odd']} {margem['unidades']:g}u")
+        tip_pronta = margem
     # Oca no formato "CALL #" (18/11: Thybulle, Luka, Murray e as "2 INDIVIDUAIS"/"ESCADA" foram para as não lidas): a
     # legenda diz jogador/mercado/odd/unidade e o print a linha
     # (só quando o leitor de sempre não deu conta: aposta de jogador única ele já lê certo — 284 de 302 iguais)
@@ -4975,7 +5011,7 @@ def registrar(tipster, msg_id, texto, ocr="", recebida=None, tip_pronta=None):
     # promoção da casa ("Super odd na LuckVolt: Manchester City vence a 10.00! Aposte R$ 1,00 e receba R$ 10,00"): não é tip
     # (CR7 VIP 6792, 04/11)
     if re.search(r"super\s*odd|promo[cç][aã]o rel[aâ]mpago|aposta m[aá]xima de R\$\s*1[,.]00|mensagem de teste|teste do encaminhador", f"{texto or ''} {ocr or ''}", re.I) \
-            and not (tip.get("casa") == "Fintabet" and tip.get("tipo") and tip.get("unidades")):  # Super Odds da Finta (29/11)
+            and not margem and not (tip.get("casa") == "Fintabet" and tip.get("tipo") and tip.get("unidades")):  # Super Odds da Finta (29/11)
         return
     # print de ERRO da casa pedindo ajuda ("A odd da múltipla (1,65) ficou abaixo do mínimo de 1,70... Revise o bilhete",
     # 26/11 Envios 20858 "alguem ajuda?"): não é tip
@@ -6452,6 +6488,9 @@ def _valor_stat(stats, stat):
     if stat == "INT":  # NFL: interceptações lançadas (coluna INT do grupo de passe)
         x = stats.get("passing:INT")
         return float(x) if x not in (None, "", "--") else None
+    if stat == "TCK":  # NFL: tackles + assistências = coluna TOT do grupo de defesa
+        x = stats.get("defensive:TOT")
+        return float(x) if x not in (None, "", "--") else None
     if stat == "FGM":  # NFL: field goals convertidos ("FG": "2/3")
         x = stats.get("kicking:FG")
         if x in (None, "", "--") or "/" not in str(x):
@@ -7815,6 +7854,35 @@ def _jogador_365_basquete(tip):
     return _liquidar(tip["lado"], tip["linha"], valor), f"{valor:g}"
 
 
+def _tackles_365(tip):
+    """25/12 Track 14942: tackles + assistências na NFL pelo 365scores (a ESPN dá 403 ao servidor): coluna "Total Tackles"
+    da tabela de defesa, só se bate com Solo + Assists. Ao vivo só com folga de 1; fora da tabela no fim = conferir."""
+    g = _achar365(tip)
+    if not g:
+        return None
+    g = _get(f"{S365}/game/?{P365}&gameId={g['id']}", None, validade=60)["game"]
+    if re.search(r"adiad|cancel|abandon", (g.get("statusText") or ""), re.I):
+        return 0, "jogo cancelado/adiado"
+    if g.get("sportId") != 6 or g.get("statusGroup") not in (3, 4):
+        return None
+    fim = g["statusGroup"] == 4
+    ids = {m["id"] for m in g.get("members") or [] if m.get("id") and _mesmo_nome(tip["jogador"], m.get("name") or "")}
+    linhas = [{c.get("columnNum"): str(c.get("value")) for c in row.get("values") or []}
+              for lado in ("homeCompetitor", "awayCompetitor")
+              for tab in ((g[lado].get("lineups") or {}).get("playersStatistics") or {}).get("tables") or []
+              if tab.get("categoryId") == 6 for row in tab.get("rows") or [] if row.get("playerId") in ids]
+    if len(ids) != 1 or len(linhas) != 1:
+        return ("conferir", f"tackles de {tip['jogador']} não encontrados no 365scores") if fim else None
+    n = [linhas[0].get(c) or "" for c in (19, 52, 20)]
+    if not all(re.fullmatch(r"\d+", x) for x in n) or int(n[0]) != int(n[1]) + int(n[2]):
+        return ("conferir", "tackles do 365scores não batem (total x solo + assistências)") if fim else None
+    valor = float(n[0])
+    if not fim:
+        d = _cedo(tip["lado"], tip["linha"], valor - 1)
+        return (d, f"{valor:g} (ao vivo)") if d is not None else None
+    return _liquidar(tip["lado"], tip["linha"], valor), f"{valor:g}"
+
+
 def _jogador_365(tip):
     """Prop de jogador de futebol pelo 365scores. None = ainda não dá; ('conferir', motivo) se não tem certeza."""
     g = _achar365(tip)
@@ -8904,6 +8972,14 @@ def _resultado_bruto(tip):
             if r365 is not None:
                 tip["_fonte"] = "365scores"
                 return r365
+        if tip.get("tipo") == "jogador" and tip.get("esporte") == "football" and tip.get("stat") == "TCK":
+            try:
+                r365 = _tackles_365(tip)
+            except Exception:
+                r365 = None
+            if r365 is not None:
+                tip["_fonte"] = "365scores"
+                return r365
         if tip.get("tipo") == "jogador" and tip.get("esporte") == "basketball":
             try:
                 r365 = _jogador_365_basquete(tip)
@@ -9041,7 +9117,7 @@ NOME_STAT = {"PF": "Faltas", "PTS": "Pontos", "REB": "Rebotes", "AST": "Assistê
              "RA": "Rebotes + Assistências", "STL": "Roubos de bola", "BLK": "Tocos", "SB": "Roubos + Tocos", "REC": "Recepções", "SV": "Defesas",
              "DD": "Duplo-duplo", "TD": "Triplo-duplo",
              "SH_FORA": "Chutes de fora da área", "SH_DENTRO": "Chutes de dentro da área", "SH_OFF": "Chutes para fora",
-             "FC": "Faltas cometidas", "FS": "Faltas sofridas", "TKL": "Desarmes", "OFF": "Impedimentos", "FTA": "Tentativas de lance livre", "FTM": "Lances livres convertidos", "FGA": "Arremessos tentados", "3PA": "Tentativas de 3 pontos", "2PA": "Tentativas de 2 pontos", "2PM": "Cestas de 2 convertidas",
+             "FC": "Faltas cometidas", "FS": "Faltas sofridas", "TKL": "Desarmes", "TCK": "Tackles + assistências", "OFF": "Impedimentos", "FTA": "Tentativas de lance livre", "FTM": "Lances livres convertidos", "FGA": "Arremessos tentados", "3PA": "Tentativas de 3 pontos", "2PA": "Tentativas de 2 pontos", "2PM": "Cestas de 2 convertidas",
              "PASS_YDS": "Jardas de passe", "PASS_ATT": "Tentativas de passe", "PASS_CMP": "Passes completos", "PASS_TD": "Passes para touchdown", "ANY_TD": "Touchdowns", "TOV": "Perdas de bola", "INT": "Interceptações lançadas", "FGM": "Field goals",
              "RUSH_YDS": "Jardas de corrida", "RUSH_ATT": "Tentativas de corrida", "TGT": "Alvos (targets)", "REC_YDS": "Jardas de recepção",
              "REC_LONG": "Maior recepção (jardas)", "RUSH_LONG": "Maior corrida (jardas)", "G_CAB": "Gols de cabeça",
@@ -9752,7 +9828,7 @@ def _marcar_barra(t, casa, fora, h, a, ainda_1t=False):
 _NFL_COLUNAS = {
     "REC": (3, 10), "REC_YDS": (3, 11), "TGT": (3, 45), "REC_LONG": (3, 13),
     "PASS_CMP": (1, 1), "PASS_ATT": (1, 2), "PASS_YDS": (1, 3), "PASS_TD": (1, 4),
-    "INT": (1, 5), "RUSH_ATT": (2, 6), "RUSH_YDS": (2, 7), "RUSH_LONG": (2, 9),
+    "TCK": (6, 19), "INT": (1, 5), "RUSH_ATT": (2, 6), "RUSH_YDS": (2, 7), "RUSH_LONG": (2, 9),
 }
 
 
