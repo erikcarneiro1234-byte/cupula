@@ -343,12 +343,21 @@ def _adversario_cortado(a, s_):
 def _jogo_cortado(a, s_):
     """24/12 Track 14421 (Bulls "Odd Turbinada": "ZED FC: mais de 0.5 gol", "Petrojet: mais de 0.5 gol"; a linha dos jogos acaba
     em "Al Ittihad Alexandr..."): o jogo da perna nem aparece no print. Múltipla de futebol, linha dos jogos cortada: completa
-    com o jogo do 365scores (de 4 h atrás a 24 h) de um time com o nome IGUAL. Só se houver UM jogo; senão não mexe."""
+    com o jogo do 365scores (de 4 h atrás a 24 h) de um time com o nome IGUAL. Só se houver UM jogo; senão não mexe.
+    25/12 Track 14816 ("Al-Ittifaq Maqaba", "FUS de Rabat"): a leitura pode trazer só o próprio time em "times" (sem o "..."),
+    e o 365scores escreve sem o artigo ("Ittifaq Maqaba", "FUS Rabat"); o "||" entre os jogos vira "II" no nome do time."""
     nome = r._norm((s_ or {}).get("time") or "").strip()
-    if not nome or s_.get("esporte") != "soccer" or s_.get("jogador") or [x for x in s_.get("times") or [] if x] \
-            or len(a.get("selecoes") or []) < 2 or not re.search(r"(?:\.{3}|…)\s*$", str(a.get("jogo") or "")):
+    if not nome or s_.get("esporte") != "soccer" or s_.get("jogador") or len(a.get("selecoes") or []) < 2:
         return
-    agora, achados = datetime.now(T.BRT), {}
+    ts = [str(x).strip() for x in s_.get("times") or [] if x]
+    if len(ts) == 2:
+        s_["times"] = [s_["time"] if re.search(r"\sII$", x) and r._norm(x[:-3]).strip() == nome else x for x in ts]
+        return
+    if [x for x in ts if r._norm(x).strip() != nome] or \
+            not (ts or re.search(r"(?:\.{3}|…)\s*$", str(a.get("jogo") or ""))):
+        return
+    sem_artigo = lambda x: [w for w in r._norm(x).split() if w not in ("al", "el", "de", "do", "da", "del", "la", "the")]
+    agora, achados, quase = datetime.now(T.BRT), {}, {}
     for n in (-1, 0, 1):
         for g in r._jogos365("soccer", agora + timedelta(days=n)):
             try:
@@ -358,13 +367,16 @@ def _jogo_cortado(a, s_):
                 continue
             h, f = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
             if nome in (r._norm(h).strip(), r._norm(f).strip()):
-                achados[g["id"]] = (h, f, g.get("competitionDisplayName") or "")
+                achados[g["id"]] = (h, f, g.get("competitionDisplayName") or "", h if r._norm(h).strip() == nome else f)
+            elif len(sem_artigo(nome)) >= 2 and sem_artigo(nome) in (sem_artigo(h), sem_artigo(f)):
+                quase[g["id"]] = (h, f, g.get("competitionDisplayName") or "", h if sem_artigo(h) == sem_artigo(nome) else f)
+    achados = achados or quase
     if len(achados) != 1:
         return
-    h, f, comp = next(iter(achados.values()))
+    h, f, comp, dono = next(iter(achados.values()))
     if re.search(r.BASE_RE, f"{h} {f} {comp}", re.I):
         return
-    s_["time"] = h if r._norm(h).strip() == nome else f
+    s_["time"] = dono
     s_["times"] = [h, f]
     T.log.info(f"Track print: jogo cortado de '{s_['time']}' = {h} x {f}")
 
