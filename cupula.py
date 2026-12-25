@@ -1105,6 +1105,8 @@ def _conferir_e_avisar(tipster, msg_id):
     # 18/12 (dono: "não pode demorar. nunca. tem que ser instantaneo. as odds da golazo dropam muito rápido"): a aposta
     # automática sai NA HORA, sem esperar a 2ª leitura (Claude, 7-60 s)
     threading.Thread(target=__import__("aposta_auto").checar, args=(tipster, msg_id), daemon=True).start()
+    # 24/12 (dono: "pode reduzir esses 12 segundos"): Chasing na Bet25 (pegue na mão) também sai antes da 2ª leitura
+    threading.Thread(target=__import__("ivibet").bet25_ja, args=(tipster, msg_id), daemon=True).start()
     try:
         __import__("segunda_leitura").conferir(tipster, msg_id)
     except Exception as ex:

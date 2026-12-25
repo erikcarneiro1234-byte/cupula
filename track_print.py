@@ -784,6 +784,63 @@ def leitura_pelo_texto(b):
     return t
 
 
+def _pernas_robo(b):
+    """24/12 (dono: "pq minhas bets da cocobet não liquidam sozinhas?"): dupla de 2 jogos que o robô planilha (AutoTracker EV+)
+    vem num texto só, em dois formatos: "sel1 - mercado1 / sel2 - mercado2" ou "sel1 / sel2 - mercado1 / mercado2" (ou um
+    mercado só para as duas). Devolve [(jogo, seleção, mercado)] na ordem dos jogos, ou None se não der para separar certo."""
+    jogos = [j.strip() for j in str(b.get("jogo") or "").split(" / ")]
+    s = re.sub(r"^\s*(CocoBet|Bota ficha|BotaFicha)\s*:\s*", "", str(b.get("aposta") or ""), flags=re.I).strip()
+    n, partes = len(jogos), s.split(" / ")
+    if n < 2:
+        return None
+    if len(partes) == n and all(" - " in x for x in partes):
+        sels, mkts = zip(*[x.split(" - ", 1) for x in partes])
+    elif " - " in s:
+        esq, dir_ = s.split(" - ", 1)
+        sels, mkts = esq.split(" / "), dir_.split(" / ")
+        if len(mkts) == 1:
+            mkts = mkts * n
+    else:
+        return None
+    if len(sels) != n or len(mkts) != n or not all(x.strip() for x in [*sels, *mkts]):
+        return None
+    return [(j, x.strip(), m.strip()) for j, x, m in zip(jogos, sels, mkts)]
+
+
+def leitura_robo(b):
+    """leitura (combo) de uma dupla do robô: pergunta perna por perna já separada e confere jogo/tempo de cada perna."""
+    pp = _pernas_robo(b)
+    if not pp:
+        return None
+    c = copy.deepcopy(b)
+    c["mercado"] = "Múltipla (uma seleção por jogo, na ordem)"
+    c["aposta"] = " | ".join(f"Perna {k + 1} — jogo {j}: seleção '{x}' no mercado '{m}'" for k, (j, x, m) in enumerate(pp))
+    t = leitura_pelo_texto(c)
+    if not t or t.get("tipo") != "combo" or len(t.get("pernas") or []) != len(pp):
+        return None
+    for (j, x, m), p in zip(pp, t["pernas"]):
+        a_, b_ = [r._norm(y) for y in j.split(" x ", 1)] + [""] * (2 - len(j.split(" x ", 1)))
+        tt = [r._norm(y) for y in p.get("times") or []]
+        if len(tt) != 2 or not (tt[0][:5] in a_ or a_[:5] in tt[0]) or not (tt[1][:5] in b_ or b_[:5] in tt[1]):
+            T.log.info(f"Track print: dupla do robô {_curto(b.get('aposta'))}: perna fora do jogo certo ({j} x {p.get('times')})")
+            return None
+        meio = bool(re.search(r"1[ºo°]\s*tempo|1[ªa]\s*metade|primeiro tempo", f"{m} {x}", re.I))
+        # "X não sofre gol: Não" = o adversário marca (Over 0.5 dele); ": Sim" = X sem sofrer (24/12: a releitura trocou)
+        ns = re.search(r"n[aã]o sofre gol\w*\s*:?\s*(sim|n[aã]o)\b", f"{x} {m}", re.I)
+        if ns:
+            quer_sim = ns.group(1).lower() == "sim"
+            ok_ns = (p.get("tipo") == "sem_sofrer" and quer_sim) or (p.get("tipo") == "time_total" and p.get("linha") == 0.5
+                     and p.get("lado") == ("under" if quer_sim else "over")
+                     and r._norm(p.get("time") or "")[:5] not in r._norm(x.split(" n")[0]))   # Over/Under do ADVERSÁRIO
+            if not ok_ns:
+                T.log.info(f"Track print: dupla do robô {_curto(b.get('aposta'))}: 'não sofre gol' lido errado em '{x}'")
+                return None
+        if (p.get("periodo") == "1t") != meio:
+            T.log.info(f"Track print: dupla do robô {_curto(b.get('aposta'))}: tempo trocado na perna '{x} - {m}'")
+            return None
+    return t
+
+
 def _mercado_novo(i, b, a):
     """Aposta de print que o bot ainda não sabe conferir (pedido do usuário, 27/11: "se você NÃO CONHECE aquele mercado,
     imediatamente já comece a buscar"): anota na lista do Claude (cupula_mercados_novos.json: mercado, exemplos, o que a
@@ -1270,6 +1327,12 @@ def _mudar(i, f):
 _fim_visto = {}
 
 
+def _aware(x):
+    """24/12: 'criada' sem fuso (apostas antigas) quebrava a revisão ao vivo desde 23/12 (TypeError naive x aware)."""
+    d = datetime.fromisoformat(str(x))
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
 def _revisar_ao_vivo():
     """23/12 (dono: "pode marcar red assim que passar a linha e, após 10 minutos do jogo finalizado, revise as stats pra
     ver se foram corrigidas"): aposta liquidada "(ao vivo)" -> 10 min depois de o jogo acabar confere de novo com o
@@ -1280,7 +1343,7 @@ def _revisar_ao_vivo():
         lista = [(i, copy.deepcopy(b)) for i, b in d["apostas"].items()
                  if b.get("leitura") and b["status"] in ("green", "red") and "(ao vivo)" in str(b.get("placar") or "")
                  and not b.get("revisada") and not b.get("excluida") and "status" not in (b.get("mao") or [])
-                 and agora - datetime.fromisoformat(b["criada"]) < timedelta(days=3)]
+                 and agora - _aware(b["criada"]) < timedelta(days=3)]
     for i, b in lista:
         if time.time() - _tentado.get("v" + i, 0) < 120:
             continue
@@ -1361,14 +1424,16 @@ def _laco_resultados():
             # e tenta de novo entender o mercado pelo texto (1x por dia por aposta: o mercado pode ter sido ensinado depois;
             # pedido do usuário 27/11: TODAS as pendentes resolvidas sozinhas). Múltipla de vários jogos fica de fora.
             releitura = [i for i, b in d["apostas"].items() if not b.get("leitura") and not b.get("tip") and b.get("jogo")
-                         and " / " not in b["jogo"] and b["status"] == "pendente" and not b.get("excluida")
+                         and (" / " not in b["jogo"] or b.get("origem") == "AutoTracker EV+")   # 24/12: duplas do robô
+                         and b["status"] == "pendente" and not b.get("excluida")
                          and "status" not in b["mao"]
                          and datetime.now(timezone.utc) - datetime.fromisoformat(b["criada"]) < timedelta(days=6)]
             for i in releitura:
                 if time.time() - _tentado.get("t" + i, 0) < 86400:
                     continue
                 _tentado["t" + i] = time.time()
-                t = leitura_pelo_texto(copy.deepcopy(d["apostas"][i]))
+                bb = copy.deepcopy(d["apostas"][i])
+                t = leitura_robo(bb) if " / " in bb["jogo"] else leitura_pelo_texto(bb)
                 if not t:
                     continue
                 with T._trava:

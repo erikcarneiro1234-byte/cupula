@@ -73,7 +73,7 @@ def _pct(v):
 
 
 def relatorio(dia=None):
-    """dia: date (padrão: hoje, horário de Brasília). Apostas CRIADAS nesse dia."""
+    """dia: date (padrão: hoje, horário de Brasília). Apostas dos JOGOS desse dia (25/12; antes: criadas no dia)."""
     import track as T
     dia = dia or datetime.now(BRT).date()
     d = T._ler()
@@ -82,8 +82,13 @@ def relatorio(dia=None):
     for i, b in d["apostas"].items():
         if b.get("usuario") != DONO or b.get("excluida"):
             continue
+        # 25/12 (dono: "ontem nem teve nba e tá contando nba no fechamento"): conta pelo DIA DO JOGO (início, horário de
+        # Brasília); sem início, pelo dia em que a aposta foi feita. Antes era o dia da aposta: as ao vivo da madrugada
+        # (jogos da noite anterior) e as feitas na véspera do jogo caíam no dia errado
         try:
-            criada = datetime.fromisoformat(b["criada"]).astimezone(BRT).date()
+            x = datetime.fromisoformat(str(b.get("inicio") or b["criada"]))
+            x = x if x.tzinfo else x.replace(tzinfo=BRT if b.get("inicio") else timezone.utc)
+            criada = x.astimezone(BRT).date()
         except Exception:
             continue
         g = grupo(b)
@@ -101,7 +106,7 @@ def relatorio(dia=None):
         l = gs[g]
         ap = sum(float(b.get("valor") or 0) for _, b in l)
         lus = [(i, b, T._lucro(b)) for i, b in l]
-        dec = [x for x in lus if x[2] is not None]
+        dec = [x for x in lus if x[2] is not None and x[1].get("status") != "pendente"]   # 25/12: pendente não é decidida
         lu = sum(x[2] for x in dec)
         ap_dec = sum(float(b.get("valor") or 0) for _, b, _ in dec)
         verdes = sum(1 for x in dec if x[2] > 0.004)

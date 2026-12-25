@@ -111,7 +111,25 @@ def jogos_hoje():
     import resultados as r
     agora = datetime.now(timezone.utc)
     jogos = []
-    for dia in {(agora - timedelta(hours=8)).strftime("%Y%m%d"), (agora + timedelta(hours=8)).strftime("%Y%m%d")}:
+    try:
+        _get(f"{r.ESPN}/basketball/nba/scoreboard", {"dates": agora.strftime("%Y%m%d")}, validade=600)
+        espn_ok = True
+    except Exception:
+        espn_ok = False
+    if not espn_ok:   # 25/12: a ESPN dá 403 ao servidor -> jogos e elencos pelo 365scores (NBA = competição 103)
+        for dia in {(agora - timedelta(hours=8)).astimezone(r.BRT).date(), (agora + timedelta(hours=8)).astimezone(r.BRT).date()}:
+            for g in r._jogos365("basketball", datetime(dia.year, dia.month, dia.day)):
+                if g.get("competitionId") != 103 or g.get("statusGroup") == 4:
+                    continue
+                inicio = datetime.fromisoformat(g["startTime"]).astimezone(timezone.utc)
+                if not timedelta(hours=-4) < inicio - agora < timedelta(hours=20):
+                    continue
+                times = [g["awayCompetitor"]["name"], g["homeCompetitor"]["name"]]
+                if any(j["times"] == times for j in jogos):
+                    continue
+                jogos.append({"times": times, "inicio": inicio, "evento": f"365:{g['id']}",
+                              "ids_espn": [f"365:{g['awayCompetitor']['id']}", f"365:{g['homeCompetitor']['id']}"]})
+    for dia in ({(agora - timedelta(hours=8)).strftime("%Y%m%d"), (agora + timedelta(hours=8)).strftime("%Y%m%d")} if espn_ok else ()):
         sb = _get(f"{r.ESPN}/basketball/nba/scoreboard", {"dates": dia}, validade=600)
         for e in sb.get("events") or []:
             comp = (e.get("competitions") or [{}])[0]
@@ -168,6 +186,13 @@ def _props(slug):
 
 def _elenco(time_id):
     import resultados as r
+    if str(time_id).startswith("365:"):   # 25/12: elenco pelo 365scores (sem a comissão técnica)
+        try:
+            sq = (_get(f"{r.S365}/squads/?{r.P365}&competitors={str(time_id)[4:]}", None, validade=6 * 3600).get("squads") or [{}])[0]
+        except Exception:
+            return []
+        return [a.get("name") for a in sq.get("athletes") or [] if a.get("name")
+                and (a.get("position") or {}).get("name") not in ("Gestão", "Management")]
     try:
         d = _get(f"{r.ESPN}/basketball/nba/teams/{time_id}/roster", None, validade=6 * 3600)
     except Exception:
@@ -513,7 +538,7 @@ def vigiar_espn():
     while True:
         try:
             if chat_victor():
-                lista = requests.get(f"{r.ESPN}/basketball/nba/injuries", headers=H, timeout=20).json().get("injuries") or []
+                lista = r._lista_lesoes("basketball/nba", 60)   # 25/12: ESPN (403 no servidor) -> CBS Sports
                 atual = {}
                 for t in lista:
                     for i in t.get("injuries") or []:

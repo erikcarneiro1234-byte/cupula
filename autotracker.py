@@ -5,10 +5,12 @@ import html
 import json
 import logging
 import re
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 
 import requests
+from pathlib import Path
 
 import cupula
 import seguro
@@ -837,6 +839,36 @@ def _texto(o, quem=None):
 
 COMO_RENOVAR = ("abra o AutoTracker no Chrome (logado) e toque no favorito <b>Token AutoTracker</b> — uma página "
                 "nossa confirma \"token novo ok\".")
+
+
+_renova = [0.0]
+
+
+def _renovar_sozinho():
+    """24/12 (dono: "deixa automático"): faltando <3 h (ou vencido), pega o token novo do navegador do robô (tela do servidor,
+    logado no AutoTracker) por /opt/robo/at_token_srv.py e troca sozinho. No máx. 1 tentativa a cada 20 min, numa thread."""
+    v = validade_token()
+    if v and (v - datetime.now(timezone.utc)).total_seconds() > 3 * 3600:
+        return
+    if time.time() - _renova[0] < 1200:
+        return
+    _renova[0] = time.time()
+
+    def vai():
+        import subprocess
+        try:
+            o = subprocess.run(["/opt/robo/venv/bin/python", "/opt/robo/at_token_srv.py"], cwd="/opt/robo",
+                               capture_output=True, text=True, timeout=150)
+            t = o.stdout.strip()
+            nv = validade_token(t) if o.returncode == 0 and t.count(".") == 2 else None
+            if nv and (not v or nv > v):
+                trocar_token(t)
+                log.info(f"AutoTracker: token renovado sozinho pelo navegador do robô (vale até {nv})")
+            else:
+                log.warning("AutoTracker: renovação automática sem token novo (o navegador do robô saiu do AutoTracker?)")
+        except Exception as ex:
+            log.error(f"AutoTracker: renovação automática falhou ({type(ex).__name__}: {ex})")
+    threading.Thread(target=vai, daemon=True).start()
 
 
 def _avisar_vencendo():
@@ -2157,6 +2189,7 @@ def postar_99play():
     _ultima_rodada[0] = time.time()
     e = _estado()
     e["vistas"] = {k: v for k, v in e.get("vistas", {}).items() if time.time() - v < 2 * 86400}
+    _renovar_sozinho()
     _avisar_vencendo()
     try:
         of = superodds()
@@ -2302,6 +2335,36 @@ def _item_da_tip(itens, t):
     return min(ok, key=lambda x: (x.get("casa") not in (casa_tip, _APELIDO_SLUG.get(casa_tip)), abs(x["odd"] - t["odd"])))
 
 
+ROBO_OUTRAS = ("betou", "betako", "botaficha", "luckvolt", "kalshi")   # 24/12 (dono: "liga todas as casas que temos automatizadas")   # casas do feed que o robô aposta sozinho (EV.apostar_betou)
+
+
+def _robo_outras(chave, t, achadas, com_calc):
+    """24/12 (dono: "nas apostas do Chimpa Chasing em que tem alternativas da mesma aposta em outras casas, você pode pegar
+    em alguma das casas em que estamos automatizados ... nessa poderia pegar na Betou"): manda a melhor casa automatizada
+    para o robô (fila_chasing, casa "outra"). Stake = calculadora do Lucxs na odd da casa (ou a da tip); mínimo = fair."""
+    try:
+        import ivibet
+        if str(chave).split(":")[0] not in ivibet.CHASING_ROBO:
+            return
+        i = next((i for i in achadas if i["casa"] in ROBO_OUTRAS and i.get("url")), None)
+        if not i:
+            return
+        c = ivibet._calc(t) if com_calc else None
+        u = ivibet.unidades(t, i["odd"]) if c else t.get("unidades")
+        if not u:
+            return
+        pasta = Path(__file__).with_name("fila_chasing")
+        pasta.mkdir(exist_ok=True)
+        pedido = {"casa": "outra", "chave": chave, "tip": t, "item": i, "u": u,
+                  "odd_min": c["f"] if c else t.get("odd"), "quando": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        nome = pasta / f"{int(time.time() * 1000)}.json"
+        nome.with_suffix(".tmp").write_text(json.dumps(pedido, ensure_ascii=False, default=str), encoding="utf-8")
+        nome.with_suffix(".tmp").rename(nome)
+        log.info(f"Outras casas {chave}: mandei para o robô apostar na {i['casa']} @{i['odd']} ({u}u)")
+    except Exception as ex:
+        log.error(f"Outras casas {chave}: fila do robô falhou ({type(ex).__name__}: {ex})")
+
+
 def outras_casas(tipster, msg_id, tentativa=0):
     """Chamado depois de registrar a tip (cupula.py). Tips da Bet25 (qualquer tópico) e, desde 09/12 (dono: "QUALQUER aposta
     que for enviada nesse tópico, independente da casa"), todas as do Chimpa Chasing."""
@@ -2354,6 +2417,7 @@ def outras_casas(tipster, msg_id, tentativa=0):
         u_casa = lambda i: f" → <b>{ivibet._fmt_u(ivibet.unidades(t, i['odd']))}u</b>" if com_calc else ""
         pct = lambda i: (f" (+{(i['odd'] / t['odd'] - 1) * 100:.1f}%)" if i["odd"] > t["odd"] + 1e-9 else
                          f" ({(i['odd'] / t['odd'] - 1) * 100:.1f}%)" if i["odd"] < t["odd"] - 1e-9 else " (igual)")
+        _robo_outras(chave, t, achadas, com_calc)   # 24/12: Chasing com a mesma aposta na Betou -> o robô aposta lá
         if not achadas:
             log.info(f"Outras casas {chave}: nenhuma casa nossa com odd parecida")
             av[chave] = {"quando": datetime.now(timezone.utc).isoformat(timespec="seconds"), "casas": []}

@@ -368,6 +368,21 @@ def _fila_bet25(chave, t):
         _log(f"Bet25 {chave}: fila do robô falhou ({ex})")
 
 
+def bet25_ja(tipster, msg_id):
+    """24/12 (dono: "pode reduzir esses 12 segundos"): tip do Chasing na Bet25 vai para o robô NA HORA, sem esperar a
+    2ª leitura (o aviso usa o texto do post: jogo, 👌 mercado, @odd, link). O checar() de depois não repete (avisadas)."""
+    if tipster not in CHASING_ROBO:
+        return
+    try:
+        import resultados
+        base = str(msg_id).split("#")[0]
+        for chave, t in resultados._ler()["tips"].items():
+            if (chave == f"{tipster}:{base}" or chave.startswith(f"{tipster}:{base}#")) and "bet25" in str(t.get("casa") or "").lower():
+                _fila_bet25(chave, t)
+    except Exception as ex:
+        _log(f"Bet25 {tipster} {msg_id}: {ex}")
+
+
 def checar(tipster, msg_id):
     """Chamado depois de registrar a tip: avisa uma vez por tip se a Ivibet tem a mesma aposta."""
     try:

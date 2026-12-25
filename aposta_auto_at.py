@@ -441,6 +441,8 @@ def _fechamento_pc(itens):
             ini = datetime.fromisoformat(str(x.get("inicio")).replace("Z", "+00:00"))
         except Exception:
             continue
+        if ini.tzinfo is None:   # 25/12: o Track guarda alguns inícios sem fuso (horário de Brasília) -> parava o CLV de todas
+            ini = ini.replace(tzinfo=timezone(timedelta(hours=-3)))
         falta = ini - agora
         if not timedelta(0) < falta <= timedelta(minutes=FECH_MIN):
             continue

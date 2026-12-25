@@ -11,6 +11,7 @@ com a Cloudbet: a tip é conferida como foi enviada (casa, odd, unidades).
 """
 import base64
 import difflib
+import html
 import json
 import logging
 import math
@@ -5474,12 +5475,79 @@ STATUS_LESAO = {"out": "🚫 FORA DO JOGO", "injured reserve": "🚫 FORA (lista
                 "doubtful": "⚠️ DUVIDOSO", "questionable": "⚠️ QUESTIONÁVEL", "day-to-day": "⚠️ DIA A DIA (pode não jogar)"}
 
 
+_CBS_LIGA = {"basketball/nba": "nba", "football/nfl": "nfl", "hockey/nhl": "nhl"}
+
+
+def _lesoes_cbs(liga):
+    """25/12 (dono): a ESPN dá 403 ao servidor desde a mudança (16/11) -> lista de lesões da CBS Sports (página pública),
+    no MESMO formato da ESPN: [{displayName: time, injuries: [{athlete:{displayName}, status, date, shortComment}]}].
+    Status: "Expected to be out ..."/"Out ..." = Out; "Game Time Decision" = Questionable; Doubtful/Probable como vierem."""
+    sig = _CBS_LIGA.get(liga)
+    if not sig:
+        return []
+    chave = ("cbs", sig)
+    agora = datetime.now().timestamp()
+    if chave in _cache and agora - _cache[chave][0] < 300:
+        return _cache[chave][1]
+    r = _sessao().get(f"https://www.cbssports.com/{sig}/injuries/", timeout=25,
+                      headers={"User-Agent": H365["User-Agent"]})
+    r.raise_for_status()
+    out = []
+    ano = datetime.now(BRT).year
+    for bloco in r.text.split('data-component="tableDefault"')[1:]:
+        mt = re.search(r'class="TeamName"><a href="/' + sig + r'/teams/[A-Z]+/([a-z0-9-]+)/"', bloco)
+        if not mt:
+            continue
+        time_nome = " ".join(w.upper() if len(w) <= 2 and w != "of" else w.capitalize() for w in mt.group(1).split("-"))
+        les = []
+        for tr in re.findall(r'<tr class="TableBase-bodyTr">(.*?)</tr>', bloco, re.S):
+            nome = re.search(r'CellPlayerName--long"><span[^>]*><a [^>]*>([^<]+)</a>', tr)
+            tds = [" ".join(re.sub(r"<[^>]+>", " ", x).split()) for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
+            if not nome or len(tds) < 5:
+                continue
+            txt = html.unescape(tds[-1])
+            st = ("Out" if re.search(r"\bout\b", txt, re.I) else "Questionable" if re.search(r"game time|questionable", txt, re.I)
+                  else "Doubtful" if re.search(r"doubtful", txt, re.I) else "Day-To-Day" if re.search(r"probable|day", txt, re.I) else "")
+            mu = re.search(r"out until at least ([A-Z][a-z]{2}) (\d{1,2})", txt)
+            if st == "Out" and mu:   # "fora até pelo menos 24/12" e hoje já é 25/12: pode voltar hoje -> não é certeza
+                try:
+                    ate = datetime.strptime(f"{mu.group(1)} {mu.group(2)} {ano}", "%b %d %Y").date()
+                    hoje = datetime.now(BRT).date()
+                    if ate < hoje and (hoje - ate).days < 200:
+                        st = "Day-To-Day"
+                except ValueError:
+                    pass
+            quando = None
+            md = re.search(r"([A-Z][a-z]{2}) (\d{1,2})$", tds[2])
+            if md:
+                try:
+                    d = datetime.strptime(f"{md.group(1)} {md.group(2)} {ano}", "%b %d %Y")
+                    if d.date() > datetime.now(BRT).date() + timedelta(days=1):
+                        d = d.replace(year=ano - 1)
+                    quando = d.replace(hour=12).isoformat() + "Z"
+                except ValueError:
+                    pass
+            les.append({"athlete": {"displayName": html.unescape(nome.group(1).strip())}, "status": st,
+                        "date": quando, "shortComment": f"{html.unescape(tds[3])}: {txt} (CBS Sports)"})
+        out.append({"displayName": time_nome, "injuries": les})
+    _cache[chave] = (agora, out)
+    return out
+
+
+def _lista_lesoes(liga, validade=600):
+    """Lista de lesões no formato da ESPN: ESPN; se ela recusar (403 no servidor), a da CBS Sports."""
+    try:
+        return _get(f"{ESPN}/{liga}/injuries", None, validade=validade).get("injuries") or []
+    except Exception:
+        return _lesoes_cbs(liga)
+
+
 def _lesao(jogador, times, esporte):
     """(status em português, data, comentário) se o jogador está na lista de lesões da ESPN; None se não está/sem certeza."""
     liga = LIGA_LESAO.get(esporte or "basketball")
     if not liga or not jogador:
         return None
-    lista = _get(f"{ESPN}/{liga}/injuries", None, validade=600).get("injuries") or []
+    lista = _lista_lesoes(liga, 600)
     achados = []
     for time in lista:
         for i in time.get("injuries") or []:
@@ -8285,11 +8353,110 @@ def _resultado_bo3(tip):
     return None
 
 
+# 25/12 (dono): o bo3.gg dá 403 ao servidor desde 19/12 -> GosuGamers (páginas públicas de resultados; o robots.txt
+# permite /<jogo>/matches): só a SÉRIE (vencedor, handicap e total de mapas). Mapa a mapa fica para o bo3.gg/o dono.
+GOSU = "https://www.gosugamers.net"
+GOSU_JOGOS = ("counterstrike", "dota2", "lol", "valorant")
+_gosu_cache = {}
+
+
+def _gosu_get(caminho, validade=600):
+    agora = time.time()
+    if caminho in _gosu_cache and agora - _gosu_cache[caminho][0] < validade:
+        return _gosu_cache[caminho][1]
+    r = _sessao().get(GOSU + caminho, timeout=25, headers={"User-Agent": H365["User-Agent"]})
+    txt = r.text if r.status_code == 200 else ""
+    _gosu_cache[caminho] = (agora, txt)
+    if len(_gosu_cache) > 300:
+        for k in sorted(_gosu_cache, key=lambda k: _gosu_cache[k][0])[:150]:
+            _gosu_cache.pop(k, None)
+    return txt
+
+
+def _gosu_texto(h):
+    h = re.sub(r"<script.*?</script>|<style.*?</style>", " ", h, flags=re.S)
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", h)).split())
+
+
+def _resultado_gosu(tip):
+    tipo = tip.get("tipo")
+    if tipo not in ("vencedor", "handicap", "total") or tip.get("jogador") or tip.get("mapa"):
+        return None
+    times = tip.get("times") or []
+    if len(times) != 2:
+        return None
+    ini = (tip.get("vinculo") or {}).get("inicio") or tip.get("inicio")
+    if ini:
+        x = datetime.fromisoformat(ini)
+        ref = x if x.tzinfo else x.replace(tzinfo=BRT)
+        de, ate = ref - timedelta(hours=8), ref + timedelta(hours=8 if (tip.get("vinculo") or {}).get("inicio") else 48)
+    else:
+        ref = datetime.fromisoformat(tip["recebida"])
+        de, ate = ref - timedelta(hours=8), ref + timedelta(hours=72)
+    if datetime.now(timezone.utc) - de > timedelta(days=6):
+        return None
+    cands = []
+    for jogo in GOSU_JOGOS:
+        for pag in range(1, 4):
+            h = _gosu_get(f"/{jogo}/matches/results" + (f"?page={pag}" if pag > 1 else ""))
+            if not h:
+                break
+            for cam in dict.fromkeys(re.findall(r'href="(/' + jogo + r'/tournaments/[^"]+/matches/\d+-([a-z0-9-]+?)-vs-([a-z0-9-]+))"', h)):
+                c, a, b = cam
+                sc = max(_bo3_igual(times[0], a) + _bo3_igual(times[1], b), _bo3_igual(times[0], b) + _bo3_igual(times[1], a))
+                if sc >= 1.7:
+                    cands.append((sc, c))
+    melhor = None
+    for sc, c in sorted(set(cands), reverse=True)[:6]:
+        t = _gosu_texto(_gosu_get(c, 1800))
+        m = re.search(r"(.+?) VS Best of (\d) (\d+) : (\d+) (\d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}) (.+)", t)
+        if not m:
+            continue
+        try:
+            quando = datetime.strptime(m.group(5), "%d %b %Y, %H:%M").replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        if not (de - timedelta(hours=2) <= quando <= ate):
+            continue
+        s1, s2 = int(m.group(3)), int(m.group(4))
+        bo = int(m.group(2))
+        if max(s1, s2) < bo // 2 + 1:   # série não terminou
+            continue
+        slug = c.rsplit("/", 1)[-1].split("-", 1)[1]
+        t1, t2 = slug.split("-vs-", 1)
+        if not melhor or sc > melhor[0]:
+            melhor = (sc, t1.replace("-", " ").title(), t2.replace("-", " ").title(), s1, s2, bo)
+    if not melhor:
+        return None
+    _, t1, t2, s1, s2, bo = melhor
+    txt = f"{t1} {s1} x {s2} {t2} (bo{bo}) · GosuGamers"
+    alvo = None
+    if tip.get("time"):
+        c1, c2 = _bo3_igual(tip["time"], t1), _bo3_igual(tip["time"], t2)
+        if max(c1, c2) < 0.8 or abs(c1 - c2) < 0.15:
+            return None
+        alvo = 1 if c1 > c2 else 2
+    if tipo == "vencedor" and alvo:
+        return (1 if (s1 > s2) == (alvo == 1) else -1), txt
+    if tipo == "handicap" and alvo and abs(tip.get("handicap") or 0) <= 2.5:
+        dif = (s1 - s2) if alvo == 1 else (s2 - s1)
+        return _liquidar("over", -tip["handicap"], dif), txt + " (mapas)"
+    if tipo == "total" and tip.get("linha") is not None and tip["linha"] <= 4.5 and not tip.get("time"):
+        return _liquidar(tip.get("lado"), tip["linha"], s1 + s2), txt + " (mapas)"
+    return None
+
+
 def _resultado(tip):
     """(fração, texto) quando o jogo acabou; None se ainda não dá; ('conferir', motivo) se não tem como.
     TRAVA (26/11 Besiktas x Hapoel Beer Sheva, jogo INTERROMPIDO: o 365scores deu "encerrado" com placar -1 x -1 e saíram
     dois RED no grupo): placar negativo nunca é resultado -> espera."""
     res = _resultado_bruto(tip)
+    if res is None and tip.get("tipo") != "combo":   # 25/12 (dono): ScoreMondo como fonte reserva (jogo que as outras não têm)
+        try:
+            import scoremondo
+            res = scoremondo.resultado(tip, _liquidar_placar)
+        except Exception as ex:
+            log.error(f"Resultados: ScoreMondo falhou ({type(ex).__name__}: {ex})")
     if tip.get("tipo") == "jogador" and tip.get("esporte") == "basketball" and not tip.get("quarto") and \
             (res is None or (isinstance(res[0], (int, float)) and "ao vivo" not in str(res[1]))):
         try:
@@ -8553,6 +8720,14 @@ def _resultado_bruto(tip):
             r = None
         if r is not None:
             tip["_fonte"] = "bo3.gg"
+            return r
+        try:   # 25/12: bo3.gg bloqueado -> GosuGamers (só a série)
+            r = _resultado_gosu(tip)
+        except Exception as ex:
+            log.warning(f"GosuGamers: {type(ex).__name__}: {ex}")
+            r = None
+        if r is not None:
+            tip["_fonte"] = "GosuGamers"
             return r
     if tip.get("tipo") == "metodo":
         # MMA "vence por finalização/KO/decisão": as fontes só dizem quem venceu. Perdeu (ou empate) = red;
@@ -9051,7 +9226,7 @@ def _fora_nba():
     import time as _t
     if _t.time() - _lesoes["em"] > 300:
         fora = {}
-        for time in _get(f"{ESPN}/basketball/nba/injuries", None, validade=300).get("injuries") or []:
+        for time in _lista_lesoes("basketball/nba", 300):
             for i in time.get("injuries") or []:
                 comentario = i.get("shortComment") or ""
                 # "Out" com comentário dizendo que vai jogar ("expected to play", Cameron Johnson 30/10) não conta
@@ -9079,6 +9254,10 @@ def anular_fora_do_jogo():
             continue
         ini = (t.get("vinculo") or {}).get("inicio")
         if not ini or datetime.fromisoformat(ini).astimezone(timezone.utc) - agora > timedelta(minutes=45):
+            continue
+        # 25/12: a lista de lesões é a de HOJE -> só vale para o jogo de agora (até 3 h depois do início). Tip antiga sem
+        # resultado (Lemos 41335, jogo de 18/12) foi anulada pela lesão de 25/12 e postada no grupo
+        if agora - datetime.fromisoformat(ini).astimezone(timezone.utc) > timedelta(hours=3):
             continue
         # nome completo tem que ser IGUAL ("Jarace Walker" ≠ "Jabari Walker"); só sobrenome ("Sengun"): um único jogador fora
         sufixo = {"jr", "sr", "ii", "iii", "iv"}
