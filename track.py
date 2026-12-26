@@ -1433,9 +1433,11 @@ def _texto_recebido(m):
         elif cmd == "/sair":
             __import__("track_web").sair_de_tudo(d, u)
             _mandar(u, "🔒 Saí de todos os aparelhos. Para entrar de novo: /painel")
-        elif cmd == "/wallet" and re.fullmatch(r"0x[0-9a-fA-F]{40}", resto.strip()):
-            us["wallet_end"] = resto.strip()
-            _mandar(u, "👛 Carteira ligada: o saldo passa a vir da blockchain sozinho (a cada 10 min). Só leitura.\nPara desligar: /wallet desligar")
+        elif cmd == "/wallet" and __import__("carteira").endereco_ok(resto):   # 26/12: um ou vários endereços (EVM/Solana)
+            es = __import__("carteira").enderecos(resto)
+            us["wallet_end"] = " ".join(es)
+            _mandar(u, f"👛 {'Carteira ligada' if len(es) == 1 else f'{len(es)} carteiras ligadas (somadas)'}: o saldo passa a vir da "
+                       "blockchain sozinho (a cada 10 min). Só leitura.\nPara desligar: /wallet desligar")
             threading.Thread(target=_ler_carteiras, daemon=True).start()
         elif cmd == "/wallet" and resto.strip().lower() in ("desligar", "off"):
             us.pop("wallet_end", None)
