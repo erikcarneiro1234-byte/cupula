@@ -505,6 +505,29 @@ def _leitura(a, casa, odd):
         partes = [x.strip() for x in str(a.get("aposta") or "").split(" + ")]
     # 20/12 Track 12530 (tênis) / 10907 (vôlei) "1º set - vencedor": vinha sem_suporte; = vencedor daquele set (resultados confere)
     nset = re.fullmatch(r"\s*([1-5])\s*[ºo°]?\s*set\s*-\s*vencedor\s*", str(a.get("mercado") or ""), re.I)
+    # 26/12 Track 7508/11658/15454 (1win "Número exato de gols": "1" / "Exato 1 gol"): às vezes vinha sem_suporte. Total EXATO
+    # do jogo = qualquer placar com essa soma. Só aposta simples, jogo todo, número sozinho ("3+" ou com time/tempo não entra)
+    if re.fullmatch(r"\s*n[uú]mero exato de gols\s*", str(a.get("mercado") or ""), re.I) and len(sels) == 1 and sels[0]:
+        s_ = sels[0]
+        ng = re.fullmatch(r"\s*(?:exat[oa]s?|exatamente)?\s*:?\s*([0-8])\s*(?:gols?)?\s*", str(a.get("aposta") or ""), re.I)
+        if ng and s_.get("tipo") in (None, "sem_suporte", "placar_exato", "total") and s_.get("esporte") == "soccer" \
+                and s_.get("periodo") == "ft" and len(s_.get("times") or []) == 2 and not s_.get("jogador"):
+            n_ = int(ng.group(1))
+            if n_ == 0:
+                s_.update(tipo="total", time=None, lado="under", linha=0.5, gols_time=None, gols_outro=None, placares=None)
+            else:
+                s_.update(tipo="placar_exato", time=s_["times"][0], lado=None, linha=None, gols_time=n_, gols_outro=0,
+                          placares=", ".join(f"{k}-{n_ - k}" for k in range(n_, -1, -1)))
+            T.log.info(f"Track print: número exato de gols = {n_} no jogo")
+    # 26/12 Track 15572 (Thunderpick "Player ... - total points, assis..."): o print corta o mercado. Com VÍRGULA depois de pontos
+    # são três: pontos, assistências e rebotes (a casa escreve "pontos + assistências" quando são só dois)
+    if re.search(r"thunder\s*pick", str(casa or ""), re.I) and len(sels) == 1 and sels[0] and \
+            re.match(r"\s*(?:total de |total )?(?:pontos, *assis|points, *assis)[^,+]*(?:\.\.\.|…|cortad)", str(a.get("mercado") or ""), re.I):
+        s_ = sels[0]
+        if s_.get("tipo") in ("jogador", "sem_suporte") and s_.get("esporte") == "basketball" and s_.get("jogador") and \
+                s_.get("stat") in (None, "PA", "PRA") and s_.get("lado") in ("over", "under") and s_.get("linha") is not None:
+            s_.update(tipo="jogador", stat="PRA")
+            T.log.info(f"Track print: '{a.get('mercado')}' = pontos + assistências + rebotes de {s_['jogador']}")
     # 26/12 Track 15252 (Stake "Vencedor do mapa 1": LUNTIKI): vinha sem_suporte; = vencedor daquele mapa (e-sports)
     nmapa = re.fullmatch(r"\s*(?:vencedor do mapa\s*([1-5])|mapa\s*([1-5])\s*[-–—]\s*vencedor)\s*", str(a.get("mercado") or ""), re.I)
     pernas = []
