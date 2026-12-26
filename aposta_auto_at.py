@@ -44,7 +44,8 @@ EV_MIN_LINHA = 0.04
 # 5% em liga universitária, EV até 15%, odd até 5.00, Pinnacle MAX >= ~€75, props até 72 h antes, sem filtro de nº de
 # sharps/tendência/idade, ¼ Kelly em degraus de 0,25u (arredonda p/ cima a 0,05u do degrau), 0,25u a 2u, para com saldo < US$10,
 # veto da FanDuel nas props (FanDuel diz que não tem valor = não pega).
-EV_MIN = EV_MIN_LINHA = 0.035
+EV_MIN = 0.035
+EV_MIN_LINHA = 0.02  # 26/12 (dono: "baixa pra 2%"): linhas de jogo (não props) a partir de 2% na odd líquida
 EV_MIN_NCAA = 0.05
 ODD_MAX = 5.00
 U_MAX = 2.0
