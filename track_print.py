@@ -374,7 +374,9 @@ def _jogo_cortado(a, s_):
     em "Al Ittihad Alexandr..."): o jogo da perna nem aparece no print. Múltipla de futebol, linha dos jogos cortada: completa
     com o jogo do 365scores (de 4 h atrás a 24 h) de um time com o nome IGUAL. Só se houver UM jogo; senão não mexe.
     25/12 Track 14816 ("Al-Ittifaq Maqaba", "FUS de Rabat"): a leitura pode trazer só o próprio time em "times" (sem o "..."),
-    e o 365scores escreve sem o artigo ("Ittifaq Maqaba", "FUS Rabat"); o "||" entre os jogos vira "II" no nome do time."""
+    e o 365scores escreve sem o artigo ("Ittifaq Maqaba", "FUS Rabat"); o "||" entre os jogos vira "II" no nome do time.
+    26/12 Track 15354 (4 times, só 2 jogos visíveis): a leitura às vezes perde o "..." do fim; na "Odd Turbinada" com menos
+    jogos escritos do que seleções a linha também está cortada. "Rangers FC" = "Rangers" (só o FC/AFC/SC/CF sobrando)."""
     nome = r._norm((s_ or {}).get("time") or "").strip()
     if not nome or s_.get("esporte") != "soccer" or s_.get("jogador") or len(a.get("selecoes") or []) < 2:
         return
@@ -382,10 +384,13 @@ def _jogo_cortado(a, s_):
     if len(ts) == 2:
         s_["times"] = [s_["time"] if re.search(r"\sII$", x) and r._norm(x[:-3]).strip() == nome else x for x in ts]
         return
+    escritos = [x for x in re.split(r"\s/\s|\|\|", str(a.get("jogo") or "")) if x.strip()]
+    faltam = bool(re.search(r"turbinada", str(a.get("mercado") or ""), re.I)) and 0 < len(escritos) < len(a["selecoes"])
     if [x for x in ts if r._norm(x).strip() != nome] or \
-            not (ts or re.search(r"(?:\.{3}|…)\s*$", str(a.get("jogo") or ""))):
+            not (ts or faltam or re.search(r"(?:\.{3}|…)\s*$", str(a.get("jogo") or ""))):
         return
     sem_artigo = lambda x: [w for w in r._norm(x).split() if w not in ("al", "el", "de", "do", "da", "del", "la", "the")]
+    sem_fc = lambda x: re.sub(r"^(?:a?fc|sc|cf)\s+|\s+(?:a?fc|sc|cf)$", "", r._norm(x).strip())
     agora, achados, quase = datetime.now(T.BRT), {}, {}
     for n in (-1, 0, 1):
         for g in r._jogos365("soccer", agora + timedelta(days=n)):
@@ -399,6 +404,8 @@ def _jogo_cortado(a, s_):
                 achados[g["id"]] = (h, f, g.get("competitionDisplayName") or "", h if r._norm(h).strip() == nome else f)
             elif len(sem_artigo(nome)) >= 2 and sem_artigo(nome) in (sem_artigo(h), sem_artigo(f)):
                 quase[g["id"]] = (h, f, g.get("competitionDisplayName") or "", h if sem_artigo(h) == sem_artigo(nome) else f)
+            elif sem_fc(nome) in (sem_fc(h), sem_fc(f)):
+                quase[g["id"]] = (h, f, g.get("competitionDisplayName") or "", h if sem_fc(h) == sem_fc(nome) else f)
     achados = achados or quase
     if len(achados) != 1:
         return
