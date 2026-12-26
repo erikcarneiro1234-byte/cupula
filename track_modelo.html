@@ -1219,7 +1219,7 @@ function apostaViva(b) {
   const sm = el("small", "", [b.mercado, b.casa, b.tipster].filter(Boolean).join(" · ")), it = abrirTip(b); if (b.casa) sm.prepend(logoCasa(b.casa, "p"), " "); if (it) sm.append(" · ", it); d.append(l, sm);
   const num = x => String(+(+x).toFixed(2)).replace(".", ",");
   const props = v.partida?.barras_jogador;
-  for (const f of (props?.length ? props : [v.barra])) {
+  for (const f of (props?.length ? props : v.barras?.length ? v.barras : [v.barra])) {   /* 25/12: combo = uma barra por perna */
     if (f && f.tipo !== "vs" && f.linha != null && f.valor == null) {
       const p = el("div", "fl");
       p.append(el("span", "", f.rotulo + " · sem dados"), el("span", "", (f.lado === "over" ? "mais de " : "menos de ") + num(f.linha)));

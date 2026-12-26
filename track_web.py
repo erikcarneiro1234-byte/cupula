@@ -261,7 +261,14 @@ def _ao_vivo(u):
             # 11/12: múltipla de vários jogos: as pernas que estão rolando, juntas
             saida[i] = {"situacao": " | ".join(f"Perna {int(c.split('#')[1]) + 1}: {v['situacao']}" for c, v in pernas),
                         "barra": next((v["barra"] for _, v in pernas if v.get("barra")), None),
+                        "barras": [v["barra"] for _, v in pernas if v.get("barra")],
                         "partida": pernas[0][1].get("partida")}
+            # 25/12 (dono: "não tem barras individuais aqui no celular não" — combo da Kalshi, 3 pernas do mesmo jogador):
+            # uma barra por perna; e, se as pernas são do mesmo jogo, o placar aparece uma vez só
+            if len({str((v.get("partida") or {}).get("id")) for _, v in pernas}) == 1 and pernas[0][1].get("partida"):
+                fim = [str(v["situacao"]).split(" · ", 1) for _, v in pernas]
+                if all(len(x) == 2 for x in fim):
+                    saida[i]["situacao"] = fim[0][1]
     return {"vivo": saida, "atualizado": j.get("atualizado")}
 
 
