@@ -1159,6 +1159,10 @@ def _uma(i, reg, feitos, chimpa):
     valor_usd = round(valor_brl / cot, 2)
     disp = A._gz_disponivel_usd(sel, odd_min) if casa == "Golazo" else float(sel.get("max_usd") or 0)
     extra = f" (liquidez: só US$ {disp:.2f})" if disp < valor_usd else ""
+    # 25/12 (dono: "oq é o erro da golazo?" — Joe Mixon 0,25u = US$ 2,2 com US$ 232 disponíveis): a stake menor que a
+    # ordem mínima da Golazo aparecia como "pouca liquidez"
+    if valor_usd < USD_MIN and disp >= USD_MIN:
+        return _falhou(i, casa, f"stake pequena: {un:g}u = US$ {valor_usd:.2f}, abaixo da ordem mínima da {casa} (US$ {USD_MIN:g})")
     valor_usd = round(min(valor_usd, disp), 2)
     if valor_usd < USD_MIN:
         return _falhou(i, casa, f"pouca liquidez na {casa} nessa odd (US$ {disp:.2f})")
