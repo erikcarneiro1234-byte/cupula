@@ -34,7 +34,7 @@ PASTA = Path(__file__).resolve().parent
 ESTADO = PASTA / "aposta_auto_at_estado.json"
 REGISTRO = PASTA / "aposta_auto_at.json"
 CASA_FEED = "golazo44"
-CASAS_FEED = {"golazo44": "Golazo", "4casters": "Golazo", "cloudbet": "Cloudbet"}  # 25/12 (dono: "vamos começar a automatizar a cloudbet agora ... puxar as apostas de lá [AutoTracker]"): volta, com modo PRÓPRIO (cb_modo, padrão simulação)  # 22/12 (dono, filtros do OddsHub do amigo): 4casters = o mesmo livro da Golazo  # 17/12 (dono): Cloudbet desligada ("cloudbet": "Cloudbet")  # 16/12 (dono): Cloudbet também, no mesmo filtro
+CASAS_FEED = {"golazo44": "Golazo", "4casters": "Golazo"}  # 26/12 (dono: "vamos pegar só tips do águas, nao do autotracker"): Cloudbet fora do AutoTracker de novo; o "cloudbet on/off" agora vale só para o Águas  # 25/12 (dono: "vamos começar a automatizar a cloudbet agora ... puxar as apostas de lá [AutoTracker]"): volta, com modo PRÓPRIO (cb_modo, padrão simulação)  # 22/12 (dono, filtros do OddsHub do amigo): 4casters = o mesmo livro da Golazo  # 17/12 (dono): Cloudbet desligada ("cloudbet": "Cloudbet")  # 16/12 (dono): Cloudbet também, no mesmo filtro
 ODD_MIN = 1.60  # 16/12 (dono): só odd acima de 1.60 (ontem pegou Kris Murray @1.26)
 EV_MIN = 0.02        # EV na odd líquida (depois da comissão)
 # 19/12 (dono: "foi mais um dia ruim", aprovou): handicap/total de JOGO pede 4% (CLV pela Pinnacle ~0% desde o começo,
@@ -1339,22 +1339,22 @@ def comando(n):
                 tmp.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
                 tmp.replace(REGISTRO)
             _ultima["t"] = 0.0
-            return ("☁️ <b>AutoTracker → Cloudbet LIGADO (dinheiro de verdade)</b>\nMesmas regras da Golazo (EV, ¼ Kelly, teto por jogo); "
-                    "props de jogador seguem fora na Cloudbet." + ("" if modo() == "real" else "\n⚠️ O AutoTracker geral não está no real: "
-                    "só aposta de verdade quando ele estiver (autotracker on).") + "\nPara parar: <b>cloudbet off</b>")
+            return ("🐟 <b>Águas Profundas → Cloudbet LIGADO (dinheiro de verdade)</b>: post com link do Pulse vira aposta (stake do post, "
+                    "odd >= a do post, antes do jogo, só simples)." + "\nPara parar: <b>cloudbet off</b>")
         if acao in ("off", "desligar"):
             cb_mudar_modo("desligado")
-            return "⏹️ AutoTracker → Cloudbet DESLIGADO."
+            return "⏹️ Águas Profundas → Cloudbet DESLIGADO."
         if acao in ("teste", "simulacao"):
             cb_mudar_modo("simulacao")
-            return "🧪 AutoTracker → Cloudbet em SIMULAÇÃO: aviso o que apostaria, sem apostar."
-        nome = {"real": "LIGADO (real)", "simulacao": "SIMULAÇÃO", "desligado": "DESLIGADO"}.get(cb_modo(), cb_modo())
+            return "🧪 Águas Profundas → Cloudbet em SIMULAÇÃO: aviso o que apostaria, sem apostar."
+        import aposta_auto as AU
+        nome = {"real": "LIGADO (real)", "simulacao": "SIMULAÇÃO", "desligado": "DESLIGADO"}.get(AU.aguas_modo(), AU.aguas_modo())
         hoje = datetime.now().strftime("%Y-%m-%d")
-        r = [x for x in registro().values() if x.get("casa") == "Cloudbet" and str(x.get("quando", "")).startswith(hoje)]
+        r = [x for k, x in AU._registro().items() if k.startswith("aguas:") and str(x.get("quando", "")).startswith(hoje)]
         cont = {}
         for x in r:
             cont[x.get("status")] = cont.get(x.get("status"), 0) + 1
-        return (f"☁️ AutoTracker → Cloudbet: <b>{nome}</b>\nHoje: " + (", ".join(f"{k} {v}" for k, v in sorted(cont.items())) or "nada")
+        return (f"🐟 Águas Profundas → Cloudbet: <b>{nome}</b>\nHoje: " + (", ".join(f"{k} {v}" for k, v in sorted(cont.items())) or "nada")
                 + "\nComandos: cloudbet on · cloudbet off · cloudbet teste")
     if not re.fullmatch(r"(?:auto ?tracker|at)(?: (on|off|ligar|desligar|teste|simulacao|status))?", n):
         return None

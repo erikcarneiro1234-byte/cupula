@@ -1182,3 +1182,202 @@ def comando(texto):
     return (f"🤖 Aposta automática: <b>{nome}</b> · Ordem limitada: <b>{nome_l}</b>\nHoje: " + (", ".join(f"{k} {v}" for k, v in sorted(cont.items())) or "nada")
             + (f"\nApostado hoje: R$ {total:.2f} em {len(feitas)} apostas" if feitas else "")
             + "\nComandos: apostas on · apostas off · apostas teste · apostas limite on/off/teste")
+
+
+# ---------------------------------------------------------------- Águas Profundas -> Cloudbet (26/12)
+# Dono (26/12): "quando eu der cloudbet on, preciso que voce comece a puxar as apostas que são enviadas no ÁGUAS PROFUNDAS
+# e faça a aposta". Post do canal com a casa Cloudbet e o link do Pulse -> a página do Pulse diz o jogo (eventId), o
+# mercado (marketKey + params) e o lado; aposta pela API na conta brightest-award (pelo proxy do dono, cloudbet.proxy()).
+# Modo = o do "cloudbet on/off/teste" (aposta_auto_at_cb_estado.json), SEM depender do "autotracker on".
+# Regras: post de no máximo 30 min, antes do jogo, só aposta simples, odd da casa AGORA >= odd do post,
+# stake = 🛑 x% do post em u, cada seleção uma vez. Props de jogador valem (o Águas é quase só props).
+# Roda dentro do serviço cupula (24 h). Dono 26/12: "a unidade pra essas apostas na cloudbet serão de 30 reais, então
+# 1% = 30, 2% = 60"; avisos no AUTOMAÇÃO "seguindo o mesmo padrão que já é os avisos de hoje em outras casas. Tudo igual".
+AGUAS_TIPSTER = "Peixe Águas"
+AGUAS_UNIDADE_BRL = 30.0
+
+
+def aguas_modo():
+    try:
+        return json.loads((PASTA / "aposta_auto_at_cb_estado.json").read_text(encoding="utf-8")).get("modo", "simulacao")
+    except Exception:
+        return "simulacao"
+
+
+def _pulse_pernas(post_uuid):
+    """Pernas da aposta do post do Pulse: [{eventId, marketKey, params, outcome, eventName, marketName, outcomeName}]."""
+    import cloudbet as cb
+    r = requests.get(f"https://www.cloudbet.com/pt-br/pulse/post/{post_uuid}", timeout=20,
+                     headers={"User-Agent": "Mozilla/5.0"}, **cb.proxy())
+    r.raise_for_status()
+    s = r.text.replace('\\"', '"').replace("\\u0026", "&")
+    i = s.find('"ssrActivity"')
+    j = s.find('"legs":', i if i >= 0 else 0)
+    if j < 0:
+        return None
+    pernas, _ = json.JSONDecoder().raw_decode(s[s.index("[", j):])
+    return pernas
+
+
+def _cb_selecao_pulse(perna):
+    """Seleção da Cloudbet AGORA para a perna do Pulse (preço, status, limite)."""
+    import cupula
+    d = cupula._detalhe(perna["eventId"])
+    if not d.get("markets"):
+        return None, "jogo não encontrado na Cloudbet"
+    parts = lambda p: set(str(p or "").split("&")) - {""}
+    alvo = [s for sub in ((d["markets"].get(perna["marketKey"]) or {}).get("submarkets") or {}).values()
+            for s in sub.get("selections", [])
+            if s.get("outcome") == perna["outcome"] and parts(s.get("params")) == parts(perna.get("params"))]
+    if not alvo:
+        return None, "linha do post não existe mais na Cloudbet"
+    s = alvo[0]
+    if s.get("status") != "SELECTION_ENABLED" or not s.get("price"):
+        return None, "mercado fechado na Cloudbet agora"
+    return {"casa": "Cloudbet", "evento": d["id"], "marketUrl": s["marketUrl"], "odd": float(s["price"]),
+            "max_usd": float(s.get("maxStake") or 0), "inicio": d.get("cutoffTime"), "jogo": d.get("name"),
+            "id_selecao": f"cb|{d['id']}|{s['marketUrl']}", "liga": (d.get("competition") or {}).get("key"),
+            "liga_nome": (d.get("competition") or {}).get("name")}, None
+
+
+def _aguas_avisar(d, motivo=None, feita=False):
+    try:
+        import privado
+        f = lambda v: f"{float(v or 0):.2f}".replace(".", ",")
+        cab = {"real": "🤖", "simulacao": "🧪 SIMULAÇÃO ·"}.get(d.get("modo"), "🤖")
+        import aposta_auto_at as AA
+        esp = AA._ESPORTE_TXT.get(str(d.get("esporte") or "").lower())
+        linhas = [f"🏠 <b>Cloudbet</b> · {cab} {AGUAS_TIPSTER}", f"🆚 {d['jogo']}" if d.get("jogo") else "",
+                  f"{esp[0]} {esp[1]}" if esp else "", f"📌 {d.get('tip')}",
+                  f"📈 Tip @{f(d.get('odd_tip'))} · {float(d.get('unidades') or 0):g}u".replace(".", ",")]
+        if motivo:
+            linhas.append(f"⏭️ Não apostei: {motivo}")
+        elif feita:
+            linhas.append(f"✅ Apostado R$ {f(d['stake_usd'] * d.get('cotacao', 0))} (US$ {f(d['stake_usd'])}) @{f(d['odd_final'])}")
+            linhas.append(parcial_txt(d))
+            linhas.append(saldo_txt("Cloudbet"))
+        else:
+            linhas.append(f"Apostaria R$ {f(d['valor_brl'])} (US$ {f(d['valor_usd'])}) @{f(d['odd_casa'])}"
+                          + (f" (limite da Cloudbet: US$ {f(d['max_usd'])})" if d.get("max_usd") and d["max_usd"] < d["valor_usd"] else ""))
+        if d.get("inicio"):
+            linhas.append(f"📆 {AA._data_jogo(d['inicio'])}")
+        if d.get("liga_nome"):
+            linhas.append(f"🏆 {d['liga_nome']}")
+        links = [("📌 Ver a tip", d["link_post"])] if d.get("link_post") else None
+        mid = privado.enviar("\n".join(x for x in linhas if x), silencioso=bool(motivo), links=links)
+        if feita:
+            privado.fixar(mid)
+    except Exception as ex:
+        log.error(f"Águas -> Cloudbet: aviso falhou ({type(ex).__name__}: {ex})")
+
+
+def _aguas_track(pid, texto, link_post, dados):
+    """Aposta feita -> Track do dono (como o 👍 no post faria), com o valor/odd que a Cloudbet aceitou; e o post fica
+    marcado em aguas_curtidas.json, para um 👍 do dono depois não criar outra."""
+    import aguas_like
+    import track as T
+    i = aguas_like._criar(pid, texto, link_post)
+    if not i:
+        return None
+    with T._trava:
+        d = T._ler()
+        b = d["apostas"].get(i)
+        if b:
+            usd, cot = float(dados["stake_usd"]), float(dados.get("cotacao") or _brl_por_usd())
+            b.update(casa="Cloudbet", odd=round(float(dados.get("odd_final") or dados["odd_casa"]), 4), valor=round(usd * cot, 2),
+                     usd=round(usd, 2), cotacao=round(cot, 4), mao=["valor", "odd", "casa"], robo=f"aguas:{pid}", unidade=AGUAS_UNIDADE_BRL,
+                     obs=f"🤖 Cloudbet {dados.get('bet_id') or ''}".strip())
+            T._recibo(d, i)
+            T._gravar(d)
+    with aguas_like._trava:
+        feitas = aguas_like._ler_arq()
+        feitas[aguas_like.chave(pid)] = i
+        aguas_like._gravar_arq(feitas)
+    return i
+
+
+def aguas_cloudbet(pid, texto, data):
+    """Chamado para cada post NOVO do canal Águas Profundas (cupula.tratar_aguas)."""
+    try:
+        _aguas_cloudbet(pid, texto or "", data)
+    except Exception as ex:
+        log.error(f"Águas -> Cloudbet post {pid}: {type(ex).__name__}: {ex}")
+        _anotar(f"aguas:{pid}", tipster=AGUAS_TIPSTER, casa="Cloudbet", status="erro", motivo=f"{type(ex).__name__}: {str(ex)[:160]}")
+
+
+def _aguas_cloudbet(pid, texto, data):
+    m_pulse = re.search(r"cloudbet\.com/\S*?pulse\S*?post=([0-9a-f-]{36})", texto)
+    if not m_pulse:
+        return
+    m = aguas_modo()
+    if m == "desligado":
+        return
+    chave = f"aguas:{pid}"
+    if chave in _registro():
+        return
+    import aguas_like
+    p = aguas_like.ler(texto) or {}
+    link_post = f"https://t.me/c/{str(aguas_like.CANAL_AGUAS)[4:]}/{pid}"
+    base = {"tipster": AGUAS_TIPSTER, "casa": "Cloudbet", "tip": f"{p.get('mercado') or ''}: {p.get('aposta') or ''}".strip(": "),
+            "odd_tip": p.get("odd"), "unidades": p.get("unidades"), "modo": m, "jogo": p.get("jogo"), "link_post": link_post,
+            "esporte": p.get("esporte"), "inicio": p.get("inicio"),
+            "quando": datetime.now().isoformat(timespec="seconds")}
+
+    def pular(motivo, **extra):
+        _anotar(chave, **base, **extra, status="pulada", motivo=motivo)
+        _aguas_avisar(dict(base, **extra), motivo)
+
+    if (datetime.now(timezone.utc) - data).total_seconds() > JANELA_MIN * 60:
+        return _anotar(chave, **base, status="pulada", motivo="post antigo (bot atrasado)")
+    if not p.get("odd") or not p.get("unidades"):
+        return pular("não li a odd ou a stake (🛑 %) do post")
+    pernas = _pulse_pernas(m_pulse.group(1))
+    if not pernas:
+        return pular("não consegui ler a aposta no link do Pulse")
+    if len(pernas) != 1:
+        return pular(f"múltipla de {len(pernas)} seleções (só aposto simples)")
+    sel, motivo = _cb_selecao_pulse(pernas[0])
+    if not sel:
+        return pular(motivo)
+    base.update(jogo=sel.get("jogo") or base["jogo"], inicio=sel.get("inicio") or base["inicio"], liga_nome=sel.get("liga_nome"))
+    if _ja_comecou(sel.get("inicio")):
+        return pular("jogo já começou")
+    with _trava:
+        dup = next((k for k, x in _registro().items() if x.get("id_selecao") == sel["id_selecao"]
+                    and x.get("status") in ("apostada", "simulada")), None)
+    if not dup:
+        try:
+            if any(k == sel["id_selecao"] and x.get("status") == "apostada" for k, x in __import__("aposta_auto_at").registro().items()):
+                dup = "robô AutoTracker"
+        except Exception:
+            pass
+    if dup:
+        return pular(f"aposta repetida — já peguei essa mesma ({dup})", id_selecao=sel["id_selecao"])
+    odd_tip = float(p["odd"])
+    if sel["odd"] < odd_tip - 1e-9:
+        return pular(f"Cloudbet @{sel['odd']:g} abaixo do post @{odd_tip:g}", odd_casa=sel["odd"], id_selecao=sel["id_selecao"])
+    un = float(p["unidades"])
+    cot = _brl_por_usd()
+    valor_brl = round(un * AGUAS_UNIDADE_BRL, 2)
+    valor_usd = round(valor_brl / cot, 2)
+    dados = dict(base, valor_brl=valor_brl, valor_usd=valor_usd, cotacao=round(cot, 4), odd_casa=sel["odd"],
+                 id_selecao=sel["id_selecao"], max_usd=sel.get("max_usd"))
+    if m != "real":
+        _anotar(chave, **dados, status="simulada")
+        return _aguas_avisar(dados)
+    saldo = _cb_saldo()
+    if saldo < 1:
+        _anotar(chave, **dados, status="sem_saldo", motivo=f"saldo US$ {saldo:.2f}")
+        return _aguas_avisar(dados, f"sem saldo na Cloudbet (US$ {saldo:.2f})")
+    res = _cb_apostar_ja(sel, min(valor_usd, round(saldo, 2)), odd_tip)
+    if not res.get("ok"):
+        _anotar(chave, **dados, status="recusada", motivo=res.get("motivo"), ref=res.get("ref"))
+        return _aguas_avisar(dados, f"Cloudbet recusou: {res.get('motivo')}")
+    dados.update(stake_usd=res["stake_usd"], odd_final=res["odd"], bet_id=res.get("bet_id"))
+    _anotar(chave, **dados, status="apostada", ref=res.get("ref"), apostada_em=datetime.now().isoformat(timespec="seconds"))
+    try:
+        if i := _aguas_track(pid, texto, link_post, dados):
+            _anotar(chave, track=i)
+    except Exception as ex:
+        log.error(f"Águas -> Cloudbet post {pid}: Track falhou ({type(ex).__name__}: {ex})")
+    _aguas_avisar(dados, feita=True)

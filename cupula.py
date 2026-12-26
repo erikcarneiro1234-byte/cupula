@@ -1542,6 +1542,9 @@ async def _escutar_async():
             tip = aguas.ler_post(m.id, m.message or "", m.date)  # (nº do post no canal: o mesmo de antes)
             if tip and avisar and recente:
                 aguas.avisar_post_aguas(tip)
+            if avisar and recente:  # 26/12 (dono): post com link do Pulse -> aposta na Cloudbet ("cloudbet on")
+                import aposta_auto
+                aposta_auto.aguas_cloudbet(m.id, m.message or "", m.date)
         try:
             await laco.run_in_executor(_exec_tips, fazer)
         except Exception as ex:
