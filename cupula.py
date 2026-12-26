@@ -323,8 +323,17 @@ def _calculadora(texto):
         return None
     from urllib.parse import parse_qs
     q = {k: v[0] for k, v in parse_qs(m.group(1)).items()}
-    f, k = q.get("f") or q.get("fair"), q.get("k") or q.get("kelly") or "4"
+    f, k = q.get("f") or q.get("fair"), q.get("k") or q.get("kelly")
+    # 26/12: link cortado no fim do texto ("stake#f=1") deu fair 1,00 e 25u no Chasing -> sem o k, ou com a fair longe
+    # do "Fair atual" do post, a calculadora não vale (fica a stake/odd da tip)
     if not f or k not in ("4", "5", "6"):
+        return None
+    try:
+        fv = float(f.replace(",", "."))
+    except ValueError:
+        return None
+    fa = re.search(r"Fair atual:\s*@\s*([\d.,]+)", texto or "")
+    if fv <= 1.01 or (fa and abs(fv / float(fa.group(1).replace(",", ".")) - 1) > 0.05):
         return None
     return {"f": float(f.replace(",", ".")), "k": int(k), "p": float(q["p"]) if q.get("p") else None}
 
