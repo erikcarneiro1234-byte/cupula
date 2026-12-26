@@ -1993,7 +1993,7 @@ async def _escutar_async():
                                                if _REF_POST[0] else None)
                 # 23/12: Caçador das últimas 8h sem o texto do ABRIR TIP (o robô de apostas precisa do link da casa) -> reabre
                 if c in ivibet_peixe.CACADOR and m.date > datetime.now(timezone.utc) - timedelta(hours=8) and m.message \
-                        and re.search(r"coco\s*bet|bota\s*ficha|my\s*stake", m.message, re.I):
+                        and re.search(r"coco\s*bet|bota\s*ficha|my\s*stake|1\s*win", m.message, re.I):
                     try:
                         ps = json.loads(Path(ivibet_peixe._POSTS).read_text(encoding="utf-8"))
                         if "http" not in (ps.get(f"{c}:{m.id}") or {}).get("texto", ""):
