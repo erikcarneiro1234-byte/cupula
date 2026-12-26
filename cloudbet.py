@@ -34,6 +34,12 @@ def proxy():
     proxy. Sem ele, direto (como antes). Proxy configurado e fora do ar = a chamada falha (nunca cai para o direto)."""
     _chave()
     p = os.getenv("CLOUDBET_PROXY", "").strip()
+    partes = p.split(":")
+    if p and "://" not in p and len(partes) == 4 and partes[1].isdigit():   # formato do Multilogin: host:porta:usuário:senha
+        from urllib.parse import quote
+        p = f"http://{quote(partes[2], safe='')}:{quote(partes[3], safe='')}@{partes[0]}:{partes[1]}"
+    elif p and "://" not in p:
+        p = "http://" + p
     return {"proxies": {"http": p, "https": p}} if p else {}
 
 
