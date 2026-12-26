@@ -146,7 +146,9 @@ CASAS = {"girocerto": "GiroCerto", "99play": "99play", "stake": "Stake", "cloudb
          # 02/12: link do Lemos "br365.io/sports?shareCode=..." ficava sem casa
          "br365": "BR365", "futamina": "Futamina", "campeonbet": "Campeonbet", "betfury": "Betfury", "chutedasorte": "ChuteDaSorte", "ivi-betwins": "Ivibet", "ivibet": "Ivibet", "froggybet": "Froggybet", "froggy bet": "Froggybet",
          # 16/12 (dono: "padronizar o nome das casas"): trunfo / trunfobet / trunfo bet / trunfo.pt = Trunfobet; odds turbo; copa win
-         "trunfo": "Trunfobet", "odds turbo": "Oddsturbo", "copa win": "CopaWin"}
+         "trunfo": "Trunfobet", "odds turbo": "Oddsturbo", "copa win": "CopaWin",
+         # 26/12: link botaficha.bet num print com "Retorno potencial" virava CopaWin (pelo layout); + Bullsw
+         "botaficha": "BotaFicha", "bota ficha": "BotaFicha", "bullsw": "Bullsw"}
 NBA_TIMES = ["Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Hornets", "Chicago Bulls", "Cleveland Cavaliers",
              "Dallas Mavericks", "Denver Nuggets", "Detroit Pistons", "Golden State Warriors", "Houston Rockets", "Indiana Pacers",
              "LA Clippers", "Los Angeles Clippers", "Los Angeles Lakers", "Memphis Grizzlies", "Miami Heat", "Milwaukee Bucks",
@@ -834,6 +836,44 @@ def _chimpa_chasing(texto):
 
 
 def entender(texto, ocr=""):
+    tip = _entender_base(texto, ocr)
+    try:
+        _conserta_bota_ficha(tip, f"{texto or ''} {ocr or ''}")
+    except Exception:
+        pass
+    return tip
+
+
+def _conserta_bota_ficha(tip, bruto):
+    """26/12 (dono: "totalmente errado, errou no mercado, errou a casa"): print de prop da Bota Ficha
+    "| E Alex Sarr — Menos de 175 Alex Sarr 1,88 | 17,5 | Pontos + rebotes do jogador |" virou jogador "Ss FICHA" (o
+    logo "BOTA | FICHA" do topo) e linha 175; "(O Kyshawn George — Menos de 16,5" virou "O Kyshawn George".
+    O nome certo é o que vem antes do " — Mais/Menos de" e se repete depois; a linha certa é a do campo "| 17,5 |"."""
+    if not isinstance(tip, dict) or tip.get("tipo") != "jogador" or tip.get("casa") != "BotaFicha":
+        return
+    m = re.search(r"([A-ZÀ-Ú][\w'’.-]+(?:\s[A-ZÀ-Ú][\w'’.-]+){1,3})\s*[—–-]\s*(?:Mais|Menos) de\s*([\d.,]+)", bruto)
+    if not m:
+        return
+    nome = m.group(1).strip()
+    # tira a sujeira do OCR na frente ("E Alex Sarr", "O Kyshawn George"): fica a parte que se repete depois
+    partes = nome.split()
+    while len(partes) > 2 and " ".join(partes[1:]) in bruto[m.end():]:
+        partes = partes[1:]
+    if len(partes) >= 2 and len(partes[0]) == 1 and " ".join(partes[1:]) in bruto[m.end():]:
+        partes = partes[1:]
+    nome = " ".join(partes)
+    j = str(tip.get("jogador") or "")
+    if nome and (re.search(r"\b(FICHA|BOTA)\b", j) or j != nome and j.endswith(nome)):
+        tip["jogador"] = nome
+        tip["candidatos"] = [nome]
+    lin = tip.get("linha")
+    if isinstance(lin, (int, float)) and lin >= 10 and "," not in m.group(2) and "." not in m.group(2):
+        certo = lin / 10
+        if re.search(r"\|\s*" + re.escape(f"{certo:g}".replace(".", ",")) + r"\s*\|", bruto):
+            tip["linha"] = certo
+
+
+def _entender_base(texto, ocr=""):
     """Tip -> dict com o que é preciso para conferir. Tira o nome do esporte que grudou no time (26/11 Oca 20852: "Futebol
     americano · MIN Vikings v ATL Falcons" virou o time "Futebol americano  MIN Vikings")."""
     # bilhete da Bingo em Casa: "Total de odds 2.16 → 3.121" é a odd do bilhete, não aposta de Total (30/11 TP Props 23097
