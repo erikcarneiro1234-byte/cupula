@@ -184,8 +184,9 @@ def _boa(i):
         return "jogo começa já"
     # 24/12 (dono: "não quero que você pegue props de jogadores na golazo mais... props só do nosso modelo e do Vitor"):
     # 24/12 tarde (dono: "pode liberar pra props de FUTEBOL AMERICANO ... esses da golazo")
-    if GZ_SEM_PROPS and (i.get("chave") or [None])[0] == "prop" and i.get("esporte") != "fut_americano":
-        return "props de jogador na Golazo desligadas (dono: props só pelo Modelo NBA e pelo Victor)"
+    # 26/12 (dono: "pode pegar as props de NHL e NFL que tiver na golazo. Só não quero que pegue de nba")
+    if GZ_SEM_PROPS and (i.get("chave") or [None])[0] == "prop" and i.get("esporte") not in ("fut_americano", "hoquei"):
+        return "props de NBA na Golazo desligadas (dono: NBA só pelo Modelo NBA e pelo Victor; NHL e NFL valem)"
     if (i.get("chave") or [None])[0] == "prop" and (ini - datetime.now(timezone.utc)).total_seconds() > PROP_ANTES_H * 3600:
         return f"prop: só a partir de {PROP_ANTES_H} h antes do jogo"
     if not i.get("odd") or not i.get("justa") or i.get("ev") is None:

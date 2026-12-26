@@ -411,8 +411,9 @@ def _gz_selecao(tip, gid):
         return achou
 
     # 24/12 tarde (dono: "pode liberar pra props de FUTEBOL AMERICANO tanto no autotracker quanto na cupula, esses da golazo")
-    if tipo == "jogador" and GZ_SEM_PROPS and esporte_gz not in ("football", "american football", "americanfootball", "american_football") and tip.get("esporte") != "football":   # 24/12 (dono: "não quero que você pegue props de jogadores na golazo mais")
-        return None, "props de jogador na Golazo desligadas (dono: props só pelo Modelo NBA e pelo Victor)"
+    # 26/12 (dono: "pode pegar as props de NHL e NFL que tiver na golazo. Só não quero que pegue de nba")
+    if tipo == "jogador" and GZ_SEM_PROPS and esporte_gz not in ("football", "american football", "americanfootball", "american_football", "hockey", "ice hockey") and tip.get("esporte") not in ("football", "hockey", "hoquei"):   # 24/12 (dono: "não quero que você pegue props de jogadores na golazo mais")
+        return None, "props de NBA na Golazo desligadas (dono: NBA só pelo Modelo NBA e pelo Victor; NHL e NFL valem)"
     if tipo == "jogador":
         rot = (GZ_STAT_FUTEBOL if esporte_gz == "soccer" else {}).get(tip.get("stat")) or GZ_STAT.get(tip.get("stat"))
         if not rot:
