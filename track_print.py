@@ -340,6 +340,35 @@ def _adversario_cortado(a, s_):
     T.log.info(f"Track print: adversário cortado '{_curto(m.group(0), 80)}' = {eu} x {outro}")
 
 
+def _jogo_so_um_time(a, s_):
+    """25/12 Track 15101 (Stake "Rudy Gobert - Menos de 24.5 Pontos + rebotes", jogo só "Minnesota Timberwolves"): prop de
+    jogador de basquete com UM time só no print. Completa com o jogo do 365scores (de 4 h atrás a 24 h) do time com o nome
+    IGUAL. Só se houver UM jogo; senão não mexe."""
+    ts = [str(x).strip() for x in (s_ or {}).get("times") or [] if x]
+    if len(ts) != 1 or s_.get("esporte") != "basketball" or not s_.get("jogador") or len(a.get("selecoes") or []) != 1:
+        return
+    nome, agora, achados = r._norm(ts[0]).strip(), datetime.now(T.BRT), {}
+    if len(nome.split()) < 2 or (s_.get("time") and r._norm(s_["time"]).strip() != nome):
+        return
+    for n in (-1, 0, 1):
+        for g in r._jogos365("basketball", agora + timedelta(days=n)):
+            try:
+                if not agora - timedelta(hours=4) <= datetime.fromisoformat(g["startTime"]) <= agora + timedelta(hours=24):
+                    continue
+            except Exception:
+                continue
+            h, f = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+            if nome in (r._norm(h).strip(), r._norm(f).strip()):
+                achados[g["id"]] = (h, f, g.get("competitionDisplayName") or "")
+    if len(achados) != 1:
+        return
+    h, f, comp = next(iter(achados.values()))
+    if re.search(r.BASE_RE, f"{h} {f} {comp}", re.I):
+        return
+    s_["times"] = [h, f]
+    T.log.info(f"Track print: jogo só com '{ts[0]}' = {h} x {f}")
+
+
 def _jogo_cortado(a, s_):
     """24/12 Track 14421 (Bulls "Odd Turbinada": "ZED FC: mais de 0.5 gol", "Petrojet: mais de 0.5 gol"; a linha dos jogos acaba
     em "Al Ittihad Alexandr..."): o jogo da perna nem aparece no print. Múltipla de futebol, linha dos jogos cortada: completa
@@ -392,6 +421,7 @@ def _leitura(a, casa, odd):
         try:
             _adversario_cortado(a, s_)
             _jogo_cortado(a, s_)
+            _jogo_so_um_time(a, s_)
         except Exception as ex:
             T.log.error(f"Track print: adversário cortado ({type(ex).__name__}: {ex})")
     # 12/12 (dono: "voce errou ... MUITA ATENÇÃO"): MyStake/Cocobet "Mais escanteios" + escolha "1"/"2" = 1X2 de escanteios
