@@ -4443,12 +4443,17 @@ def _multipla_craques_lucxs(texto):
         return None
     precos = re.findall(r"(?im)^📌\s*Múltipla:\s*@(\d+(?:[.,]\d+)?)\s+na\s+([^(\n|·]+)", texto)
     stakes = re.findall(r"(?im)^[ \t]*(\d+(?:[.,]\d+)?)u\s+(tripla|quadra|quádrupla|quíntupla|sêxtupla)\b", texto)
-    if len(precos) != 1 or len(stakes) != 1:
+    # 25/12 (dono: "vai ler nao?" — macacada de 4 sem a linha "1u quadra"): sem a stake escrita vale 1u (as anteriores
+    # assim, 42774/42811, entraram com 1u) e o tamanho da múltipla é o número de jogadores 👌
+    linhas = [l.strip() for l in texto.splitlines() if l.strip().startswith("👌")]
+    if len(precos) != 1 or len(stakes) > 1 or (not stakes and not 2 <= len(linhas) <= 8):
         return None
     odd, casa = precos[0]
-    un, formato = stakes[0]
-    n = {"tripla": 3, "quadra": 4, "quádrupla": 4, "quíntupla": 5, "sêxtupla": 6}[formato.lower()]
-    linhas = [l.strip() for l in texto.splitlines() if l.strip().startswith("👌")]
+    if stakes:
+        un, formato = stakes[0]
+        n = {"tripla": 3, "quadra": 4, "quádrupla": 4, "quíntupla": 5, "sêxtupla": 6}[formato.lower()]
+    else:
+        un, n = "1", len(linhas)
     if len(linhas) != n or _num(odd) <= 1 or _num(un) <= 0 or not casa.strip():
         return None
     pernas = []
