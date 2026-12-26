@@ -634,6 +634,27 @@ def _achar_fs_abreviado(t):
     return next(iter(achados.values())) if len(achados) == 1 else None
 
 
+_VINC_PERNA = {}   # "aposta#perna" -> (vínculo ou None, quando procurou)
+
+
+def _vinculo_perna(k, p):
+    """25/12 (dono: "Bona tá ao vivo mas não aparece na aba ao vivo ... faz aparecer lá os mercados da kalshi, com cada
+    estatística individual com barrinha"): perna de combo sem jogo ligado (combo da Kalshi chega pela fila, sem print) ->
+    procura o jogo no 365scores (de novo a cada 5 min se não achar) e cada perna entra no ao vivo com a sua barra."""
+    if not p.get("times"):
+        return None
+    v, quando = _VINC_PERNA.get(k, (None, 0))
+    if v or time.time() - quando < 300:
+        return v
+    try:
+        g = r._achar365(copy.deepcopy(p))
+        v = {"365": g["id"], "inicio": g["startTime"]} if g and g.get("startTime") else None
+    except Exception:
+        v = None
+    _VINC_PERNA[k] = (v, time.time())
+    return v
+
+
 def vivas():
     """Apostas de print pendentes com jogo ligado, para a rodada do ao vivo."""
     with T._trava:
@@ -647,6 +668,8 @@ def vivas():
         t = b.get("leitura") or {}
         if t.get("tipo") == "combo" and not t.get("vinculo") and b["status"] == "pendente" and not b.get("excluida"):
             for n, p in enumerate(t.get("pernas") or []):
+                if not p.get("vinculo") and (v := _vinculo_perna(f"{i}#{n}", dict(p, recebida=t.get("recebida") or b["criada"]))):
+                    p = dict(p, vinculo=v)
                 if p.get("vinculo"):
                     saida[f"print:{i}#{n}"] = dict(copy.deepcopy(p), status="aberta", recebida=t.get("recebida") or b["criada"],
                                                     esporte=p.get("esporte") or t.get("esporte"))
