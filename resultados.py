@@ -8493,7 +8493,10 @@ def _gosu_texto(h):
 
 def _resultado_gosu(tip):
     tipo = tip.get("tipo")
-    if tipo not in ("vencedor", "handicap", "total") or tip.get("jogador") or tip.get("mapa"):
+    if tipo not in ("vencedor", "handicap", "total") or tip.get("jogador"):
+        return None
+    mapa = tip.get("mapa")
+    if mapa and tipo != "vencedor":
         return None
     times = tip.get("times") or []
     if len(times) != 2:
@@ -8549,6 +8552,11 @@ def _resultado_gosu(tip):
         if max(c1, c2) < 0.8 or abs(c1 - c2) < 0.15:
             return None
         alvo = 1 if c1 > c2 else 2
+    if mapa:  # 26/12 Track 15252: só há o placar da série. bo1 1x0 / bo3 2x0 = o mesmo time venceu cada mapa jogado (bo5 fica
+        # de fora: a final pode começar 1x0 por vantagem). Com 2x1 ou mapa não jogado não dá para saber: pendente
+        if alvo and bo in (1, 3) and min(s1, s2) == 0 and max(s1, s2) == bo // 2 + 1 and mapa <= max(s1, s2):
+            return (1 if (s1 > s2) == (alvo == 1) else -1), txt + f": o vencedor levou todos os mapas (mapa {mapa})"
+        return None
     if tipo == "vencedor" and alvo:
         return (1 if (s1 > s2) == (alvo == 1) else -1), txt
     if tipo == "handicap" and alvo and abs(tip.get("handicap") or 0) <= 2.5:
@@ -8842,6 +8850,8 @@ def _resultado_bruto(tip):
         if r is not None:
             tip["_fonte"] = "GosuGamers"
             return r
+        if tip.get("mapa"):  # 26/12: as fontes seguintes só têm o placar da série: um mapa sem confirmação fica pendente
+            return None
     if tip.get("tipo") == "metodo":
         # MMA "vence por finalização/KO/decisão": as fontes só dizem quem venceu. Perdeu (ou empate) = red;
         # venceu = você confere o método (não liquida sem certeza)

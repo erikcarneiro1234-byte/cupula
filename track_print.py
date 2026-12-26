@@ -498,8 +498,18 @@ def _leitura(a, casa, odd):
         partes = [x.strip() for x in str(a.get("aposta") or "").split(" + ")]
     # 20/12 Track 12530 (tênis) / 10907 (vôlei) "1º set - vencedor": vinha sem_suporte; = vencedor daquele set (resultados confere)
     nset = re.fullmatch(r"\s*([1-5])\s*[ºo°]?\s*set\s*-\s*vencedor\s*", str(a.get("mercado") or ""), re.I)
+    # 26/12 Track 15252 (Stake "Vencedor do mapa 1": LUNTIKI): vinha sem_suporte; = vencedor daquele mapa (e-sports)
+    nmapa = re.fullmatch(r"\s*(?:vencedor do mapa\s*([1-5])|mapa\s*([1-5])\s*[-–—]\s*vencedor)\s*", str(a.get("mercado") or ""), re.I)
     pernas = []
     for s_, parte in zip(sels, partes if len(partes) == len(sels) else [None] * len(sels)):
+        if nmapa and len(sels) == 1 and s_ and s_.get("tipo") in ("sem_suporte", "vencedor") and s_.get("esporte") == "esports" \
+                and s_.get("time") and len(s_.get("times") or []) == 2 and not s_.get("jogador"):
+            pv = A._valida(dict(s_, tipo="vencedor", periodo="ft"))
+            if pv:
+                pv["mapa"] = int(nmapa.group(1) or nmapa.group(2))
+                T.log.info(f"Track print: '{a.get('mercado')}' = vencedor do mapa {pv['mapa']} ({pv['time']})")
+                pernas.append(pv)
+                continue
         if nset and len(sels) == 1 and s_ and s_.get("tipo") == "sem_suporte" and s_.get("esporte") in ("tennis", "volleyball") \
                 and s_.get("time") and not s_.get("jogador"):
             pv = A._valida(dict(s_, tipo="vencedor", periodo="ft"))
