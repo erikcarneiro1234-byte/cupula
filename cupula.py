@@ -2182,7 +2182,7 @@ def apostar(oid):
                  "acceptPartialStake": bool(o.get("parcial")), "priceChange": {"value": "BETTER"},
                  "selection": {"eventId": str(o["mercado"]["evento"]), "marketUrl": o["mercado"]["marketUrl"],
                                "price": str(odd)}}
-        r = requests.post(cb.API + "/v4/bets/place/straight", headers={"X-API-Key": cb._chave()}, json=corpo, timeout=20)
+        r = requests.post(cb.API + "/v4/bets/place/straight", headers={"X-API-Key": cb._chave()}, json=corpo, timeout=20, **cb.proxy())
         resp = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
         estado, bet_id = resp.get("state"), resp.get("betId")
         for _ in range(8):  # "PENDING_ACCEPTANCE": a casa ainda está processando

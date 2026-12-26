@@ -28,8 +28,17 @@ def _chave():
     return chave
 
 
+def proxy():
+    """25/12 (dono: "a conta que estou usando em conjunto com a casa limita exclusivamente pra apostar pelo proxy"): com
+    CLOUDBET_PROXY no .env (o dono põe; ex. http://usuario:senha@host:porta), TODA chamada à API da Cloudbet sai por esse
+    proxy. Sem ele, direto (como antes). Proxy configurado e fora do ar = a chamada falha (nunca cai para o direto)."""
+    _chave()
+    p = os.getenv("CLOUDBET_PROXY", "").strip()
+    return {"proxies": {"http": p, "https": p}} if p else {}
+
+
 def _get(caminho, params=None):
-    r = requests.get(API + caminho, headers={"X-API-Key": _chave()}, params=params, timeout=20)
+    r = requests.get(API + caminho, headers={"X-API-Key": _chave()}, params=params, timeout=20, **proxy())
     r.raise_for_status()
     return r.json()
 
