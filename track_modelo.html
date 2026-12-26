@@ -233,6 +233,7 @@
   .multi .op-l label { display:flex; gap:9px; align-items:center; padding:7px 6px; border-radius:7px; font-size:13px; font-weight:500; color:var(--texto); cursor:pointer; }
   .multi .op-l label:hover { background:var(--card); } .multi .op-l span { flex:1; overflow-wrap:anywhere; } .multi .op-l em { color:var(--suave); font-style:normal; font-size:12px; }
   .dica { font-size:12px; color:var(--suave); font-weight:500; margin-top:4px; }
+  .celdata { display:flex; gap:6px; align-items:center; } .celdata .op { padding:4px 10px; white-space:nowrap; }
   .barra .link { background:none; border:0; color:var(--verde); font-weight:700; text-decoration:underline; padding:4px; }
   #sTag { display:flex; gap:6px; flex-wrap:wrap; } #sTag:not(:empty) { margin-bottom:10px; }
   .tag { background:var(--fverde); border:1px solid var(--borda); border-radius:99px; padding:4px 10px; font-size:12px; font-weight:600; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -729,6 +730,16 @@ function editarCelula(td, b, c) {
      confirmar); o salvamento segue por trás e, se der erro, a célula volta ao valor antigo com o aviso */
   const fecha = salva => { if (fim) return; fim = true; editando = false; if (salva && i.value !== antes) { const s = el("span", "", i.value); s.style.opacity = ".55"; td.replaceChildren(s); } if (salva && i.value !== antes) faz("editar", {ids:[b.id], campos:{[c.ed]: c.ed === "valor" && b.k !== 1 && !/\$|usd|d[oó]lar/i.test(i.value) && lerNum(i.value) > 0 ? (lerNum(i.value) / b.k).toFixed(2) : i.value}}, "Salvo"); else pinta(); };
   i.onkeydown = e => { if (e.key === "Enter") fecha(true); if (e.key === "Escape") fecha(false); };
+  /* 25/12 (dono: "bota um botão de confirmar quando altera a data"): na data, mexer no calendário não salva sozinho;
+     só ao clicar em ✓ Confirmar (✕ ou Esc desiste) */
+  if (c.ed === "inicio") {
+    const ok = el("button", "op green", "✓ Confirmar"), nao = el("button", "op", "✕"), box = el("div", "celdata");
+    ok.type = nao.type = "button"; nao.title = "Cancelar";
+    [ok, nao].forEach(x => x.onmousedown = e => e.preventDefault());
+    ok.onclick = e => { e.stopPropagation(); fecha(true); }; nao.onclick = e => { e.stopPropagation(); fecha(false); };
+    box.onclick = e => e.stopPropagation(); box.append(i, ok, nao); td.replaceChildren(box); i.focus();
+    return;
+  }
   i.onblur = () => fecha(true);
 }
 function caixa(b) {
