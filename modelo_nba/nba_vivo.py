@@ -240,14 +240,72 @@ def coletor_bk():
         time.sleep(10)
 
 
-def nome_casa(g): return "Ivibet" if g[0] == "i" else "Betako" if g[0] == "k" else "Bota Ficha"
+# 24/12 (dono: "lá eles demoram MUITO pra alterar as linhas após informações dos jogos, vai ser muito bom pro nosso método"):
+# LuckVolt JUNTO com as outras, pela API aberta do site (sem login). Jogo da LuckVolt = "l" + id. Props em escada: "e_jpts_jog"
+# h "20" = 20+ = Mais de 19,5; "...u_jog" = Menos de (mesma linha). Leve: lista a cada 10 min, jogo a cada 60 s (20 s com notícia).
+LV = "https://luckvolt-b3.com"; LV_LISTA, LV_VOLTA, LV_QUENTE = 600, 60, 20
+LV_MK = {"e_jpts_jog": ("PTS", "Mais"), "e_jptsu_jog": ("PTS", "Menos"), "e_jreb_jog": ("REB", "Mais"), "e_jrebu_jog": ("REB", "Menos"),
+         "e_jast_jog": ("AST", "Mais"), "e_jastu_jog": ("AST", "Menos"), "e_j3p_jog": ("3PT", "Mais"), "e_jpra_jog": ("PRA", "Mais"),
+         "e_jpr_jog": ("PR", "Mais"), "e_jpa_jog": ("PA", "Mais"), "e_jra_jog": ("RA", "Mais")}
+
+
+def lv_get(cam):
+    r = S.get(LV + cam, timeout=25)
+    if r.status_code in (401, 403, 429, 503): raise Bloqueio(f"luckvolt {r.status_code}")
+    r.raise_for_status(); return r.json()
+
+
+def lista_lv():
+    d = lv_get("/api/esportes/basquete"); o = {}; ag = datetime.now()
+    for j in d.get("jogos") or []:
+        if (j.get("league") or {}).get("id") != 12 or ((j.get("fixture") or {}).get("status") or {}).get("short") != "NS": continue
+        tm = j.get("teams") or {}; nomes = [(tm.get("home") or {}).get("name") or "", (tm.get("away") or {}).get("name") or ""]
+        ts = [next((TM[k] for k in TM if x.strip().endswith(k)), None) for x in nomes]
+        if len(ts) != 2 or None in ts: continue
+        ini = datetime.fromisoformat(j["fixture"]["date"].replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
+        if ini > (ag - timedelta(hours=6)).replace(hour=6, minute=0) + timedelta(days=1): continue   # só a rodada de hoje
+        o["l" + str(j["fixture"]["id"])] = dict(nome=" x ".join(nomes), ini=ini, times=ts)
+    return o
+
+
+def ler_jogo_lv(g):
+    d = lv_get(f"/api/esportes/basquete/{g[1:]}"); o = {}
+    for mk in d.get("mercados") or []:
+        st = LV_MK.get(mk.get("m"))
+        if not st: continue
+        for s in mk.get("sels") or []:
+            if s.get("h") is None or not s.get("odd"): continue
+            L = float(s["h"]) - 0.5 if st[1] == "Mais" and float(s["h"]).is_integer() else float(s["h"])
+            o.setdefault((nn(s.get("v") or ""), st[0], L), {"Mais": None, "Menos": None})[st[1]] = float(s["odd"])
+    return o
+
+
+def coletor_lv():
+    ult = 0
+    while True:
+        try:
+            if time.time() - ult > LV_LISTA:
+                n = lista_lv(); ult = time.time()
+                with trava:
+                    for g in [g for g, j in JOGOS.items() if g[0] == "l" and j["ini"] < datetime.now() - timedelta(hours=6)]: JOGOS.pop(g)
+                    JOGOS.update({g: j for g, j in n.items() if g not in JOGOS or j["ini"] != JOGOS[g]["ini"]})
+            for g, j in [(g, j) for g, j in list(JOGOS.items()) if g[0] == "l" and j["ini"] > datetime.now()]:
+                if FOTOS[g] and time.time() - FOTOS[g][-1][0] < (LV_QUENTE if quente(j) else LV_VOLTA): continue
+                fotografar(g); time.sleep(2)
+            guardar_fotos()
+        except Bloqueio as ex: log("luckvolt bloqueou:", ex); time.sleep(900); continue
+        except Exception as ex: log("luckvolt:", type(ex).__name__, ex)
+        time.sleep(10)
+
+
+def nome_casa(g): return "Ivibet" if g[0] == "i" else "Betako" if g[0] == "k" else "LuckVolt" if g[0] == "l" else "Bota Ficha"
 
 
 JOGOS, FOTOS = {}, collections.defaultdict(list)   # FOTOS[jogo] = [(hora, odds)], última ~1h15
 
 
 def fotografar(g):
-    o = ler_jogo_ivi(g) if g[0] == "i" else ler_jogo_bk(g) if g[0] == "k" else ler_jogo(g); t = time.time()
+    o = ler_jogo_ivi(g) if g[0] == "i" else ler_jogo_bk(g) if g[0] == "k" else ler_jogo_lv(g) if g[0] == "l" else ler_jogo(g); t = time.time()
     with trava:
         ant = FOTOS[g][-1][1] if FOTOS[g] else {}
         # 22/12: leitura a cada ~15 s, mas o histórico guarda 1 foto a cada 3 min (a linha de ANTES da notícia) + a mais nova
@@ -265,6 +323,7 @@ def fotografar(g):
 def link(g):
     if g[0] == "i": return f"https://ivi-betwins.com/pt/prematch/basketball/{IVI_LIGA}/{g[1:]}"
     if g[0] == "k": return f"{BK}/esportes?jogo={g[1:]}"
+    if g[0] == "l": return f"{LV}/esportes/basquete/jogo-{g[1:]}"
     return f"{CASA}?esporte=basquete" if g[0] == "x" else f"{CASA}/jogo/{g}?aba=jogadores"
 
 
@@ -356,6 +415,15 @@ def coletor_bota():
 # ---- modelo ----
 def carregar_modelo():
     with contextlib.redirect_stdout(io.StringIO()): exec(compile((AQUI / "modelo.py").read_text(encoding="utf-8"), "modelo.py", "exec"), globals())
+    # 24/12 (parte 3): AST/REB pelas oportunidades (potencial.py); só na projeção ao vivo, o treino acima fica igual
+    import potencial
+    _b0 = globals()["base"]
+    def _base_pot(time_, _b0=_b0):
+        B, H = _b0(time_)
+        for n, b in B.items():
+            b["taxa"] = potencial.ajustar(n, b["taxa"])
+        return B, H
+    globals()["base"] = _base_pot
 
 
 def pmais(mu, s, L): a, b = LIN[-1]["disp"][s]; return 1 - nb(mu, a * mu + b * mu * mu, int(L))
@@ -428,8 +496,44 @@ def metodo(g, st, T):
             if lado == "Menos" and tit and n not in tit and era: pq.append("perdeu a vaga de titular")
             quem = [q for q in (fora if lado == "Mais" else volta) if q != n]
             if quem: pq.append(("sem " if lado == "Mais" else "volta de ") + ", ".join(nomes.get(q, q.title()) for q in sorted(quem, key=lambda q: -B[q]["m"])[:3]))
-            if pq: out[(n, lado)] = dict(time=t, m0=round(b["m"], 1), m1=round(m, 1), taxa=b["taxa"], uso=uso if lado == "Mais" else {}, pq=pq)
+            if pq: out[(n, lado)] = dict(time=t, m0=round(b["m"], 1), m1=round(m, 1), taxa=b["taxa"], uso=uso if lado == "Mais" else {}, pq=pq,
+                                         adv=next((x for x in JOGOS[g]["times"] if x != t), None), **contexto(t, JOGOS[g]))   # 24/12: defesa adversária
     return out
+
+
+# 26/12 (dono: "NBA não é só matemática... análise técnica e informações"): testado na temporada (nba_hist, 6.000+ jogos de
+# jogador): titular NÃO perde minutos em lavada nem no 2º jogo seguido (0,99-1,00), mas o RESERVA (12-28 min) ganha: +9,5% no
+# 2º jogo em 2 dias e +3,7% quando a diferença de saldo dos times é grande (>= 7 pontos por jogo, metade para cada lado).
+F_RES_B2B, F_RES_LAV = 1.095, 1.037
+
+
+_HC = [0, {}]
+
+
+def _HIST_CTX():
+    mt = (AQUI / "nba_hist.json").stat().st_mtime
+    if mt != _HC[0]: _HC[:] = [mt, json.loads((AQUI / "nba_hist.json").read_text(encoding="utf-8"))]
+    return _HC[1]
+
+
+def contexto(t, j):
+    try:
+        dia = j["ini"].date(); H = hist[t]
+        b2b = bool(H) and H[-1][0] == (dia - timedelta(days=1)).isoformat()
+        R = _HIST_CTX()
+        def net(tm):
+            v = []
+            for d in sorted(R)[::-1]:
+                for jj in R[d]:
+                    if jj.get("final") and tm in (jj["fora"], jj["casa"]):
+                        a, b = int(jj["pts_fora"]), int(jj["pts_casa"]); v.append((a - b) if jj["fora"] == tm else (b - a))
+                if len(v) >= 20: break
+            return sum(v) / len(v) if len(v) >= 8 else None
+        o = next((x for x in j["times"] if x != t), None); a, b = net(t), net(o)
+        dif = None if a is None or b is None else round((a - b) / 2 + (1.5 if j["times"][-1] == t else -1.5), 1)
+        return dict(b2b=b2b, dif=dif)
+    except Exception as ex:
+        log("contexto", t, type(ex).__name__, ex); return {}
 
 
 def do_metodo(M, k, lado):
@@ -438,7 +542,16 @@ def do_metodo(M, k, lado):
     if not x: return None
     pt = CB.get(k[1], (k[1],)); f = sum(x["taxa"][q] * x["uso"].get(q, 1) for q in pt) / (sum(x["taxa"][q] for q in pt) or 1)
     if x.get("so_uso") and f * x["so_uso"] < 1 + GANHO_USO: return None
-    p = x["taxa"][k[1]] * x["m1"] * f; return dict(x, proj=round(p, 1)) if (p > k[2]) == (lado == "Mais") else None
+    p = x["taxa"][k[1]] * x["m1"] * f
+    if x.get("adv"):   # 24/12 (post DCRACKS): o que o adversário cede, até a véspera (defesa.py)
+        import defesa
+        p *= sum(x["taxa"][q] * defesa.fator(x["adv"], q) for q in pt) / (sum(x["taxa"][q] for q in pt) or 1)
+    if x["m0"] < 28:   # 26/12: reserva no 2º jogo seguido / jogo desequilibrado ganha minutos (ver contexto)
+        fr = max(F_RES_B2B if x.get("b2b") else 1, F_RES_LAV if abs(x.get("dif") or 0) >= 3.5 else 1); p *= fr
+        if fr > 1: x = dict(x, pq=list(x["pq"]) + ["reserva no 2º jogo seguido" if fr == F_RES_B2B else "jogo desequilibrado (reserva joga mais)"])
+    try: pm = pmais(p, k[1], k[2]); pm = round(pm if lado == "Mais" else 1 - pm, 3)   # 26/12: chance do modelo (calibração)
+    except Exception: pm = None
+    return dict(x, proj=round(p, 1), p_modelo=pm) if (p > k[2]) == (lado == "Mais") else None
 
 
 def fontes(x):
@@ -458,21 +571,22 @@ def varrer():
                 mercado.atualizar(g, j, FOTOS[g][-1][1], fresco=quente)
                 if not EST[0]: continue
                 M = metodo(g, *EST[0])
-                quais = lambda o: [(v, k, l) for k, x in o.items() for l in ("Mais", "Menos") for v in [x[l] and x[l] >= ODD_MIN and mercado.valor(g, k, l, x[l])] if mercado.passa(v) and (k[0], k[1], l, cs(g)) not in AVISADOS and do_metodo(M, k, l)]
+                quais = lambda o: [(v, k, l) for k, x in o.items() for l in ("Mais", "Menos") for v in [x[l] and x[l] >= ODD_MIN and mercado.valor(g, k, l, x[l])] if mercado.passa(v, k[1]) and (k[0], k[1], l, cs(g)) not in AVISADOS and do_metodo(M, k, l)]
                 if not quais(FOTOS[g][-1][1]): continue
                 velha = None
                 if BLOQ["desde"] and g[0] not in "ik": velha, o = FOTOS[g][-1]   # casa bloqueada: avisa com a odd mínima e a hora da última odd vista
                 else: o = fotografar(g); mercado.atualizar(g, j, o)
                 xs = sorted(quais(o), key=lambda q: -q[0][0])
                 if not xs: continue
-                r = [dict(time=M[(k[0], l)]["time"], min0=M[(k[0], l)]["m0"], min1=M[(k[0], l)]["m1"], pq=M[(k[0], l)]["pq"], n=k[0], stat=k[1], linha=k[2], lado=l, odd=o[k][l], justa=v[1], ev=round(v[0], 3), fontes=v[2], vale=mercado.vale(o[k][l], v[1])) for v, k, l in xs]
+                r = [dict(time=M[(k[0], l)]["time"], min0=M[(k[0], l)]["m0"], min1=M[(k[0], l)]["m1"], pq=M[(k[0], l)]["pq"], n=k[0], stat=k[1], linha=k[2], lado=l, odd=o[k][l], justa=v[1], ev=round(v[0], 3), fontes=v[2], vale=mercado.vale(o[k][l], v[1]),
+                          **{q: w for q, w in (do_metodo(M, k, l) or {}).items() if q in ("proj", "p_modelo", "b2b", "dif")}) for v, k, l in xs]
                 txt, links = mensagem("", r, [], [], [], j, g, velha); AVISO_DIRETO and enviar(txt, links); anotar(r, g, j, [], [], velha)
             except Bloqueio: break
             except Exception as ex: log("varrer", g, type(ex).__name__, ex)
         time.sleep(180)
 
 
-def cs(g): return str(g)[0] if str(g)[:1] in ("i", "k") else "b"   # 23/12: casa do jogo (Ivibet / Bota Ficha) na chave dos avisados
+def cs(g): return str(g)[0] if str(g)[:1] in ("i", "k", "l") else "b"   # 23/12: casa do jogo (Ivibet / Bota Ficha) na chave dos avisados
 
 
 def anotar(bons, g, j, sai, volta, velha):
@@ -491,7 +605,7 @@ def mensagem(t, r, sai, volta, novos_tit, j, g, velha=None):
     for x in r: por.setdefault(x["n"], []).append(x)
     for n, xs in list(por.items())[:4]:
         L.append(f"<b>{nome(n)}</b>" + (f" · {xs[0]['min0']:.0f} → {xs[0]['min1']:.0f} min" if xs[0].get("min0") else "") + (f"\n<i>{html.escape('; '.join(xs[0]['pq']))}</i>" if xs[0].get("pq") else "") + "\n" + "\n".join(
-            f"{x['lado']} {str(x['linha']).replace('.', ',')} {NOME[x['stat']]} <b>@{br(x['odd'])}</b> · justa {br(x['justa'])} ({fontes(x)}) · " + (f"vale a partir de <b>{br(x['justa'] * (1 + mercado.minimo(x.get('fontes'))))}</b>" if velha else f"EV +{x['ev'] * 100:.1f}% · 💰 Vale <b>{br(mercado.vale(x['odd'], x['justa']))}%</b>".replace(".", ",")) for x in xs[:2]))
+            f"{x['lado']} {str(x['linha']).replace('.', ',')} {NOME[x['stat']]} <b>@{br(x['odd'])}</b> · justa {br(x['justa'])} ({fontes(x)}) · " + (f"vale a partir de <b>{br(x['justa'] * (1 + mercado.minimo(x.get('fontes'), x.get('stat'))))}</b>" if velha else f"EV +{x['ev'] * 100:.1f}% · 💰 Vale <b>{br(mercado.vale(x['odd'], x['justa']))}%</b>".replace(".", ",")) for x in xs[:2]))
     if velha: L.append(f"⚠️ Odds vistas às {datetime.fromtimestamp(velha):%H:%M}. Não consigo ler a casa agora: confira a linha e a odd no botão antes.")
     return "\n\n".join(L), [("Abrir as props do jogo", link(g))]
 
@@ -573,7 +687,7 @@ def vigia():
                 mercado.atualizar(ev["g"], j, agora, fresco=True); bons = []
                 for x in r:
                     v = mercado.valor(ev["g"], (x["n"], x["stat"], x["linha"]), x["lado"], x["odd"])
-                    if mercado.passa(v) and x["ev"] > 0 and x["odd"] >= ODD_MIN and (x["n"], x["stat"], x["lado"], cs(ev["g"])) not in avisados: bons.append(dict(x, ev=round(v[0], 3), justa=v[1], fontes=v[2], vale=mercado.vale(x["odd"], v[1])))
+                    if mercado.passa(v, x["stat"]) and x["ev"] > 0 and x["odd"] >= ODD_MIN and (x["n"], x["stat"], x["lado"], cs(ev["g"])) not in avisados: bons.append(dict(x, ev=round(v[0], 3), justa=v[1], fontes=v[2], vale=mercado.vale(x["odd"], v[1])))
                     # 23/12 (dono: "precisamos fazer algo no meio termo... nesses PRA aí"): logo depois da notícia a Pinnacle/FanDuel
                     # tiram as linhas; se o modelo vê valor claro (EV >= 8%, projeção 2+ acima da linha, só Mais, odd até 3) nos
                     # primeiros 30 min, avisa como "só modelo" (a ponte aposta 1u)
@@ -611,4 +725,5 @@ if __name__ == "__main__":
     log("ligado:", len(LIN), "linhas de historico"); import site_nba as site; ler_fotos(); site.ligar(globals()); import nba_live; nba_live.ligar(globals()); ler_bloqueio(); threading.Thread(target=coletor, daemon=True).start(); threading.Thread(target=varrer, daemon=True).start()
     if BOTA_JUNTO: threading.Thread(target=coletor_bota, daemon=True).start()   # 23/12
     threading.Thread(target=coletor_bk, daemon=True).start()   # 23/12: Betako
+    threading.Thread(target=coletor_lv, daemon=True).start()   # 24/12: LuckVolt
     vigia()

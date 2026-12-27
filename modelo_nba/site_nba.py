@@ -250,6 +250,9 @@ def balanco():
         L.append(f"📚 Desde o começo ({t['dias']} dias, {t['n']} avisos): {t['green']} green, {t['red']} red, {t['u']:+.2f}u".replace(".", ",")
                  + f" · CLV médio {pc(t['clv_justa'])} (justa) e {pc(t['clv_casa'])} (casa)")
     except Exception as ex: N["log"]("clv balanço:", type(ex).__name__, ex)
+    try:   # 26/12 (dono: "isso vai ser sustentável?"): CLV das apostas FEITAS por casa/mercado e a calibração do modelo
+        import termometro; L += termometro.linhas()
+    except Exception as ex: N["log"]("termômetro:", type(ex).__name__, ex)
     N["enviar"]("\n\n".join(L)); DIARIO["balanco"] = dict(n=len(A), green=c["green"], red=c["red"], u=round(lu, 2)); _guardar()
 
 

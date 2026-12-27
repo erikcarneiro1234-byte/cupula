@@ -15,7 +15,10 @@ def _fd(odds): ULT["k"] = _fk(odds); return ULT["k"]
 
 
 W.fair_power, A._fd_k = _pin, _fd
-EV_MIN = 0.03; EV_EST = 0.05; EV_EST2 = 0.10;   # erro medido da progressão (21/12): ~1 p.p. em pontos/somas, 3 a 6 em assistências e bolas de 3
+EV_MIN = 0.05; EV_EST = 0.05; EV_EST2 = 0.10;
+# 26/12 (dono: "faz os 5 itens"): 318 avisos medidos -> EV < 5% teve CLV de só +1,2% (quase nada); assistências e as somas com
+# assistência (PA, RA, PRA) deram -24% a -58% no Track com CLV menor -> EV mínimo 5% em tudo e 8% nesses
+EV_STAT = {"AST": 0.08, "PA": 0.08, "RA": 0.08, "PRA": 0.08, "3PT": 0.08};   # erro medido da progressão (21/12): ~1 p.p. em pontos/somas, 3 a 6 em assistências e bolas de 3
 MERC = {}; trava = threading.Lock(); CADA = 600
 # 22/12 (dono): DraftKings = 3ª fonte. Ela bloqueia fora dos EUA; o robô do PC manda a justa dela que vem no AutoTracker
 # (só linha com as duas odds) para dk_justas.json. Vale só se lida há menos de 40 min.
@@ -69,10 +72,10 @@ def valor(g, k, lado, odd):
     return (odd / max(v) - 1, max(v), fs) if v else None
 
 
-def minimo(fs): return fs and len(fs) > 4 and fs[4] or EV_MIN
+def minimo(fs, s=None): return max(fs and len(fs) > 4 and fs[4] or 0, EV_STAT.get(s, EV_MIN))
 
 
-def passa(v): return bool(v) and v[0] >= minimo(v[2])
+def passa(v, s=None): return bool(v) and v[0] >= minimo(v[2], s)
 
 
 def vale(odd, justa):   # 1/4 de Kelly em % da banca, igual ao "Vale" das superodds
