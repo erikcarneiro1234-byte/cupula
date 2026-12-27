@@ -232,7 +232,7 @@ def curtidas(posts, link_de, tipster=TIPSTER, prefixo=""):
                 i = _criar(pid, texto, link_de(pid), tipster)
                 feitas[k] = i or "nao_entendi"
                 mudou = True
-            elif not curtido and k in feitas:
+            elif not curtido and k in feitas and feitas[k] != "robo":   # 26/12: aposta do robô nunca sai por falta de 👍
                 if feitas[k] and feitas[k] not in ("nao_entendi", "robo"):
                     _excluir(feitas[k])
                 feitas.pop(k)

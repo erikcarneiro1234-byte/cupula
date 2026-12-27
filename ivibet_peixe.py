@@ -169,8 +169,8 @@ async def abrir_tip(cliente, m, so_stake=True):
     # 24/12 (dono): "em casos que tem ALTS ... e a gente tiver automatizado essa casa alternativa, pode pegar a aposta naquela casa"
     alts = re.search(r"ALTS?:\s*([^\n]+)", m.message or "", re.I)
     # 26/12 (dono): + 1win, Bullsw e OddsTurbo (o robô de apostas vai apostar nela; parceria liberada pela casa)
-    alt_nossa = bool(alts and re.search(r"coco\s*bet|my\s*stake|bota\s*ficha|1\s*win|bulls\s*w|odds\s*turbo", alts.group(1), re.I))
-    if not linhas or (so_stake and not alt_nossa and not re.match(r"stake|cocobet|my\s*stake|bota\s*ficha|1\s*win|bulls\s*w|odds\s*turbo", linhas[0], re.I)) or "ADM" not in (m.message or ""):
+    alt_nossa = bool(alts and re.search(r"coco\s*bet|my\s*stake|bota\s*ficha|1\s*win|bulls\s*w|odds\s*turbo|copa\s*win|wncopa", alts.group(1), re.I))
+    if not linhas or (so_stake and not alt_nossa and not re.match(r"stake|cocobet|my\s*stake|bota\s*ficha|1\s*win|bulls\s*w|odds\s*turbo|copa\s*win|wncopa", linhas[0], re.I)) or "ADM" not in (m.message or ""):
         return None
     url = None
     for linha in getattr(m.reply_markup, "rows", None) or []:

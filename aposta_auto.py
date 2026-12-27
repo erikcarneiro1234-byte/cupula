@@ -1292,7 +1292,9 @@ def _aguas_track(pid, texto, link_post, dados):
             T._gravar(d)
     with aguas_like._trava:
         feitas = aguas_like._ler_arq()
-        feitas[aguas_like.chave(pid)] = i
+        # 26/12 (dono: "planilhou coisas erradas na cloudbet do peixe"): marcado como o robô de apostas ("robo"), senão o
+        # leitor de 👍 via o post SEM o 👍 do dono e EXCLUÍA a aposta do robô (e um 👍 depois recriava com o valor do 👍)
+        feitas[aguas_like.chave(pid)] = "robo"
         aguas_like._gravar_arq(feitas)
     return i
 
