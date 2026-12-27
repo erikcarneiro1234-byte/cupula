@@ -2238,6 +2238,7 @@ def _nosso_slug(nome):
     return re.sub(r"[^a-z0-9]", "", (nome or "").lower())
 
 
+CASAS_PARADAS = {"bet25", "luckvolt"}  # 26-27/12: casas que o dono parou de usar (fora dos avisos de outras casas)
 _APELIDO_SLUG = {"augebet": "auge", "golazo": "golazo44", "fintabet": "finta"}  # nome no Track -> slug do feed
 
 
@@ -2254,6 +2255,8 @@ def _casas_nossas(slugs):
         if n < OUTRAS_MIN_APOSTAS:
             break
         s = _nosso_slug(nome)
+        if s in CASAS_PARADAS:   # 27/12 (dono: "pode tirar a bet25 dos nossos avisos, parei de usar ela")
+            continue
         for sl in slugs:
             if sl not in out and (sl == s or _APELIDO_SLUG.get(s) == sl):
                 out[sl] = nome

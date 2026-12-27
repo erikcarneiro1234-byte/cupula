@@ -371,6 +371,7 @@ def _fila_bet25(chave, t):
 def bet25_ja(tipster, msg_id):
     """24/12 (dono: "pode reduzir esses 12 segundos"): tip do Chasing na Bet25 vai para o robô NA HORA, sem esperar a
     2ª leitura (o aviso usa o texto do post: jogo, 👌 mercado, @odd, link). O checar() de depois não repete (avisadas)."""
+    return   # 27/12: dono parou de usar a Bet25 (sem aviso "pegue na mão")
     if tipster not in CHASING_ROBO:
         return
     try:
@@ -396,9 +397,8 @@ def checar(tipster, msg_id):
     for chave, t in tips.items():
         if t.get("divergente"):  # 09/12: 2ª leitura discordou -> leitura em dúvida, sem aviso
             continue
-        if str(chave).split(":")[0] in CHASING_ROBO and "bet25" in str(t.get("casa") or "").lower():
-            _fila_bet25(chave, t)   # 24/12: tip do Chasing na Bet25 Margem Zero -> o robô pega lá
-            continue
+        # 27/12 (dono: "pode tirar a bet25 dos nossos avisos, parei de usar ela"): tip do Chasing na Bet25 não vai mais para o
+        # robô ("pegue na mão"); segue o caminho normal (Ivibet / outras casas que pagam igual ou mais)
         if "ivi" in str(t.get("casa") or "").lower():  # 14/12 (dono: "ivibetwins é a mesma casa que ivibet"): tip já na Ivibet
             continue
         with _trava:
