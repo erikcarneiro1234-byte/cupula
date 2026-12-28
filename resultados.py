@@ -8602,6 +8602,13 @@ def _resultado(tip):
     TRAVA (26/11 Besiktas x Hapoel Beer Sheva, jogo INTERROMPIDO: o 365scores deu "encerrado" com placar -1 x -1 e saíram
     dois RED no grupo): placar negativo nunca é resultado -> espera."""
     res = _resultado_bruto(tip)
+    # 28/12 (dono: "NAO DEIXE COISA PENDENTE"): print com o nome invertido ("Sabonis, Domantas", "Porter Michael" da
+    # Thunderpick) não achava o jogador no 365scores ("Domantas Sabonis") e a aposta ficava pendente para sempre
+    if tip.get("tipo") == "jogador" and tip.get("jogador") and res and res[0] == "conferir" and "encontrad" in str(res[1]) \
+            and (inv := _nome_invertido(tip["jogador"])):
+        res2 = _resultado_bruto(dict(tip, jogador=inv, candidatos=[inv]))
+        if res2 and res2[0] != "conferir":
+            res = res2
     if res is None and tip.get("tipo") != "combo":   # 25/12 (dono): ScoreMondo como fonte reserva (jogo que as outras não têm)
         try:
             import scoremondo
@@ -8609,7 +8616,7 @@ def _resultado(tip):
         except Exception as ex:
             log.error(f"Resultados: ScoreMondo falhou ({type(ex).__name__}: {ex})")
     if tip.get("tipo") == "jogador" and tip.get("esporte") == "basketball" and not tip.get("quarto") and \
-            (res is None or (isinstance(res[0], (int, float)) and "ao vivo" not in str(res[1]))):
+            (res is None or (res[0] == "conferir" and "encontrad" in str(res[1])) or (isinstance(res[0], (int, float)) and "ao vivo" not in str(res[1]))):
         try:
             res = _com_bmonster(tip, res)
         except Exception as ex:
@@ -8618,6 +8625,17 @@ def _resultado(tip):
         log.info(f"Resultados: placar negativo ({str(res[1])[:80]}): jogo sem resultado ainda, espero")
         return None
     return res
+
+
+def _nome_invertido(n):
+    """'Sabonis, Domantas' -> 'Domantas Sabonis'; 'Porter Michael' -> 'Michael Porter'; 'Oubre Kelly Jr.' -> 'Kelly Oubre Jr.'"""
+    n = str(n or "").strip()
+    if "," in n:
+        a, b = n.split(",", 1)
+        return f"{b.strip()} {a.strip()}" if a.strip() and b.strip() else None
+    ps = n.split()
+    suf = [ps.pop()] if ps and _norm(ps[-1]).strip(".") in ("jr", "sr", "ii", "iii", "iv") else []
+    return " ".join([ps[1], ps[0]] + suf) if len(ps) == 2 else None
 
 
 def _bmonster(tip):
@@ -8661,7 +8679,7 @@ def _com_bmonster(tip, res):
     bm = _bmonster(tip)
     if bm is None:
         return res
-    if res is None:
+    if res is None or res[0] == "conferir":   # 28/12: jogador "não encontrado" no 365scores e o BM tem: vale o BM
         log.info(f"Resultados: {tip.get('jogador')} {tip.get('stat')} pelo Basketball Monster (outras fontes sem resultado)")
         tip["_fonte"] = "Basketball Monster"
         return bm

@@ -1353,6 +1353,35 @@ def _pendentes():
                 and not b.get("conferir")]
 
 
+_OUTRO_ESP = {}
+
+
+def _outro_esporte(i, t):
+    """28/12 (dono: "NAO DEIXE COISA PENDENTE"): print lido com o esporte errado (1win: KHL/MHL como basquete, Liiga como
+    basquete...) nunca achava o jogo. 6 h depois do início sem resultado: tenta os outros esportes (1 vez por hora) e só
+    vale se o placar trouxer os DOIS times da aposta."""
+    if t.get("tipo") in ("jogador", "combo") or len(t.get("times") or []) != 2 or time.time() - _OUTRO_ESP.get(i, 0) < 3600:
+        return None
+    _OUTRO_ESP[i] = time.time()
+    def toks(x):
+        return {w for w in re.findall(r"[a-z]{4,}", r._norm(x))} - {"club", "clube", "united", "city", "team"}
+    for esp in ("hockey", "basketball", "volleyball", "handball", "soccer"):
+        if esp == t.get("esporte"):
+            continue
+        x = copy.deepcopy(t)
+        x["esporte"] = esp
+        x.pop("vinculo", None)
+        try:
+            res = r._resultado(x)
+        except Exception:
+            continue
+        if res and isinstance(res[0], (int, float)) and "ao vivo" not in str(res[1]) and \
+                all(toks(tm) & toks(res[1]) for tm in t["times"]):
+            T.log.info(f"Track print: aposta {i} achada como {esp} (lida como {t.get('esporte')})")
+            return res[0], f"{res[1]} (era {esp}, não {t.get('esporte')})"
+    return None
+
+
 def _conferir_uma(i, b):
     agora = datetime.now(T.BRT).replace(tzinfo=None)
     t = b["leitura"]
@@ -1368,6 +1397,10 @@ def _conferir_uma(i, b):
             li = None
         if not li or abs((li - x).total_seconds()) > 36 * 3600:
             t["inicio"] = x.isoformat(timespec="seconds")
+    if not t.get("inicio") and t.get("tipo") == "combo" and b.get("inicio"):
+        # 28/12 (dono: "NAO DEIXE COISA PENDENTE"): múltipla de vários jogos não tem 1 horário só e nunca era conferida
+        # (CocoBet 15682/15738/16236): vale o horário da aposta; cada perna procura o seu jogo
+        t["inicio"] = b["inicio"]
     if not t.get("inicio"):
         if time.time() - _tentado.get(i, 0) < 1800 or datetime.now(timezone.utc) - datetime.fromisoformat(b["criada"]) > timedelta(days=6):
             return
@@ -1391,6 +1424,8 @@ def _conferir_uma(i, b):
         return
     _tentado["r" + i] = time.time()
     res = r._resultado(copy.deepcopy(t))
+    if res is None and agora > inicio + timedelta(hours=6):
+        res = _outro_esporte(i, t)
     if res is None or re.search(r"excluído|substituído|\(saiu|lesionad", str(res[1])):
         return
     if res[0] == "conferir":
