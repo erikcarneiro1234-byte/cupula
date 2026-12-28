@@ -882,7 +882,7 @@ def _entender_base(texto, ocr=""):
     # rodapé "+18 · Jogue com responsabilidade" não é linha de aposta (03/12 Envios 23292 virou "Over 18 gols")
     ocr = re.sub(r"\+\s*18\s*\W{0,3}\s*jogue com responsabilidade", " ", ocr, flags=re.I)
     if (chimpa := _chimpa_chasing(texto)) and (tip := _entender_bruto(chimpa[0], "")).get("tipo"):
-        tip.update(casa=chimpa[1] or tip.get("casa"), texto=" ".join((texto or "").split())[:600])
+        tip.update(casa=chimpa[1] or tip.get("casa"), texto=" ".join((texto or "").split())[:1500])   # 26/12: 600 cortava o link da calculadora
         if esp := _esporte(texto):
             tip["esporte"] = esp
     else:
@@ -7470,7 +7470,11 @@ def _jogosFS(esporte, dia):
             saida += [dict(g) for g in ja[1]]
             continue
         n0 = len(saida)
+        liga = ""
         for rec in texto.split("~"):
+            if rec.startswith("ZA÷"):   # 28/12: cabeçalho da liga ("ICELAND: Premier League") vem antes dos jogos dela
+                liga = rec[3:].split("¬", 1)[0]
+                continue
             if not rec.startswith("AA÷"):
                 continue
             c = dict(p.split("÷", 1) for p in rec.split("¬") if "÷" in p)
@@ -7478,12 +7482,33 @@ def _jogosFS(esporte, dia):
             inicio = datetime.fromtimestamp(int(c["AD"]), tz=timezone.utc) if c.get("AD", "").isdigit() else None
             saida.append({"id": c.get("AA"), "casa": c.get("AE", ""), "fora": c.get("AF", ""), "fim": c.get("AB") == "3",
                           "inicio": inicio,
-                          "placar": (c.get("AG"), c.get("AH")), "partes": partes, "esporte": sid, "vencedor": c.get("AS")})
+                          "placar": (c.get("AG"), c.get("AH")), "partes": partes, "esporte": sid, "vencedor": c.get("AS"),
+                          "liga": liga, "fase": c.get("AC"), "minuto": c.get("BX")})
         _fs_lido[(sid, desloc)] = (texto, [dict(g) for g in saida[n0:]])
     return saida
 
 
 _fs_lido = {}  # (esporte, dia) -> (texto baixado, jogos já desmontados)
+
+# 28/12 (dono: "pq a logo do esporte ainda aparece como troféu?" / "o timer tem que aparecer em tudo"): jogo só do Flashscore
+# no Ao vivo do Track -> esporte pelo nº da lista, liga pelo cabeçalho e relógio pela fase (AC) + minuto (BX)
+FS_ESP = {1: "soccer", 2: "tennis", 3: "basketball", 4: "hockey", 7: "handball", 12: "volleyball"}
+FS_FASE = {"12": "1º tempo", "38": "intervalo", "13": "2º tempo", "6": "prorrogação", "7": "pênaltis",
+           "22": "1º quarto", "23": "2º quarto", "24": "3º quarto", "25": "4º quarto", "46": "intervalo",
+           "14": "1º período", "15": "2º período", "16": "3º período", "8": "set 1", "9": "set 2", "10": "set 3",
+           "11": "set 4", "17": "set 1", "18": "set 2", "19": "set 3", "20": "set 4", "21": "set 5"}
+
+
+def _fs_liga(j):
+    lg = j.get("liga") or ""
+    return lg.split(": ", 1)[1] + f" ({lg.split(':', 1)[0].title()})" if ": " in lg else lg
+
+
+def _fs_relogio(j):
+    f, m = FS_FASE.get(str(j.get("fase") or "")), str(j.get("minuto") or "").strip()
+    if f and m.isdigit() and "intervalo" not in f:
+        return f"{f} · {m}'"
+    return f or (f"{m}'" if m.isdigit() else "ao vivo")
 
 
 _cache_fs = {}
@@ -10087,9 +10112,19 @@ def _situacao_ao_vivo(t):
                 j, ini = _acharFS(t)
                 if j and not j.get("fim") and ini and ini <= datetime.now(timezone.utc) and None not in j.get("placar", (None,)):
                     agora = f"{j['casa']} {j['placar'][0]} x {j['placar'][1]} {j['fora']} · ao vivo (Flashscore)"
-                    t["_partida"] = {"id": f"fs{j['id']}", "liga": "", "relogio": "ao vivo",
+                    t["_partida"] = {"id": f"fs{j['id']}", "liga": _fs_liga(j), "relogio": _fs_relogio(j),
+                                     "esporte": FS_ESP.get(j.get("esporte")),
                                      "casa": {"nome": j["casa"], "placar": j["placar"][0]},
                                      "fora": {"nome": j["fora"], "placar": j["placar"][1]}}
+                    # 28/12 (dono: "cadê as barras de contagem?" — basquete da Islândia só no Flashscore): total do jogo e do time
+                    try:
+                        ph, pa = float(j["placar"][0]), float(j["placar"][1])
+                        if t.get("periodo") not in ("1t",) and not t.get("quarto") and t.get("tipo") == "total":
+                            t["_valor"] = ph + pa
+                        elif t.get("periodo") not in ("1t",) and not t.get("quarto") and t.get("tipo") == "time_total" and t.get("time"):
+                            t["_valor"] = ph if _parecido(t["time"], j["casa"]) >= _parecido(t["time"], j["fora"]) else pa
+                    except (TypeError, ValueError):
+                        pass
                     # escanteios/cartões ao vivo também pelo Flashscore (05/11 AZ x Juventus ficava sem barra)
                     if t.get("tipo") in ("escanteios", "cartoes", "handicap_escanteios", "handicap_cartoes") and                             (hv := _fs_estat(j["id"], t)):
                         rot = "escanteios" if "escanteios" in t["tipo"] else "cartões"

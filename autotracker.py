@@ -2028,9 +2028,14 @@ def _boa(o, pre=False):
     return (o.get("aumento") or 0) >= AUMENTO_MIN_EV and (pre or ev is not None)
 
 
+AVISO_SEM_VALOR = False   # 28/12 (dono: "n quero mais esses avisos no Automação")
+
+
 def _avisar_sem_valor(o, casa):
     """18/12 (dono: "consegue me avisar pelo AUTOMAÇÃO quando alguma que voce olhar nao der valor?"): 1 aviso por superodd
     recusada (só na 1ª recusa; ela continua sendo reavaliada a cada 10 min e, se passar a valer, posta normalmente)."""
+    if not AVISO_SEM_VALOR:
+        return
     try:
         import privado
         j, ev, mot = (o.get("pinna") or (None, None, None))[:3]

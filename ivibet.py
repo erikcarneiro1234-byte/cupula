@@ -459,7 +459,7 @@ def _stake(t, odd=None):
     return f"💰 Apostar <b>{_fmt_u(u)}u</b> (R$ {rs})" + (" — calculadora do Lucxs nessa odd" if _calc(t) else "") + "\n"
 
 
-CHASING_ROBO = {"Chimpa Chasing"}   # 24/12: tipsters cujo aviso da Ivibet vira aposta do robô
+CHASING_ROBO = {"Chimpa Chasing", "Cobaias do Chimpa"}   # 24/12: tipsters cujo aviso da Ivibet vira aposta do robô; 28/12 (dono): + Cobaias do Chimpa
 
 
 def _avisar(chave, t, a):

@@ -1529,6 +1529,167 @@ def _revisar_ao_vivo():
                     T.log.warning(f"Track print: aviso da correção {i}: {ex}")
 
 
+COCO_HIST = T.PASTA / "coco_historico.json"   # escrito pelo robô (/opt/robo/coco_ponte._guardar_hist) a cada 10 min
+_coco_visto = [0.0]
+
+
+def _coco_pela_casa():
+    """28/12 (dono: "TODO DIA tem resultado de cocobet ficando pra trás pq não resolve na hora"): as duplas da CocoBet do robô
+    são de jogos pequenos (sub-21, feminino, escanteios) que as fontes de resultado não cobrem. Vale o que a PRÓPRIA casa deu
+    no histórico da conta: liga pela odd (até 0,02) e pela hora da aposta (até 5 min), só quando é uma aposta só dos dois lados.
+    Ganho com retorno menor que valor x odd (perna anulada) = green com a odd que a casa pagou."""
+    try:
+        q = COCO_HIST.stat().st_mtime
+    except OSError:
+        return
+    if q == _coco_visto[0]:
+        return
+    hist = list((json.loads(COCO_HIST.read_text(encoding="utf-8")).get("apostas") or {}).values())
+    with T._trava:
+        d = T._ler()
+        cand = {i: b for i, b in d["apostas"].items() if b["status"] == "pendente" and not b.get("excluida") and "status" not in b["mao"]
+                and str(b.get("ev_id") or "").startswith("coco:") and re.search(r"coco", str(b.get("casa") or ""), re.I)}
+        usados = {b.get("coco_id") for b in d["apostas"].values() if b.get("coco_id")}
+    def hora(b):
+        return datetime.fromisoformat(b["criada"]).astimezone(T.BRT).replace(tzinfo=None)
+    feitos = []
+    for i, b in cand.items():
+        try:
+            h0 = hora(b)
+        except Exception:
+            continue
+        perto = [x for x in hist if x["id"] not in usados and abs(float(x["odd"]) - float(b.get("odd") or 0)) <= 0.021
+                 and abs((datetime.fromisoformat(x["quando"]) - h0).total_seconds()) <= 300]
+        if len(perto) != 1:
+            continue
+        x = perto[0]
+        # e a aposta da casa não pode servir para outra pendente
+        if sum(1 for j, c in cand.items() if abs(float(x["odd"]) - float(c.get("odd") or 0)) <= 0.021
+               and abs((datetime.fromisoformat(x["quando"]) - hora(c)).total_seconds()) <= 300) != 1:
+            continue
+        s = r._norm(x["status"])
+        if s.startswith("ganh"):
+            st = "green"
+        elif s.startswith("perd"):
+            st = "red"
+        elif re.match(r"(devolv|reembols|cancel|anulad|void)", s):
+            st = "devolvida"
+        else:
+            continue   # Atual (rolando), Cash Out etc.: espera
+        feitos.append((i, x, st))
+    for i, x, st in feitos:
+        def f(b, x=x, st=st):
+            b.update(status=st, coco_id=x["id"], placar=f"CocoBet: {x['status']} (aposta #{x['id']})")
+            if st == "green" and x.get("valor") and x.get("retorno"):
+                paga = round(x["retorno"] / x["valor"], 3)
+                if paga < float(b["odd"]) - 0.03:
+                    b["odd"] = paga
+                    b["placar"] += f", a casa pagou @{paga:g}"
+        with T._trava:
+            dd = T._ler()
+            b = dd["apostas"].get(i)
+            if not b or b["status"] != "pendente" or b.get("excluida") or "status" in b["mao"]:
+                continue
+            f(b)
+            T._gravar(dd)
+            if b.get("msg"):
+                T._recibo(dd, i)
+        T.log.info(f"Track print: aposta {i} {st} pelo histórico da CocoBet (#{x['id']} {x['status']})")
+    _coco_visto[0] = q
+
+
+def _laco_coco():
+    while True:
+        time.sleep(60)
+        try:
+            _coco_pela_casa()
+        except Exception as ex:
+            T.log.error(f"Track print: histórico CocoBet ({type(ex).__name__}: {ex})")
+
+
+_CB_RES = {"WIN": "green", "LOSS": "red", "PUSH": "devolvida", "HALF_WIN": "meio_green", "HALF_LOSS": "meio_red"}
+
+
+def _cb_pela_casa():
+    """28/12 (dono: "tem MUITO jogo pendente no meu track... NAO DEIXE COISA PENDENTE"): aposta da Cloudbet pendente com o
+    jogo já terminado -> vale o resultado que a PRÓPRIA Cloudbet deu na conta (API oficial, só leitura). Liga só quando bate
+    tudo: jogo (time em comum), lado (mais/menos), linha, odd (até 0,03) e hora da aposta (até 36 h), e quando é UMA aposta
+    da conta para UMA pendente (duas pendentes iguais para a mesma aposta = fica para conferir)."""
+    import cloudbet as cb
+    agora = datetime.now(T.BRT)
+
+    def dt(x):
+        x = datetime.fromisoformat(x)
+        return x if x.tzinfo else x.replace(tzinfo=T.BRT)
+
+    def toks(x):
+        return {w for w in re.findall(r"[a-z]{3,}", r._norm(x))} - {"vs", "the", "and"}
+
+    def nums(x):
+        return set(re.findall(r"\d+(?:\.\d+)?", r._norm(x).replace(",", ".")))
+
+    def lado(x):
+        x = r._norm(x)
+        return "o" if re.search(r"\b(mais|over|acima)\b", x) else "u" if re.search(r"\b(menos|under|abaixo)\b", x) else None
+
+    with T._trava:
+        d = T._ler()
+        cand = {}
+        for i, b in d["apostas"].items():
+            if b["status"] != "pendente" or b.get("excluida") or "status" in b["mao"] or "cloudbet" not in r._norm(b.get("casa")):
+                continue
+            try:
+                if agora - dt(b["inicio"]) < timedelta(hours=2):
+                    continue
+            except Exception:
+                continue
+            cand[i] = b
+        usados = {b.get("cb_id") for b in d["apostas"].values() if b.get("cb_id")}
+    if not cand:
+        return
+    feitas = [a for a in cb._todas() if not cb._aberta(a) and a.get("id") not in usados and a.get("odd_casa")]
+
+    def casa_de(b):
+        sel = str(b.get("aposta") or "")
+        try:
+            c = dt(b["criada"])
+        except Exception:
+            return []
+        return [a for a in feitas if abs(a["odd_casa"] - float(b.get("odd") or 0)) <= 0.03 and toks(a["jogo"]) & toks(b.get("jogo"))
+                and lado(sel) == lado(a["escolha"]) and (nums(sel) & nums(a["escolha"]) if nums(a["escolha"]) else not nums(sel))
+                and a.get("feita_em") and abs((dt(a["feita_em"]) - c).total_seconds()) <= 36 * 3600]
+    pares = {i: casa_de(b) for i, b in cand.items()}
+    for i, xs in pares.items():
+        if len(xs) != 1:
+            continue
+        x = xs[0]
+        if sum(1 for j, ys in pares.items() if any(y["id"] == x["id"] for y in ys)) != 1:
+            continue
+        st = "devolvida" if x["_estado"] == "CANCELLED" else _CB_RES.get(x["_resultado"])
+        if not st:
+            continue
+        with T._trava:
+            dd = T._ler()
+            b = dd["apostas"].get(i)
+            if not b or b["status"] != "pendente" or b.get("excluida") or "status" in b["mao"]:
+                continue
+            b.update(status=st, cb_id=x["id"], placar=f"Cloudbet: {x['_resultado'] or x['_estado']} (aposta {x['id']})")
+            T._gravar(dd)
+            if b.get("msg"):
+                T._recibo(dd, i)
+        T.log.info(f"Track print: aposta {i} {st} pela conta da Cloudbet ({x['id']} {x['_resultado']})")
+
+
+def _laco_casas():   # 28/12: histórico das casas a cada 10 min (a CocoBet tem o laço dela)
+    time.sleep(120)
+    while True:
+        try:
+            _cb_pela_casa()
+        except Exception as ex:
+            T.log.error(f"Track print: conta Cloudbet ({type(ex).__name__}: {ex})")
+        time.sleep(600)
+
+
 def _laco_resultados():
     while True:
         time.sleep(60)
@@ -1633,6 +1794,8 @@ def ligar():
     for _ in range(6):
         threading.Thread(target=_laco_fila, daemon=True).start()
     threading.Thread(target=_laco_resultados, daemon=True).start()
+    threading.Thread(target=_laco_coco, daemon=True).start()
+    threading.Thread(target=_laco_casas, daemon=True).start()
     threading.Thread(target=_laco_atalho, daemon=True).start()
 
 

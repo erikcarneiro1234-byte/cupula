@@ -269,7 +269,135 @@ def _ao_vivo(u):
                 fim = [str(v["situacao"]).split(" · ", 1) for _, v in pernas]
                 if all(len(x) == 2 for x in fim):
                     saida[i]["situacao"] = fim[0][1]
+    # 28/12 (dono: "coloca a linha de fechamento no Track do jeito do teste"): linha da casa no início do jogo (modelo_nba/fech_track)
+    try:
+        arq3 = T.PASTA / "modelo_nba" / "fech_track.json"
+        if arq3.stat().st_mtime != _vivo.get("q3"):
+            _vivo.update(fech=json.loads(arq3.read_text(encoding="utf-8")), q3=arq3.stat().st_mtime)
+        ft = _fech_mod()
+        for i in saida:
+            r = (_vivo.get("fech") or {}).get(str(i))
+            if r and r.get("fech") and (tx := ft.texto(r)):
+                saida[i] = dict(saida[i], fech=tx, fech_v=ft.veredito(r))
+    except Exception:
+        pass
     return {"vivo": saida, "atualizado": j.get("atualizado")}
+
+
+TELA = "https://150-230-229-46.sslip.io/tela/vnc.html?path=tela/websockify&autoconnect=1&resize=off"
+SERVICOS = [("robo", "Robô"), ("cupula", "Cúpula"), ("cupula-track", "Track"), ("cupula-resultados", "Resultados"),
+            ("cupula-nba", "NBA"), ("cupula-oddscup", "AutoTracker"), ("robo-bknav", "Navegador Betako"), ("robo-bkproxy", "Proxy Betako")]
+_srv = {"t": 0.0, "v": {}}
+
+
+def _saude(u):
+    """28/12 (dono: "coloca no lugar da Central"): painel "Saúde do robô". Só leitura de arquivos e do systemd.
+    Devolve {alertas: [{cor, tit, txt, link?}], casas: [...], logins: [...], servicos: [...]}; alerta = precisa do dono."""
+    import subprocess
+    from datetime import datetime as _dt
+    agora = time.time(); al, casas = [], []
+    hm = lambda t: _dt.fromtimestamp(t, T.BRT).strftime("%H:%M") if agora - t < 20 * 3600 else _dt.fromtimestamp(t, T.BRT).strftime("%d/%m %H:%M")
+    def ha(t):
+        m = (agora - t) / 60
+        return f"há {m:.0f} min" if m < 60 else f"há {m / 60:.0f} h" if m < 48 * 60 else f"há {m / 1440:.0f} dias"
+    rs = lambda v: "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    try:
+        S = json.loads((T.PASTA / "robo_saude.json").read_text(encoding="utf-8"))
+    except Exception:
+        S = {}
+    if not S or agora - S.get("t", 0) > 300:
+        al.append(dict(cor="vermelho", tit="🤖 O robô parou de dar notícia", txt=f"Último sinal {ha(S['t']) if S else '— nunca'}. Eu religo assim que vir."))
+    # última aposta de cada casa (as do robô na planilha do dono)
+    ult = {}
+    with T._trava:
+        ap = T._ler()["apostas"]
+    for b in ap.values():
+        if b.get("usuario") != u or b.get("excluida") or not (b.get("robo") or str(b.get("origem") or "").startswith("AutoTracker")):
+            continue
+        k = re.sub(r"\s+", "", str(b.get("casa") or "").lower())
+        if b.get("criada", "") > ult.get(k, {}).get("criada", ""):
+            ult[k] = b
+    uni = float(S.get("unidade") or 100)
+    for k, nome in S.get("casas") or []:
+        sv, fa = (S.get("saldos") or {}).get(k), (S.get("falha") or {}).get(k)
+        lg = (S.get("login") or {}).get(k)
+        cor, st = "verde", []
+        if k == "betako":
+            bq = (S.get("betako") or {}).get("bloqueio")
+            if bq:
+                cor = "vermelho"
+                if bq.get("tipo") == "verificacao":
+                    st.append("pediu a verificação do Cloudflare")
+                    al.append(dict(cor="vermelho", tit="🛡️ Betako pediu a verificação do Cloudflare", link=TELA,
+                                   txt=f"As apostas na Betako estão pausadas desde {hm(bq.get('desde') or agora)}. Toque em \"Confirme que é humano\"."))
+                else:
+                    st.append("bloqueando o servidor")
+                    al.append(dict(cor="vermelho", tit="🛡️ Betako bloqueando o servidor", txt=f"Desde {hm(bq.get('desde') or agora)}. Apostas pausadas; tento de novo sozinho.", link=TELA))
+            elif (S.get("betako") or {}).get("navegador") is False:
+                cor = "vermelho"; st.append("navegador da Betako fechado")
+                al.append(dict(cor="vermelho", tit="🛡️ Navegador da Betako fechado", txt="Sem ele a Betako não aposta. Ele volta sozinho; se não voltar em 10 min, eu olho."))
+            else:
+                st.append("Cloudflare ok")
+        if lg is False:
+            cor = "vermelho"; st.insert(0, "DESLOGOU")
+            al.append(dict(cor="vermelho", tit=f"🔑 {nome} deslogou", txt="As tips dela não entram até logar de novo pela tela.", link=TELA))
+        elif lg:
+            st.insert(0, "logada")
+        if fa and (not sv or sv[1] < fa) and agora - fa > 2 * 3600:
+            cor = "amarelo" if cor == "verde" else cor; st.append(f"não consegui ler o saldo desde {hm(fa)}")
+            al.append(dict(cor="amarelo", tit=f"⚠️ {nome}: saldo não lido desde {hm(fa)}", txt="As apostas continuam saindo. Se as apostas também falharem, eu aviso."))
+        elif sv and sv[0] < 2 * uni and agora - sv[1] < 3 * 86400:
+            cor = "amarelo" if cor == "verde" else cor; st.append("saldo baixo (menos de 2u)")
+            al.append(dict(cor="amarelo", tit=f"💰 {nome}: saldo baixo — {rs(sv[0])}", txt="Dá para menos de 2 apostas de 1u. Recarregue quando puder."))
+        if sv:
+            st.append(f"saldo lido {ha(sv[1])}")
+        b = ult.get(re.sub(r"\s+", "", nome.lower()))
+        ua = None
+        if b:
+            try:
+                ua = f"última aposta {ha(datetime.fromisoformat(b['criada']).timestamp())} · {rs(float(b.get('valor') or 0))} @{str(b.get('odd')).replace('.', ',')}"
+            except Exception:
+                ua = None
+        if not sv and not b:
+            continue
+        casas.append(dict(nome=nome, cor=cor, saldo=rs(sv[0]) if sv else "—", st=" · ".join(st) or "ok", ult=ua or "sem aposta ainda"))
+    logins = []
+    try:
+        import base64
+        p_ = (T.PASTA / "autotracker_token.txt").read_text().strip().split(".")[1]
+        exp = json.loads(base64.urlsafe_b64decode(p_ + "=" * (-len(p_) % 4)))["exp"]
+        falta = exp - agora
+        cor = "verde" if falta > 3 * 3600 else "amarelo" if falta > 0 else "vermelho"
+        logins.append(dict(nome="AutoTracker", cor=cor, saldo="ok" if falta > 0 else "vencido",
+                           st=f"vale até {hm(exp) if falta < 20 * 3600 else _dt.fromtimestamp(exp, T.BRT).strftime('%d/%m %H:%M')} · renova sozinho",
+                           ult="renova quando faltar menos de 4 h"))
+        if falta <= 0:
+            al.append(dict(cor="vermelho", tit="🔑 Login do AutoTracker venceu", txt="O EV+ parou. Eu tento renovar sozinho; se não der, te peço para entrar."))
+        elif falta < 2 * 3600:
+            al.append(dict(cor="amarelo", tit="🔑 Login do AutoTracker vence logo", txt=f"Vence às {hm(exp)} e ainda não renovou sozinho."))
+    except Exception:
+        pass
+    if agora - _srv["t"] > 30:
+        v = {}
+        for s_, _ in SERVICOS:
+            try:
+                v[s_] = subprocess.run(["systemctl", "is-active", s_], capture_output=True, text=True, timeout=5).stdout.strip() == "active"
+            except Exception:
+                v[s_] = None
+        _srv.update(t=agora, v=v)
+    servicos = [dict(nome=n, ok=_srv["v"].get(s_)) for s_, n in SERVICOS]
+    for x in servicos:
+        if x["ok"] is False:
+            al.append(dict(cor="vermelho", tit=f"⛔ {x['nome']} parado", txt="Eu religo; se estiver parado há mais de 5 min, me chame."))
+    return dict(alertas=al, casas=casas, logins=logins, servicos=servicos, atualizado=hm(S.get("t") or agora))
+
+
+def _fech_mod():
+    if "fmod" not in _vivo:
+        import importlib.util
+        sp = importlib.util.spec_from_file_location("fech_track", T.PASTA / "modelo_nba" / "fech_track.py")
+        m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m); _vivo["fmod"] = m
+    return _vivo["fmod"]
 
 
 _versao = {"quando": None, "b": ""}
@@ -657,6 +785,10 @@ class Site(BaseHTTPRequestHandler):
                     return self._responder(200, {"d": json.loads((pasta / "rot" / f"{time_}.json").read_text(encoding="utf-8"))})
                 except (OSError, ValueError):
                     return self._responder(404, {"erro": "Ainda não tenho esses dados. Tente em alguns minutos."})
+            if nome == "saude":  # 28/12: aba "Saúde do robô" (no lugar da Central), só para o dono
+                if str(u) != "1358662817":
+                    return self._responder(403, {"erro": "Só do dono."})
+                return self._responder(200, _saude(str(u)))
             if nome in ("jogos", "jogo"):  # 11/12: aba "Jogos do dia" (365scores, só leitura)
                 import jogos_dia
                 if nome == "jogos":

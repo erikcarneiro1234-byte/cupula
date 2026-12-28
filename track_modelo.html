@@ -408,6 +408,16 @@
   .pips { display:flex; gap:3px; justify-content:flex-end; margin-top:6px; } .pips i { width:14px; height:5px; border-radius:3px; background:var(--forte); } .pips i.on { background:var(--verde); } .pla .ab { padding:2px 2px 14px; } .pla .ab .lk { margin-top:8px; }
   @media (max-width:1000px) { .her { grid-template-columns:minmax(0,1fr); gap:18px; } .her .lu { font-size:46px; } }
   @media (max-width:760px) { .filtrar { width:48px; height:48px; } .cards .num small { display:block; margin:2px 0 0; } .topo h1 { font-size:26px; } .cards { grid-template-columns:1fr 1fr; } }
+/* 28/12: aba Saúde do robô (dono) */
+.sd .sub{color:var(--suave);font-size:13px;margin-bottom:12px}
+.sd .al{display:block;border:1px solid var(--borda);border-left:4px solid var(--c);border-radius:12px;padding:12px;margin:10px 0;background:var(--card);color:var(--texto);text-decoration:none}
+.sd .al b{display:block;margin-bottom:3px}.sd .al small{color:var(--suave);display:block}
+.sd .al .bt{margin-top:10px;display:inline-block;padding:8px 14px;border-radius:10px;background:var(--c);color:#111;font-weight:700;font-size:14px}
+.sd .cs{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:center;padding:11px 0;border-top:1px solid var(--borda)}
+.sd .cs .pt{width:10px;height:10px;border-radius:50%;background:var(--c);grid-row:span 3}
+.sd .cs .n{font-weight:700}.sd .cs .s{text-align:right;font-weight:700}.sd .cs small{color:var(--suave);font-size:12.5px;grid-column:2 / span 2}
+.sd .tt{margin:18px 0 4px;font-size:13px;color:var(--suave);text-transform:uppercase;letter-spacing:.06em}
+.sd .sv{display:flex;flex-wrap:wrap;gap:6px}.sd .sv span{border:1px solid var(--borda);border-radius:20px;padding:5px 10px;font-size:13px}
 </style>
 </head>
 <body>
@@ -1248,6 +1258,8 @@ function apostaViva(b) {
     }
   }
   const s = el("small", "", v.situacao); s.style.marginTop = "4px"; d.append(s);
+  /* 28/12 (dono: "coloca a linha de fechamento no Track do jeito do teste"): linha da casa quando o jogo começou */
+  if (v.fech) { const f = el("small", "", v.fech); f.style.cssText = `margin-top:3px;font-weight:600;color:var(--${v.fech_v === "contra" ? "vermelho" : v.fech_v === "valor" ? "verde" : "suave"})`; d.append(f); }
   /* 23/12 (dono: "libera pra marcar green e red aqui na aba de ao vivo também") */
   const bt = el("div", "vbt");
   ["green", "red", "devolvida"].forEach(k => { const x = el("button", "op " + k); x.type = "button"; x.append(el("i", "", ICO[k]), el("span", "", NST[k])); x.onclick = () => marcarVivo(b, k); bt.append(x); });
@@ -1656,6 +1668,7 @@ function linhaPlanilhada(b) {
   bt.onclick = () => { vira(CEN_PL, b.id); abre(); }; abre(); acerta(); k.append(bt, ab); return k;
 }
 function pintaCentral() {
+  if (SAUDE) { marcaMenu(); return pintaSaude(); }
   const L = $("cLista"), agora = Date.now(), NV = novasSO(), P = [], largo = innerWidth > 760;
   const ab = AP.filter(b => b.status === "pendente" && !b.excluida && contasAtivas(b.casa).length > 1 && (!b.inicio || VIVO.vivo[b.id] || new Date(comHora(b.quando)).getTime() > agora - 3 * 36e5))
     .sort((x, y) => (y.criada || "").localeCompare(x.criada || "")).slice(0, 80);
@@ -1667,7 +1680,7 @@ function pintaCentral() {
   L.replaceChildren(...P);
 }
 /* resumo: lucro grande, gráfico do mês, superodds novas do lado, linha do dia */
-const TIT = {dash:"Resumo", atu:"Apostas", cen:"Central", viv:"Ao vivo", jog:"Jogos do dia", ana:"Análise", ban:"Bancas", rob:"Robô"};
+let TIT = {dash:"Resumo", atu:"Apostas", cen:"Central", viv:"Ao vivo", jog:"Jogos do dia", ana:"Análise", ban:"Bancas", rob:"Robô"};
 const NLU = {hoje:"Lucro de hoje", ontem:"Lucro de ontem", amanha:"Amanhã", "7":"Lucro em 7 dias", mes:"Lucro do mês", tudo:"Lucro total", datas:"Lucro no período", criadas:"Lucro das últimas"};
 const inteiro = t => t.replace(/,00(?=u?$)/, "");
 /* 21/12 (dono: "tem que ser do filtro" e "aparecer os valores quando eu passo o mouse"): num dia só (ou nas últimas criadas) é um ponto
@@ -1768,7 +1781,7 @@ function resumoTabela(l) {
 }
 function marcaMenu() {
   document.body.dataset.aba = aba;
-  document.querySelector(".topo h1").textContent = TIT[aba] || "Cúpula Track"; const n = novasSO().length; ["nCen", "rCen"].forEach(i => $(i).textContent = n || "");
+  document.querySelector(".topo h1").textContent = TIT[aba] || "Cúpula Track"; const n = SAUDE ? SAUDE.alertas.length : novasSO().length; ["nCen", "rCen"].forEach(i => $(i).textContent = n || "");
   document.querySelectorAll(".rodape [data-a]").forEach(b => { const o = b.dataset.a === aba || (b.dataset.a === "mais" && ["jog", "ana", "ban", "rob"].includes(aba)); b.classList.toggle("on", o); if (o) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
 }
 /* ao vivo: o pedido fica pendurado no servidor e volta no instante em que a planilha muda */
@@ -1786,6 +1799,31 @@ async function aoVivo() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && D) aoVivo(); });
 const cod = location.hash.slice(1); if (cod) history.replaceState(null, "", location.pathname);
 if (/^[A-Z0-9]{8}$/.test(cod)) entra(cod); else carrega().catch(mostraLogin);
+/* 28/12 (dono: "sim, coloca no lugar da Central"): Saúde do robô — só para o dono (o servidor responde 403 aos outros) */
+let SAUDE = null;
+async function carregaSaude() {
+  if (!D || SAUDE === false) return;
+  try { SAUDE = await requisicaoTrack("saude", {}); } catch (e) { if (/Só do dono/.test(e.message)) SAUDE = false; return; }
+  TIT.cen = "Saúde do robô";
+  document.querySelectorAll('#aCen, .rodape [data-a="cen"]').forEach(b => { for (const n of b.childNodes) if (n.nodeType === 3 && /Central/.test(n.textContent)) n.textContent = "Saúde"; });
+  marcaMenu(); if (aba === "cen") pintaSaude();
+}
+setTimeout(carregaSaude, 2500); setInterval(carregaSaude, 60000);
+function pintaSaude() {
+  const L = $("cLista"), S = SAUDE, c = k => `var(--${k})`; $("cInfo").textContent = "";
+  const raiz = el("div", "sd"), n = S.alertas.length;
+  const sub = el("div", "sub", `atualizado às ${S.atualizado} · `); const q = el("b", "", n ? `${n} ${n > 1 ? "precisam" : "precisa"} de você` : "tudo rodando");
+  q.style.color = n ? c("amarelo") : c("verde"); sub.append(q); raiz.append(sub);
+  for (const a of S.alertas) {
+    const d = el(a.link ? "a" : "div", "al"); d.style.setProperty("--c", c(a.cor)); if (a.link) { d.href = a.link; d.target = "_blank"; d.rel = "noopener"; }
+    d.append(el("b", "", a.tit), el("small", "", a.txt)); if (a.link) d.append(el("span", "bt", "Abrir a tela")); raiz.append(d);
+  }
+  const linha = x => { const d = el("div", "cs"); d.style.setProperty("--c", c(x.cor)); d.append(el("span", "pt"), el("span", "n", x.nome), el("span", "s", x.saldo), el("small", "", x.st), el("small", "", x.ult)); return d; };
+  raiz.append(el("div", "tt", "Casas")); S.casas.forEach(x => raiz.append(linha(x)));
+  if (S.logins.length) { raiz.append(el("div", "tt", "Logins")); S.logins.forEach(x => raiz.append(linha(x))); }
+  raiz.append(el("div", "tt", "Serviços")); const sv = el("div", "sv"); S.servicos.forEach(x => sv.append(el("span", "", `${x.ok ? "🟢" : x.ok === false ? "🔴" : "⚪"} ${x.nome}`))); raiz.append(sv);
+  L.replaceChildren(raiz);
+}
 </script>
 </body>
 </html>
