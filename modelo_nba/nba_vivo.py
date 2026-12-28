@@ -200,17 +200,26 @@ def ler_jogo_ivi(g):
 
 # 23/12 (dono: "liga a Betako ao nosso modelo NBA... está começando a sair notícias, mete marcha"): Betako (mesmo provedor
 # da Futamina) lida JUNTO com Ivibet/Bota Ficha, pela página pública dela (as odds vêm no HTML). Jogo da Betako = "k" + id.
-BK = "https://betako.io"; BK_LISTA, BK_VOLTA, BK_QUENTE = 600, 120, 40
+BK = "https://betako.space"; BK_LISTA, BK_VOLTA, BK_QUENTE = 600, 120, 40
 BK_MK = {"Pontos do jogador": "PTS", "Rebotes do jogador": "REB", "Assistências do jogador": "AST", "Cestas de 3 do jogador": "3PT",
          "Pontos + rebotes + assistências do jogador": "PRA", "Pontos + rebotes do jogador": "PR",
          "Pontos + assistências do jogador": "PA", "Assistências + rebotes do jogador": "RA"}
 BK_SEL = {}   # (g, jogador, stat, linha, lado) -> id da seleção (vai no link ?boletim= que monta o cupom)
 
 
+BK_NAV = threading.Lock()
+
+
 def bk_pag(url):
-    r = S.get(url, timeout=30)
-    if r.status_code in (401, 403, 429, 503): raise Bloqueio(f"betako {r.status_code}")
-    r.raise_for_status(); return r.text.replace('\\"', '"')
+    # 28/12 (dono: "nosso bot de nba ta ligado? nao pegou nenhuma bet"): a leitura simples passou a levar 403 do Cloudflare
+    # -> lê pelo Chrome da Betako do robô (robo-bknav, pelo proxy do dono, autorizado pela casa): 1 aba, lê e fecha
+    import subprocess
+    with BK_NAV:
+        p = subprocess.run(["/opt/robo/venv/bin/python", str(Path(__file__).with_name("bk_html.py")), url],
+                           capture_output=True, text=True, timeout=90)
+    if p.returncode == 2: raise Bloqueio("betako bloqueou o navegador")
+    if p.returncode or len(p.stdout) < 5000: raise RuntimeError(f"betako pelo navegador: {p.stderr.strip()[-150:] or 'página vazia'}")
+    return p.stdout.replace('\\"', '"')
 
 
 def lista_bk():
@@ -610,6 +619,50 @@ def anotar(bons, g, j, sai, volta, velha):
     for x in bons: AVISADOS.add((x["n"], x["stat"], x["lado"], cs(g)))
     with open("alertas.jsonl", "a", encoding="utf-8") as f:
         for x in bons: f.write(json.dumps(dict(g=g, sel=BK_SEL.get((g, x["n"], x["stat"], x["linha"], x["lado"])) if str(g)[0] == "k" else None, odd_de=velha, quando=datetime.now().isoformat(timespec="seconds"), jogo=j["nome"], ini=j["ini"].isoformat(), sai=sai, volta=volta, **x), ensure_ascii=False) + "\n")
+    # 28/12 (dono: "desliga as duplas"): juntar as simples arrisca tudo de uma vez -> desligado (MULT_AVISO)
+    try: MULT_AVISO and multipla(g, j, {x["n"] for x in bons}, velha)
+    except Exception as ex: log("multipla", type(ex).__name__, ex)
+
+
+# 28/12 (dono: "a múltipla de jogador com boost de lesão"): o mesmo jogador com 2 avisos no jogo, mesmo lado, estatísticas
+# diferentes e ganhando minutos/uso pela lesão. Teste de 21 a 27/12: 57 múltiplas, 25 green, +23,8u (as simples davam +17,6u
+# em 319). SÓ AVISO no privado; o robô continua só com as simples. Odd = produto (a casa pode pagar menos ou não deixar combinar).
+ARQ_MULT = AQUI / "multiplas.jsonl"; MULT_FEITAS = set(); MULT_AVISO = False
+try:
+    for _l in open(ARQ_MULT, encoding="utf-8"): _x = json.loads(_l); MULT_FEITAS.add((_x["g"], _x["n"], _x["lado"]))
+except Exception: pass
+
+
+def _boost(x): return bool(x.get("sai") or x.get("pq") or (x.get("min0") and x.get("min1") and x["min1"] - x["min0"] >= GANHO_MIN))
+
+
+def multipla(g, j, nomes, velha=None):
+    if j["ini"] <= datetime.now(): return
+    por = collections.defaultdict(dict)
+    for ln in open(AQUI / "alertas.jsonl", encoding="utf-8"):
+        x = json.loads(ln)
+        if x.get("g") != g or x.get("n") not in nomes or x.get("so_modelo") or not _boost(x): continue
+        if x["odd"] >= ODD_MAX or x.get("ev", 0) > EV_MAX or (x["n"], x["lado"]) in [(n, l) for gg, n, l in MULT_FEITAS if gg == g]: continue
+        d = por[(x["n"], x["lado"])]
+        if x["stat"] not in d or x["ev"] > d[x["stat"]]["ev"]: d[x["stat"]] = x
+    nome = lambda n: " ".join(p.capitalize() for p in n.split())
+    for (n, lado), d in por.items():
+        if len(d) < 2: continue
+        p = sorted(d.values(), key=lambda x: -x["ev"])[:2]
+        odd = p[0]["odd"] * p[1]["odd"]; justa = p[0]["justa"] * p[1]["justa"]
+        L = [f"🎯 <b>NBA · Múltipla do jogador</b> (só aviso) · {nome_casa(g)}\n<b>{html.escape(j['nome'])}</b> · {j['ini']:%H:%M}",
+             f"<b>{nome(n)}</b>" + (f" · {p[0]['min0']:.0f} → {p[0]['min1']:.0f} min" if p[0].get("min0") and p[0].get("min1") else "")
+             + (f"\n<i>{html.escape('; '.join(p[0]['pq']))}</i>" if p[0].get("pq") else f"\n<i>❌ Fora: {html.escape(', '.join(map(nome, p[0]['sai'])))}</i>" if p[0].get("sai") else "")
+             + "\n" + "\n".join(f"{i + 1}) {x['lado']} {str(x['linha']).replace('.', ',')} {NOME[x['stat']]} @{br(x['odd'])}" for i, x in enumerate(p)),
+             f"Odd da múltipla: <b>@{br(odd)}</b> · justa {br(justa)} · EV +{(odd / justa - 1) * 100:.0f}%".replace(".", ","),
+             "⚠️ Confira na casa: múltipla do mesmo jogador às vezes paga menos que o produto (ou não deixa combinar)."
+             + (f"\n⚠️ Odds vistas às {datetime.fromtimestamp(velha):%H:%M}." if velha else "")]
+        MULT_FEITAS.add((g, n, lado))
+        with open(ARQ_MULT, "a", encoding="utf-8") as f:
+            f.write(json.dumps(dict(g=g, n=n, lado=lado, quando=datetime.now().isoformat(timespec="seconds"), jogo=j["nome"], ini=j["ini"].isoformat(),
+                                    pernas=[{k: x[k] for k in ("stat", "linha", "odd", "justa", "ev")} for x in p], odd=round(odd, 3)), ensure_ascii=False) + "\n")
+        enviar("\n\n".join(L), [("Abrir as props do jogo", link(g))])
+        log("multipla", n, lado, round(odd, 2))
 
 
 def mensagem(t, r, sai, volta, novos_tit, j, g, velha=None):

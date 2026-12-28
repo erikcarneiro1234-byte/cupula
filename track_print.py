@@ -1350,7 +1350,16 @@ def _pendentes():
         d = T._ler()
         return [(i, copy.deepcopy(b)) for i, b in d["apostas"].items()
                 if b.get("leitura") and b["status"] == "pendente" and "status" not in b["mao"] and not b.get("excluida")
-                and not b.get("conferir")]
+                and (not b.get("conferir") or _de_novo(i))]
+
+
+def _de_novo(i):
+    """28/12 (dono: "NAO DEIXE COISA PENDENTE"): a que pediu "marque o resultado" volta a ser conferida 1 vez por hora
+    (fonte nova, nome invertido corrigido...) — sem mandar o pedido de novo; achando, liquida sozinha."""
+    if time.time() - _tentado.get("c" + i, 0) < 3600:
+        return False
+    _tentado["c" + i] = time.time()
+    return True
 
 
 _OUTRO_ESP = {}
@@ -1429,12 +1438,14 @@ def _conferir_uma(i, b):
     if res is None or re.search(r"excluído|substituído|\(saiu|lesionad", str(res[1])):
         return
     if res[0] == "conferir":
+        if b.get("conferir"):   # já pedi para marcar: não repete o pedido
+            return
         _mudar(i, lambda x: x.update(conferir=True))
         T._mandar(b["usuario"], f"✍️ Não consegui conferir sozinho, marque o resultado:\n📌 <b>{html.escape(b['descricao'])}</b>\n"
                                 f"{html.escape(str(res[1]))[:200]}", T._botoes(i, b, "status"))
         return
     st = r._status(res[0])
-    _mudar(i, lambda x: x.update(status=st, placar=str(res[1])[:200]))
+    _mudar(i, lambda x: (x.update(status=st, placar=str(res[1])[:200]), x.pop("conferir", None)))
     T.log.info(f"Track print: aposta {i} {st} ({res[1]})")
     # 23/12 (dono: "green na hora" com aviso): prop que bateu com o jogo rolando -> aviso no AUTOMAÇÃO (só as do dono)
     # 23/12 (dono: "vai avisar quando redar também? um under ao vivo por exemplo"): o red decidido no meio do jogo também
