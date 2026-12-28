@@ -417,6 +417,28 @@ def _jogo_cortado(a, s_):
     T.log.info(f"Track print: jogo cortado de '{s_['time']}' = {h} x {f}")
 
 
+def _nome_direito(nome):
+    """27/12: a Thunderpick escreve "Sobrenome Nome" sem vírgula ("Markkanen Lauri", "Oubre Kelly Jr.") -> "Lauri Markkanen"."""
+    p, fim = str(nome or "").split(), []
+    while len(p) > 2 and r._norm(p[-1]).strip(" .") in ("jr", "sr", "ii", "iii", "iv"):
+        fim.insert(0, p.pop())
+    return " ".join([p[-1]] + p[:-1] + fim) if len(p) >= 2 else str(nome or "")
+
+
+def _acertos_jogador(a, s_, casa, sozinha):
+    """27/12 prop de jogador. (1) Track 15721: a leitura veio sem "periodo" e a aposta ficava sem conferência; sem nenhum pedaço
+    do jogo escrito = jogo todo. (2) Track 15431: "Assistências + rebotes" veio como PR (pontos + rebotes); o certo é RA."""
+    if not s_ or s_.get("tipo") != "jogador" or not s_.get("jogador"):
+        return
+    escrito = f"{a.get('mercado') or ''} {a.get('aposta') or ''}"
+    if not s_.get("periodo") and not re.search(r"\btempo\b|metade|\bhalf\b|quarto|quarter|per[ií]odo|\b[1-4][qt]\b|\b[qh][1-4]\b", escrito, re.I):
+        s_["periodo"] = "ft"
+    if sozinha and s_.get("esporte") == "basketball" and s_.get("stat") == "PR" and \
+            re.search(r"assist\w*\s*\+\s*rebotes|rebotes\s*\+\s*assist", escrito, re.I) and not re.search(r"pontos|points|\bpts\b", escrito, re.I):
+        s_["stat"] = "RA"
+        T.log.info(f"Track print: '{_curto(a.get('mercado'), 80)}' = assistências + rebotes de {s_['jogador']}")
+
+
 def _leitura(a, casa, odd):
     """Selecoes -> a aposta no formato que resultados._resultado confere; None se algum mercado não tem suporte."""
     # 09/12 Betaro "Pagamento Antecipado com 1 Gol: <time>" (dono): green se o time fizer o 1º gol; senão vale o 1x2
@@ -429,6 +451,7 @@ def _leitura(a, casa, odd):
             _adversario_cortado(a, s_)
             _jogo_cortado(a, s_)
             _jogo_so_um_time(a, s_)
+            _acertos_jogador(a, s_, casa, len(a["selecoes"]) == 1)
         except Exception as ex:
             T.log.error(f"Track print: adversário cortado ({type(ex).__name__}: {ex})")
     # 12/12 (dono: "voce errou ... MUITA ATENÇÃO"): MyStake/Cocobet "Mais escanteios" + escolha "1"/"2" = 1X2 de escanteios
@@ -600,6 +623,10 @@ def _leitura(a, casa, odd):
         pernas.append(A._valida(s_))
     if not pernas or None in pernas:
         return None
+    if re.search(r"thunder\s*pick", str(casa or ""), re.I):  # 27/12: nome invertido vale como 2º candidato (nas duas ordens)
+        for p_ in pernas:
+            if p_.get("tipo") == "jogador" and p_.get("esporte") == "basketball" and len(str(p_.get("jogador") or "").split()) >= 2:
+                p_["candidatos"] = [p_["jogador"], _nome_direito(p_["jogador"])]
     base = {"odd": odd, "unidades": 1, "casa": casa, "alternativas": [], "status": "aberta", "recebida": T._agora(), "texto": "",
             "tipster": "print", "msg_id": 0, "repetida_de": None}
     if len(pernas) == 1:

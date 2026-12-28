@@ -822,6 +822,16 @@ def iniciar():
     _laco_at["thread"].start()
 
 
+def _ate_4h(i):
+    """27/12 (dono: "somente de jogos até 4 horas pra frente. Não pegue NBA de manhã"): só aposta em jogo que começa em até 4 h."""
+    try:
+        ini = datetime.fromisoformat(str(i.get("inicio")).replace("Z", "+00:00"))
+        ini = ini if ini.tzinfo else ini.replace(tzinfo=timezone(timedelta(hours=-3)))   # sem fuso = horário de Brasília
+    except Exception:
+        return True   # sem horário: os outros filtros decidem (o jogo já começou etc.)
+    return ini - datetime.now(timezone.utc) <= timedelta(hours=4)
+
+
 def rodar(itens=None):
     """Chamado pelo laço do OddsCup; roda no máximo a cada INTERVALO s."""
     if time.time() - _ultima.get("pc", 0) >= 60:   # 22/12: CLV do robô do PC roda mesmo com este robô desligado
@@ -851,7 +861,7 @@ def rodar(itens=None):
     reg = registro()
     feitos = _Feitos(x.get("mercado_id") for x in reg.values() if x.get("status") in ("apostada", "simulada"))
     chimpa = {x.get("id_selecao") for x in A._registro().values() if x.get("status") in ("apostada", "simulada")}
-    for i in cand:
+    for i in [x for x in cand if _ate_4h(x)]:
         try:
             _uma(i, reg, feitos, chimpa)
         except Exception as ex:
