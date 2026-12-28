@@ -1588,6 +1588,8 @@ def _perna_completa(p):
         return bool(p.get("jogador"))
     if tipo in ("primeiro_gol", "primeiro_cartao", "vence_tempos", "marca_tempos", "primeiro_escanteio", "classificar"):
         return bool(p.get("time"))
+    if tipo == "gol_cada_tempo":
+        return p.get("sim") is not None
     if tipo == "jogador":
         return bool(p.get("stat")) and p.get("lado") is not None and p.get("linha") is not None
     return tipo in ("total", "time_total", "escanteios", "cartoes", "estat_time", "total_games", "esc_janela") \
@@ -7030,6 +7032,9 @@ def _primeiro_escanteio(tip):
             return ("conferir", "sem escanteio na narração da ESPN") if narr else ("conferir", "ESPN sem narração do jogo")
         return None
     quem, minuto = esc[0]
+    # 28/12 br365 "1º tempo - primeiro escanteios: Porto": se o 1º do jogo só saiu no 2º tempo, a regra da casa não é certa
+    if tip.get("periodo") == "1t" and int((re.match(r"\d+", minuto) or [99])[0]) > 45:
+        return "conferir", f"sem escanteio no 1º tempo (o 1º foi aos {minuto or '?'})"
     comps = e["competitions"][0].get("competitors") or []
     nomes = [c["team"].get("displayName", "") for c in comps]
     if len(nomes) != 2:
@@ -8754,12 +8759,14 @@ def _resultado_bruto(tip):
     if tip.get("tipo") == "jogador" and tip.get("stat") in GOL_JEITO:
         tip["_fonte"] = "ESPN"
         return _gol_jeito(tip)
-    if tip.get("tipo") in ("vence_tempos", "marca_tempos"):  # futebol "Vence os dois tempos" (29/11) / "Time para marcar
+    if tip.get("tipo") in ("vence_tempos", "marca_tempos", "gol_cada_tempo"):  # futebol "Vence os dois tempos" (29/11) / "Time para marcar
         # em ambos os tempos" (04/12, superodd 99play): placar de cada tempo pelo Flashscore
         jogo, _ini = _acharFS(tip)
         if not jogo:
             return None
-        alvo = _alvo_do_placar(tip, [jogo["casa"], jogo["fora"]])
+        # 28/12 superodd 99play "Ambos os tempos mais de 0.5" (gol_cada_tempo): gol de qualquer time em cada tempo, sem time na tip
+        cada = tip["tipo"] == "gol_cada_tempo"
+        alvo = jogo["casa"] if cada else _alvo_do_placar(tip, [jogo["casa"], jogo["fora"]])
         if not alvo:
             return ("conferir", "não sei de qual time é a aposta") if jogo["fim"] else None
         if not jogo["fim"]:
@@ -8777,6 +8784,8 @@ def _resultado_bruto(tip):
             return "conferir", "placar de cada tempo não bate"
         tip["_fonte"] = "Flashscore"
         txt = f"{jogo['casa']} x {jogo['fora']}: 1º tempo {t1[0]:g} x {t1[1]:g} · 2º tempo {t2[0]:g} x {t2[1]:g}"
+        if cada:
+            return (1 if all(sum(p) >= 1 for p in (t1, t2)) == (tip.get("sim") is not False) else -1), txt
         if tip["tipo"] == "marca_tempos":
             marcou = all(p[i] >= 1 for p in (t1, t2))
             return (1 if marcou == (tip.get("sim") is not False) else -1), txt
@@ -9229,7 +9238,8 @@ def descricao(t):
         "classificar": f"{t.get('time') or ''} se classifica",
         "primeiro_cartao": f"Primeiro cartão: {t.get('time') or ''}",
         "primeiro_td": f"{t.get('jogador') or ''} marca o 1º touchdown",
-        "primeiro_escanteio": f"Primeiro escanteio: {t.get('time') or ''}",
+        "primeiro_escanteio": f"Primeiro escanteio: {t.get('time') or ''}{per}",
+        "gol_cada_tempo": f"Gol nos dois tempos (mais de 0.5 em cada): {'Não' if t.get('sim') is False else 'Sim'}",
         "esc_janela": f"Escanteios{' – ' + t['time'] if t.get('time') else ''} até os {t.get('ate_min')} min{linha}",
         "gol_contra": f"Gol contra no jogo: {'Sim' if t.get('sim') else 'Não'}",
         "vence_tempos": f"{t.get('time') or ''} vence " + ("um dos tempos" if t.get("um") else "os dois tempos"),
