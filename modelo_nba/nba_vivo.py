@@ -13,6 +13,21 @@ GANHO_USO = .06   # 21/12 (Wembanyama fora): titular de 30+ min não ganha minut
 AVISO_DIRETO = False   # 23/12 (dono: "pq sempre vem um aviso primeiro e depois a aposta?"): o robô já manda o aviso com o resultado
 SO_MODELO_EV = 0.08   # 23/12: aviso só pelo modelo (sem Pinnacle/FanDuel)
 ODD_MIN = 1.60   # 22/12 (dono: "nada de odd abaixo de 1.60"): nem avisa
+# 28/12 (fechamento dos 7 dias, 450 avisos): odd 2,20+ acertou 15% para 22% esperados (-22,6u em 61) e EV acima de 20% deu
+# -5,2u em 73 (a casa quase sempre sabe algo). Sem esses dois: 319 avisos, +17,6u (ROI +5,5%). Os cortados vão para descartados.jsonl
+ODD_MAX, EV_MAX = 2.20, 0.20
+
+
+def corte(bons, g, j):
+    fica = []
+    for x in bons:
+        pq = "odd alta" if x["odd"] >= ODD_MAX else "EV alto demais" if x.get("ev", 0) > EV_MAX else None
+        if not pq: fica.append(x); continue
+        try:
+            with open(AQUI / "descartados.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps(dict(g=g, quando=datetime.now().isoformat(timespec="seconds"), jogo=j["nome"], ini=j["ini"].isoformat(), motivo=pq, **x), ensure_ascii=False, default=str) + "\n")
+        except Exception: pass
+    return fica
 EV_MIN, GANHO_MIN, ESPERA = .07, 2.0, 180   # EV para avisar; minutos a mais/menos; minutos seguindo cada notícia
 USO = {"PTS": .29, "AST": .25}             # produção por minuto sem o companheiro (uso.py: só pontos e assistências se confirmaram)
 NOME = {"PTS": "pontos", "REB": "rebotes", "AST": "assistências", "3PT": "cestas de 3", "PRA": "pts+reb+ast", "PR": "pts+reb", "PA": "pts+ast", "RA": "reb+ast"}
@@ -580,6 +595,8 @@ def varrer():
                 if not xs: continue
                 r = [dict(time=M[(k[0], l)]["time"], min0=M[(k[0], l)]["m0"], min1=M[(k[0], l)]["m1"], pq=M[(k[0], l)]["pq"], n=k[0], stat=k[1], linha=k[2], lado=l, odd=o[k][l], justa=v[1], ev=round(v[0], 3), fontes=v[2], vale=mercado.vale(o[k][l], v[1]),
                           **{q: w for q, w in (do_metodo(M, k, l) or {}).items() if q in ("proj", "p_modelo", "b2b", "dif")}) for v, k, l in xs]
+                r = corte(r, g, j)
+                if not r: continue
                 txt, links = mensagem("", r, [], [], [], j, g, velha); AVISO_DIRETO and enviar(txt, links); anotar(r, g, j, [], [], velha)
             except Bloqueio: break
             except Exception as ex: log("varrer", g, type(ex).__name__, ex)
@@ -692,9 +709,10 @@ def vigia():
                     # tiram as linhas; se o modelo vê valor claro (EV >= 8%, projeção 2+ acima da linha, só Mais, odd até 3) nos
                     # primeiros 30 min, avisa como "só modelo" (a ponte aposta 1u)
                     elif v is None and x["lado"] == "Mais" and x["ev"] >= SO_MODELO_EV and x.get("proj") is not None and x["proj"] - x["linha"] >= 2 \
-                            and ODD_MIN <= x["odd"] <= 3.0 and idade < 1800 and (x["n"], x["stat"], x["lado"], cs(ev["g"])) not in avisados:
+                            and ODD_MIN <= x["odd"] < ODD_MAX and idade < 1800 and (x["n"], x["stat"], x["lado"], cs(ev["g"])) not in avisados:
                         bons.append(dict(x, so_modelo=True, fontes=None, vale=mercado.vale(x["odd"], x["justa"])))
                 bons.sort(key=lambda x: -x["ev"])
+                bons = corte(bons, ev["g"], j)
                 if idade < 40: log(t, "sai", sai, "volta", volta, "props", len(r), "melhor", r[:1], "avisar", len(bons))
                 if not bons: continue
                 txt, links = mensagem(t, bons, sai, volta, [n for n in ev["d"][1] if n not in ev["a"][1]], j, ev["g"], velha); AVISO_DIRETO and enviar(txt, links)
