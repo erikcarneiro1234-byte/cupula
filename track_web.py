@@ -284,6 +284,8 @@ def _ao_vivo(u):
                         "resultado": (pres.get(f"{i}#{n}") or {}).get("r"), "res_txt": (pres.get(f"{i}#{n}") or {}).get("txt")}
                 if item["resultado"]:
                     item["estado"] = "fim"
+                if br and br.get("tipo") == "vs" and br.get("h") is not None:   # 29/12: handicap ao vivo (placar dos dois lados)
+                    item["vs"] = {x: br.get(x) for x in ("casa", "fora", "h", "a", "alvo", "handicap", "europeu", "rotulo")}
                 if br and br.get("tipo") != "vs" and br.get("linha") is not None:
                     item.update(valor=br.get("valor"), linha=br.get("linha"), lado=br.get("lado"))
                 lista.append(item)

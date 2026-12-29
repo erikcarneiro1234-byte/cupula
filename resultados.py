@@ -9973,7 +9973,9 @@ def _marcar_barra(t, casa, fora, h, a, ainda_1t=False):
     if t.get("periodo") == "1t" and not ainda_1t:
         return  # o 365 só tem o jogo inteiro (no 1º tempo ainda vale: ver _estat_ao_vivo)
     tipo = t.get("tipo")
-    do_casa = lambda: _parecido(t.get("time") or "", casa) >= _parecido(t.get("time") or "", fora)
+    # 29/12: nos dois sentidos ("Sport Lisboa e Benfica" parecia mais "Sporting CP" que "Benfica" e a barra virava do lado errado)
+    do_casa = lambda: max(_parecido(t.get("time") or "", casa), _parecido(casa, t.get("time") or "")) >= \
+        max(_parecido(t.get("time") or "", fora), _parecido(fora, t.get("time") or ""))
     if tipo in ("escanteios", "cartoes", "estat_time"):
         t["_valor"] = (h if do_casa() else a) if t.get("time") else h + a
     elif tipo in ("handicap_escanteios", "handicap_cartoes") and t.get("time") and t.get("handicap") is not None:

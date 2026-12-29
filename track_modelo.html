@@ -1265,6 +1265,10 @@ function pintaVivo(forcar) {
 const NMULTI = {2:"Dupla", 3:"Tripla", 4:"Quádrupla", 5:"Quíntupla", 6:"Sêxtupla"};
 function pernaConta(p) {
   /* mais de 4,5 = precisa de 5; menos de 2,5 = pode até 2 */
+  if (p.vs && p.vs.h != null) {   /* 29/12: handicap — placar dos dois lados com a linha */
+    const f = p.vs, eu = f.alvo === "fora" ? f.a - f.h : f.h - f.a, hc = +f.handicap || 0, m = eu + hc;
+    return {vs:true, txt:`${num2(f.h)} x ${num2(f.a)}`, de:"", ok:m > 0, zero:m === 0, m};
+  }
   if (p.linha == null || p.valor == null || !["over", "under"].includes(p.lado)) return null;
   const alvo = p.lado === "over" ? Math.floor(p.linha) + 1 : Math.ceil(p.linha) - 1;
   if (p.lado === "over") return {txt: `${p.valor}`, de: alvo, falta: Math.max(0, alvo - p.valor), ok: p.valor >= alvo};
@@ -1288,11 +1292,15 @@ function multiViva(b, v) {
     else tm.append(p.jogo || "");
     pj.append(tm, el("span", "rel" + (p.estado === "fim" ? " fim" : ""), p.estado === "antes" ? (p.inicio ? quando(p.inicio).slice(-5) : "a começar") : p.estado === "fim" ? "Fim" : (p.relogio || "ao vivo")));
     const pc = el("div", "pcorpo"), tx = el("div"); tx.append(el("b", "", p.mercado || ""), el("small", "", p.res_txt && p.resultado ? p.res_txt : p.rotulo || (p.estado === "vivo" ? p.situacao || "" : ""))); pc.append(tx);
-    if (c) { const ct = el("div", "cont"), bb = el("b", "", c.txt); bb.append(el("span", "", "/" + c.de)); ct.append(bb,
+    if (c && c.vs) { const ct = el("div", "cont"); ct.append(el("b", "", c.txt), el("small", c.ok ? "ok" : "", c.ok ? "Ganhando" : c.zero ? "Empatando" : "Perdendo")); pc.append(ct); }
+    else if (c) { const ct = el("div", "cont"), bb = el("b", "", c.txt); bb.append(el("span", "", "/" + c.de)); ct.append(bb,
         p.lado === "over" ? el("small", c.ok ? "ok" : "", c.ok ? "Bateu" : `Falta ${c.falta}`) : el("small", c.ok ? "ok" : "", c.ok ? (c.cabe ? `Cabe mais ${c.cabe}` : "No limite") : "Passou")); pc.append(ct); }
     else if (p.resultado) pc.append(el("div", "cont", p.resultado === "green" ? "✅" : "❌"));
     d.append(pj, pc);
-    if (c && p.lado === "over" && c.de <= 12) { const sg = el("div", "seg"); sg.style.setProperty("--cor", c.ok ? "var(--verde)" : "var(--amarelo)"); for (let q = 0; q < c.de; q++) sg.append(el("i", q < p.valor ? "on" : "")); d.append(sg); }
+    if (c && c.vs) { const f = p.vs, tot = f.h + f.a, t = el("div", "fita"), i = el("i"); t.style.margin = "0 10px 4px"; t.style.setProperty("--cor", c.ok ? "var(--verde)" : c.zero ? "var(--amarelo)" : "var(--vermelho)"); i.style.width = (tot ? (f.alvo === "fora" ? f.a : f.h) / tot * 100 : 50) + "%"; t.append(i);
+      const fl = el("div", "fl"); fl.style.cssText = "margin:0 10px 10px;font-size:12px"; const hc = +f.handicap || 0, fx = (hc > 0 ? "+" : "") + num2(hc);
+      fl.append(el("span", "", `${f.casa} ${num2(f.h)}`), el("span", "", `com ${fx}: ${c.m > 0 ? "+" : ""}${num2(c.m)}`), el("span", "", `${num2(f.a)} ${f.fora}`)); d.append(t, fl); }
+    else if (c && p.lado === "over" && c.de <= 12) { const sg = el("div", "seg"); sg.style.setProperty("--cor", c.ok ? "var(--verde)" : "var(--amarelo)"); for (let q = 0; q < c.de; q++) sg.append(el("i", q < p.valor ? "on" : "")); d.append(sg); }
     else if (c) { const t = el("div", "fita"), i = el("i"), max = Math.max(p.valor, p.linha) * 1.25 || 1; t.style.margin = "0 10px 10px"; t.style.setProperty("--cor", c.ok ? "var(--verde)" : "var(--vermelho)"); i.style.width = Math.min(100, p.valor / max * 100) + "%"; t.append(i); d.append(t); }
     L.append(d);
   });
