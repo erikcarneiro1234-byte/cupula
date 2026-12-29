@@ -22,7 +22,7 @@ SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 logging.basicConfig(filename=PASTA / "codex_leitor.log", level=logging.INFO, encoding="utf-8",
                     format="%(asctime)s %(message)s")
 log = logging.getLogger("codex_leitor")
-_vagas = threading.Semaphore(2)
+_vagas = threading.Semaphore(6)   # 29/12 (dono: "nao existe FILA pros clientes"): 2 -> 6 leituras ao mesmo tempo
 
 
 def _codex():

@@ -10,6 +10,7 @@ Fonte do resultado: ESPN (placar, 1º tempo, escanteios, cartões e estatística
 com a Cloudbet: a tip é conferida como foi enviada (casa, odd, unidades).
 """
 import base64
+import copy
 import difflib
 import html
 import json
