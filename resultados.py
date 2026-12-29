@@ -1510,11 +1510,24 @@ def _estat_do_time(t, tip):
     n = unicodedata.normalize("NFKD", t.lower()).encode("ascii", "ignore").decode()
     n = n.replace("\u00d7", "x")
     padroes = "|".join(f"(?:{p})" for p, _, _ in STATS_TIME)
-    if m := re.search(r"\b1\s*[x\u00d7]\s*2\s*[-:.]?\s*(" + padroes + r")\b", n):
+    # 29/12: emoji/acento solto some do "n" e a posição achada nele ficava torta no "t" (o "depois" pegava o pedaço errado):
+    # aqui a busca é num texto do MESMO tamanho do t
+    igual = "".join((unicodedata.normalize("NFKD", c.lower()).encode("ascii", "ignore").decode() or " ")[0] for c in t.replace("\u00d7", "x"))
+    if m := re.search(r"\b1\s*x\s*2\s*[-:.]?\s*(" + padroes + r")\b", igual):
         sid = next(i for p, i, _ in STATS_TIME if re.fullmatch(p, m.group(1)))
         antes = re.split(r"\||\n|·|•|💰", t[:m.start()])[-1].strip(" -:")
         depois = re.split(r"\||\n|·|•|💰", t[m.end():].strip(" |-:"))[0].strip()
-        for trecho in (antes, depois):
+        # 29/12 superodd "Everton x Manchester City 1x2 chutes: Manchester City": antes do mercado vinha o JOGO e saía o Everton
+        # (1º do jogo). Os dois times antes = é o jogo, não a seleção: vale só o que vem depois
+        # do jogo ("Alavés x Betis Alavés 1x2 Faltas") ou depois do mercado
+        jogo_antes = len(tip["times"]) == 2 and re.search(r"\s(?:x|vs?\.?|@|-)\s", antes) and \
+            all(_parecido(x, antes) >= 0.6 for x in tip["times"])
+        resto = ""
+        if jogo_antes:
+            a_, b_ = (re.escape(_norm(x)) for x in tip["times"])
+            if j_ := re.search(rf"(?:{a_}\s+\S+\s+{b_}|{b_}\s+\S+\s+{a_})\b(.*)$", _norm(antes)):
+                resto = j_.group(1).strip()
+        for trecho in ((resto, depois) if jogo_antes else (antes, depois)):
             if re.search(r"\bempate\b", _norm(trecho)):
                 return {"tipo": "estat_1x2", "estat": sid, "empate": True, "time": None}
             if trecho and (alvo := _time_citado(trecho, tip["times"])):

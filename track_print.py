@@ -575,8 +575,18 @@ def _leitura(a, casa, odd):
             T.log.info(f"Track print: '{a.get('mercado')}' = pontos + assistências + rebotes de {s_['jogador']}")
     # 26/12 Track 15252 (Stake "Vencedor do mapa 1": LUNTIKI): vinha sem_suporte; = vencedor daquele mapa (e-sports)
     nmapa = re.fullmatch(r"\s*(?:vencedor do mapa\s*([1-5])|mapa\s*([1-5])\s*[-–—]\s*vencedor)\s*", str(a.get("mercado") or ""), re.I)
+    # 29/12 Track 17090/7294 (Stake "Total de mapas": Mais de 2.5): vinha sem_suporte; = total de mapas da série (e-sports)
+    tmapas = re.fullmatch(r"\s*total (?:de )?mapas\s*", str(a.get("mercado") or ""), re.I)
     pernas = []
     for s_, parte in zip(sels, partes if len(partes) == len(sels) else [None] * len(sels)):
+        if tmapas and len(sels) == 1 and s_ and s_.get("tipo") == "sem_suporte" and s_.get("esporte") == "esports" \
+                and len(s_.get("times") or []) == 2 and not s_.get("time") and not s_.get("jogador") \
+                and s_.get("lado") in ("over", "under") and s_.get("linha") in (2.5, 3.5, 4.5):
+            pv = A._valida(dict(s_, tipo="total", periodo="ft"))
+            if pv:
+                T.log.info(f"Track print: '{a.get('mercado')}' = total de mapas da série")
+                pernas.append(pv)
+                continue
         if nmapa and len(sels) == 1 and s_ and s_.get("tipo") in ("sem_suporte", "vencedor") and s_.get("esporte") == "esports" \
                 and s_.get("time") and len(s_.get("times") or []) == 2 and not s_.get("jogador"):
             pv = A._valida(dict(s_, tipo="vencedor", periodo="ft"))

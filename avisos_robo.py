@@ -15,7 +15,8 @@ import privado
 FILA = cupula.PASTA / "fila_robo"
 CMD = Path("/opt/robo/comandos_fila")
 ROBO_CMDS = ("/super", "/ev", "/nba", "/live", "/coco", "/bota", "/luck", "/kalshi", "/chasing", "/saldos", "/status", "/parar", "/iniciar", "/ultimas",
-             "/diagnostico", "/refazer", "/1win", "/bulls", "/copa")   # 26/12: + 1win e Bullsw (o dono mandou /1win real aqui)
+             "/diagnostico", "/refazer", "/1win", "/bulls", "/copa",
+             "/p1win")   # 26/12: + 1win e Bullsw (o dono mandou /1win real aqui); 29/12: /p1win (1win do Padovan/Lemos)
 _th = {"t": None}
 
 
