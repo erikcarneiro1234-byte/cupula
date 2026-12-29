@@ -102,7 +102,14 @@ def aplicar_nova(p):
             for i, b in d["apostas"].items():
                 if b.get("usuario") == u and b.get("ev_id") == ev_id and not b.get("excluida"):
                     return i
-        b = {"usuario": u, "tip": None, "criada": T._agora(), "mao": [], "status": "pendente",
+        # 29/12 (dono: "começa a dar LIKE nas tips do lemos e do padovan que voce pegar"): tip da Cúpula apostada pelo robô
+        # fica ligada à tip -> o 👍 que o robô dá pela conta do dono acha esta aposta e não cria outra (_criar)
+        tip = str(p.get("tip") or "") or None
+        if tip:
+            for i, b in d["apostas"].items():
+                if b.get("usuario") == u and b.get("tip") == tip and not b.get("excluida"):
+                    return i
+        b = {"usuario": u, "tip": tip, "criada": T._agora(), "mao": [], "status": "pendente",
              "unidade": d["usuarios"][u].get("unidade")}
         W._mexer(b, c, d["usuarios"][u])
         if ev_id:
