@@ -418,6 +418,39 @@ def _jogo_cortado(a, s_):
     T.log.info(f"Track print: jogo cortado de '{s_['time']}' = {h} x {f}")
 
 
+def _superodd_nba(a):
+    """29/12 Track 17296 (Jogou "Super Odd: Hornets, Hawks e Pacers vencem seus jogos na NBA?": Sim): só o apelido dos times e
+    nenhum adversário no print. Completa cada perna com o jogo da NBA no 365scores (de agora a 24 h) em que UM time acaba com o
+    apelido. Se faltar algum, ou o apelido servir a mais de um jogo, não mexe em nenhuma."""
+    sels = a.get("selecoes") or []
+    if len(sels) < 2 or not re.fullmatch(r"\s*sim\s*", str(a.get("aposta") or ""), re.I) or \
+            not (m := re.search(r"([^:]+?)\s+vencem seus jogos na nba\b", str(a.get("mercado") or ""), re.I)) or \
+            any(not s or s.get("tipo") != "vencedor" or s.get("esporte") != "basketball" or not s.get("time") or s.get("jogador")
+                or s.get("quarto") or (s.get("periodo") or "ft") != "ft" or len(s.get("times") or []) > 1 for s in sels):
+        return
+    escritos = sorted(r._norm(x).strip() for x in re.split(r"\s*,\s*|\s+e\s+", m.group(1)) if x.strip())
+    if escritos != sorted(r._norm(s["time"]).strip() for s in sels):  # a leitura perdeu ou trocou um time
+        return
+    agora, jogos = datetime.now(T.BRT), {}
+    for n in (0, 1):
+        for g in r._jogos365("basketball", agora + timedelta(days=n)):
+            try:
+                if g.get("competitionDisplayName") == "NBA" and agora <= datetime.fromisoformat(g["startTime"]) <= agora + timedelta(hours=24):
+                    jogos[g["id"]] = (g["homeCompetitor"]["name"], g["awayCompetitor"]["name"])
+            except Exception:
+                continue
+    achados = []
+    for s in sels:
+        nome = r._norm(s["time"]).strip()
+        ok = [(h, f, x) for h, f in jogos.values() for x in (h, f) if (" " + r._norm(x).strip()).endswith(" " + nome)]
+        if len(ok) != 1:
+            return
+        achados.append(ok[0])
+    for s, (h, f, x) in zip(sels, achados):
+        s.update(times=[h, f], time=x, periodo="ft")
+    T.log.info(f"Track print: superodd da NBA = {', '.join(x for _, _, x in achados)} vencem")
+
+
 def _nome_direito(nome):
     """27/12: a Thunderpick escreve "Sobrenome Nome" sem vírgula ("Markkanen Lauri", "Oubre Kelly Jr.") -> "Lauri Markkanen"."""
     p, fim = str(nome or "").split(), []
@@ -476,6 +509,7 @@ def _leitura(a, casa, odd):
         except Exception as ex:
             T.log.error(f"Track print: adversário cortado ({type(ex).__name__}: {ex})")
     _total_mesmo_jogo(a)
+    _superodd_nba(a)
     # 12/12 (dono: "voce errou ... MUITA ATENÇÃO"): MyStake/Cocobet "Mais escanteios" + escolha "1"/"2" = 1X2 de escanteios
     # (qual time tem mais), mas o Claude às vezes lia "mais de 2 escanteios". Total do JOGO com linha inteira 1 ou 2, sem
     # time, não existe na prática: vira o 1X2 de escanteios do time 1/2
@@ -675,6 +709,15 @@ def _leitura(a, casa, odd):
                 pernas.append(dict(pv, europeu=True))
                 T.log.info(f"Track print: handicap europeu de cartões da CopaWin = {r.descricao(pernas[-1])}")
                 continue
+        # 29/12 Track 17280 (Cocobet "Dupla Chance": 12): 1 ou 2 = qualquer um vence, só perde no empate. O _valida só aceita a
+        # chance dupla com empate. Só futebol, jogo todo, com o "12" escrito sozinho na parte
+        if s_ and s_.get("tipo") in ("chance_dupla", "sem_suporte") and s_.get("esporte") == "soccer" and len(s_.get("times") or []) == 2 and \
+                not s_.get("time") and not s_.get("com_empate") and not s_.get("jogador") and (s_.get("periodo") or "ft") == "ft" and \
+                len(mercs) == len(sels) == len(partes) and re.fullmatch(r"(?:dupla chance|chance dupla)", mercs[i_], re.I) and \
+                re.fullmatch(r"12|1 ou 2", partes[i_], re.I):
+            pernas.append({"tipo": "chance_dupla", "esporte": "soccer", "times": s_["times"], "periodo": "ft", "time": None, "com_empate": False})
+            T.log.info(f"Track print: 'Dupla chance 12' = {' ou '.join(s_['times'])} vence")
+            continue
         pernas.append(A._valida(s_))
     if not pernas or None in pernas:
         return None
