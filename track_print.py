@@ -905,6 +905,76 @@ def pernas_da_aposta(b, tips=None):
     return t["pernas"], t
 
 
+ARQ_PERNAS = T.PASTA / "track_pernas_res.json"
+
+
+def _resultado_perna(t, perna):
+    """green/red/devolvida de UMA perna da múltipla (a mesma conta do _resultado_combo). None = ainda não dá."""
+    p = dict(t, **perna)
+    p.pop("pernas", None)
+    if perna.get("times") and perna["times"] != t.get("times"):
+        p.pop("vinculo", None)   # outro jogo: procura o jogo da perna
+    p["status"] = "aberta"
+    res = r._resultado(p)
+    if not res or not isinstance(res[0], (int, float)):
+        return None
+    return {"r": "green" if res[0] > 0 else "red" if res[0] < 0 else "devolvida", "txt": str(res[1])[:160], "t": time.time()}
+
+
+def vigiar_pernas():
+    """29/12 (dono: "sim, grava o resultado de cada perna"): de 3 em 3 min, as pernas das múltiplas pendentes cujo jogo já
+    começou há 45+ min e não está mais rolando -> green/red/devolvida gravado em track_pernas_res.json (o cartão do ao vivo
+    mostra ✅/❌ na perna). Cada perna é tentada de novo no máximo a cada 5 min."""
+    tentou = {}
+    while True:
+        try:
+            feitos = json.loads(ARQ_PERNAS.read_text(encoding="utf-8")) if ARQ_PERNAS.exists() else {}
+            try:
+                vivo = json.loads((T.PASTA / "track_vivo.json").read_text(encoding="utf-8"))
+            except Exception:
+                vivo = {}
+            d = T._ler_consulta()
+            tips = r._banco().ler_consulta()["tips"] if r.BANCO_TIPS else r._ler()["tips"]
+            agora, pend, mudou = datetime.now(timezone.utc), set(), False
+            for i, b in d["apostas"].items():
+                if b["status"] != "pendente" or b.get("excluida"):
+                    continue
+                pernas, t = pernas_da_aposta(b, tips)
+                for n, p in enumerate(pernas):
+                    k = f"{i}#{n}"
+                    pend.add(k)
+                    if k in feitos or f"print:{k}" in vivo or time.time() - tentou.get(k, 0) < 300:
+                        continue
+                    ini = (p.get("vinculo") or (_VINC_PERNA.get(k) or (None,))[0] or {}).get("inicio")
+                    try:
+                        dt = datetime.fromisoformat(ini) if ini else None
+                        dt = dt if not dt or dt.tzinfo else dt.replace(tzinfo=T.BRT)
+                    except Exception:
+                        dt = None
+                    if not dt or agora - dt < timedelta(minutes=45):
+                        continue
+                    tentou[k] = time.time()
+                    try:
+                        x = _resultado_perna(t, p)
+                    except Exception as e:
+                        T.log.info(f"Track pernas: {k} {e!r}")
+                        x = None
+                    if x:
+                        feitos[k] = x
+                        mudou = True
+                        T.log.info(f"Track pernas: aposta {i} perna {n + 1} = {x['r']} ({x['txt'][:80]})")
+            velhos = [k for k in feitos if k not in pend and time.time() - feitos[k].get("t", 0) > 3 * 86400]
+            for k in velhos:
+                feitos.pop(k)
+            if mudou or velhos:
+                tmp = ARQ_PERNAS.with_suffix(".tmp")
+                tmp.write_text(json.dumps(feitos, ensure_ascii=False), encoding="utf-8")
+                tmp.replace(ARQ_PERNAS)
+        except Exception as e:
+            T.log.info(f"Track pernas: rodada falhou {e!r}")
+        time.sleep(180)
+
+
 def vivas():
     """Apostas de print pendentes com jogo ligado, para a rodada do ao vivo."""
     d = T._ler_consulta()   # 29/12: roda a cada segundo; só lê (as pernas abaixo são cópias)

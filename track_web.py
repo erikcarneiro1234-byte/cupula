@@ -250,6 +250,13 @@ def _ao_vivo(u):
     apostas = T._ler_consulta()["apostas"]   # 29/12: só lê (era ~230 ms por pedido)
     tp = __import__("track_print")
     ult = _vivo.setdefault("pernas_ult", {})
+    try:   # 29/12: green/red de cada perna (track_print.vigiar_pernas)
+        arq4 = T.PASTA / "track_pernas_res.json"
+        if arq4.stat().st_mtime != _vivo.get("q4"):
+            _vivo.update(pres=json.loads(arq4.read_text(encoding="utf-8")), q4=arq4.stat().st_mtime)
+    except Exception:
+        pass
+    pres = _vivo.get("pres") or {}
     for i, b in apostas.items():
         if b["usuario"] != u or b["status"] != "pendente" or b.get("excluida"):
             continue
@@ -273,7 +280,10 @@ def _ao_vivo(u):
                 item = {"jogo": " x ".join(p.get("times") or []), "mercado": __import__("resultados").descricao(p),
                         "estado": "antes" if antes else "vivo" if dos_prints.get(f"print:{i}#{n}") else "fim", "inicio": ini,
                         "casa": part.get("casa"), "fora": part.get("fora"), "relogio": part.get("relogio"),
-                        "rotulo": br.get("rotulo") or "", "situacao": (v or {}).get("situacao")}
+                        "rotulo": br.get("rotulo") or "", "situacao": (v or {}).get("situacao"),
+                        "resultado": (pres.get(f"{i}#{n}") or {}).get("r"), "res_txt": (pres.get(f"{i}#{n}") or {}).get("txt")}
+                if item["resultado"]:
+                    item["estado"] = "fim"
                 if br and br.get("tipo") != "vs" and br.get("linha") is not None:
                     item.update(valor=br.get("valor"), linha=br.get("linha"), lado=br.get("lado"))
                 lista.append(item)

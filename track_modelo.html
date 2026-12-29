@@ -1287,7 +1287,7 @@ function multiViva(b, v) {
     if (p.casa && p.fora) tm.append(time(p.casa), el("span", "pl", p.estado === "antes" ? "x" : `${p.casa.placar ?? 0} x ${p.fora.placar ?? 0}`), time(p.fora));
     else tm.append(p.jogo || "");
     pj.append(tm, el("span", "rel" + (p.estado === "fim" ? " fim" : ""), p.estado === "antes" ? (p.inicio ? quando(p.inicio).slice(-5) : "a começar") : p.estado === "fim" ? "Fim" : (p.relogio || "ao vivo")));
-    const pc = el("div", "pcorpo"), tx = el("div"); tx.append(el("b", "", p.mercado || ""), el("small", "", p.rotulo || (p.estado === "vivo" ? p.situacao || "" : ""))); pc.append(tx);
+    const pc = el("div", "pcorpo"), tx = el("div"); tx.append(el("b", "", p.mercado || ""), el("small", "", p.res_txt && p.resultado ? p.res_txt : p.rotulo || (p.estado === "vivo" ? p.situacao || "" : ""))); pc.append(tx);
     if (c) { const ct = el("div", "cont"), bb = el("b", "", c.txt); bb.append(el("span", "", "/" + c.de)); ct.append(bb,
         p.lado === "over" ? el("small", c.ok ? "ok" : "", c.ok ? "Bateu" : `Falta ${c.falta}`) : el("small", c.ok ? "ok" : "", c.ok ? (c.cabe ? `Cabe mais ${c.cabe}` : "No limite") : "Passou")); pc.append(ct); }
     else if (p.resultado) pc.append(el("div", "cont", p.resultado === "green" ? "✅" : "❌"));

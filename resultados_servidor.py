@@ -85,6 +85,7 @@ def main():
     threading.Thread(target=_vigia, daemon=True, name="vigia").start()
     threading.Thread(target=__import__("painel_cupula").vigiar, daemon=True, name="painel").start()  # painel público
     threading.Thread(target=__import__("painel_cupula").ao_vivo, daemon=True, name="ao_vivo").start()  # aba "Ao vivo"
+    threading.Thread(target=__import__("track_print").vigiar_pernas, daemon=True, name="pernas").start()  # 29/12: resultado de cada perna
     log.info("Serviço de resultados ligado")
     _avisar_reinicio()
     while True:
