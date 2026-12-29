@@ -106,6 +106,11 @@ def _banco():
     return _BANCO
 
 
+def _ler_consulta():
+    """29/12: só para LER (não mexa no que volta): mesmo objeto enquanto o banco não muda (ler() custa ~230 ms)."""
+    return _banco().ler_consulta() if BANCO_TRACK else _ler()
+
+
 def _ler():
     if BANCO_TRACK:
         return _banco().ler()

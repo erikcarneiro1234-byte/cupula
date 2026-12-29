@@ -9849,7 +9849,10 @@ def ao_vivo_dados(barras=None, partidas=None, extras=None):
     agora_utc = datetime.now(timezone.utc)
     _RELOGIO.clear()
     fila = []
-    for chave, t in [*_ler()["tips"].items(), *(extras or {}).items()]:
+    # 29/12 (dono: "o bot tá lento"): as tips eram relidas inteiras (~23 MB) a cada rodada de 1 s; agora a leitura só de
+    # consulta (a mesma enquanto o banco não muda) e cópia só das tips que entram na rodada
+    tips = _banco().ler_consulta()["tips"] if BANCO_TIPS else _ler()["tips"]
+    for chave, t in [*tips.items(), *(extras or {}).items()]:
         if t["status"] != "aberta":
             continue
         if not t.get("vinculo"):
@@ -9857,6 +9860,7 @@ def ao_vivo_dados(barras=None, partidas=None, extras=None):
         ini = (t.get("vinculo") or {}).get("inicio")
         if ini and datetime.fromisoformat(ini).astimezone(timezone.utc) > agora_utc:
             continue  # ainda não começou: nem consulta as fontes
+        t = copy.deepcopy(t)
         fila.append((chave, t, dict(t)))
     # as fontes em paralelo (09/11: uma de cada vez eram ~20 buscas e a rodada levava 8 s; a aba é de 2 em 2 s)
     rapido = getattr(_VIVO, "rapido", False)
@@ -10166,7 +10170,10 @@ def _situacao_ao_vivo(t):
                     agora = agora.rstrip(" ·") + f" · sets {', '.join(sets)}" + (f" · {g['statusText']}" if g.get("statusText") else "")
                 if est := _estat_ao_vivo(t, g):
                     agora = agora.rstrip(" ·") + f" · {est}"
-            elif not g:  # jogo só no Flashscore (ligas menores): começou, não acabou e tem placar = ao vivo
+            elif not g or g.get("statusGroup") not in (3, 4):
+                # jogo só no Flashscore (ligas menores): começou, não acabou e tem placar = ao vivo
+                # 29/12 (dono: "tem um monte de jogo ao vivo que não aparece"; Shenzhen x Ningbo, CBA): o 365scores tinha o jogo
+                # mas parado em "Programação" (hora errada, sem cobertura ao vivo) enquanto o Flashscore já estava no 3º quarto
                 j, ini = _acharFS(t)
                 if j and not j.get("fim") and ini and ini <= datetime.now(timezone.utc) and None not in j.get("placar", (None,)):
                     agora = f"{j['casa']} {j['placar'][0]} x {j['placar'][1]} {j['fora']} · ao vivo (Flashscore)"

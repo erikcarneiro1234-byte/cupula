@@ -162,6 +162,18 @@ class Colecao:
             con.execute("COMMIT")
         return v, d
 
+    def ler_consulta(self):
+        """29/12 (dono: "o bot tá lento"; ler() custa ~230 ms de CPU com 17 mil apostas e o Ao vivo lia tips + Track a cada
+        segundo): o MESMO objeto enquanto a versão do banco não muda. SÓ PARA LER: não mexa no que volta (é compartilhado)."""
+        con = self._con()
+        v = con.execute("SELECT versao FROM controle").fetchone()[0]
+        ro = getattr(self, "_ro", (None, None))
+        if ro[0] != v or ro[1] is None:
+            d = self.ler()
+            ro = (d._versao, d)
+            self._ro = ro
+        return ro[1]
+
     def ler(self):
         con = self._con()
         v = con.execute("SELECT versao FROM controle").fetchone()[0]

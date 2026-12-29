@@ -247,8 +247,7 @@ def _ao_vivo(u):
     if time.time() - (_vivo["quando"] or 0) > 90:
         j = {}  # parado: melhor nada do que placar velho
     saida = {}
-    with T._trava:
-        apostas = T._ler()["apostas"]
+    apostas = T._ler_consulta()["apostas"]   # 29/12: só lê (era ~230 ms por pedido)
     for i, b in apostas.items():
         if b["usuario"] != u or b["status"] != "pendente" or b.get("excluida"):
             continue
