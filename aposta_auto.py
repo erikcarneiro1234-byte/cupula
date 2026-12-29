@@ -1198,11 +1198,19 @@ AGUAS_TIPSTER = "Peixe Águas"
 AGUAS_UNIDADE_BRL = 30.0
 
 
+AGUAS_ESTADO = PASTA / "aposta_auto_aguas_estado.json"   # 29/12: botão próprio (aguas on/off); o "cloudbet on/off" agora é do AutoTracker
+
+
 def aguas_modo():
     try:
-        return json.loads((PASTA / "aposta_auto_at_cb_estado.json").read_text(encoding="utf-8")).get("modo", "simulacao")
+        return json.loads(AGUAS_ESTADO.read_text(encoding="utf-8")).get("modo", "desligado")
     except Exception:
-        return "simulacao"
+        return "desligado"
+
+
+def aguas_mudar_modo(novo):
+    AGUAS_ESTADO.write_text(json.dumps({"modo": novo, "desde": datetime.now().isoformat(timespec="seconds")}), encoding="utf-8")
+    log.info(f"Águas -> Cloudbet: modo -> {novo}")
 
 
 def _pulse_pernas(post_uuid):
