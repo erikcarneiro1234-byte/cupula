@@ -48,8 +48,8 @@ def _baixar(dia):
     r = s.get(URL, headers=UA, timeout=30)
     r.raise_for_status()
     h = r.text
-    if _dia_mostrado(h) == dia:
-        return h
+    # 28/12: NÃO confiar na página que abre: ela marca "hoje" no calendário mas mostra os box scores de ONTEM (pedindo
+    # 28/12 vinham OKC x HOU de 27/12) -> prop de jogo de hoje saía com o jogo da véspera. Sempre pede o dia certo.
     dados = _ocultos(h)
     dados.update({"__EVENTTARGET": "ctl00$ContentPlaceHolder1$Calendar1",
                   "__EVENTARGUMENT": str((dia - date(2000, 1, 1)).days)})
