@@ -12,7 +12,7 @@ import secrets
 import shutil
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import track as T
@@ -248,10 +248,38 @@ def _ao_vivo(u):
         j = {}  # parado: melhor nada do que placar velho
     saida = {}
     apostas = T._ler_consulta()["apostas"]   # 29/12: só lê (era ~230 ms por pedido)
+    tp = __import__("track_print")
+    ult = _vivo.setdefault("pernas_ult", {})
     for i, b in apostas.items():
         if b["usuario"] != u or b["status"] != "pendente" or b.get("excluida"):
             continue
         k = b.get("tip")
+        # 29/12 (dono: "pode subir e liga os dados das pernas"): múltipla = todas as pernas, uma caixa cada (cartão do Evobo)
+        try:
+            pernas, _t = tp.pernas_da_aposta(b)
+        except Exception:
+            pernas = []
+        if pernas:
+            lista, alguma = [], False
+            for n, p in enumerate(pernas):
+                v = dos_prints.get(f"print:{i}#{n}")
+                if v:
+                    ult[f"{i}#{n}"] = v
+                    alguma = True
+                v = v or ult.get(f"{i}#{n}")
+                part, br = (v or {}).get("partida") or {}, (v or {}).get("barra") or {}
+                ini = (p.get("vinculo") or {}).get("inicio")
+                antes = not v and (not ini or datetime.fromisoformat(ini).astimezone(timezone.utc) > datetime.now(timezone.utc))
+                item = {"jogo": " x ".join(p.get("times") or []), "mercado": __import__("resultados").descricao(p),
+                        "estado": "antes" if antes else "vivo" if dos_prints.get(f"print:{i}#{n}") else "fim", "inicio": ini,
+                        "casa": part.get("casa"), "fora": part.get("fora"), "relogio": part.get("relogio"),
+                        "rotulo": br.get("rotulo") or "", "situacao": (v or {}).get("situacao")}
+                if br and br.get("tipo") != "vs" and br.get("linha") is not None:
+                    item.update(valor=br.get("valor"), linha=br.get("linha"), lado=br.get("lado"))
+                lista.append(item)
+            if alguma:
+                saida[i] = {"situacao": "", "barra": None, "partida": None, "pernas": lista}
+                continue
         if k and k in (j.get("situacao") or {}):
             saida[i] = {"situacao": j["situacao"][k], "barra": (j.get("barras") or {}).get(k), "partida": (j.get("partidas") or {}).get(k)}
         elif not k and f"print:{i}" in dos_prints:

@@ -172,6 +172,31 @@
   .vap .l { display:flex; justify-content:space-between; gap:10px; } .vap .l > b { overflow-wrap:anywhere; min-width:0; }
   .vap small { color:var(--suave); display:block; overflow-wrap:anywhere; }
   .vap .val { white-space:nowrap; text-align:right; font-variant-numeric:tabular-nums; }
+  /* 29/12 (dono, print do Evobo: "vamos fazer algo assim no nosso painel também"): múltipla = um cartão, uma caixa por perna */
+  .multi { border-color:#8b7cf6; }
+  .multi > .mcab { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; padding:12px 14px; background:var(--card2); }
+  .multi .pill { display:inline-block; background:#8b7cf6; color:#fff; font-weight:700; font-size:13px; padding:3px 10px; border-radius:8px; }
+  .multi .mcab small, .multi .mrod small { color:var(--suave); display:block; margin-top:4px; font-size:12px; }
+  .multi .mcab .pot { text-align:right; } .multi .mcab .pot b { font-size:18px; font-variant-numeric:tabular-nums; }
+  .multi .pernas { padding:10px; display:flex; flex-direction:column; gap:0; }
+  .perna { border:1px solid var(--borda); border-radius:12px; overflow:hidden; background:var(--card); }
+  .perna.green { border-color:var(--verde); } .perna.red { border-color:var(--vermelho); opacity:.75; }
+  .perna .ptit { font-size:12px; font-weight:700; color:#a99cff; background:var(--card2); padding:6px 10px; }
+  .perna .pjogo { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px 0; font-size:12px; color:var(--suave); font-weight:600; }
+  .perna .pjogo img { width:16px; height:16px; object-fit:contain; vertical-align:-3px; margin:0 4px; }
+  .perna .pjogo .pl { color:var(--texto); font-weight:800; margin:0 4px; }
+  .perna .pjogo .rel { color:var(--vermelho); white-space:nowrap; } .perna .pjogo .rel.fim { color:var(--suave); }
+  .perna .pcorpo { display:flex; justify-content:space-between; gap:10px; padding:8px 10px 10px; }
+  .perna .pcorpo b { overflow-wrap:anywhere; min-width:0; font-size:14px; } .perna .pcorpo small { color:var(--suave); display:block; font-size:12px; margin-top:2px; }
+  .perna .cont { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .perna .cont b { font-size:20px; } .perna .cont b span { font-size:13px; color:var(--suave); font-weight:600; }
+  .perna .cont small { font-weight:700; color:var(--vermelho); } .perna .cont small.ok { color:var(--verde); }
+  .perna .seg { display:flex; gap:3px; padding:0 10px 10px; } .perna .seg i { flex:1; height:4px; border-radius:9px; background:var(--card2); }
+  .perna .seg i.on { background:var(--cor, var(--amarelo)); }
+  .elo { align-self:center; width:22px; height:22px; border-radius:50%; border:1px solid #8b7cf6; color:#a99cff; display:grid; place-items:center; font-size:11px; margin:-4px 0; position:relative; z-index:1; background:var(--card); }
+  .multi .mrod { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 14px; border-top:1px solid var(--borda); font-size:13px; }
+  .multi .mrod .falta { background:var(--card2); color:var(--vermelho); font-weight:700; border-radius:8px; padding:3px 9px; white-space:nowrap; font-size:12px; }
+  .multi .mrod .falta.ok { color:var(--verde); }
   .fita { position:relative; height:8px; border-radius:99px; background:var(--card2); margin:9px 0 4px; }
   .fita i { position:absolute; left:0; top:0; bottom:0; border-radius:99px; background:var(--cor); }
   .fita u { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--texto); }
@@ -1193,7 +1218,8 @@ function pintaVivo(forcar) {
      nenhum redesenho automático (troca de aba, dados novos, outra aposta) refaz a lista — só o clique em Green/Red/Devolvida */
   if (!forcar && document.querySelector("#vLista .j365[open] iframe")) return;
   const vivas = AP.filter(b => VIVO.vivo[b.id] && b.status === "pendente"), jogos = new Map();   /* 23/12: marcada aqui sai da lista */
-  vivas.forEach(b => { const p = VIVO.vivo[b.id].partida, w = sem(p ? p.casa.nome + " " + p.fora.nome : / \/ | - .* \/ /.test(b.jogo || "") ? "" : b.jogo).split(/[^a-z0-9]+/).filter((x, n, t) => x.length > 3 && t.indexOf(x) === n),  /* 09/12: sem repetir ("Madrid" 2x juntava PSV x Atlético com Arsenal x Real Madrid). 15/12 (Bika: Cartagena x Sevilla junto com Man City x Bradford): só os times do JOGO que está rolando; o nome da múltipla ("A x B / C x D / ...") juntava jogos diferentes do mesmo horário */
+  const multis = vivas.filter(b => (VIVO.vivo[b.id].pernas || []).length > 1);
+  vivas.filter(b => !multis.includes(b)).forEach(b => { const p = VIVO.vivo[b.id].partida, w = sem(p ? p.casa.nome + " " + p.fora.nome : / \/ | - .* \/ /.test(b.jogo || "") ? "" : b.jogo).split(/[^a-z0-9]+/).filter((x, n, t) => x.length > 3 && t.indexOf(x) === n),  /* 09/12: sem repetir ("Madrid" 2x juntava PSV x Atlético com Arsenal x Real Madrid). 15/12 (Bika: Cartagena x Sevilla junto com Man City x Bradford): só os times do JOGO que está rolando; o nome da múltipla ("A x B / C x D / ...") juntava jogos diferentes do mesmo horário */
     /* o mesmo jogo vem de fontes diferentes com outro código e outro nome ("Freiburg" no 365, "SC Freiburg" na ESPN): mesmo horário e 2 palavras em comum = mesmo jogo */
     igual = [...jogos].find(([, g]) => g.l[0].quando && new Date(g.l[0].quando).getTime() === new Date(b.quando).getTime() && w.filter(x => g.w.includes(x)).length >= 2),
     k = igual ? igual[0] : p ? (jogos.has(p.id) ? p.id : [...jogos].find(([, g]) => g.p && g.p.casa.nome === p.casa.nome && g.p.fora.nome === p.fora.nome)?.[0] || p.id) : "j" + (b.jogo || b.id); if (!jogos.has(k)) jogos.set(k, {p, l:[], w:[]}); const g = jogos.get(k); g.w.push(...w); g.p = g.p || p; g.l.push(b); });
@@ -1224,7 +1250,7 @@ function pintaVivo(forcar) {
       dt.ontoggle = () => { if (dt.open) { ABERTO365.add(p.id); abre(); } else ABERTO365.delete(p.id); };
       j.append(dt);
     }
-    l.forEach(b => j.append(apostaViva(b))); return j; }));
+    l.forEach(b => j.append(apostaViva(b))); return j; }), ...multis.map(b => multiViva(b, VIVO.vivo[b.id])));
   if (!vivas.length) $("vLista").replaceChildren(el("div", "vazio", "Nenhuma aposta sua com jogo em andamento agora."));
   const h = dia(Date.now()), prox = AP.filter(b => b.status === "pendente" && b.inicio && dia(b.quando) === h && new Date(b.quando) > Date.now()).sort((a, b) => new Date(a.quando) - new Date(b.quando));
   const P = $("vProx"); P.replaceChildren();
@@ -1234,6 +1260,54 @@ function pintaVivo(forcar) {
       x.append(titulo, el("span", "val", (b.valor ? rs(b.valor) : "—") + " @ " + (odd(b.odd) || "?")));
       const sm = el("small", "", [quando(b.quando).slice(-5), b.jogo, b.mercado].filter(Boolean).join(" · ")); if (b.casa) sm.prepend(logoCasa(b.casa, "p"), " "); d.append(x, sm); q.append(d); }); P.append(q); }
 }
+/* 29/12: cartão da múltipla no estilo do Evobo. v.pernas = [{jogo, casa:{nome,logo,placar}, fora, relogio, estado
+   ("antes"|"vivo"|"fim"), mercado, rotulo, valor, linha, lado, resultado ("green"|"red"|null)}] */
+const NMULTI = {2:"Dupla", 3:"Tripla", 4:"Quádrupla", 5:"Quíntupla", 6:"Sêxtupla"};
+function pernaConta(p) {
+  /* mais de 4,5 = precisa de 5; menos de 2,5 = pode até 2 */
+  if (p.linha == null || p.valor == null || !["over", "under"].includes(p.lado)) return null;
+  const alvo = p.lado === "over" ? Math.floor(p.linha) + 1 : Math.ceil(p.linha) - 1;
+  if (p.lado === "over") return {txt: `${p.valor}`, de: alvo, falta: Math.max(0, alvo - p.valor), ok: p.valor >= alvo};
+  return {txt: `${p.valor}`, de: alvo, falta: null, ok: p.valor <= alvo, cabe: Math.max(0, alvo - p.valor)};
+}
+function multiViva(b, v) {
+  const P = v.pernas, n = P.length, j = el("div", "jogo multi");
+  const bateu = P.filter(p => p.resultado === "green" || (p.estado === "fim" && pernaConta(p)?.ok) || (p.lado === "over" && pernaConta(p)?.ok)).length;
+  const perdeu = P.some(p => p.resultado === "red");
+  const cab = el("div", "mcab"), e = el("div"); e.append(el("span", "pill", "🔗 " + (NMULTI[n] || `Múltipla de ${n}`)), el("small", "", perdeu ? "uma perna já perdeu" : `${bateu} de ${n} bateram`));
+  const un = b.unidade || D?.unidade || 50, pot = el("div", "pot"); pot.append(el("b", "", b.valor && b.odd ? `+${num2(b.valor * (b.odd - 1) / un)}u` : "—"), el("small", "", b.valor && b.odd ? `${rs(b.valor * (b.odd - 1))} se bater tudo` : "se bater tudo"));
+  cab.append(e, pot); j.append(cab);
+  const L = el("div", "pernas");
+  P.forEach((p, k) => {
+    if (k) L.append(el("div", "elo", "🔗"));
+    const c = pernaConta(p), d = el("div", "perna" + (p.resultado ? " " + p.resultado : c && c.ok && (p.lado === "over" || p.estado === "fim") ? " green" : ""));
+    d.append(el("div", "ptit", `${k + 1}ª perna`));
+    const pj = el("div", "pjogo"), tm = el("span");
+    const time = t => { const x = el("span"); if (/^https:\/\//.test(t?.logo || "")) { const im = el("img"); im.src = t.logo; im.alt = ""; im.referrerPolicy = "no-referrer"; x.append(im); } x.append(t?.nome || ""); return x; };
+    if (p.casa && p.fora) tm.append(time(p.casa), el("span", "pl", p.estado === "antes" ? "x" : `${p.casa.placar ?? 0} x ${p.fora.placar ?? 0}`), time(p.fora));
+    else tm.append(p.jogo || "");
+    pj.append(tm, el("span", "rel" + (p.estado === "fim" ? " fim" : ""), p.estado === "antes" ? (p.inicio ? quando(p.inicio).slice(-5) : "a começar") : p.estado === "fim" ? "Fim" : (p.relogio || "ao vivo")));
+    const pc = el("div", "pcorpo"), tx = el("div"); tx.append(el("b", "", p.mercado || ""), el("small", "", p.rotulo || (p.estado === "vivo" ? p.situacao || "" : ""))); pc.append(tx);
+    if (c) { const ct = el("div", "cont"), bb = el("b", "", c.txt); bb.append(el("span", "", "/" + c.de)); ct.append(bb,
+        p.lado === "over" ? el("small", c.ok ? "ok" : "", c.ok ? "Bateu" : `Falta ${c.falta}`) : el("small", c.ok ? "ok" : "", c.ok ? (c.cabe ? `Cabe mais ${c.cabe}` : "No limite") : "Passou")); pc.append(ct); }
+    else if (p.resultado) pc.append(el("div", "cont", p.resultado === "green" ? "✅" : "❌"));
+    d.append(pj, pc);
+    if (c && p.lado === "over" && c.de <= 12) { const sg = el("div", "seg"); sg.style.setProperty("--cor", c.ok ? "var(--verde)" : "var(--amarelo)"); for (let q = 0; q < c.de; q++) sg.append(el("i", q < p.valor ? "on" : "")); d.append(sg); }
+    else if (c) { const t = el("div", "fita"), i = el("i"), max = Math.max(p.valor, p.linha) * 1.25 || 1; t.style.margin = "0 10px 10px"; t.style.setProperty("--cor", c.ok ? "var(--verde)" : "var(--vermelho)"); i.style.width = Math.min(100, p.valor / max * 100) + "%"; t.append(i); d.append(t); }
+    L.append(d);
+  });
+  j.append(L);
+  const rod = el("div", "mrod"), r1 = el("span"); if (b.casa) r1.append(logoCasa(b.casa, "p"), " ");
+  r1.append(el("b", "", `${b.casa || ""} @${odd(b.odd) || "?"}`), ` · ${b.valor ? rs(b.valor) : "—"} · ${b.tipster || ""}`);
+  const falta = P.filter(p => !(p.resultado === "green" || (pernaConta(p)?.ok && (p.lado === "over" || p.estado === "fim")))).length;
+  rod.append(r1, el("span", "falta" + (falta ? "" : " ok"), perdeu ? "Perdeu" : falta ? `Faltam ${falta} de ${n}` : "Bateu tudo"));
+  j.append(rod);
+  const bt = el("div", "vbt"); bt.style.padding = "0 14px 12px";
+  ["green", "red", "devolvida"].forEach(k => { const x = el("button", "op " + k); x.type = "button"; x.append(el("i", "", ICO[k]), el("span", "", NST[k])); x.onclick = () => marcarVivo(b, k); bt.append(x); });
+  j.append(bt);
+  return j;
+}
+const num2 = x => String(+(+x).toFixed(2)).replace(".", ",");
 function apostaViva(b) {
   const v = VIVO.vivo[b.id], d = el("div", "vap"), l = el("div", "l");
   l.append(el("b", "", b.aposta), el("span", "val", (b.valor ? rs(b.valor) : "—") + " @ " + (odd(b.odd) || "?")));

@@ -300,6 +300,7 @@ def _legenda(texto, unidade):
 
 # nomes que a casa traduz ao pé da letra -> nome nas fontes (só para achar o jogo do adversário cortado)
 TIME_TRADUZIDO = {"wolfpack do estado da carolina do norte": "NC State",
+                  "university of maryland baltimore county": "UMBC", "university of maryland baltimore count": "UMBC",
                   "buyuksehir belediye erzurumspor": "Erzurumspor"}  # 22/12 Track 13580 (1win, "- Ant...")
 
 
@@ -418,6 +419,40 @@ def _jogo_cortado(a, s_):
     T.log.info(f"Track print: jogo cortado de '{s_['time']}' = {h} x {f}")
 
 
+def _total_1win_cortado(a):
+    """29/12 Track 17402 (1win "University of Maryland Baltimore Count..." | "Totais (inc OT), Abaixo De 135.5"): o nome comprido
+    esconde o adversário e a leitura vem com UM time só. "Totais (inc OT)" sem time = total do JOGO de basquete. Completa com o
+    jogo do 365scores (de 4 h atrás a 24 h) do time com o nome IGUAL (ou traduzido). Só se houver UM jogo; senão não mexe."""
+    sels, partes = a.get("selecoes") or [], [x.strip() for x in str(a.get("aposta") or "").split(" / ")]
+    if len(partes) != len(sels):
+        return
+    for s_, parte in zip(sels, partes):
+        ts = [re.sub(r"\s*(?:\.{3}|…)$", "", str(x)).strip() for x in (s_ or {}).get("times") or [] if x]
+        if len(ts) != 1 or s_.get("esporte") != "basketball" or s_.get("tipo") != "total" or s_.get("time") or s_.get("jogador") or \
+                s_.get("quarto") or (s_.get("periodo") or "ft") != "ft" or \
+                not re.fullmatch(r"totais \(inc\.? ot\),?\s*(?:abaixo|acima)(?: de)?\s*\d+(?:[.,]\d+)?", parte, re.I):
+            continue
+        nome = r._norm(TIME_TRADUZIDO.get(r._norm(ts[0]).strip(), ts[0])).strip()
+        agora, achados = datetime.now(T.BRT), {}
+        for n in (-1, 0, 1):
+            for g in r._jogos365("basketball", agora + timedelta(days=n)):
+                try:
+                    if not agora - timedelta(hours=4) <= datetime.fromisoformat(g["startTime"]) <= agora + timedelta(hours=24):
+                        continue
+                except Exception:
+                    continue
+                h, f = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
+                if nome in (r._norm(h).strip(), r._norm(f).strip()):
+                    achados[g["id"]] = (h, f, g.get("competitionDisplayName") or "")
+        if len(achados) != 1:
+            continue
+        h, f, comp = next(iter(achados.values()))
+        if re.search(r.BASE_RE, f"{h} {f} {comp}", re.I) or "(F)" in comp:
+            continue
+        s_["times"] = [h, f]
+        T.log.info(f"Track print: total da 1win só com '{ts[0]}' = {h} x {f}")
+
+
 def _superodd_nba(a):
     """29/12 Track 17296 (Jogou "Super Odd: Hornets, Hawks e Pacers vencem seus jogos na NBA?": Sim): só o apelido dos times e
     nenhum adversário no print. Completa cada perna com o jogo da NBA no 365scores (de agora a 24 h) em que UM time acaba com o
@@ -510,6 +545,11 @@ def _leitura(a, casa, odd):
             T.log.error(f"Track print: adversário cortado ({type(ex).__name__}: {ex})")
     _total_mesmo_jogo(a)
     _superodd_nba(a)
+    if T.casa_padrao(casa or "") == "1win":
+        try:
+            _total_1win_cortado(a)
+        except Exception as ex:
+            T.log.error(f"Track print: total 1win cortado ({type(ex).__name__}: {ex})")
     # 12/12 (dono: "voce errou ... MUITA ATENÇÃO"): MyStake/Cocobet "Mais escanteios" + escolha "1"/"2" = 1X2 de escanteios
     # (qual time tem mais), mas o Claude às vezes lia "mais de 2 escanteios". Total do JOGO com linha inteira 1 ou 2, sem
     # time, não existe na prática: vira o 1X2 de escanteios do time 1/2
@@ -850,6 +890,21 @@ def _vinculo_perna(k, p):
     return v
 
 
+def pernas_da_aposta(b, tips=None):
+    """29/12 (dono: cartão de múltipla do Evobo, "liga os dados das pernas"): as pernas da múltipla, da leitura do print
+    ou da tip da Cúpula ligada à aposta (quádrupla do Lemos). [] = não é múltipla."""
+    t = b.get("leitura") or {}
+    if t.get("tipo") != "combo" and b.get("tip"):
+        try:
+            tips = tips if tips is not None else (r._banco().ler_consulta()["tips"] if r.BANCO_TIPS else r._ler()["tips"])
+            t = tips.get(b["tip"]) or {}
+        except Exception:
+            t = {}
+    if t.get("tipo") != "combo" or len(t.get("pernas") or []) < 2:
+        return [], {}
+    return t["pernas"], t
+
+
 def vivas():
     """Apostas de print pendentes com jogo ligado, para a rodada do ao vivo."""
     d = T._ler_consulta()   # 29/12: roda a cada segundo; só lê (as pernas abaixo são cópias)
@@ -867,6 +922,23 @@ def vivas():
                 if p.get("vinculo"):
                     saida[f"print:{i}#{n}"] = dict(copy.deepcopy(p), status="aberta", recebida=t.get("recebida") or b["criada"],
                                                     esporte=p.get("esporte") or t.get("esporte"))
+    # 29/12: múltipla que veio de tip da Cúpula (sem print): as pernas da tip, cada uma com o seu jogo
+    try:
+        tips = None
+        for i, b in d["apostas"].items():
+            if not b.get("tip") or (b.get("leitura") or {}).get("tipo") == "combo" or b["status"] != "pendente" or b.get("excluida"):
+                continue
+            if tips is None:
+                tips = r._banco().ler_consulta()["tips"] if r.BANCO_TIPS else r._ler()["tips"]
+            pernas, t = pernas_da_aposta(b, tips)
+            for n, p in enumerate(pernas):
+                if not p.get("vinculo") and (v := _vinculo_perna(f"{i}#{n}", dict(p, recebida=t.get("recebida") or b["criada"]))):
+                    p = dict(p, vinculo=v)
+                if p.get("vinculo"):
+                    saida[f"print:{i}#{n}"] = dict(copy.deepcopy(p), status="aberta", recebida=t.get("recebida") or b["criada"],
+                                                    esporte=p.get("esporte") or t.get("esporte"))
+    except Exception as e:
+        T.log.info(f"Track print: pernas das múltiplas de tip: {e!r}")
     return saida
 
 
