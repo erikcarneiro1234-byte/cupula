@@ -1,7 +1,7 @@
 """
 Peixe Esperto x Ivibet (08/12, pedido do dono): post da STAKE nos canais do Peixe (Girino e Águas Profundas) que a Ivibet
-paga IGUAL ou MAIS vira aviso no chat do dono com o Cúpula Track (o AUTOMAÇÃO tem informação demais). Só aviso: o bot
-nunca aposta (pediu aposta automática e foi recusado).
+paga IGUAL ou MAIS vira aviso no chat do dono com o Cúpula Track (o AUTOMAÇÃO tem informação demais). 28/12: e vira aposta
+do robô na Ivibet (pedido do dono; fila_chasing -> /opt/robo/chasing_ponte.py).
 
 Formato do post (sem os emojis): "Stake.com / A x B / Futebol / <seleção> - <mercado> / 1.51 / Limite ... ".
 """
@@ -394,7 +394,10 @@ def checar(canal, msg_id, texto, data=None):
                    + _valor(_unidades(texto, nome), tip["odd"])
                    + (f"📋 Na Ivibet: <b>{html.escape(achado['mercado'])}</b>\n" if achado.get("mercado") else "")
                    + f"🔗 <a href=\"{html.escape(achado['link'])}\">{html.escape(achado['jogo'])}</a>\n"
-                   + "👍 aqui = planilhar no Track")
+                   + ("🤖 o robô vai pegar na Ivibet sozinho (o resultado chega no AUTOMAÇÃO) · 👍 só se pegar na mão"
+                      if _ROBO else "👍 aqui = planilhar no Track"))
+    if _ROBO:
+        _fila_robo(chave, nome, tip, achado, _unidades(texto, nome))
     try:  # com som (o recibo do Track vai em silêncio; este não)
         botao = _link_post(canal, msg_id)
         msg = T._api("sendMessage", chat_id=int(DONO), text=texto_aviso, parse_mode="HTML",
@@ -422,6 +425,29 @@ def checar(canal, msg_id, texto, data=None):
                              odd_ivi=achado["odd"], jogo=achado["jogo"], inicio=achado.get("inicio"),
                              texto=texto_aviso, botao=botao, aviso_grupo=copia)
             _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
+
+
+_ROBO = True   # 28/12 (dono: "quando chegar uma aposta na Stake tanto do peixe quanto no caçador, que tenha odd igual ou maior na
+# Ivibet, voce aposta na ivibet"): o aviso também vira pedido para o robô (/opt/robo/chasing_ponte.py, mesma fila do Chasing).
+
+
+def _fila_robo(chave, nome, tip, achado, u):
+    try:
+        if not u:
+            ivibet._log(f"Ivibet {chave}: sem o valor da tip, não mandei para o robô")
+            return
+        pasta = Path(__file__).with_name("fila_chasing")
+        pasta.mkdir(exist_ok=True)
+        pedido = {"chave": chave, "tip": tip, "achado": achado, "brl": round(u * UNIDADE_DONO, 2), "u": u,
+                  "tipster": "Caçador" if nome.startswith("Ca") else "Peixe", "origem": nome,
+                  "odd_min": tip.get("odd"), "odd_min_bilhete": tip.get("odd"),
+                  "quando": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        arq = pasta / f"{int(datetime.now().timestamp() * 1000)}.json"
+        arq.with_suffix(".tmp").write_text(json.dumps(pedido, ensure_ascii=False, default=str), encoding="utf-8")
+        arq.with_suffix(".tmp").rename(arq)
+        ivibet._log(f"Ivibet {chave}: mandei para o robô (R$ {u * UNIDADE_DONO:.2f})")
+    except Exception as ex:
+        ivibet._log(f"Ivibet {chave}: fila do robô falhou ({ex})")
 
 
 def _marcar(chave, **campos):
