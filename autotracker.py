@@ -544,9 +544,12 @@ def _tip_99play(texto, jogo, esporte):
         dono = _time_n(sel, times)
         return dict(base, tipo="classificar", time=dono) if dono and periodo == "ft" else None
     # ---------- PRIMEIRO ESCANTEIO (08/12 br365 "1º escanteio: Sevilla"; liquida pela narração da ESPN)
-    if re.fullmatch(r"(?:1|primeiro)\s*[oº°]?\s*escanteio|first corner|1st corner", mer):
+    # 28/12: também "1º tempo - primeiro escanteios: Porto" (periodo 1t) e "Ambos os tempos mais de 0.5: Sim" (99play)
+    if re.fullmatch(r"(?:1|primeiro)\s*[oº°]?\s*escanteios?|first corner|1st corner", mer):
         dono = _time_n(sel, times)
-        return dict(base, tipo="primeiro_escanteio", time=dono) if dono and periodo == "ft" else None
+        return dict(base, tipo="primeiro_escanteio", time=dono) if dono and periodo in ("ft", "1t") else None
+    if re.fullmatch(r"ambos (?:os )?tempos (?:com )?mais de 0[.,]5(?: gols?)?", mer):
+        return dict(base, tipo="gol_cada_tempo", sim=sim) if sim is not None and periodo == "ft" else None
     # ---------- PRIMEIRO GOL (time)
     if re.fullmatch(r"primeiro (?:gol|time a marcar|a marcar)|(?:time|equipe) a marcar primeiro|first (?:goal|team to score)", mer):
         dono = _time_n(sel, times)

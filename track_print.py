@@ -439,6 +439,26 @@ def _acertos_jogador(a, s_, casa, sozinha):
         T.log.info(f"Track print: '{_curto(a.get('mercado'), 80)}' = assistências + rebotes de {s_['jogador']}")
 
 
+def _total_mesmo_jogo(a):
+    """28/12 Track 16425 (Bota Ficha "Super Odd: Gil Vicente vence e o jogo tem mais de 2.5 gols?" - Sim): o print só tem um time.
+    A perna do vencedor ganha o jogo no _jogo_cortado; a do total (sem time) ficava só com "Gil Vicente". Texto com "o jogo tem":
+    é o MESMO jogo da outra perna. Só futebol, 2 pernas, resposta Sim."""
+    sels = a.get("selecoes") or []
+    if len(sels) != 2 or not all(sels) or any(s.get("esporte") != "soccer" or s.get("jogador") for s in sels) or \
+            not re.fullmatch(r"\s*sim\s*", str(a.get("aposta") or ""), re.I) or \
+            not re.search(r"\bvence e o jogo tem (?:mais|menos) de \d+[.,]5 gols?\b", str(a.get("mercado") or ""), re.I):
+        return
+    tot = [s for s in sels if s.get("tipo") == "total" and not s.get("time")]
+    ven = [s for s in sels if s.get("tipo") == "vencedor" and s.get("time")]
+    if len(tot) != 1 or len(ven) != 1 or len(ven[0].get("times") or []) != 2 or len(tot[0].get("times") or []) != 1:
+        return
+    limpo = lambda x: re.sub(r"^(?:a?fc|sc|cf)\s+|\s+(?:a?fc|sc|cf)$", "", r._norm(x or "").strip())
+    if limpo(tot[0]["times"][0]) != limpo(ven[0]["time"]):
+        return
+    tot[0]["times"] = list(ven[0]["times"])
+    T.log.info(f"Track print: total no mesmo jogo da outra perna = {' x '.join(ven[0]['times'])}")
+
+
 def _leitura(a, casa, odd):
     """Selecoes -> a aposta no formato que resultados._resultado confere; None se algum mercado não tem suporte."""
     # 09/12 Betaro "Pagamento Antecipado com 1 Gol: <time>" (dono): green se o time fizer o 1º gol; senão vale o 1x2
@@ -454,6 +474,7 @@ def _leitura(a, casa, odd):
             _acertos_jogador(a, s_, casa, len(a["selecoes"]) == 1)
         except Exception as ex:
             T.log.error(f"Track print: adversário cortado ({type(ex).__name__}: {ex})")
+    _total_mesmo_jogo(a)
     # 12/12 (dono: "voce errou ... MUITA ATENÇÃO"): MyStake/Cocobet "Mais escanteios" + escolha "1"/"2" = 1X2 de escanteios
     # (qual time tem mais), mas o Claude às vezes lia "mais de 2 escanteios". Total do JOGO com linha inteira 1 ou 2, sem
     # time, não existe na prática: vira o 1X2 de escanteios do time 1/2
@@ -620,6 +641,29 @@ def _leitura(a, casa, odd):
                           dict(pt, tipo="time_total", time=outro, lado="under" if sim else "over", linha=0.5))
             T.log.info(f"Track print: '{mercs[i_]}: {partes[i_]}' = {r.descricao(pernas[-1])}")
             continue
+        # 27/12 Track 15958 (MyStake "Time de Fora baliza inviolada: Não"): o time vem pela posição (casa = 1º do jogo, fora = 2º).
+        # "Sim" = ele não sofre gol; "Não" = o ADVERSÁRIO marca. Só jogo todo, com o Sim/Não escrito no fim da parte
+        if s_ and s_.get("tipo") == "sem_suporte" and s_.get("esporte") == "soccer" and len(s_.get("times") or []) == 2 and \
+                not s_.get("jogador") and (s_.get("periodo") or "ft") == "ft" and len(mercs) == len(sels) == len(partes) and \
+                (bp := re.fullmatch(r"(?:time|equipa|equipe) d[ea] (casa|fora)\s*[—–-]?\s*baliza inviolada", mercs[i_], re.I)) and \
+                (sn := re.search(r"(?:^|:\s*)(sim|n[aã]o)$", partes[i_], re.I)):
+            k = 0 if bp.group(1).lower() == "casa" else 1
+            pt = {"esporte": "soccer", "times": s_["times"], "periodo": "ft"}
+            pernas.append(dict(pt, tipo="sem_sofrer", time=s_["times"][k]) if sn.group(1).lower() == "sim" else
+                          dict(pt, tipo="time_total", time=s_["times"][1 - k], lado="over", linha=0.5))
+            T.log.info(f"Track print: '{mercs[i_]}: {sn.group(1)}' = {r.descricao(pernas[-1])}")
+            continue
+        # 28/12 Track 16389 (CopaWin "HANDICAP EUROPEU DE CARTÕES": Chelsea (+1)): o _valida recusa o europeu de cartões; na CopaWin a
+        # conta é conhecida (resultados._resultado365: vermelho conta, empate no handicap = red). Só aposta simples, jogo todo
+        if s_ and len(sels) == 1 and s_.get("tipo") == "handicap_cartoes" and s_.get("esporte") == "soccer" and \
+                T.casa_padrao(casa or "") == "CopaWin" and (s_.get("periodo") or "ft") == "ft" and \
+                (hm := re.search(r"\(([+-]?\d+)\)\s*$", str(a.get("aposta") or ""))) and int(hm.group(1)) == (s_.get("handicap") or 0) and \
+                re.fullmatch(r"\s*handicap europeu de cart[oõ]es\s*(?:[—–-].*)?", str(a.get("mercado") or ""), re.I):
+            pv = A._valida(dict(s_, handicap=int(hm.group(1)), periodo="ft", europeu=False))
+            if pv:
+                pernas.append(dict(pv, europeu=True))
+                T.log.info(f"Track print: handicap europeu de cartões da CopaWin = {r.descricao(pernas[-1])}")
+                continue
         pernas.append(A._valida(s_))
     if not pernas or None in pernas:
         return None
@@ -907,9 +951,46 @@ def _perna_perdida(aposta, t):
     return any(n < 10 for n in sem) and len(sem) < len(marcos)
 
 
+def _linha_do_post(b):
+    """29/12 Track 16971 (Stake "Epicentr-Podolyany Horodok (-1...." | Handicap de sets): o print corta a LINHA do handicap e a aposta
+    ficava sem conferência. O post do Peixe ligado a ela traz a linha ("📌 Epitsentr Podoliani (-1,5) - Handicap de sets").
+    Devolve a aposta com a linha, ou None. Só simples, com o mesmo mercado, a mesma odd e o time na mesma posição do jogo."""
+    m = re.search(r"/c/(\d+)/(\d+)$", str(b.get("link_post") or ""))
+    aposta, merc = str(b.get("aposta") or "").strip(), r._norm(b.get("mercado") or "").strip()
+    jogo = [x.strip() for x in str(b.get("jogo") or "").split(" x ")]
+    if not m or not merc.startswith("handicap") or re.search(r"[(+\-]\s*\d", aposta) or len(jogo) != 2 or aposta not in jogo:
+        return None
+    try:
+        post = json.loads((T.PASTA / "peixe_posts.json").read_text(encoding="utf-8")).get(f"-100{m.group(1)}:{m.group(2)}") or {}
+    except Exception:
+        return None
+    texto = post.get("texto") or ""
+    jogos, picks, odds = (set(re.findall(x, texto)) for x in (r"🆚\s*([^\n]+)", r"📌\s*([^\n]+)", r"🏷\s*(\d+[.,]\d+)"))
+    if not (len(jogos) == len(picks) == len(odds) == 1) or abs(T._num(odds.pop()) - float(b.get("odd") or 0)) > 0.005:
+        return None
+    times = [x.strip() for x in jogos.pop().split(" x ")]
+    p = re.fullmatch(r"(.+?)\s*\(([+-]\d+(?:[.,]\d+)?)\)\s*-\s*(.+)", picks.pop().strip())
+    k = jogo.index(aposta)
+    if not p or len(times) != 2 or p.group(1).strip() != times[k] or r._norm(p.group(3)).strip() != merc or \
+            max(r._parecido(x, y) for x, y in zip(jogo, times)) < 0.8:
+        return None
+    T.log.info(f"Track print: linha cortada no print, tirada do post: {aposta} ({p.group(2)})")
+    return f"{aposta} ({p.group(2)})"
+
+
 def leitura_pelo_texto(b):
     """Aposta já planilhada sem conferência automática: pergunta de novo só pelo texto (mercado, aposta, jogo) — para as
     que chegaram antes de o mercado ser ensinado. Devolve a leitura (formato do resultados) ou None."""
+    if com_linha := _linha_do_post(b):
+        b = dict(b, aposta=com_linha)
+        if r._norm(b.get("mercado") or "").strip() == "handicap de sets" and b.get("esporte") in ("volleyball", "tennis"):
+            time_, linha = com_linha.rsplit(" (", 1)  # já sei tudo: não precisa perguntar ao Claude
+            vazio = dict.fromkeys(A._SEL["required"])
+            t = _leitura({"mercado": b["mercado"], "aposta": com_linha, "jogo": b["jogo"], "selecoes": [dict(
+                vazio, tipo="handicap", esporte=b["esporte"], times=[x.strip() for x in b["jogo"].split(" x ")], time=time_,
+                handicap=T._num(linha.strip("()+")), periodo="ft")]}, b.get("casa"), b.get("odd"))
+            if t:
+                return dict(t, inicio=b["inicio"]) if b.get("inicio") else t
     jogo = b.get("jogo") or ""
     texto = (f"Releia esta aposta (não há print; os dados abaixo foram lidos do bilhete). Esporte: {b.get('esporte') or '?'}. "
              f"Jogo: {jogo}. Mercado: {b.get('mercado')}. Aposta: {b.get('aposta')}. Odd: {b.get('odd')}. "

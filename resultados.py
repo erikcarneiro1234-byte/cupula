@@ -2505,6 +2505,34 @@ def _bilhete_futamina_1(texto, ocr):
     return tip
 
 
+def _corridas_futamina(texto, ocr):
+    """NFL na Futamina/Giro Certo (27/12 Lemos 51668): "Corridas do jogador: Bhayshul Tuten Mais de 13.5" = corridas
+    TENTADAS (RUSH_ATT); "Jardas corridas do jogador" = RUSH_YDS. A legenda do admin dizia "MÚLTIPLA ... Dallas Cowboys
+    vence", mas o print é SIMPLES (os 2 times são só o jogo). Só vale se o print tiver essa única seleção, com o mesmo
+    jogador e a mesma linha da legenda; outro mercado no print = não registra."""
+    prop = r"\b(jardas\s+)?corridas do jogador:\s*"
+    m = re.search(prop + r"([A-Za-zÀ-ú'.\- ]+?)\s+(mais|menos) de (\d+[.,]5)\b", " ".join((texto or "").split()), re.I)
+    jogo = re.search(r"🏈\s*([^\n]+?)\s+x\s+([^\n]+)", texto or "")
+    odd = re.search(r"@\s*(\d+[.,]\d+)", texto or "")
+    uni = re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*u\b", texto or "")
+    if not (m and jogo and odd and uni and ocr):
+        return None
+    times, nome, linha = [jogo.group(1).strip(), jogo.group(2).strip()], m.group(2).strip(), _num(m.group(4))
+    plano = " ".join(ocr.replace("|", " ").split())
+    cabs = re.findall(prop + r"([A-Za-zÀ-ú'.\-]+)", plano, re.I)
+    lados = re.findall(r"\b(mais|menos) de (\d+(?:[.,]\d+)?)", plano, re.I)
+    if not cabs or not lados or len(re.findall(r"[A-Za-zÀ-ú)]{2}\s*:", plano)) != len(cabs) or \
+            any(bool(j) != bool(m.group(1)) or _parecido(n, nome.split()[0]) < 0.7 for j, n in cabs) or \
+            any(l.lower() != m.group(3).lower() or _num(v) != linha for l, v in lados) or \
+            not all(_norm(t) in _norm(plano) for t in times) or \
+            re.search(r"vencedor|resultado|moneyline|handicap|spread|\btotal\b|\d+\s*sele[cç]", plano, re.I):
+        return None
+    return {"esporte": "football", "casa": "Futamina", "texto": " ".join(f"{texto or ''} {ocr}".split())[:600], "alternativas": [],
+            "unidades": _num(uni.group(1)), "odd": _num(odd.group(1)), "times": times, "tipo": "jogador", "jogador": nome,
+            "candidatos": [nome], "stat": "RUSH_YDS" if m.group(1) else "RUSH_ATT",
+            "lado": "over" if m.group(3).lower() == "mais" else "under", "linha": linha, "periodo": "ft"}
+
+
 def _multipla_girocerto(texto, ocr):
     """Bilhete da GiroCerto ("Multipla - 9 seleções | Gols no 1° tempo 0.5 1.17 | Mais de 0.5 | Galatasaray x VfB Stuttgart
     | ... | Cotacao total 5.323"): cada seleção é "mercado [odd] | seleção | Time A x Time B" (CR7 VIP 6407, 03/11).
@@ -3094,7 +3122,7 @@ def _entender_geral(texto, ocr=""):
         return _bilhete_finta(texto, ocr) or _super_odds_finta(texto, ocr) or _super_odds_finta2(texto, ocr) or {"casa": "Fintabet", "texto": " ".join(bruto.split())[:600], "alternativas": []}
     if re.search(r"futamina", bruto, re.I) and ocr and not re.search(r"cota[cç][oõ]es totais", ocr, re.I):
         # bilhete que não deu para entender inteiro: não registra (o leitor geral lia "+1.5" como -10)
-        return _bilhete_futamina(texto, ocr) or {"casa": "Futamina", "texto": " ".join(bruto.split())[:600], "alternativas": []}
+        return _bilhete_futamina(texto, ocr) or _corridas_futamina(texto, ocr) or {"casa": "Futamina", "texto": " ".join(bruto.split())[:600], "alternativas": []}
     if re.search(r"cldbt|cloudbet", bruto, re.I) and re.search(r"\d+\s*confrontos\s*[@©O]", ocr or "", re.I):
         # múltipla da Cloudbet: ou entende todas as pernas, ou fica nas não lidas
         return _multipla_cloudbet(texto, ocr) or {"esporte": "soccer", "casa": "Cloudbet", "texto": " ".join(bruto.split())[:600], "alternativas": []}
@@ -7390,6 +7418,18 @@ def _resultado365(tip):
             return "conferir", f"{nome.lower()} por time não disponíveis"
         alvo, outro = (casa, fora) if _parecido(tip.get("time") or "", casa["name"]) >= _parecido(tip.get("time") or "", fora["name"]) \
             else (fora, casa)
+        # 28/12 CopaWin "Handicap europeu de cartões": o VERMELHO também conta. Nas 13 apostas marcadas à mão, só os amarelos erravam
+        # 2 (Track 9784 e 12246) e com o vermelho batem todas, valendo 1 ou 2. Os dois pesos discordam = conferir
+        if tipo == "handicap_cartoes" and tip.get("casa") == "CopaWin" and tip.get("europeu"):
+            verm = {x.get("competitorId"): float(x["value"]) for x in st
+                    if x.get("name") == "Cartões vermelhos" and str(x.get("value", "")).replace(".", "").isdigit()}
+            va, vo = verm.get(alvo["id"], 0.0), verm.get(outro["id"], 0.0)
+            txt_c = f"cartões: {alvo['name']} {por_time[alvo['id']]:g} amarelos + {va:g} vermelhos x " \
+                    f"{por_time[outro['id']]:g} amarelos + {vo:g} vermelhos {outro['name']}"
+            ganhou = {por_time[alvo["id"]] + k * va - por_time[outro["id"]] - k * vo + tip["handicap"] > 0 for k in (1, 2)}
+            if len(ganhou) > 1:
+                return "conferir", txt_c + " (depende de quanto a casa conta o vermelho)"
+            return (1 if ganhou.pop() else -1), txt_c
         dif = por_time[alvo["id"]] - por_time[outro["id"]]
         if tip.get("europeu") and dif + tip["handicap"] == 0:
             return -1, f"{nome.lower()}: {alvo['name']} {por_time[alvo['id']]:g} x {por_time[outro['id']]:g} {outro['name']} (empate no handicap europeu)"
