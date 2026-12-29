@@ -167,3 +167,9 @@ Abas Cúpula 1.1.3 reconhece trunfopt.com como Trunfobet. Os links curtos e comp
 
 ## Destaque local 1.2.0 (17/12/2026)
 Trunfobet, Betaro, Velvet Spin, Betou e BR365 usam o destaque visual do Erik. A chave distingue casa e número do evento. Mantida compatibilidade com as marcas antigas da 99Play. Só destaca seleção reconhecida no cartão, sem clicar nem preencher bilhetes. Versão carregada nos cinco perfis, quatro receptores ativos. Testado em simulação, falta conferir seleção real por casa.
+
+## 29/12/2026 — "1X2 Totais chutes: <time>" (superodd Trunfobet, Envios 53243)
+- `resultados._estat_do_time` pegava o 1º time do JOGO quando o texto era "A x B 1x2 chutes: B" (a trava do `_tip_geral` segurou
+  a gravação). Agora, se antes do mercado vem o jogo, vale o time escrito depois. A posição também saía torta com emoji no texto.
+- autolidas: "Lim 50" sem unidade escrita = X/50 u (regra do dono: limite em reais). Antes virava "duvida".
+- Jogano "Odd turbinada 1,62 riscada → 20,00" (Haaland, Envios 53242): NÃO registrada, 1 min depois avisaram "Odd foi pra 2".
