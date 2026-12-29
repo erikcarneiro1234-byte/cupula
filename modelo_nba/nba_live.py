@@ -11,8 +11,9 @@ from pathlib import Path
 import bmonster as B
 
 AQUI = Path(__file__).resolve().parent; ARQ = AQUI / "live.jsonl"
-FALTA_MIN = 4   # 22/12 (dono): faltas só valem com 4+ min no quarto (perto do intervalo o titular fica em quadra: Doncic 3ª falta a 2:47)
-FALTA = {1: 2, 2: 3, 3: 4, 4: 5}; LAVADA = 20; CADA = 4   # 22/12 (dono: "tinha que ser instantâneo"): placar a cada 8 s
+FALTA_MIN = 4   # 28/12 (dono): só o aviso de 3 faltas no 2º quarto (levantamento 22-27/12: 2 faltas no 1º perdeu +0,3 min em média, 4 no 3º +0,4, 5 no 4º -0,7; 3 no 2º perdeu +4,9).
+# 22/12 (dono): faltas só valem com 4+ min no quarto (perto do intervalo o titular fica em quadra: Doncic 3ª falta a 2:47)
+FALTA = {2: 3}; LAVADA = 20; CADA = 4   # 22/12 (dono: "tinha que ser instantâneo"): placar a cada 8 s
 EV_LIVE = .10   # o modelo do live é mais grosseiro que o do pré-jogo: só aposta com folga
 ARQ_AL = AQUI / "live_alertas.jsonl"   # o robô do PC lê este (nba_ponte, /live real|teste)
 STATS = ("PTS", "REB", "AST", "PRA"); NOME_ST = {"PTS": "pontos", "REB": "rebotes", "AST": "assist.", "PRA": "pts+reb+ast"}
