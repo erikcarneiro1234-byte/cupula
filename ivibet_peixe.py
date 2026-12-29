@@ -388,7 +388,7 @@ def checar(canal, msg_id, texto, data=None):
     import track as T
     maior = achado["odd"] > tip["odd"] + 1e-9
     ganho = f" (+{(achado['odd'] / tip['odd'] - 1) * 100:.1f}%)" if maior else ""
-    texto_aviso = (f"{'📈 <b>Odd maior na Ivibet</b>' if maior else '🟰 <b>Mesma odd na Ivibet</b>'} · {html.escape(nome)}\n"
+    texto_aviso = (f"{'📈 <b>Odd maior na Ivibet</b>' if maior else '🟰 <b>Mesma odd na Ivibet</b>'} · {html.escape(tipster_track(nome))}\n"
                    f"<b>{html.escape(resultados.descricao(tip))}</b>\n"
                    f"Ivibet <b>@{achado['odd']:g}</b> · Stake @{tip['odd']:g}{ganho}\n"
                    + _valor(_unidades(texto, nome), tip["odd"])
@@ -412,7 +412,7 @@ def checar(canal, msg_id, texto, data=None):
     try:
         import cartao
         c = T._api("sendMessage", chat_id=cartao.AVISOS, parse_mode="HTML", link_preview_options={"is_disabled": True},
-                   text=f"📣 <b>{html.escape(nome.upper())}</b>\n━━━━━━━━━━━━\n" + texto_aviso.replace("👍 aqui = planilhar no Track", "👍 = planilhar no Track"),
+                   text=f"📣 <b>{html.escape(tipster_track(nome).upper())}</b>\n━━━━━━━━━━━━\n" + texto_aviso.replace("👍 aqui = planilhar no Track", "👍 = planilhar no Track"),
                    **_teclado(botao))
         copia = c["message_id"]
     except Exception as ex:
@@ -427,6 +427,16 @@ def checar(canal, msg_id, texto, data=None):
             _AVISADAS.write_text(json.dumps(av, ensure_ascii=False), encoding="utf-8")
 
 
+def tipster_track(nome):
+    """28/12 (dono: "planilha como Peixe e Cac fut ... preciso que siga sempre esse padrão"): nome no Track e nos avisos."""
+    n = str(nome or "")
+    if n.startswith("Caçador Futebol") or n == "Caçador":
+        return "Cac fut"
+    if n.startswith("Caçador"):
+        return n
+    return "Peixe"
+
+
 _ROBO = True   # 28/12 (dono: "quando chegar uma aposta na Stake tanto do peixe quanto no caçador, que tenha odd igual ou maior na
 # Ivibet, voce aposta na ivibet"): o aviso também vira pedido para o robô (/opt/robo/chasing_ponte.py, mesma fila do Chasing).
 
@@ -439,7 +449,7 @@ def _fila_robo(chave, nome, tip, achado, u):
         pasta = Path(__file__).with_name("fila_chasing")
         pasta.mkdir(exist_ok=True)
         pedido = {"chave": chave, "tip": tip, "achado": achado, "brl": round(u * UNIDADE_DONO, 2), "u": u,
-                  "tipster": "Caçador" if nome.startswith("Ca") else "Peixe", "origem": nome,
+                  "tipster": tipster_track(nome), "origem": nome,
                   "odd_min": tip.get("odd"), "odd_min_bilhete": tip.get("odd"),
                   "quando": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         arq = pasta / f"{int(datetime.now().timestamp() * 1000)}.json"
@@ -487,7 +497,7 @@ def curtir(x):
             mercado, aposta = T.mercado_aposta(desc)
             b = {"usuario": DONO, "tip": None, "origem": "peixe", "peixe_ivibet": chave, "criada": T._agora(), "mao": [],
                  "unidade": UNIDADE_DONO, "jogo": " x ".join(tip["times"]), "mercado": mercado, "aposta": aposta,
-                 "descricao": desc, "tipster": "Caçador" if str(a.get("canal", "")).startswith("Caçador") else "Peixe",
+                 "descricao": desc, "tipster": tipster_track(str(a.get("canal", ""))),
                  "casa": "Ivibet", "odd": odd,
                  "valor": round(a["u"] * UNIDADE_DONO, 2) if a.get("u") else None, "inicio": inicio,
                  "esporte": tip.get("esporte"), "status": "pendente",
