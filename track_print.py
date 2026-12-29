@@ -25,6 +25,7 @@ import resultados as r
 import track as T
 
 _uso = {"dia": None, "n": 0, "p": {}}  # só contagem (sem limite de prints desde 26/11: pedido do dono)
+LEITORES = 16  # 29/12: 6 -> 16 prints lidos ao mesmo tempo (dono: "nao existe FILA pros clientes")
 _fila = queue.Queue()  # sem tamanho máximo: com muitos prints, eles esperam a vez
 FILA_ARQ = T.PASTA / "track_print_fila.json"  # prints ainda não lidos: voltam para a fila se o bot reiniciar
 _pend = {}  # aviso -> item da fila
@@ -200,7 +201,7 @@ def _pelo_codex(conteudo):
         sistema = (INSTRUCOES + "\n\nResponda SOMENTE com um objeto JSON que siga este JSON Schema (todos os campos de "
                    "required presentes; o que não se aplica = null):\n" + json.dumps(ESQUEMA, ensure_ascii=False, separators=(",", ":")))
         ini = time.time()
-        x = fila_codex.ler(img, sistema, perg, prazo=90)
+        x = fila_codex.ler(img, sistema, perg, prazo=35)   # 29/12: 90 -> 35 s (o Codex lê em ~15 s; mais que isso = API)
         if x and all(k in x for k in ESQUEMA.get("required", [])):
             T.log.info(f"Track print: lido pelo Codex em {time.time() - ini:.0f} s")
             return x
@@ -1206,10 +1207,9 @@ def recebido(m):
     _uso["n"] += 1
     _uso["p"][u] = _uso["p"].get(u, 0) + 1
     # posição na fila (05/12, Victor: com muitos prints de outra pessoa na frente, "o povo fica em choque" sem resposta)
-    na_frente = max(0, len(_pend) - 6)  # 6 leitores ao mesmo tempo (ligar): só conta quem está esperando vaga
-    txt_aviso = ("🔎 Lendo o print…" if not na_frente else
-                 f"⏳ Você é o {na_frente + 1}º na fila ({na_frente} print{'s' if na_frente > 1 else ''} na frente). "
-                 "Já já leio o seu…")
+    # 29/12 (dono: "isso aqui nao pode acontecer JAMAIS. nao existe FILA pros clientes"): sem aviso de fila; LEITORES
+    # leitores ao mesmo tempo (ligar) e o Codex não segura mais de 35 s (depois disso, lê pela API)
+    txt_aviso = "🔎 Lendo o print…"
     # 09/12: o Telegram demorou (ReadTimeout) nesse aviso e o 4º print de um álbum se perdeu: tenta de novo; se não der,
     # segue sem o aviso (nº próprio negativo) — o print é lido do mesmo jeito
     aviso = None
@@ -1724,6 +1724,70 @@ def _coco_pela_casa():
     _coco_visto[0] = q
 
 
+# 29/12 (dono: "pode fazer ali na Betako, Bota Ficha e Ivibet"): aposta pendente -> vale o resultado que a PRÓPRIA casa deu
+# no histórico da conta do robô (arquivos escritos por /opt/robo/coco_ponte._guardar_hist a cada 10 min). Liga só quando bate
+# tudo: valor (até 1 centavo), odd (até 0,02) e hora da aposta (até 10 min), e é UMA aposta da casa para UMA pendente.
+# (Conferido em 29/12 nas 15 resolvidas da Bota Ficha: todas bateram com a aposta certa e o mesmo resultado do Track.)
+_HIST_CASAS = {"bf": (T.PASTA / "bf_historico.json", r"bota", "Bota Ficha"),
+               "ivi": (T.PASTA / "ivi_historico.json", r"ivibet", "Ivibet")}
+_hist_visto = {}
+
+
+def _status_casa(x):
+    s, ret, val, odd = r._norm(x.get("status") or ""), float(x.get("retorno") or 0), float(x["valor"]), float(x["odd"])
+    if s.startswith("ganh"):
+        return "meio_green" if val + 0.01 < ret < val * odd - 0.05 else "green"
+    if s.startswith("perd"):
+        return "meio_red" if ret > 0.01 else "red"
+    if re.match(r"(devolv|reembols|cancel|anulad|void|devolu)", s):
+        return "devolvida"
+    return None   # pendente, vendida (cash out) etc.: espera
+
+
+def _pela_casa(chave):
+    arq, casa_re, nome = _HIST_CASAS[chave]
+    try:
+        q = arq.stat().st_mtime
+    except OSError:
+        return
+    if q == _hist_visto.get(chave):
+        return
+    hist = list((json.loads(arq.read_text(encoding="utf-8")).get("apostas") or {}).values())
+    campo = f"{chave}_id"
+    d = T._ler_consulta()
+    cand = {i: b for i, b in d["apostas"].items() if b["status"] == "pendente" and not b.get("excluida")
+            and "status" not in (b.get("mao") or []) and re.search(casa_re, str(b.get("casa") or ""), re.I)}
+    usados = {b.get(campo) for b in d["apostas"].values() if b.get(campo)}
+
+    def bate(x, b):
+        try:
+            h = datetime.fromisoformat(b["criada"]).astimezone(T.BRT).replace(tzinfo=None)
+            return (abs(float(x["odd"]) - float(b.get("odd") or 0)) <= 0.021 and abs(float(x["valor"]) - float(b.get("valor") or 0)) <= 0.011
+                    and abs((datetime.fromisoformat(x["quando"]) - h).total_seconds()) <= 600)
+        except (TypeError, ValueError, KeyError):
+            return False
+    feitos = []
+    for i, b in cand.items():
+        perto = [x for x in hist if x["id"] not in usados and bate(x, b)]
+        if len(perto) != 1 or sum(1 for c in cand.values() if bate(perto[0], c)) != 1:
+            continue
+        if st := _status_casa(perto[0]):
+            feitos.append((i, perto[0], st))
+    for i, x, st in feitos:
+        with T._trava:
+            dd = T._ler()
+            b = dd["apostas"].get(i)
+            if not b or b["status"] != "pendente" or b.get("excluida") or "status" in (b.get("mao") or []):
+                continue
+            b.update(status=st, placar=f"{nome}: {x['status']} (aposta #{x['id']})")
+            b[campo] = x["id"]
+            T._gravar(dd)
+            if b.get("msg"):
+                T._recibo(dd, i)
+        T.log.info(f"Track print: aposta {i} {st} pelo histórico da {nome} (#{x['id']} {x['status']})")
+    _hist_visto[chave] = q
+
+
 def _laco_coco():
     while True:
         time.sleep(60)
@@ -1731,6 +1795,11 @@ def _laco_coco():
             _coco_pela_casa()
         except Exception as ex:
             T.log.error(f"Track print: histórico CocoBet ({type(ex).__name__}: {ex})")
+        for chave in _HIST_CASAS:   # 29/12: Bota Ficha e Ivibet pelo histórico da casa
+            try:
+                _pela_casa(chave)
+            except Exception as ex:
+                T.log.error(f"Track print: histórico {chave} ({type(ex).__name__}: {ex})")
 
 
 _CB_RES = {"WIN": "green", "LOSS": "red", "PUSH": "devolvida", "HALF_WIN": "meio_green", "HALF_LOSS": "meio_red"}
@@ -1917,7 +1986,7 @@ def ligar():
             T.log.info(f"Track print: {len(_pend)} print(s) voltaram para a fila")
     except Exception as ex:
         T.log.error(f"Track print: ler fila guardada ({type(ex).__name__})")
-    for _ in range(6):
+    for _ in range(LEITORES):
         threading.Thread(target=_laco_fila, daemon=True).start()
     threading.Thread(target=_laco_resultados, daemon=True).start()
     threading.Thread(target=_laco_coco, daemon=True).start()
