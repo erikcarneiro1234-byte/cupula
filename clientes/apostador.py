@@ -739,10 +739,13 @@ async def _coco(page, cs, t, brl, real, minimo):
     if ok and cs in ("cocobet", "mystake") and getattr(M, "ULT_ODD", [None])[0]:
         odd = M.ULT_ODD[0]
     if saldo is not None and (not ok or "contei como feita" in msg2):   # sem confirmação: o saldo diz se entrou
-        for _ in range(6):
+        for n in range(6):
             await page.wait_for_timeout(8000)
             try:
-                await page.reload(wait_until="domcontentloaded", timeout=30000)
+                if n >= 2 and cs in ("cocobet", "mystake"):   # 30/12: recarregar não trouxe o saldo -> abre a página inicial das apostas
+                    await page.goto(M.BASE.split("/prematch")[0], wait_until="domcontentloaded", timeout=30000)
+                else:
+                    await page.reload(wait_until="domcontentloaded", timeout=30000)
                 await page.wait_for_timeout(3000)
             except Exception:
                 pass
@@ -751,6 +754,11 @@ async def _coco(page, cs, t, brl, real, minimo):
                 ok = s2 <= saldo - valor * 0.5
                 msg2 = (f"a casa aceitou (saldo {s2:.2f})" if ok else f"a casa NÃO aceitou (saldo {s2:.2f}) — {msg2}")
                 break
+        else:   # 30/12 (Bika, MyStake: "NÃO apostei" e o saldo caiu R$ 50): cliquei e não li o saldo -> não dá para garantir que
+            # não entrou; "CONFIRA NA CASA" também impede a ALT de apostar a mesma tip em outra casa
+            if not ok and "não entrou" not in msg2.lower():
+                msg2 = (re.sub(r"\s*—?\s*NÃO apostei", "", msg2).replace(" (contei como feita)", "").replace("CONFIRA NA CASA", "").rstrip(" .")
+                        + " — cliquei em apostar e não consegui conferir pelo saldo. CONFIRA NA CASA (pode ter entrado)")
     if not ok:
         await M.limpar(page)
     return ok, nota + (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg2, odd, txt

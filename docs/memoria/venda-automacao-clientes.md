@@ -78,3 +78,7 @@ Teste grátis (dono, 30/12): os 2 dias grátis têm TUDO do Elite (sem limite de
 Subir o painel (30/12): esperar SEM janela aberta (pgrep "x11vnc -display :1[0-9][0-9]" = 0) E sem /opt/clientes/.conferindo
 (existe enquanto o Terminei confere o login, ~20-60 s depois de a janela fechar; reiniciar no meio deu "erro 502" ao Soler).
 Robô dos clientes: esperar apostas status='fila' = 0.
+- **MyStake "a odd mudou ... NÃO apostei" (30/12, Bika 13:10, Kalev x Riga)**: a odd "nova" era a mesma da tip e o saldo caiu R$ 50
+  (220 -> 170): a aposta PODE ter entrado (conferir em Minhas Apostas). cocobet.apostar agora só conta o aviso de odd que aparece
+  DEPOIS do clique, não clica de novo se o saldo já caiu e, sem conferir o saldo, diz CONFIRA NA CASA (o que também impede a ALT).
+  Teste sem abrir a casa: testes/clientes_mystake_odd.py. Falta ver o texto real do bilhete da MyStake.

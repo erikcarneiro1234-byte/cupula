@@ -203,18 +203,20 @@ async def _clicar_fazer(fr):
     raise RuntimeError("botão Fazer Aposta não está visível/clicável na CocoBet — NÃO apostei")
 
 
+RX_ODD_MUDOU = re.compile(r"aceitar (?:as )?altera|odds? changed|odds? (?:foram |foi )?(?:alterad|mudou|mudaram)|cota[çc][ãa]o (?:mudou|alterad)", re.I)
+
+
 async def apostar(page, minimo=None):
     """Clica em Fazer Aposta e espera a CocoBet responder. (ok, msg)
     23/12 (Sergipe/Balikesirspor 3,81 -> 3,59, "Odds Changed" + "Aceitar Alterações"): se a odd nova ainda for >= minimo
     (justa), aceita e aposta de novo (1 vez); senão não aposta."""
     ULT_ODD[0] = None
     fr = (await quadro(page)) or page
-    await _clicar_fazer(fr)
     mesma = 0
     aceitou = 0   # 23/12: a odd mexe várias vezes seguidas (3,81 -> 3,63 -> ...): aceita até 3 vezes, sempre >= justa
     js_avisos = "[...document.querySelectorAll('[class*=toast],[class*=notif],[role=alert],[class*=modal],[class*=popup]')].map(e=>e.innerText).join(' ')"
-    for _ in range(40):
-        await page.wait_for_timeout(500)
+
+    async def ler_tudo():
         t = await texto_slip(page)
         corpo = t
         for q in (fr, page):
@@ -222,9 +224,19 @@ async def apostar(page, minimo=None):
                 corpo += " " + await q.evaluate(js_avisos)
             except Exception:
                 pass
+        return t, corpo
+
+    # 30/12 (Bika, MyStake 13:10: "a odd mudou para 3.46", a MESMA da tip, e o saldo caiu R$ 50): se a casa já escreve "aceitar
+    # alterações" no bilhete ANTES do clique (opção fixa), isso não é aviso -> só conta o que aparecer a mais depois de clicar
+    fixo = len(RX_ODD_MUDOU.findall((await ler_tudo())[1]))
+    antes = await saldo(page)
+    await _clicar_fazer(fr)
+    for _ in range(40):
+        await page.wait_for_timeout(500)
+        t, corpo = await ler_tudo()
         if re.search(r"saldo insuficiente|fundos insuficientes|insufficient", corpo, re.I):
             return False, "💸 SALDO INSUFICIENTE — NÃO entrou"
-        if re.search(r"aceitar (as )?altera|odds? changed|odds? (foram |foi )?(alterad|mudou|mudaram)|cota[çc][ãa]o (mudou|alterad)", corpo, re.I):
+        if len(RX_ODD_MUDOU.findall(corpo)) > fixo:
             mo = re.search(r"Probabilidades Totais\s*\n?\s*([\d.]+)", t or corpo)
             nova = float(mo.group(1)) if mo else None
             # 29/12 (ZED/Wealdstone 13:39 e Wealdstone/Benfica 10:12: "mudou na hora para 3.76", a MESMA odd da tip): o aviso
@@ -241,22 +253,40 @@ async def apostar(page, minimo=None):
                 # 23/12 (Tondela/Waterhouse: TimeoutError no clique): o 1º "Aceitar Alterações" achado pode estar escondido;
                 # clica no que está visível e, se não der, pelo JS (no quadro e na página)
                 try:
-                    await fr.get_by_text(re.compile(r"^\s*Aceitar Altera", re.I)).locator("visible=true").first.click(timeout=4000)
+                    if fixo:   # tem uma opção fixa com o mesmo texto: só vale o que é botão de verdade (não mexe na opção da conta)
+                        await fr.locator("button:visible,[class*=btn]:visible").filter(has_text=re.compile(r"^\s*Aceitar (?:as )?Altera", re.I)).first.click(timeout=4000)
+                    else:
+                        await fr.get_by_text(re.compile(r"^\s*Aceitar Altera", re.I)).locator("visible=true").first.click(timeout=4000)
                 except Exception:
+                    if fixo:
+                        raise
                     js = """() => { const e = [...document.querySelectorAll('button,a,div,span')].reverse().find(x => /^\\s*Aceitar Altera/i.test(x.textContent || '') && x.offsetParent !== null);
                                      if (e) { e.click(); return true; } return false; }"""
                     if not (await fr.evaluate(js) or await page.evaluate(js)):
                         raise
-                await page.wait_for_timeout(1500)
-                await _clicar_fazer(fr)
-                aceitou, ULT_ODD[0] = aceitou + 1, nova
-                for _ in range(12):   # 29/12: espera o aviso sumir antes de olhar de novo
-                    await page.wait_for_timeout(500)
-                    if not re.search(r"aceitar (as )?altera", (await texto_slip(page)) or "", re.I):
-                        break
-                continue
             except Exception as e:
                 return False, f"a odd mudou para {nova} e não consegui aceitar ({type(e).__name__}) — NÃO apostei"
+            await page.wait_for_timeout(1500)
+            if "Nenhuma aposta selecionada" in ((await texto_slip(page)) or ""):   # 30/12: já entrou -> nunca clica de novo
+                ULT_ODD[0] = nova
+                return True, "bilhete esvaziou depois de aceitar a odd (aposta aceita)"
+            # 30/12: o 1º clique pode ter entrado e o bilhete continuar montado (23/12, Tondela: entrou 2x) -> se o saldo do topo
+            # já caiu, não clica outra vez
+            agora = await saldo(page)
+            if antes is not None and agora is not None and agora < antes - 0.5:
+                return False, (f"a casa falou em odd nova ({nova}), mas o saldo já caiu de {antes:.2f} para {agora:.2f}: não cliquei de novo. "
+                               "CONFIRA NA CASA (contei como feita).")
+            try:
+                await _clicar_fazer(fr)
+            except Exception as e:   # 30/12: já houve um clique antes -> não dá para dizer "NÃO apostei"
+                return False, (f"a odd mudou para {nova}, aceitei e o botão de apostar sumiu ({type(e).__name__}). "
+                               "CONFIRA NA CASA (contei como feita).")
+            aceitou, ULT_ODD[0] = aceitou + 1, nova
+            for _ in range(12):   # 29/12: espera o aviso sumir antes de olhar de novo
+                await page.wait_for_timeout(500)
+                if len(RX_ODD_MUDOU.findall((await texto_slip(page)) or "")) <= fixo:
+                    break
+            continue
         if re.search(r"aposta (foi )?(aceita|realizada|feita|confirmada)|sucesso|bet (placed|accepted)", corpo, re.I):
             return True, "aposta aceita"
         if t and "Nenhuma aposta selecionada" in t:

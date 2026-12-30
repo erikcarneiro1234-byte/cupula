@@ -237,7 +237,7 @@ async function entrarComLink() {
 
 async function abrirJanela(casa) {
   const c = EU.casas.find(x => x.k === casa);
-  $("jTit").textContent = "Abrindo a " + c.n + "…";
+  $("jTit").textContent = "Abrindo a " + c.n + "… pode levar até 1 min (a tela fica preta enquanto isso)";
   $("jTela").src = "about:blank";
   $("fundo").classList.add("ab");
   try {
