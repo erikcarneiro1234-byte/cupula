@@ -24,3 +24,5 @@ Pedido do usuário (27/11/2026): TODAS as pendentes resolvidas automaticamente; 
 - CocoBet: `_coco_pela_casa` (coco_historico.json do robô), só apostas do robô (ev_id coco:).
 - PRÓXIMO: 1win, Ivibet, Betako, BotaFicha pelo histórico do robô; Thunderpick/Stake/Captainsbet/MyStake não dá (sem login/bloqueio) -> ver por que a fonte de resultados falha (props NFL).
 - Ao vivo do Track: jogo só do Flashscore agora traz esporte/liga/relógio (`resultados.FS_FASE`, `_fs_relogio`).
+- 30/12 Track 17727 (Stake, vôlei "Aluron Virtu Warta Zawiercie - A..."): o 365scores escreve os times sem patrocinador ("Zawiercie", "Resovia Rzeszów").
+  Time escrito com patrocinador = `TIME_TRADUZIDO`; adversário cortado com patrocinador na frente = `TIME_PATROCINIO` (track_print.py).

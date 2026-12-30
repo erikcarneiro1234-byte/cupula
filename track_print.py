@@ -301,7 +301,10 @@ def _legenda(texto, unidade):
 # nomes que a casa traduz ao pé da letra -> nome nas fontes (só para achar o jogo do adversário cortado)
 TIME_TRADUZIDO = {"wolfpack do estado da carolina do norte": "NC State",
                   "university of maryland baltimore county": "UMBC", "university of maryland baltimore count": "UMBC",
-                  "buyuksehir belediye erzurumspor": "Erzurumspor"}  # 22/12 Track 13580 (1win, "- Ant...")
+                  "buyuksehir belediye erzurumspor": "Erzurumspor",  # 22/12 Track 13580 (1win, "- Ant...")
+                  "aluron virtu warta zawiercie": "Zawiercie"}  # 30/12 Track 17727 (Stake, vôlei, "- A...")
+# adversário que a casa escreve com o patrocinador na frente (nome na fonte -> como a casa escreve)
+TIME_PATROCINIO = {"resovia rzeszow": "asseco resovia rzeszow"}  # 30/12 Track 17727
 
 
 def _adversario_cortado(a, s_):
@@ -330,7 +333,8 @@ def _adversario_cortado(a, s_):
                 continue
             h, f = g["homeCompetitor"]["name"], g["awayCompetitor"]["name"]
             for eu, outro in ((h, f), (f, h)):
-                if r._norm(outro).strip().startswith(pedaco) and r._parecido(nome, eu) >= minimo and \
+                o = r._norm(outro).strip()
+                if (o.startswith(pedaco) or TIME_PATROCINIO.get(o, "").startswith(pedaco)) and r._parecido(nome, eu) >= minimo and \
                         (minimo < 1 or r._norm(nome).strip() == r._norm(eu).strip()):
                     achados[g["id"]] = (eu, outro)
     if len(achados) != 1:
