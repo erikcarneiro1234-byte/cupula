@@ -485,8 +485,34 @@ async def pagina(cli, casa):
         except Exception:
             pass
     (pasta / ".robo").write_text(str(os.getpid()))
+    _goto_teimoso(page)
     NAV[k] = {"ctx": ctx, "page": page, "uso": time.time()}
     return page
+
+
+_ERR_REDE = re.compile(r"net::ERR_(HTTP_RESPONSE_CODE_FAILURE|FAILED|CONNECTION_\w+|TIMED_OUT|EMPTY_RESPONSE|NETWORK_CHANGED|"
+                       r"TUNNEL_CONNECTION_FAILED|PROXY_CONNECTION_FAILED|SSL_PROTOCOL_ERROR)")
+
+
+def _goto_teimoso(page):
+    """30/12 (Soler: Betou/Ivibet "erro abrindo a casa: ERR_HTTP_RESPONSE_CODE_FAILURE/ERR_FAILED", tip perdida): a casa ou o
+    proxy falham por um instante -> abrir a página tenta mais 2 vezes (3 s entre elas). Só a navegação repete (a página nem
+    carregou), nunca um clique de aposta."""
+    if getattr(page, "_teimoso", False):
+        return
+    orig = page.goto
+
+    async def goto(url, **kw):
+        for i in range(3):
+            try:
+                return await orig(url, **kw)
+            except Exception as e:
+                if i == 2 or not _ERR_REDE.search(str(e)):
+                    raise
+                print(f"abrir {str(url)[:60]}: {str(e)[:70]} — tento de novo", flush=True)
+                await asyncio.sleep(3)
+    page.goto = goto
+    page._teimoso = True
 
 
 async def faxina():
@@ -1489,13 +1515,24 @@ async def _tp_txt(page, sel):
 
 
 async def _tp_limpar(page):
-    try:
-        b = page.locator('[data-testid="remove-all-button"]')
-        if await b.count():
-            await b.first.click(timeout=3000)
-            await page.wait_for_timeout(800)
-    except Exception:
-        pass
+    """30/12 (Soler: "o bilhete tinha seleções antigas e não consegui limpar", 2 tips perdidas): um clique no "remover todas"
+    às vezes não basta (o botão some com 1 seleção, ou o bilhete demora) -> até 5 voltas: remover todas, senão o × de cada uma."""
+    for _ in range(5):
+        dels = page.locator('[data-testid^="delete-button-"]')
+        if not await dels.count():
+            return True
+        try:
+            b = page.locator('[data-testid="remove-all-button"]')
+            if await b.count() and await b.first.is_visible():
+                await b.first.click(timeout=3000)
+            else:
+                await dels.first.click(timeout=3000)
+        except Exception:
+            try:
+                await dels.first.click(timeout=3000, force=True)
+            except Exception:
+                pass
+        await page.wait_for_timeout(1200)
     return await page.locator('[data-testid^="delete-button-"]').count() == 0
 
 
