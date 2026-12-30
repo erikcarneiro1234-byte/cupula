@@ -502,6 +502,11 @@ async def montar(page, i, stake_de_odd, justa_min):
     b = await page.evaluate(BILHETE)
     mg = re.search(r"Ganho potencial de\s*\n?\s*R\$\s*\n?\s*([\d.]+)", b)
     ganho = float(mg.group(1)) if mg else None
+    if ganho is None and re.search(r"ACEITAR TODAS AS MUDAN|precisa de aceitar as altera", b, re.I):
+        # 30/12 (Toshiba -9.5, 01:43): a odd mexeu no bilhete (2.87 -> 2.89) e a Ivibet pede "aceitar as alterações": não aceita
+        # sozinho (pode ser outra odd/linha) -> limpa e diz o que foi, em vez de "valor não entrou certo"
+        await limpar(page)
+        return False, f"a odd mudou no bilhete da Ivibet (a casa pede para aceitar a mudança) — não apostei @ {odd}", 0, odd
     if ganho is None or abs(ganho - stake * odd) > 0.05 * max(1, stake * odd / 100) + 0.02:
         # 23/12 (Galatasaray 1º tempo, "ganho mostrado None"): guarda o bilhete para eu ver o que a casa mostrou e
         # procura aviso de limite/máximo da casa

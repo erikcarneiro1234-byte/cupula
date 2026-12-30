@@ -203,6 +203,42 @@ def ja_tem(cid, jogo, pick=None, dias=3):
 
 
 SEM_SALDO_H = 2
+TRACK_FILA = Path("/opt/cupula/robo_fila")   # 30/12 (dono: "as bets do soler não tão subindo pro Track dele")
+
+
+def track_do(cli):
+    """id do cliente no Cúpula Track (o mesmo Telegram) ou None. Só leitura do Track."""
+    try:
+        c = sqlite3.connect(f"file:{TRACK}?mode=ro", uri=True, timeout=10)
+        us = json.loads(c.execute("select dados from meta where chave='usuarios'").fetchone()[0]); c.close()
+    except Exception:
+        return None
+    ids = {str(cli.get("tg_chat") or ""), str((TG.quem(cli["id"]) or {}).get("id") or "")}
+    return next((i for i in ids if i and i in us), None)
+
+
+def track_planilhar(cli, aid, casa, jogo, mercado, aposta, odd, valor, inicio, tipster):
+    """aposta REAL feita pelo robô -> aposta nova no Track do cliente, pela mesma fila que o robô do dono usa no EV+
+    (/opt/cupula/robo_fila, o cupula-track grava; ev_id único = nunca planilha 2 vezes)."""
+    u = track_do(cli)
+    if not u:
+        return
+    try:
+        import ev_autotracker as EVA
+        ini = EVA._ini_brt(inicio) if inicio else None
+    except Exception:
+        ini = inicio
+    nova = {"jogo": jogo, "mercado": mercado, "aposta": aposta, "odd": odd, "valor": round(float(valor), 2),
+            "casa": A.nome(casa), "inicio": ini, "tipster": tipster}
+    nome = f"{int(time.time() * 1000)}_cli{cli['id']}_{aid}"
+    try:
+        TRACK_FILA.mkdir(exist_ok=True)
+        tmp = TRACK_FILA / f"{nome}.tmp"
+        tmp.write_text(json.dumps({"u": u, "nova": nova, "ev_id": f"cli{cli['id']}:{aid}", "quando": time.time()}, ensure_ascii=False), encoding="utf-8")
+        tmp.rename(TRACK_FILA / f"{nome}.json")
+        print(f"cliente {cli['id']} Track: pedi a aposta {aid} ({nova['casa']} {aposta})", flush=True)
+    except Exception as e:
+        print(f"cliente {cli['id']} Track falhou: {e!r}"[:200], flush=True)
 
 
 async def saldo_depois(cli, casa, ok, real, valor, res):
@@ -303,6 +339,13 @@ async def _rodar(cli, aid, casa, t, valor):
         c.execute("update apostas set status=?, msg=?, odd=coalesce(?, odd) where id=?", (st, res[:400], odd, aid))
     print(f"cliente {cli['id']} {A.nome(casa)}: {res[:160]}", flush=True)
     sx = await saldo_depois(cli, casa, ok, real, valor, res)
+    if ok and real:
+        if t.get("_ivi"):
+            mt, ap = (t["_ivi"].get("aposta_top") or ""), (t["_ivi"].get("aposta_sel") or "")
+        else:
+            mt, ap = _top_sel("tip", t.get("pick"))
+        track_planilhar(cli, aid, casa, t.get("jogo") or "", mt, ap, odd or t.get("odd"), valor,
+                        (t.get("_ivi") or {}).get("inicio") or t.get("inicio"), TG.TIPSTER.get(t.get("_tipster"), t.get("_tipster") or "Cúpula Auto"))
     if ok and real and t.get("_post"):   # 29/12 (dono): 👍 automático pela conta do cliente no post da tip, igual ao do dono
         try:
             canal, mid = str(t["_post"]).rsplit(":", 1)
@@ -667,6 +710,9 @@ async def _rodar_ev(cli, aid, casa, i):
                   (st, res[:400], odd, valor or 0, valor or 0, aid))
     print(f"cliente {cli['id']} EV+ {A.nome(casa)}: {res[:160]}", flush=True)
     sx = await saldo_depois(cli, casa, ok, real, valor, res)
+    if ok and real and valor:
+        track_planilhar(cli, aid, casa, i.get("jogo") or "", i.get("aposta_top") or "", i.get("aposta_sel") or "", odd or i.get("odd"),
+                        valor, i.get("inicio"), "AutoTracker EV+")
     if not ok and not real:
         return                                        # no teste, só avisa o que montou
     try:
