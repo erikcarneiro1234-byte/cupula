@@ -7,6 +7,12 @@ const ini = n => n.replace(/[^A-Za-z0-9 ]/g, "").split(" ").map(x => x[0]).join(
 const lg = n => LOGOS[n] ? `<img class="lg" src="data:image/webp;base64,${LOGOS[n]}" alt="">` : `<div class="ini" style="background:#3a4a42">${ini(n)}</div>`;
 let tgManual = false, EU = null, ADM = null, modo = "teste", janelaCasa = null, TGL = null, tgPasso = "tel";
 
+function evResumo() {   // 30/12 (dono): caixinha fechada mostra só o resumo das casas marcadas
+  const r = $("evResumo"); if (!r) return;
+  const m = [...document.querySelectorAll("[data-evc]")].filter(x => x.checked).map(x => x.closest("label").textContent.replace("(não conectada)", "").trim());
+  r.textContent = m.length ? `🏠 ${m.length} casa${m.length > 1 ? "s" : ""}: ${m.join(", ")}` : "Nenhuma casa marcada — toque para escolher";
+}
+
 async function api(rota, corpo) {
   const r = await fetch(API + rota, corpo === undefined ? {credentials: "same-origin"} :
     {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo)});
@@ -80,7 +86,7 @@ function tudo() {
   if ($("stakeIvi")) $("stakeIvi").value = e.config.stake_ivi === false ? "0" : "1";
   if (!window._evcOuve) { window._evcOuve = 1; document.addEventListener("change", async ev => { if (ev.target.dataset && ev.target.dataset.evc) {
     // 30/12 (Soler: "desmarco e aparece que não salva"): cada casa marcada/desmarcada já salva sozinha
-    $("evCasas").dataset.mexeu = 1; $("evSalvo").textContent = "Salvando…";
+    $("evCasas").dataset.mexeu = 1; $("evSalvo").textContent = "Salvando…"; evResumo();
     try { EU = await api("/config", {ev_casas: [...document.querySelectorAll("[data-evc]")].filter(x => x.checked).map(x => x.dataset.evc)});
       delete $("evCasas").dataset.mexeu; $("evSalvo").textContent = "Casas salvas ✓"; } catch (e) { $("evSalvo").textContent = "Não salvou — tente de novo"; } } }); }
   $("evBox").hidden = !e.ev_pode; $("evTrava").hidden = !!e.ev_pode;
@@ -90,7 +96,8 @@ function tudo() {
     // 30/12: casas do EV+ (sem escolha salva = todas marcadas)
     const escolha = Array.isArray(e.config.ev_casas) ? e.config.ev_casas : null;
     if (!$("evCasas").dataset.mexeu) $("evCasas").innerHTML = (e.ev_casas || []).map(c =>
-      `<label class="falso" style="gap:8px;cursor:pointer;opacity:${c.con ? 1 : .5}"><input type="checkbox" data-evc="${esc(c.k)}" ${(!escolha || escolha.includes(c.k)) ? "checked" : ""}> ${lg(c.n)} ${esc(c.n)}${c.con ? "" : " <small class='suave'>(não conectada)</small>"}</label>`).join(""); }
+      `<label class="falso" style="gap:8px;cursor:pointer;opacity:${c.con ? 1 : .5}"><input type="checkbox" data-evc="${esc(c.k)}" ${(!escolha || escolha.includes(c.k)) ? "checked" : ""}> ${lg(c.n)} ${esc(c.n)}${c.con ? "" : " <small class='suave'>(não conectada)</small>"}</label>`).join("");
+    evResumo(); }
   document.querySelectorAll("#modos button").forEach(b => b.classList.toggle("on", b.dataset.m === modo));
 }
 

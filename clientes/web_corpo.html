@@ -81,8 +81,12 @@
       <div class="linha"><div><b>Ligar as apostas EV+</b><p class="suave" style="font-size:14px">Desligado = o robô só segue os seus grupos de tips.</p></div>
         <label class="sw"><input type="checkbox" id="evOn"><span></span></label></div>
       <h3 style="margin:18px 0 8px">🏠 Casas</h3>
-      <p class="suave" style="font-size:13px;margin-bottom:8px">Marque em quais casas o robô pega as apostas EV+. Casa apagada = ainda não conectada (conecte na aba Casas).</p>
-      <div id="evCasas" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+      <details id="evCaixa" style="border:1px solid var(--borda, #e3e6ee);border-radius:12px;padding:10px 14px;background:var(--card, #fff)">
+        <summary style="cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:10px">
+          <span id="evResumo">Escolher casas</span><span class="suave">▾</span></summary>
+        <p class="suave" style="font-size:13px;margin:10px 0 8px">Marque em quais casas o robô pega as apostas EV+ (salva na hora). Casa apagada = ainda não conectada (conecte na aba Casas).</p>
+        <div id="evCasas" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+      </details>
       <h3 style="margin:18px 0 8px">🕒 Horário</h3>
       <div class="form"><label class="campo">Das<input id="evDe" type="time"></label><label class="campo">Até<input id="evAte" type="time"></label></div>
       <h3 style="margin:18px 0 8px">🎯 Filtros</h3>
