@@ -22,6 +22,6 @@ de cliente = dizer na hora "vi X, estou resolvendo", corrigir, avisar o cliente 
   entre processos / Betako pelo navegador do principal). Saída sugerida: aumentar o principal no painel da Oracle (o dono faz).
 - Betako: Cloudflare pedindo verificação e não passa. NÃO contornar. Combinado: o dono pede para a casa liberar os IPs
   200.234.160.191 (proxy dele) e 163.176.75.30. Enquanto isso bk_bloqueio.json pausa as tentativas (robô e bk_html.py do NBA).
-- A chave ssh do Victor (colaborador-vitor) está no principal; na máquina dos clientes 147.15.70.168 ela precisa ser liberada pelo Erik.
+- A chave ssh do Victor (colaborador-vitor) entra nas DUAS máquinas: principal 163.176.75.30 e clientes 147.15.70.168 (liberada 30/12).
 - Bullsw do Soler e do Bika: sessão venceu (deslogada de verdade) — eles precisam entrar de novo pelo painel.
 - Jogou do Soler: só R$ 13,50 de saldo (o robô pausa e pede depósito). Betou do Soler: limitada a R$ 2,31 por aposta.
