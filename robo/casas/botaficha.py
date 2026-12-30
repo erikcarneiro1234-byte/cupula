@@ -278,10 +278,27 @@ async def apostar(page):
 
 
 async def _apostar(page):
-    try:
-        await page.get_by_role("button", name=re.compile(r"Confirmar aposta", re.I)).first.click(timeout=6000)
-    except Exception:
-        await page.get_by_text(re.compile(r"^\s*Confirmar aposta\s*$", re.I)).first.click(timeout=6000)
+    # 30/12 (Waterhouse x Chapelton, "Locator.click: Timeout 6000ms ... #sbo-cupom-confirmar"): o site novo deixa o botão
+    # #sbo-cupom-confirmar DESLIGADO (disabled, data-carregando) enquanto "confere o preço ao vivo" -> espera ele ligar
+    # (até 25 s) e clica nele pelo id; se não ligar, não aposta e diz o que o bilhete mostra
+    bt = page.locator("#sbo-cupom-confirmar")
+    if await bt.count():
+        for _ in range(50):
+            if await bt.first.is_enabled() and (await bt.first.get_attribute("data-carregando") or "0") == "0":
+                break
+            await page.wait_for_timeout(500)
+        else:
+            try:
+                aviso = re.sub(r"\s+", " ", await page.evaluate("()=>{const m=document.querySelector('#sbo-cupom-msg,[id*=cupom-msg],[class*=cupom-msg]');return m?m.innerText:''}") or "")[:120]
+            except Exception:
+                aviso = ""
+            return False, "o botão Confirmar aposta da BotaFicha ficou desligado por 25 s (a casa conferindo o preço) — NÃO apostei" + (f" | site: {aviso}" if aviso else "")
+        await bt.first.click(timeout=8000)
+    else:
+        try:
+            await page.get_by_role("button", name=re.compile(r"Confirmar aposta", re.I)).first.click(timeout=6000)
+        except Exception:
+            await page.get_by_text(re.compile(r"^\s*Confirmar aposta\s*$", re.I)).first.click(timeout=6000)
     js_avisos = "[...document.querySelectorAll('[class*=toast],[class*=notif],[role=alert],[role=dialog],[class*=modal],[class*=sucesso],[class*=erro]')].map(e=>e.innerText).join(' ')"
     for _ in range(40):
         await page.wait_for_timeout(500)

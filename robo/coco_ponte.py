@@ -255,6 +255,13 @@ async def tratar(bot, chave, canal, post, t):
                          f"{res}\n🔗 {_link_post(canal, post['id'])}", html=True)
 
 
+async def _tratar_bg(bot, chave, canal, post, t):
+    try:
+        await tratar(bot, chave, canal, post, t)
+    except Exception as e:
+        await bot.avisar(f"❌ 🥥 CocoBet/BotaFicha: erro na tip {_link_post(canal, post['id'])}: {e!r}"[:300])
+
+
 async def _tratar(bot, chave, canal, post, t):
     cs = t.get("casa", "cocobet")
     M = BF if cs == "botaficha" else CB
@@ -711,6 +718,10 @@ async def checar(bot):
             if ok:
                 r["valor_ok"] = await BF.por_valor(pb, 5.0)
                 r["slip2"] = (await BF.texto_slip(pb))[:700]
+                r["botao"] = []   # 30/12: estado do Confirmar (o site novo desliga enquanto confere o preço) — só olha, não clica
+                for _ in range(15):
+                    r["botao"].append(await pb.evaluate("()=>{const b=document.querySelector('#sbo-cupom-confirmar');return b?[b.disabled,b.getAttribute('data-carregando'),(document.querySelector('#sbo-cupom-espera')||{}).hidden]:null}"))
+                    await pb.wait_for_timeout(1000)
             await pb.screenshot(path=str(PASTA / "coco_checar.png"))
             r["limpo"] = await BF.limpar(pb)
         (PASTA / "coco_checar_res.json").write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8")
@@ -890,10 +901,10 @@ async def laco(bot):
                         est[k] = time.time(); _salvar(est)
                         continue
                     est[k] = est[chave_sels] = time.time(); _salvar(est)   # antes de apostar: nunca tenta duas vezes
-                    try:
-                        await tratar(bot, k, canal, p, t)
-                    except Exception as e:
-                        await bot.avisar(f"❌ 🥥 CocoBet/BotaFicha: erro na tip {_link_post(canal, p['id'])}: {e!r}"[:300])
+                    # 30/12 (dono: "não pode ter fila"): cada tip numa tarefa própria — a da Bota Ficha não espera a da CocoBet
+                    # terminar (o _tratar já trava por casa: duas tips na MESMA casa ainda vão uma depois da outra)
+                    tf = asyncio.create_task(_tratar_bg(bot, k, canal, p, t))
+                    bot.tarefas.add(tf); tf.add_done_callback(bot.tarefas.discard)
         except Exception as e:
             print("CocoBet ponte:", repr(e))
         await asyncio.sleep(5)
