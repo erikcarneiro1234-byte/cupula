@@ -864,7 +864,7 @@ def bk_bloqueio():
 def bk_pausada():
     """True = a Betako está bloqueando e ainda não deu 1 h da última tentativa (não bate na porta à toa)."""
     b = bk_bloqueio()
-    espera = 300 if b.get("tipo") == "verificacao" else 3600   # 28/12: verificação: confere a cada 5 min se o dono já passou
+    espera = 900 if b.get("tipo") == "verificacao" else 3600   # 28/12: verificação: confere se o dono já passou; 30/12: 5->15 min (cada nova tentativa abria outro jogo na aba e reiniciava a verificação que o dono estava fazendo)
     return bool(b.get("desde")) and time.time() - float(b.get("tentou") or 0) < espera
 
 
