@@ -54,6 +54,7 @@ os.chdir(_cwd)
 PASTA = Path(os.environ.get("CLIENTES_PASTA", "/opt/clientes"))
 DISPLAY = ":120"
 PARADO_MIN = 10
+ESTACIONAR_S = 90   # 30/12: navegador parado há 90 s -> página em branco (CPU)
 MAX_CHROME = int(os.environ.get("CLIENTES_MAX_CHROME", "12"))   # 29/12 (dono: a odd tem que pegar para TODOS; demora do robô nunca): era 4
 ODD_MIN = 1.6
 NOME = {"mystake": "MyStake", "cocobet": "CocoBet", "botaficha": "Bota Ficha", "1win": "1win", "bullsw": "Bullsw", "copawin": "CopaWin",
@@ -437,8 +438,13 @@ async def fechar(k):
 async def pagina(cli, casa):
     k = (cli["id"], casa)
     n = NAV.get(k)
+    for _ in range(100):   # (a faxina está levando a página para o branco: espera terminar, até 20 s)
+        if not (n and n.get("estacionando")):
+            break
+        await asyncio.sleep(0.2)
     if n and not n["page"].is_closed():
         n["uso"] = time.time()
+        n["branco"] = False
         return n["page"]
     if n:
         await fechar(k)
@@ -530,6 +536,18 @@ async def faxina():
             elif time.time() - n.get("ck", 0) > 120:
                 n["ck"] = time.time()
                 await _guardar_cookies(k[0], k[1], n["ctx"])
+            elif time.time() - n["uso"] > ESTACIONAR_S and not n.get("branco"):
+                # 30/12 (servidor em 100% de CPU): navegador parado volta para a página em branco (igual a um recém-aberto,
+                # que todas as casas já tratam); o Chrome e a sessão ficam abertos, só a página pesada da casa sai
+                n["estacionando"] = True
+                try:
+                    await _guardar_cookies(k[0], k[1], n["ctx"])
+                    await n["page"].goto("about:blank", timeout=15000)
+                    n["branco"] = True
+                except Exception as e:
+                    print(f"estacionar {k}:", repr(e)[:100], flush=True)
+                finally:
+                    n["estacionando"] = False
 
 
 # ------------------------------------------------------------------ aposta

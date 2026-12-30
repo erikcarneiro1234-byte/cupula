@@ -770,6 +770,28 @@ async def volta_cupula(est):
     est["ct_vistos"] = {a: b for a, b in vs.items() if b > agora - 3 * 86400}
 
 
+# 30/12 (Bika: "a Trunfo é clone da BR365 em superodds ... vou precisar de 15 contas, essas 5 que excede ele pega na Trunfo"):
+# as superodds da BR365 são as mesmas da Trunfo, e as da Velvet as mesmas da Betaro (mesmo jogo, mesmo id na plataforma).
+# Se o valor da superodd (Vale% x unidade) passa do limite x contas da casa, o que sobra vai nas contas da casa clone,
+# cada uma até o limite. Sem sobra, nada muda.
+SO_CLONE = {"br365": "trunfobet", "trunfobet": "br365", "velvetspin": "betaro", "betaro": "velvetspin"}
+
+
+def _so_clone(cli, casa, contas, u, limite):
+    import math
+    clone = SO_CLONE.get(A.base(casa or ""))
+    if not clone or not limite or float(limite) <= 0:
+        return []
+    total = float(u or 0) * unidade_de(cli["cfg"], "superodds")
+    falta = math.ceil(round((total - float(limite) * len(contas)) / float(limite), 6))
+    if falta <= 0:
+        return []
+    extra = [k for k in contas_de(cli, clone) if k in cli["casas_ok"]]
+    if extra:
+        print(f"cliente {cli['id']} superodd: {len(contas)} conta(s) na {A.nome(casa)} não bastam — +{min(falta, len(extra))} na {A.nome(clone)} (clone)", flush=True)
+    return extra[:falta]
+
+
 async def volta_so(est):
     try:
         L = json.loads(SO_FEED.read_text(encoding="utf-8"))
@@ -795,18 +817,22 @@ async def volta_so(est):
         if not d.get("vale_pct"):   # sem "Vale" ainda (a justa vem depois, na edição do post): espera a edição
             continue
         vs[mid] = time.time()
-        casa = A.so_casa(d.get("casa"))
+        casa_so = A.so_casa(d.get("casa"))
         pick = f"{d.get('lado') or ''} - {d.get('mercado') or ''}"
         t = {"jogo": d.get("jogo") or "", "pick": pick, "odd": d.get("odd"), "u": float(d["vale_pct"]), "_so": d}
         for cli in CL:
+            casa = casa_so   # (decidir devolve a casa escolhida: cada cliente começa da casa da superodd)
             if not casa:
                 st, valor, msg, t2 = "sem_casa", 0, f"{d.get('casa')}: o robô ainda não aposta superodd nessa casa", None
             else:
-                st, valor, casa, msg, t2 = decidir(cli, [(casa, t)], None, "superodds")
+                # (a clone entra como 2ª opção: sem a casa da superodd conectada, vai inteira na clone)
+                st, valor, casa, msg, t2 = decidir(cli, [(casa, t)] + ([(SO_CLONE[casa], t)] if casa in SO_CLONE else []), None, "superodds")
                 if st == "fila" and d.get("limite") and valor > float(d["limite"]):
                     valor = round(float(d["limite"]), 2)
                     msg = f"⏳ indo na {A.NOME.get(casa, casa)}: R$ {valor:.2f} (limite da superodd) @ {d.get('odd')}"
             contas = (t2 or {}).get("_contas") or [casa]
+            if st == "fila":
+                contas = contas + _so_clone(cli, casa, contas, t["u"], d.get("limite"))
             for nconta, conta in enumerate(contas):
                 with db() as c:
                     cur = c.execute("insert or ignore into apostas(cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg)"
