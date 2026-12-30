@@ -9740,7 +9740,10 @@ def postar_fila():
 
 def _postar_fila():
     import time
-    d = _ler()
+    # 30/12 (servidor no limite: _ler = cópia inteira das ~19 mil tips, era o que mais gastava aqui): só LÊ -> cópia
+    # compartilhada (ler_consulta); a gravação abaixo continua relendo com _ler() dentro da trava
+    _so_ler = (lambda: _banco().ler_consulta()) if BANCO_TIPS else _ler
+    d = _so_ler()
     recente = (datetime.now(timezone.utc) - timedelta(hours=6)).isoformat()
     # devolvida também vai (jogador fora do jogo, jogo abandonado), mas só as recentes: as antigas não viram spam no grupo
     pendentes = sorted((k for k, t in d["tips"].items() if t["status"] not in ("aberta", "nao_encontrada")
@@ -9748,7 +9751,7 @@ def _postar_fila():
                         and not t.get("msg_resultado") and t.get("liquidada_em") and t.get("tipster") not in SEM_POST),
                        key=lambda k: d["tips"][k]["liquidada_em"])
     for chave in pendentes:
-        t = _ler()["tips"][chave]
+        t = _so_ler()["tips"][chave]
         if t.get("msg_resultado"):  # (outro processo postou entre a lista e agora)
             continue
         try:

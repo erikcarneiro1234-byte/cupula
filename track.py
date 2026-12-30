@@ -1776,7 +1776,8 @@ def _precisa_sincronizar():
     """19/12 (dono: "tá tudo muito lento... demorando pra alterar no painel"): a volta de 10 s segurava a trava do Track
     (painel e bot esperando) por 0,6-4,5 s mesmo quando não tinha nada para mudar. Agora confere SEM a trava, numa cópia;
     só pega a trava quando há 👍 esperando tip ou alguma aposta muda."""
-    d, tips = _ler(), r._ler()["tips"]
+    # 30/12 (servidor no limite): as tips aqui só são LIDAS -> cópia compartilhada em vez de copiar as ~19 mil tips a cada 10 s
+    d, tips = _ler(), (r._banco().ler_consulta()["tips"] if r.BANCO_TIPS else r._ler()["tips"])
     if d["espera"]:
         return True
     for b in d["apostas"].values():
