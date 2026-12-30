@@ -23,7 +23,7 @@ async function api(rota, corpo) {
 }
 
 function abas() {
-  const a = [["inicio","Início"],["casas","Casas"],["grupos","Grupos"],["ev","⚡ EV+"],["valores","Valores"]];
+  const a = [["inicio","Início"],["casas","Casas"],["grupos","Grupos"],["ev","⚡ EV+"],["filtros","🎯 Filtros"],["valores","Valores"]];
   if (EU && EU.admin) a.push(["problemas","🚨 Problemas"],["clientes","Clientes"],["eventos","Atividade"]);
   return a;
 }
@@ -92,6 +92,7 @@ function tudo() {
   if ($("contasValor")) $("contasValor").value = e.config.contas_valor || "cheio";
   if ($("cocoCasa")) $("cocoCasa").value = e.config.coco_casa || "cada";
   if ($("altFora")) $("altFora").value = e.config.alt_fora ? "1" : "0";
+  filtroDesenhar(e); filtroLista(e);
   uniTipDesenhar(e);
   cgDesenhar(e);
   if ($("stakeIvi")) $("stakeIvi").value = e.config.stake_ivi === false ? "0" : "1";
@@ -199,7 +200,7 @@ async function apostas() {
       <p class="suave" style="font-size:13px;margin-top:10px">${m.fechadas} de ${m.n} apostas com resultado (o resultado sai quando o jogo termina).</p>`;
     // 29/12 (dono: "isso aq ta mto feio. Deixa em quadrinhos, bota emojis"): cada aposta num cartão
     const ST = {feita: ["✅", "Apostada", "ok"], teste: ["🧪", "Teste", "az"], fila: ["⏳", "Na fila", "av"], erro: ["❌", "Não entrou", "er"],
-                sem_casa: ["🏠", "Sem casa", "no"], parado: ["⏸️", "Parado", "no"], repetida: ["🔁", "Repetida", "no"], limite: ["🛑", "Limite do dia", "av"]};
+                sem_casa: ["🏠", "Sem casa", "no"], filtro: ["🎯", "Fora do seu filtro", "no"], parado: ["⏸️", "Parado", "no"], repetida: ["🔁", "Repetida", "no"], limite: ["🛑", "Limite do dia", "av"]};
     const RES = {green: ["🟢", "Green", "ok"], red: ["🔴", "Red", "er"], devolvida: ["↩️", "Devolvida", "no"], void: ["↩️", "Devolvida", "no"]};
     const NC = Object.fromEntries((EU.casas || []).map(c => [c.k, c.n]));
     const quando = q => new Date(q * 1000).toLocaleString("pt-BR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}).replace(",", " ·");
@@ -229,7 +230,55 @@ async function carregar() {
   nav();
 }
 
+async function entrarComCodigo(codigo) {
+  try { await api("/entrar", {codigo}); return true; }
+  catch (e) { $("msgEntrar").textContent = e.message; return false; }
+}
+
+// 30/12 (Victor): "cada cliente seleciona o seu": escolhe a casa, depois os esportes e a odd mínima/máxima. Nada vem ligado.
+let fCasa = "";
+const fOdd = v => v ? Number(v).toFixed(2).replace(".", ",") : "";
+const fNome = (e, k) => k === "*" ? "Todas as casas" : (e.casas.find(c => c.k === k) || {n: k}).n;
+const fFaixa = r => r.min && r.max ? `${fOdd(r.min)} a ${fOdd(r.max)}` : r.min ? `a partir de ${fOdd(r.min)}` : r.max ? `até ${fOdd(r.max)}` : "qualquer odd";
+const filtroResumo = (e, r) => e.filtro.esportes.filter(([k]) => r.esp[k]).map(([k, t]) => `${t}: ${fFaixa(r.esp[k])}`).join(" · ") + (r.alerta ? " · 🔔 alerta ligado" : "");
+function filtroDesenhar(e, forcar) {
+  const b = $("filtroBox"); if (!b || !e.filtro || (!forcar && b.dataset.casa !== undefined)) return;   // (não apaga o que o cliente está mexendo)
+  const fs = e.config.filtros || {}, r = fs[fCasa] || {esp: {}}, at = e.filtro.atalho;
+  const cs = e.casas.filter(c => c.conta === 1 && !c.api), op = c => `<option value="${esc(c.k)}" ${c.k === fCasa ? "selected" : ""}>${esc(c.n)}${fs[c.k] ? " 🎯" : ""}</option>`;
+  const lin = ([k, t]) => { const v = r.esp[k]; return `<div class="grupo" style="display:block">
+      <label style="display:flex;align-items:center;gap:10px;cursor:pointer;min-height:44px"><input type="checkbox" data-esp="${esc(k)}" ${v ? "checked" : ""}> <b>${esc(t)}</b></label>
+      <div class="form" data-faixa="${esc(k)}" style="margin:4px 0 10px;grid-template-columns:1fr 1fr" ${v ? "" : "hidden"}><label class="campo">Odd mínima<input data-emin="${esc(k)}" type="text" inputmode="decimal" placeholder="sem mínima" value="${fOdd(v && v.min)}"></label>
+        <label class="campo">Odd máxima<input data-emax="${esc(k)}" type="text" inputmode="decimal" placeholder="sem máxima" value="${fOdd(v && v.max)}"></label></div></div>`; };
+  b.dataset.casa = fCasa;
+  b.innerHTML = `<label class="campo">1. Casa<select id="fCasa"><option value="">Escolha a casa</option><option value="*" ${fCasa === "*" ? "selected" : ""}>Todas as casas${fs["*"] ? " 🎯" : ""}</option>
+      <optgroup label="Conectadas">${cs.filter(c => c.estado === "ok").map(op).join("")}</optgroup><optgroup label="Outras">${cs.filter(c => c.estado !== "ok").map(op).join("")}</optgroup></select></label>` + (!fCasa ? "" : `
+    ${fCasa === "*" ? `<p class="suave" style="font-size:14px;margin-top:8px">Vale nas casas que não têm um filtro só delas.</p>` : ""}
+    ${at.casas.includes(fCasa) ? `<button class="b b2" id="fAtalho" type="button" style="margin-top:14px;width:100%">Usar a sugestão: NBA e futebol, odd ${fOdd(at.min)} a ${fOdd(at.max)}</button>
+      <p class="suave" style="font-size:13px;margin-top:6px">Nessa casa, o resto costuma fazer a conta ser limitada mais rápido.</p>` : ""}
+    <h3 style="margin:18px 0 4px;font-size:16px">2. Esportes e odds</h3>
+    <p class="suave" style="font-size:14px;margin-bottom:6px">Marque o esporte e diga a odd dele. O que ficar desmarcado o robô não pega nessa casa.</p>
+    ${e.filtro.esportes.map(lin).join("")}
+    <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin-top:18px"><input type="checkbox" id="fAlerta" ${r.alerta ? "checked" : ""} style="margin-top:4px;flex:none">
+      <span><b>🔔 Me avisar quando a odd passar da máxima</b><br><span class="suave" style="font-size:14px">O robô não aposta, só manda um alerta no Telegram. Só em tips e superodds que valem mais de 1% (1 unidade).${e.bot ? "" : " Precisa ligar o bot do Telegram na aba Início."}</span></span></label>
+    <button class="b b1" id="fSalvar" type="button" style="margin-top:16px;width:100%">Salvar o filtro</button>`) + `<p class="suave" id="fMsg" role="status" style="margin-top:10px"></p>`;
+}
+const filtroFaixas = () => document.querySelectorAll("[data-esp]").forEach(x => { document.querySelector(`[data-faixa="${x.dataset.esp}"]`).hidden = !x.checked; });
+function filtroLista(e) {
+  const fs = e.config.filtros || {}, ks = Object.keys(fs);
+  if ($("filtroLista")) $("filtroLista").innerHTML = ks.length ? ks.map(k => `<div class="grupo"><div><h3>${esc(fNome(e, k))}</h3><p class="suave" style="font-size:14px">${esc(filtroResumo(e, fs[k]))}</p></div>
+    <button class="b b3" type="button" data-ftirar="${esc(k)}">Tirar</button></div>`).join("") : `<p class="suave">Nenhum filtro: o robô pega tudo o que os seus grupos mandam.</p>`;
+}
+async function filtroSalvar(q) {
+  $("fMsg").textContent = "Salvando…";
+  try { EU = await api("/filtro", q); } catch (e) { $("fMsg").textContent = "Não salvou: " + e.message; return; }
+  filtroDesenhar(EU, true); filtroLista(EU);
+  $("fMsg").textContent = q.tirar ? `${fNome(EU, q.casa)}: filtro tirado ✓` : `${fNome(EU, q.casa)}: filtro salvo ✓`;
+}
+document.addEventListener("change", ev => { if (ev.target.id === "fCasa") { fCasa = ev.target.value; filtroDesenhar(EU, true); } if (ev.target.dataset && ev.target.dataset.esp) filtroFaixas(); });
+
 async function entrarComLink() {
+  const h = /^#entrar=([\w-]+)$/.exec(location.hash);   // botão "Abrir o painel" da mensagem do bot
+  if (h) { history.replaceState(null, "", location.pathname); await entrarComCodigo(h[1]); return; }
   const k = new URLSearchParams(location.search).get("k");
   if (!k) return;
   try { await api("/entrar", {k}); }
@@ -419,6 +468,13 @@ document.addEventListener("click", async e => {
     if (t.dataset.tirar && confirm("Tirar essa conta do robô? A sessão dela é apagada.")) { EU = await api("/conta_remover", {casa: t.dataset.tirar}); tudo(); }
     if (t.dataset.pxsalvar) { const i = document.querySelector(`input[data-px="${t.dataset.pxsalvar}"]`);
       ADM = await api("/adm/conta_proxy", {id: +t.dataset.pxcli, casa: t.dataset.pxsalvar, proxy: i.value}); carregarAdm(); }
+    if (t.id === "entBt") { t.disabled = true; try { $("msgEntrar").textContent = ""; if (await entrarComCodigo($("entCod").value)) { $("entCod").value = ""; await carregar(); } } finally { t.disabled = false; } }
+    if (t.id === "fAtalho") { const a = EU.filtro.atalho; document.querySelectorAll("[data-esp]").forEach(x => { const k = x.dataset.esp; x.checked = a.esportes.includes(k);
+      if (x.checked) { document.querySelector(`[data-emin="${k}"]`).value = fOdd(a.min); document.querySelector(`[data-emax="${k}"]`).value = fOdd(a.max); } });
+      filtroFaixas(); $("fMsg").textContent = "Confira e toque em Salvar o filtro."; }
+    if (t.id === "fSalvar") await filtroSalvar({casa: fCasa, alerta: $("fAlerta").checked, esp: Object.fromEntries([...document.querySelectorAll("[data-esp]")].filter(x => x.checked)
+      .map(x => [x.dataset.esp, {min: document.querySelector(`[data-emin="${x.dataset.esp}"]`).value, max: document.querySelector(`[data-emax="${x.dataset.esp}"]`).value}]))});
+    if (t.dataset.ftirar) await filtroSalvar({casa: t.dataset.ftirar, tirar: 1});
     if (t.id === "jFim") terminei();
     if (t.id === "jBarrou") barrou();
     if (t.id === "jFechar" || t.dataset.jfechar) fecharJanela(t.dataset.jfechar || janelaCasa);

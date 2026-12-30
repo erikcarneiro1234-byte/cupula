@@ -29,6 +29,7 @@ import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pagamento as MP          # 26/12 (dono): Mercado Pago
 import telegram_cli as TG       # 26/12 (dono): Telegram do próprio cliente -> grupos dele
+import filtros as FI            # 30/12 (Victor): esportes e odd que o cliente escolheu em cada casa
 
 PASTA = Path(os.environ.get("CLIENTES_PASTA", "/opt/clientes"))
 DB = PASTA / "clientes.db"
@@ -201,6 +202,8 @@ def criar_banco():
         create table if not exists eventos(quando real, cliente integer, texto text);
         create table if not exists alertas(quando real, cliente integer, casa text, texto text, ref text unique);
         create table if not exists pagamentos(id text primary key, cliente integer, plano text, valor real, quando real, vence text);
+        create table if not exists entradas(cod text primary key, cliente integer, vence real);
+        create table if not exists sessoes(chave text primary key, cliente integer, criado real);
         """)
         try:   # 30/12: proxy próprio de cada conta a mais (casa~2, casa~3...)
             c.execute("alter table casas add column proxy text")
@@ -233,15 +236,38 @@ def novo_link(cid):
     k = secrets.token_urlsafe(24)
     with _trava, db() as c:
         c.execute("update clientes set chave=? where id=?", (_h(k), cid))
+        c.execute("delete from sessoes where cliente=?", (cid,))   # link novo = os aparelhos antigos saem todos
+        c.execute("delete from entradas where cliente=?", (cid,))
     return k
 
 
+SESSAO_DIAS = 90
+
+
 def cliente_da_chave(k):
+    """link pessoal (chave do cliente) ou aparelho que entrou com o código do bot (sessoes)."""
     if not k:
         return None
     with db() as c:
-        r = c.execute("select * from clientes where chave=?", (_h(k),)).fetchone()
+        r = c.execute("select * from clientes where chave=?", (_h(k),)).fetchone() or c.execute(
+            "select c.* from clientes c join sessoes s on s.cliente=c.id where s.chave=? and s.criado>?", (_h(k), time.time() - SESSAO_DIAS * 86400)).fetchone()
     return dict(r) if r else None
+
+
+def entrar_codigo(cod):
+    """30/12 (Bika: "pra conectar no cel não chega"): código de uso único que o @Cupulauto_bot manda no Telegram ligado ao painel
+    (bot_cli.codigo_entrada) -> (cliente, chave nova deste aparelho). Não mexe no link nem nos outros aparelhos."""
+    cod = re.sub(r"[^A-Z0-9]", "", str(cod or "").upper())
+    if len(cod) != 8:
+        return None, None
+    with _trava, db() as c:
+        r = c.execute("select cliente from entradas where cod=? and vence>?", (_h(cod), time.time())).fetchone()
+        if not r or c.execute("delete from entradas where cod=?", (_h(cod),)).rowcount != 1:
+            return None, None
+        k = secrets.token_urlsafe(24)
+        c.execute("insert into sessoes(chave, cliente, criado) values(?,?,?)", (_h(k), r["cliente"], time.time()))
+        c.execute("delete from sessoes where criado<?", (time.time() - SESSAO_DIAS * 86400,))
+    return cliente_da_chave(k), k
 
 
 def evento(cid, texto):
@@ -782,6 +808,7 @@ def estado_cliente(cli):
             "ev_casas": [{"k": k, "n": CASA[k]["n"], "con": any(base(c["k"]) == k and c["estado"] == "ok" for c in casas)}
                          for k in ("betou", "99play", "velvetspin", "betaro", "trunfobet", "botaficha", "ivibet", "br365", "1win", "betako", "jogou") if k in CASA],
             "planos_pagos": [[k, PLANOS[k][0], PLANOS[k][1]] for k in ("basico", "pro", "completo")],
+            "filtro": {"esportes": FI.ESPORTES, "atalho": FI.ATALHO},
             "config": {**CONFIG_PADRAO, **json.loads(cli["config"] or "{}")}}
 
 
@@ -1068,6 +1095,13 @@ class H(BaseHTTPRequestHandler):
                 print("cadastro: pagamento", repr(e)[:150])
                 link = None
             return self._json({"link": link}, cookie=k)
+        if rota == "/entrar" and q.get("codigo"):
+            cli, k = entrar_codigo(q["codigo"])
+            if not cli:
+                time.sleep(1)
+                return self._json({"erro": "código errado, vencido ou já usado — toque em Entrar pelo Telegram e pegue outro"}, 403)
+            evento(cli["id"], "entrou no painel pelo código do Telegram")
+            return self._json({"ok": True}, cookie=k)
         if rota == "/entrar":
             cli = cliente_da_chave(str(q.get("k") or ""))
             if not cli:
@@ -1081,6 +1115,9 @@ class H(BaseHTTPRequestHandler):
         cid = cli["id"]
         try:
             if rota == "/sair":
+                ck = SimpleCookie(self.headers.get("Cookie") or "")
+                with _trava, db() as c:
+                    c.execute("delete from sessoes where chave=?", (_h(ck[COOKIE].value),))
                 return self._json({"ok": True}, cookie="")
             if rota == "/digitar":
                 em_loop(digitar(cid, str(q.get("casa") or ""), str(q.get("texto") or "")[:500], bool(q.get("enter"))))
@@ -1220,6 +1257,16 @@ class H(BaseHTTPRequestHandler):
                 if pl != cli["plano"]:
                     evento(cid, f"foi pagar o plano {nome}")
                 return self._json({"link": MP.criar_link(cid, pl, nome, preco)})
+            if rota == "/filtro":   # 30/12 (Victor): esportes e odd por casa (cada cliente escolhe o seu; nada vem ligado)
+                with _trava, db() as c:
+                    cf = json.loads(c.execute("select config from clientes where id=?", (cid,)).fetchone()[0] or "{}")
+                    try:
+                        cf["filtros"] = FI.mudar(cf, q, CASA)
+                    except ValueError as e:
+                        return self._json({"erro": str(e)}, 400)
+                    c.execute("update clientes set config=? where id=?", (json.dumps(cf), cid))
+                evento(cid, f"mudou o filtro ({CASA[q['casa']]['n'] if q['casa'] in CASA else 'todas as casas'})")
+                return self._json(estado_cliente(self._cli()))
             if rota == "/config":
                 cf = {**CONFIG_PADRAO, **json.loads(cli["config"] or "{}")}
                 for k in ("unidade", "teto", "lim_dia", "stop"):

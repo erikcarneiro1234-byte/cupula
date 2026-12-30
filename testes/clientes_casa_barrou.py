@@ -8,6 +8,7 @@ import types
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "clientes"))
 
 
 def pegar(arq, nomes, ns):
@@ -18,8 +19,8 @@ def pegar(arq, nomes, ns):
 
 
 A = types.SimpleNamespace(NOME={"99play": "99play", "betou": "Betou"}, base=lambda k: k.split("~")[0], nome=lambda k: k)
-ns = pegar("robo_cli.py", {"decidir", "_na_mao", "unidade_de", "CASA_SITE"},
-           {"A": A, "MP": types.SimpleNamespace(ativo=lambda c: True), "TG": types.SimpleNamespace(TIPSTER={"aguas": "Peixe"}), "asyncio": asyncio, "re": re})
+ns = pegar("robo_cli.py", {"decidir", "_filtrar", "_na_mao", "unidade_de", "CASA_SITE"},
+           {"FI": __import__("filtros"), "A": A, "MP": types.SimpleNamespace(ativo=lambda c: True), "TG": types.SimpleNamespace(TIPSTER={"aguas": "Peixe"}), "asyncio": asyncio, "re": re})
 enviados = []
 sys.modules["bot_cli"] = types.SimpleNamespace(avisar=lambda cid, txt: enviados.append((cid, txt)))
 pn = pegar("painel.py", {"_BARROU", "_DENTRO"}, {"re": re})

@@ -5,7 +5,9 @@ bot da Cúpula Auto (@Cupulauto_bot; token em /opt/clientes/bot_cliente.json, 60
 - /menu: botões na mensagem com as casas conectadas (🟢 ligada / ⚪ desligada = a mesma chave do painel), pausar/voltar o
   robô e o resumo de hoje.
 Serviço: cupula-clientes-bot (/opt/robo/venv/bin/python /opt/clientes/bot_cli.py)."""
+import hashlib
 import json
+import secrets
 import sqlite3
 import threading
 import time
@@ -46,6 +48,8 @@ def criar():
                 c.execute(f"alter table clientes add column {col}")
             except sqlite3.OperationalError:
                 pass
+        c.execute("create table if not exists entradas(cod text primary key, cliente integer, vence real)")
+        c.execute("create table if not exists sessoes(chave text primary key, cliente integer, criado real)")
 
 
 def cliente_do_chat(chat):
@@ -68,6 +72,27 @@ def avisar(cid, texto, silencioso=False, responder=None):
     except Exception as e:
         print("bot avisar:", repr(e)[:150], flush=True)
     return None
+
+
+PAINEL_URL = "https://150-230-229-46.sslip.io/cliente/"
+ENTRADA_MIN = 10
+
+
+def codigo_entrada(cid):
+    """30/12 (Bika: no celular não tem como entrar sem o link): código de uso único, vale 10 min; guarda só o sha256."""
+    cod = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(8))
+    with db() as c:
+        c.execute("delete from entradas where cliente=? or vence<?", (cid, time.time()))
+        c.execute("insert into entradas values(?,?,?)", (hashlib.sha256(cod.encode()).hexdigest(), cid, time.time() + ENTRADA_MIN * 60))
+    return cod
+
+
+def mandar_entrada(cli):
+    cod = codigo_entrada(cli["id"])
+    return tg("sendMessage", chat_id=int(cli["tg_chat"]), parse_mode="HTML", disable_web_page_preview=True, protect_content=True,
+              text=f"🔑 <b>Entrar no painel</b>\n\nO seu código: <code>{cod[:4]}-{cod[4:]}</code>\n\n• Digite ele na página de entrada do painel, no Safari ou no Chrome; ou\n"
+                   f"• toque no botão abaixo para abrir já dentro.\n\nVale {ENTRADA_MIN} minutos e serve uma vez só. Não passe para ninguém: quem tem o código entra na sua conta.",
+              reply_markup={"inline_keyboard": [[{"text": "Abrir o painel", "url": f"{PAINEL_URL}#entrar={cod}"}]]})
 
 
 def _cfg(cli):
@@ -107,6 +132,7 @@ def _teclado(cli):
     pausado = _cfg(cli).get("pausado")
     linhas.append([{"text": "▶️ Voltar a apostar" if pausado else "⏸️ Pausar o robô", "callback_data": "p"},
                    {"text": "🔄 Atualizar", "callback_data": "x"}])
+    linhas.append([{"text": "🔑 Entrar no painel neste aparelho", "callback_data": "e"}])
     return {"inline_keyboard": linhas}
 
 
@@ -128,6 +154,9 @@ def toque(cq):
     if not cli:
         return tg("answerCallbackQuery", callback_query_id=cq["id"], text="Ligue o bot pelo seu painel primeiro", show_alert=True)
     d, aviso = cq.get("data") or "", ""
+    if d == "e":
+        tg("answerCallbackQuery", callback_query_id=cq["id"])
+        return mandar_entrada(cli)
     if d.startswith("c:"):
         casa = d[2:]
         with db() as c:
@@ -159,7 +188,7 @@ def mensagem(m):
     t = (m.get("text") or "").strip()
     if t.startswith("/start"):
         cod = t.split(maxsplit=1)[1].strip() if len(t.split()) > 1 else ""
-        if cod:
+        if cod and cod != "entrar":
             with db() as c:
                 r = c.execute("select id from clientes where bot_cod=?", (cod,)).fetchone()
                 if r:
@@ -170,6 +199,13 @@ def mensagem(m):
                 return menu(cliente_do_chat(chat), "✅ Bot ligado! Aqui chegam as suas apostas, e no /menu você liga e desliga as casas.")
             return tg("sendMessage", chat_id=chat, text="Esse link já foi usado ou venceu. Abra o seu painel e toque em “Ligar o bot” de novo.")
     cli = cliente_do_chat(chat)
+    if t.split(maxsplit=1)[:1] in (["/entrar"], ["/painel"]) or t.split() == ["/start", "entrar"]:   # botão da página de entrada
+        if cli:
+            return mandar_entrada(cli)
+        return tg("sendMessage", chat_id=chat, disable_web_page_preview=True,
+                  text="Este Telegram ainda não está ligado ao seu painel, então não consigo mandar o código.\n\n"
+                       "Num aparelho em que o painel já abre, toque em “Ligar o bot do Telegram” na aba Início e volte aqui. "
+                       f"Não tem nenhum? Peça um link novo ao suporte.\n\n{SUPORTE}")
     if not cli:
         return tg("sendMessage", chat_id=chat, text="Olá! Para usar o robô, abra o seu painel da Cúpula Auto e toque em “Ligar o bot do Telegram”."
                   f"\n\n{SUPORTE}", disable_web_page_preview=True)
@@ -180,7 +216,8 @@ def mensagem(m):
 
 def main():
     criar()
-    tg("setMyCommands", commands=[{"command": "menu", "description": "Suas casas, pausar o robô e o resumo de hoje"}])
+    tg("setMyCommands", commands=[{"command": "menu", "description": "Suas casas, pausar o robô e o resumo de hoje"},
+                                  {"command": "entrar", "description": "Entrar no painel neste aparelho"}])
     print("bot da Cúpula Auto ligado", flush=True)
     offset = None
     while True:

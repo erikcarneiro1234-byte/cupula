@@ -100,3 +100,9 @@ Robô dos clientes: esperar apostas status='fila' = 0.
 - **ALT quando a principal é casa que o robô não faz (30/12, Victor)**: Stake.com/Captainsbet com ALT CocoBet, MyStake ou Thunderpick -> `_alts` (apostador.py) monta a tip da ALT com a odd, o valor e o link dela. Opção do cliente na aba Valores (`alt_fora`, padrão DESLIGADO). Só se nenhum leitor achou a principal; APORTE não vai. Teste: testes/clientes_alt.py.
 - **Apostou e não avisou (30/12, Bika)**: a tarefa do robô era jogada fora pelo Python depois da aposta ("Task was destroyed"). Toda tarefa nasce por
   `_tarefa()` (robo_cli.py) e o aviso sai ANTES do 👍. Não planilhou = ver servidor-clientes.md (banco pela rede). Teste: testes/clientes_aviso_antes.py.
+- **Entrar por outro aparelho (30/12, Bika: "pra conectar no cel não chega")**: quem se cadastra no site só fica logado naquele aparelho e nunca recebe link. Agora a página de
+  entrada manda para o @Cupulauto_bot (/entrar), que devolve um código de uso único (10 min, tabela `entradas`, só o sha256); cada aparelho ganha a sua chave
+  (tabela `sessoes`, 90 dias). Gerar link novo no admin derruba todos os aparelhos do cliente.
+- **Filtros por casa (30/12, Victor)**: aba 🎯 Filtros, cada cliente escolhe o seu e nada vem ligado: casa -> esportes -> odd mínima/máxima de cada esporte; opção de alerta no
+  Telegram quando a odd passa da máxima e a tip vale mais de 1% (não aposta). Regras em clientes/filtros.py; `decidir` devolve status "filtro". NBA é separada do resto do
+  basquete. A superodd não traz esporte (vale a liga; a bola ⚽ do post mente). "football" no leitor = futebol americano. Teste: testes/clientes_filtros.py.

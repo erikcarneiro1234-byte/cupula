@@ -6,7 +6,14 @@
 <main>
   <section id="s-entrar" hidden>
     <h1>Painel da Cúpula Auto</h1>
-    <p class="suave" style="margin-top:10px" id="msgEntrar">Para entrar, abra o link pessoal que você recebeu no Telegram.</p>
+    <p class="suave" style="margin-top:10px">Para entrar neste aparelho, peça o código no Telegram que você já usa com o robô.</p>
+    <div class="card" style="margin-top:16px;max-width:460px">
+      <a class="b b1" href="https://t.me/Cupulauto_bot?start=entrar" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;min-height:48px;text-decoration:none;border-radius:999px;font-weight:700">1. Pegar o código no Telegram</a>
+      <label class="campo" style="margin-top:16px">2. Digite o código que o bot mandou<input id="entCod" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="ABCD-EFGH"></label>
+      <button class="b b1" id="entBt" type="button" style="margin-top:12px;width:100%">Entrar</button>
+      <p class="suave" style="margin-top:10px" id="msgEntrar" role="status"></p>
+    </div>
+    <p class="suave" style="margin-top:14px;font-size:14px">No Telegram, aperte <b>Iniciar</b>: o bot manda o código na hora. Quem tem o link pessoal também pode entrar por ele.</p>
   </section>
 
   <section id="s-inicio" hidden>
@@ -86,6 +93,14 @@
       </div>
       <div class="linha" style="margin:16px 0 0"><span class="suave" id="salvo"></span><button class="b b1" id="salvar">Salvar</button></div>
     </div>
+  </section>
+
+  <section id="s-filtros" hidden>
+    <h2>🎯 Filtros por casa</h2>
+    <p class="suave" style="margin-bottom:14px">Escolha a casa, marque os esportes e diga a odd de cada um. Sem filtro, ele pega tudo. Vale para as tips, as superodds e o EV+.</p>
+    <div class="card" id="filtroBox"></div>
+    <h3 style="margin:20px 0 8px">Seus filtros</h3>
+    <div class="card" id="filtroLista"></div>
   </section>
 
   <section id="s-ev" hidden>

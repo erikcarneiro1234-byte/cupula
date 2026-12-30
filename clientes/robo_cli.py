@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pagamento as MP
 import telegram_cli as TG
+import filtros as FI              # 30/12: esportes e odd que o cliente escolheu em cada casa
 import apostador as A          # 29/12: aposta de verdade com a sessão do cliente
 from apostador import CP
 import asyncio
@@ -408,6 +409,21 @@ async def aviso_fim_teste(est):
             print("aviso fim do teste:", repr(e)[:120], flush=True)
 
 
+def _filtrar(cf, cands):
+    """30/12 (Victor): esportes e odd que o cliente escolheu em cada casa -> (candidatos que passam, motivo de quem não passou,
+    (casa, tip) para alertar: só não foi porque a odd passou da máxima)."""
+    bons, mot, alerta = [], None, None
+    for c, t in cands:
+        m, acima = FI.avaliar(cf, A.base(c), t.get("odd"), t.get("_esp"), t.get("jogo") or "", (t.get("_so") or {}).get("liga") or "")
+        if m:
+            mot = mot or m
+            if acima and not alerta and FI.alertar(cf, A.base(c), t.get("u")):
+                alerta = (c, dict(t, _alerta=m))
+        else:
+            bons.append((c, t))
+    return bons, mot, alerta
+
+
 def unidade_de(cf, tk):
     """30/12 (dono: "tem gente que usa unidade diferente por grupo"): unidade do tipster/tópico, se o cliente pôs; senão a geral."""
     v = (cf.get("unidade_tip") or {}).get(str(tk or ""))
@@ -441,6 +457,12 @@ def decidir(cli, cands, tip, tk=None):
             return "sem_casa", 0, casa0, f"{quais}: você escolheu não pegar essa casa nesse grupo", None
     if cf.get("pausado"):   # 29/12: o cliente pausou pelo bot (/menu)
         return "parado", 0, casa0, "robô pausado por você (no bot: /menu → Voltar a apostar)", None
+    if cands:   # 30/12 (Victor): esportes e odd por casa, do painel
+        cands, mot, al = _filtrar(cf, cands)
+        if not cands:
+            if al and A.base(al[0]) in {A.base(k) for k in cli["casas_ok"]} and not ja_tem(cli["id"], al[1].get("jogo"), al[1].get("pick"), dias=2):
+                return "filtro", 0, al[0], al[1]["_alerta"] + " · 🔔 te avisei no Telegram", al[1]
+            return "filtro", 0, casa0, mot, None
     bases = {A.base(k) for k in cli["casas_ok"]}
     esc = next(((c, t) for c, t in cands if c in bases), None)
     if not esc:
@@ -542,7 +564,11 @@ async def _na_mao(cli, casa, t, tk, limite=None):
           f"🆚 {H.escape(t.get('jogo') or '')}", f"📌 {H.escape(t.get('pick') or '')}", f"🏷️ {f2(t.get('odd'))} · 💰 R$ {f2(v)}"]
     if link.startswith("https://"):
         ls.append(f'👉 <a href="{H.escape(link, quote=True)}">Abrir na {A.nome(casa)}</a>')
-    ls.append(f"A {A.nome(casa)} não deixou o robô conectar na sua conta, então ele só avisa.")
+    if t.get("_alerta"):   # 30/12 (Victor): odd acima da máxima do esporte + tip maior que 1u -> só alerta, se o cliente marcou
+        ls[0] = f"🔔 <b>{A.nome(casa)}</b> · {H.escape(str(TG.TIPSTER.get(tk, tk or 'Cúpula Auto')))}: odd acima da sua máxima"
+        ls.append(f"Vale {f2(u)}u. O robô <b>não apostou</b>: {H.escape(re.sub(r'^🎯 fora do seu filtro nessa casa: | [(]aba Filtros[)]', '', t['_alerta']))}.")
+    else:
+        ls.append(f"A {A.nome(casa)} não deixou o robô conectar na sua conta, então ele só avisa.")
     await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join(ls))
 
 
@@ -699,6 +725,7 @@ async def volta(est):
             continue
         for _, t in cands:
             t["_texto"] = texto
+            t["_esp"] = FI.esportes_do_post(texto)
         canal = int(p["canal"])
         for cli in CL:
             if canal not in cli["canais"] and CANAL_TIPSTER[canal] not in cli["tipsters"]:
@@ -733,6 +760,8 @@ async def volta(est):
                 if (aid and not nconta and canal in cli["canais"] and cli["cfg"].get("modo") == "real"
                         and (st == "limite" or str(msg).startswith(("💸", "🔑")))):
                     _tarefa(_deslike(cli, canal, p["id"]))
+                if aid and st == "filtro" and (t or {}).get("_alerta"):
+                    _tarefa(_na_mao(cli, conta, t, CANAL_TIPSTER[canal], t.get("_limite")))
                 if aid and not nconta and str(msg).startswith("🛡️"):
                     cb, tb = next((x for x in cands if x[0] in cli["casas_barradas"]))
                     _tarefa(_na_mao(cli, cb, tb, CANAL_TIPSTER[canal]))
@@ -802,7 +831,7 @@ async def volta_ivi(est):
             odd_stake = float(tip.get("odd") or p.get("odd_min") or 0)
             odd_min = float(p["odd_min"]) if p.get("menor") else odd_stake   # menor: só acima da justa +2%
             t = {"jogo": (i or {}).get("jogo") or " x ".join(tip.get("times") or []), "pick": (i or {}).get("mercado") or str(tip.get("tipo") or ""),
-                 "odd": (i or {}).get("odd") or odd_stake, "u": float(p.get("u") or 0), "_ivi": i, "_odd_min": odd_min}
+                 "odd": (i or {}).get("odd") or odd_stake, "u": float(p.get("u") or 0), "_ivi": i, "_odd_min": odd_min, "_esp": [FI.esporte(tip.get("esporte"))]}
             if not i:
                 st, valor, casa, msg, t2 = "sem_casa", 0, "ivibet", f"Stake → Ivibet: {mot}", None
             elif not t["u"]:
@@ -823,6 +852,8 @@ async def volta_ivi(est):
                 print(f"cliente {cli['id']} Stake→Ivibet {p.get('chave')} {conta}: {msg}", flush=True)
                 if st == "fila" and aid:
                     _tarefa(_rodar(cli, aid, conta, dict(t2, _tipster=grupo, _post=None), valor))
+                if st == "filtro" and aid and (t2 or {}).get("_alerta"):
+                    _tarefa(_na_mao(cli, conta, t2, grupo))
 
 
 # 30/12 (dono: "membros da cúpula podem habilitar pro bot pegar só os tópicos que eles quiserem, nas casas que quiserem"):
@@ -913,7 +944,8 @@ async def volta_cupula(est):
         casa = next((c for rx, c in CASA_RX if re.search(rx, str(t.get("casa") or ""), re.I)), None)
         pick = pick_da_tip(t)
         jogo = " x ".join(t.get("times") or [])
-        tt = {"jogo": jogo, "pick": pick or str(t.get("texto") or "")[:80], "odd": t.get("odd"), "u": float(t.get("unidades") or 0)}
+        tt = {"jogo": jogo, "pick": pick or str(t.get("texto") or "")[:80], "odd": t.get("odd"), "u": float(t.get("unidades") or 0),
+              "_esp": [FI.esporte(x.get("esporte")) for x in (t.get("pernas") or [t])]}
         if casa == "1win":   # 30/12 (dono: "faz os tópicos da cúpula pegarem em todas as casas"): a 1win vai pelo cupom
             tt = await _cup_1win(k, t, tt, CL)
         for cli in [x for x in CL if t["tipster"] in x["cfg"]["cupula_topicos"]]:
@@ -938,6 +970,8 @@ async def volta_cupula(est):
                                      jogo, tt["pick"], t.get("odd"), tt["u"], valor, cli["cfg"]["modo"], st, msg))
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} Cúpula {k} {conta}: {msg}", flush=True)
+                if aid and st == "filtro" and (t2 or {}).get("_alerta"):
+                    _tarefa(_na_mao(cli, conta, t2, t["tipster"]))
                 if aid and not nconta and str(msg).startswith("🛡️"):
                     _tarefa(_na_mao(cli, casa, tt, t["tipster"]))
                 if st == "fila" and aid:
@@ -994,7 +1028,7 @@ async def volta_so(est):
         vs[mid] = time.time()
         casa_so = A.so_casa(d.get("casa"))
         pick = f"{d.get('lado') or ''} - {d.get('mercado') or ''}"
-        t = {"jogo": d.get("jogo") or "", "pick": pick, "odd": d.get("odd"), "u": float(d["vale_pct"]), "_so": d}
+        t = {"jogo": d.get("jogo") or "", "pick": pick, "odd": d.get("odd"), "u": float(d["vale_pct"]), "_so": d, "_esp": [FI.esporte_da_so(d)]}
         for cli in CL:
             casa = casa_so   # (decidir devolve a casa escolhida: cada cliente começa da casa da superodd)
             if not casa:
@@ -1006,7 +1040,7 @@ async def volta_so(est):
                     valor = round(float(d["limite"]), 2)
                     msg = f"⏳ indo na {A.NOME.get(casa, casa)}: R$ {valor:.2f} (limite da superodd) @ {d.get('odd')}"
             contas = (t2 or {}).get("_contas") or [casa]
-            if st == "fila":
+            if st == "fila" and _filtrar(cli["cfg"], [(SO_CLONE.get(A.base(casa), casa), t)])[0]:   # (o filtro da casa clone também vale)
                 contas = contas + _so_clone(cli, casa, contas, t["u"], d.get("limite"))
             for nconta, conta in enumerate(contas):
                 with db() as c:
@@ -1016,6 +1050,8 @@ async def volta_so(est):
                                      t["jogo"], pick, d.get("odd"), t["u"], valor, cli["cfg"]["modo"], st, msg))
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} superodd {mid} {conta}: {msg}", flush=True)
+                if aid and st == "filtro" and (t2 or {}).get("_alerta"):
+                    _tarefa(_na_mao(cli, conta, t2, "superodds", d.get("limite")))
                 if aid and not nconta and str(msg).startswith("🛡️"):
                     _tarefa(_na_mao(cli, casa_so if casa_so in cli["casas_barradas"] else SO_CLONE[casa_so], t, "superodds", d.get("limite")))
                 if st == "fila" and aid:
@@ -1147,6 +1183,8 @@ async def volta_ev(est):
                 continue
             vistos[k] = time.time()
             jogo, pick = i.get("jogo") or "", i.get("mercado") or ""
+            if FI.avaliar(cf, A.base(casa), i.get("odd"), [FI.esporte(i.get("esporte"))], jogo, i.get("liga") or "")[0]:   # 30/12 (Victor): filtro do cliente
+                continue
             if ja_tem(cli["id"], jogo, pick, dias=2):
                 continue
             u0 = A.ev_unidades(i.get("odd"), i.get("justa"), cf["ev_u_max"])
