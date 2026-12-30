@@ -29,7 +29,7 @@ ARQ_MODO = PASTA / "coco_modo.txt"
 MODOS = {"cocobet": PASTA / "coco_modo.txt", "botaficha": PASTA / "bota_modo.txt"}
 NOME_CASA = {"cocobet": "CocoBet", "botaficha": "Bota ficha"}
 EMOJI = {"cocobet": "🥥", "botaficha": "🦅"}
-CANAIS = {-1002455542600: "Peixe", -1003680547854: "Cac fut"}   # Águas Profundas · Caçador Futebol (28/12 dono: no Track e nos avisos é "Cac fut")
+CANAIS = {-1002455542600: "Peixe", -1003680547854: "Cac fut", -1003859161625: "American"}   # 30/12 (dono: "liga todas as minhas contas no American Dream"; no Track é "American")   # Águas Profundas · Caçador Futebol (28/12 dono: no Track e nos avisos é "Cac fut")
 UNIDADE = 50.0
 
 
