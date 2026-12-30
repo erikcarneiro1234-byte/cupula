@@ -164,6 +164,12 @@ def clientes_ligados(todos=False):
         x["canais"] = {int(gr["id"]) for gr in g}
         x["tipsters"] = {gr.get("tipster") for gr in g if gr.get("tipster")}
         x["cfg"] = {"unidade": 50, "teto": 200, "lim_dia": 1000, "stop": 300, "modo": "teste", **EV_PADRAO, **json.loads(x["config"] or "{}")}
+        for _k in ("teto", "lim_dia", "stop"):   # 30/12 (Bika: teto 0 -> apostas de R$ 0): 0/vazio = sem limite
+            try:
+                if not float(x["cfg"].get(_k) or 0) > 0:
+                    x["cfg"][_k] = 1e9
+            except (TypeError, ValueError):
+                x["cfg"][_k] = 1e9
         # 29/12 (dono: menu para o cliente ativar/desativar cada casa): ativa=0 = o cliente desligou a casa
         meu = cs.get(x["id"], {})
         lib = lambda k: (meu.get(A.base(k), {}).get("liberada") or x["admin"])
@@ -384,6 +390,8 @@ def decidir(cli, cands, tip, tk=None):
     if not t.get("aporte") and ja_tem(cli["id"], t["jogo"], t["pick"], dias=2):
         return "repetida", 0, casa, "você já tem essa aposta (veio de novo em outro grupo) — não repeti", None
     valor = round(min(u * unidade_de(cf, tk), float(cf["teto"])), 2)
+    if valor < 1:   # 30/12: nunca vai à casa com valor zero
+        return "erro", 0, casa, "o valor da aposta deu R$ 0 (confira a unidade e o máximo por aposta na aba Valores)", None
     contas = contas_de(cli, casa)
     if len(contas) > 1 and cf.get("contas_valor") == "dividir":   # divide entre as contas, arredondando para cima (R$ 1)
         valor = float(math.ceil(valor / len(contas)))
