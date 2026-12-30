@@ -643,6 +643,28 @@ def pick_da_tip(t):
     return None
 
 
+async def _cup_1win(k, t, tt, CL):
+    """tip da Cúpula na 1win -> o cupom (sharebet) do texto ou dos links escondidos da mensagem (como o tips_1win do dono)."""
+    us = re.findall(r"https?://\S+", str(t.get("texto") or ""))
+    mid = str(t.get("msg_id") or "").split("#")[0]
+    quem = next((x["id"] for x in CL if TG.ligado(x["id"])), None)
+    if mid.isdigit() and quem:
+        try:
+            us += await TG.links_msg(quem, CUPULA, mid)
+        except Exception as e:
+            print("Cúpula 1win links:", repr(e)[:120], flush=True)
+    sbs = [re.search(r"sharebet=([\w-]+)", u) for u in us if re.search(r"1\w*\.\w+/(?:\w{2}/)?betting", u)]
+    ls = list(dict.fromkeys(f"https://1win.com/betting/?sharebet={m.group(1)}" for m in sbs if m))
+    if "#" in k or len(ls) != 1:   # múltipla/escada (mais de um cupom): ainda não
+        return dict(tt, _sem="tip da 1win com mais de um cupom (múltipla/escada) — ainda não" if len(ls) > 1 or "#" in k else None)
+    if not pick_da_tip(t):   # pick = 1ª linha da tip, sem o link/print (como o tips_1win do dono)
+        tx = re.split(r"\s(?:Futebol|Basquete|Tênis|Hóquei|Vôlei)\s·|💰|🔗", str(t.get("texto") or ""))[0]
+        tx = re.split(r"\s*https?://|\s*ODD_BOTAO\b|\s*\|", tx)[0]
+        tx = re.sub(r"\s+\d+(?:[.,]\d+)?\s*u\s*$", "", tx.strip())
+        tt = dict(tt, pick=re.sub(r"^[^\wÀ-ú]+", "", tx).strip()[:150] or "?")
+    return dict(tt, link=ls[0], sb=A.OP._link_1win(ls[0]), n_sel=1, justa=None, aporte=False)
+
+
 async def volta_cupula(est):
     CL = [x for x in clientes_ligados() if CUPULA in x["canais"] and x["cfg"].get("cupula_topicos")]
     if not CL:
@@ -670,9 +692,15 @@ async def volta_cupula(est):
         pick = pick_da_tip(t)
         jogo = " x ".join(t.get("times") or [])
         tt = {"jogo": jogo, "pick": pick or str(t.get("texto") or "")[:80], "odd": t.get("odd"), "u": float(t.get("unidades") or 0)}
+        if casa == "1win":   # 30/12 (dono: "faz os tópicos da cúpula pegarem em todas as casas"): a 1win vai pelo cupom
+            tt = await _cup_1win(k, t, tt, CL)
         for cli in [x for x in CL if t["tipster"] in x["cfg"]["cupula_topicos"]]:
             if not casa:
                 st, valor, cs, msg, t2 = "sem_casa", 0, "", f"{t.get('casa') or '?'}: o robô ainda não aposta nessa casa", None
+            elif casa == "1win" and not tt.get("link"):
+                st, valor, cs, msg, t2 = "sem_casa", 0, casa, tt.get("_sem") or "não achei o cupom da 1win (sharebet) na tip", None
+            elif casa == "1win":
+                st, valor, cs, msg, t2 = decidir(cli, [(casa, dict(tt))], None, t.get("tipster"))
             elif casa not in A.CASAS_TIP_CUPULA:
                 st, valor, cs, msg, t2 = "sem_casa", 0, casa, f"{A.NOME.get(casa, casa)}: tip da Cúpula nessa casa ainda não liga no robô", None
             elif not pick or not jogo or not tt["u"]:

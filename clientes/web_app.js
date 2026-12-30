@@ -74,7 +74,7 @@ function tudo() {
     const bt = c.api ? `<button class="b b2" disabled>Conexão por chave em breve</button>` :
       s === "ok" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b2" data-con="${c.k}" style="flex:1">Entrar de novo</button><button class="b b3" data-${c.conta > 1 ? "tirar" : "des"}="${c.k}">${c.conta > 1 ? "Tirar conta" : "Desconectar"}</button></div>` +
         (c.conta === 1 ? `<button class="b b3" data-nova="${c.k}" style="margin-top:8px;width:100%">➕ Outra conta na ${esc(c.n)}</button>` : "") :
-      (s === "janela" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b1" data-con="${c.k}" style="flex:1">Voltar à janela</button><button class="b b3" data-jfechar="${c.k}">✖ Fechar janela</button></div>`
+      (s === "janela" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b1" data-con="${c.k}" style="flex:1">Voltar à janela</button><button class="b b3" data-jfechar="${c.k}">✖ Fechar sem salvar</button></div>`
         : `<button class="b b1" data-con="${c.k}">Conectar</button>`);
     const sw = s === "ok" ? `<label class="sw" title="Apostar nessa casa"><input type="checkbox" data-ativa="${c.k}" ${c.ativa ? "checked" : ""} aria-label="Apostar na ${esc(c.n)}"><span></span></label>` : "";
     // 30/12 (dono): o cliente escolhe em quais casas usa o proxy dele (as que exigem ficam sempre com ele)
@@ -288,6 +288,7 @@ function uniTipDesenhar(e) {
 }
 
 async function fecharJanela(casa) {
+  if (!confirm("Fechar SEM salvar? Se você já entrou na conta, toque em Cancelar e use \"Terminei, salvar\".")) return;
   $("jTela").src = "about:blank"; $("fundo").classList.remove("ab"); janelaCasa = null;
   if (!casa) return;
   try { EU = await api("/janela_fechar", {casa}); tudo(); } catch (e) { alert(e.message); }

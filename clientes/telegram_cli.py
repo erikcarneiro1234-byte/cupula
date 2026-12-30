@@ -166,6 +166,32 @@ async def sair(cid):
 _TRAVA_LIKE = {}
 
 
+async def links_msg(cid, canal, msg_id):
+    """30/12: URLs da mensagem (texto, links escondidos e botões), lida pela conta do cliente."""
+    import asyncio
+    import re
+    tr = _TRAVA_LIKE.setdefault(cid, asyncio.Lock())
+    async with tr:
+        cl = await _cliente(cid)
+        try:
+            if not await cl.is_user_authorized():
+                return []
+            m = await cl.get_messages(await cl.get_input_entity(int(canal)), ids=int(msg_id))
+            if not m:
+                return []
+            us = re.findall(r"https?://\S+", m.message or "")
+            for ent, _txt in (m.get_entities_text() or []):
+                if getattr(ent, "url", None):
+                    us.append(ent.url)
+            for linha in (getattr(m.reply_markup, "rows", None) or []):
+                for b in linha.buttons:
+                    if getattr(b, "url", None):
+                        us.append(b.url)
+            return us
+        finally:
+            await cl.disconnect()
+
+
 async def reagiu(cid, canal, msg_id, emoji="👍"):
     """30/12 (Bika: "eu dei like na original"): o cliente deu 👍 nesse post (pegou a tip na mão)?"""
     import asyncio
