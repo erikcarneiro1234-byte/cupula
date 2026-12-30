@@ -17,6 +17,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROBO = Path("/opt/robo")
 sys.path.insert(0, str(ROBO))
@@ -97,6 +98,45 @@ PLAT = {"br365": _plat("br365", "https://br365.xyz", "br365"), "99play": _plat("
         "trunfobet": _plat("trunfobet", "https://trunfopt.com", "trunfopt")}
 
 
+def _promo_id(link):
+    """link do Peixe de superodd (...?peixe=a.BASE64 de [{"t": 22490424}]...#/.../event/18349187) -> {"id", "ev"} ou None.
+    "t" = o número da superodd na API de promoções da própria casa."""
+    import base64
+    m = re.search(r"[?&]peixe=a\.([\w\-]+)", link or "")
+    if not m:
+        return None
+    try:
+        d = json.loads(base64.urlsafe_b64decode(m.group(1) + "=" * (-len(m.group(1)) % 4)))
+    except Exception:
+        return None
+    if not (isinstance(d, list) and len(d) == 1 and isinstance(d[0], dict) and str(d[0].get("t") or "").isdigit()):
+        return None
+    ev = re.search(r"/event/(\d+)", link)
+    return {"id": str(d[0]["t"]), "ev": ev.group(1) if ev else None}
+
+
+def _ler_promo(texto, casa_re, chave):
+    """30/12 (Soler: "o bot não pegou essa última do Águas" na Betou): post de SUPERODD dos canais do Peixe -> a tip com o número da
+    superodd (_promo) e o limite em R$ (_limite). Sem o número ou sem o limite em reais = None (como era)."""
+    t = OP.ler(texto, casa_re, chave)
+    if not t or t.get("esperar"):
+        return t
+    pr, lim = _promo_id(t.get("link")), re.search(r"🚦[^\n]*R\$\s*([\d.]+,\d{2})", texto)
+    if not pr or not lim or not t.get("odd"):
+        return None
+    t.update(_promo=pr, _limite=float(lim.group(1).replace(".", "").replace(",", ".")))
+    pct = re.search(r"(?m)^\W*🛑\ufe0f?\s*([\d.,]+)\s*%", texto)
+    if pct and not t.get("aporte"):   # na superodd o 💰 do post é o limite da casa; o valor da tip é o 🛑
+        t["u"] = float(pct.group(1).replace(",", "."))
+    return t
+
+
+def _ler_br365(texto):
+    if re.search(r"🚦|Limite da aposta", texto or ""):
+        return _ler_promo(texto, RP.CASA_RE, RP._link)
+    return RP.ler(texto)
+
+
 def _ler_plat(casa_re, link_re):
     def chave(u):
         m = re.search(link_re, u or "")
@@ -104,7 +144,7 @@ def _ler_plat(casa_re, link_re):
 
     def ler(texto):
         if re.search(r"🚦|Limite da aposta", texto or ""):
-            return None   # 30/12: superodd (🚦) vai pelo caminho das Superodds (volta_so), não pela tip normal
+            return _ler_promo(texto, casa_re, chave)   # 30/12: superodd (🚦): só pelo número dela na casa (o texto acharia o mercado comum)
         t = OP.ler(texto, casa_re, chave)
         if t and not t.get("esperar") and " / " in (t.get("pick") or ""):
             return None   # múltipla: ainda não
@@ -325,7 +365,7 @@ async def _jg_abertas(ctx):
 
 
 LEITORES = [   # (casa, leitor). coco_ponte.ler devolve cocobet (também MyStake) ou botaficha (também ALT Bota Ficha)
-    (None, CP.ler), ("1win", OP.ler), ("bullsw", BP.ler), ("copawin", WP.ler), ("br365", RP.ler),
+    (None, CP.ler), ("1win", OP.ler), ("bullsw", BP.ler), ("copawin", WP.ler), ("br365", _ler_br365),
     ("99play", _ler_plat(r"99\s*play(?:\.\w+)?", r"99play\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
     ("betou", _ler_plat(r"bett?ou(?:\.fun|\.com)?", r"bett?ou\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
     ("velvetspin", _ler_plat(r"velvet\s*(?:spin)?(?:\.\w+)?", r"velvetspin\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
@@ -646,6 +686,8 @@ async def _executar(page, casa, t, brl, real):
     minimo = t.get("justa") or (t["odd"] * 0.98 if t.get("odd") else None)
     if not minimo:
         return False, "não li a odd da tip — não apostei", None, _r(brl)
+    if t.get("_promo") and casa in PLAT:
+        return await _promo(page, casa, t, brl, real, max(minimo, t["odd"] - 0.011))
     if casa in ("cocobet", "botaficha", "mystake"):
         return await _coco(page, casa, t, brl, real, minimo)
     if casa == "1win":
@@ -668,7 +710,7 @@ def _odd_ok(odd, minimo, t):
         return "não li a odd do bilhete"
     if odd + 1e-9 < minimo:
         return f"odd no bilhete {odd} abaixo da {'justa' if t.get('justa') else 'odd da tip -2%'} {round(minimo, 3)} — não peguei"
-    if (t.get("n_sel") or len(t.get("sels") or [1])) == 1 and odd < ODD_MIN:
+    if not t.get("_promo") and (t.get("n_sel") or len(t.get("sels") or [1])) == 1 and odd < ODD_MIN:   # (superodd não tem odd mínima)
         return f"odd {odd} abaixo de 1,60 — não peguei"
     return None
 
@@ -902,6 +944,61 @@ async def _plat_apostar(page, M, casa, t, brl, real, minimo):
     return ok, (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg2, odd, txt
 
 
+# 30/12: SUPERODD pelo número (tip do Peixe) ou pelo jogo (superodd da Cúpula que não apareceu nos cards da página). A API de
+# promoções da casa já traz a seleção pronta ("action"), a mesma que o botão do site põe no bilhete.
+# casa -> (caminho da API, integração) — os mesmos do bot da Cúpula (autotracker.GOLDEN_SCAN); 99play: a padrão do site
+PROMO_API = {"betou": ("/sports-native-api", "apuesterapido5"), "br365": ("/sports-native-api", "24games2"), "trunfobet": ("/sports-native-api", "24games2"),
+             "velvetspin": ("/sports-native-api-apuesterapido4", "apuesterapido4"), "betaro": ("/sports-native-api-apuesterapido4", "apuesterapido4"),
+             "99play": ("/sports-native-api", None)}
+
+
+async def _promo(page, casa, t, brl, real, minimo):
+    from urllib.parse import urlencode
+    pr, base_url = t["_promo"], PLAT[casa].BASE
+    M = _plat(casa, base_url, urlsplit(base_url).netloc)   # módulo só desta aposta: achar/pôr no bilhete trocados pelos da superodd
+
+    async def achar(page, jogo, pick):
+        await page.goto("about:blank")
+        await page.goto(base_url + "/sports" + (f"#/event/{pr['ev']}" if pr.get("ev") else ""), wait_until="domcontentloaded", timeout=40000)
+        await page.wait_for_timeout(2500)
+        cam, integ = PROMO_API[casa]
+        q = urlencode({k: v for k, v in (("integration", integ), ("eventId", pr.get("ev"))) if v})
+        r = await page.evaluate(M.JS_GET, f"{cam}/api/v2/promotions" + (f"?{q}" if q else ""))
+        itens = (r or {}).get("data")
+        if not isinstance(itens, list):
+            return None, None, None, "a casa não abriu a lista de superodds — não apostei"
+        if pr.get("id"):
+            ds = [d for d in itens if str(d.get("id")) == pr["id"]]
+        else:
+            ds = [d for d in itens if len(d.get("legs") or []) == 1 and abs(float(d.get("price") or 0) - t["odd"]) < 0.011
+                  and P._mesma_aposta(d["legs"][0].get("label") or "", d["legs"][0].get("market") or "", pr["so"])]
+        if len(ds) != 1:
+            return None, None, None, "essa superodd não está mais na casa — não apostei" if not ds else "achei mais de uma superodd parecida — não arrisquei"
+        d = ds[0]
+        pernas, sel = d.get("legs") or [], (d.get("action") or {}).get("selections") or []
+        if len(pernas) != 1 or len(sel) != 1:
+            return None, None, None, "superodd com mais de uma seleção — ainda não"
+        if float(d.get("price") or 0) + 1e-9 < minimo:
+            return None, None, None, f"a superodd está @{d.get('price')} e a tip era @{t['odd']} — não peguei"
+        return d, {"name": pernas[0].get("market") or ""}, {"label": pernas[0].get("label") or ""}, f"{pernas[0].get('label')} · {pernas[0].get('market')}"
+
+    async def por_no_bilhete(page, d, mk, o):
+        for _ in range(20):
+            if await page.evaluate("!!(window.altenarWSDK && window.altenarWSDK.toggleSelections)"):
+                break
+            await page.wait_for_timeout(1000)
+        await page.wait_for_timeout(1500)
+        await P.fechar_popups(page)
+        if not await P._limpar_barra(page):
+            return False, "o bilhete tinha seleções antigas e não consegui limpar"
+        r = await page.evaluate("(a) => { const w = window.altenarWSDK; if (!w || !w.toggleSelections) return 'sem altenarWSDK';"
+                                " w.toggleSelections(a); return 'ok'; }", d["action"])
+        return (True, "pus no bilhete") if r == "ok" else (False, f"não consegui pôr no bilhete ({r})")
+    M.achar, M.por_no_bilhete = achar, por_no_bilhete
+    f = _plat_apostar if casa == "br365" else _plat_lateral   # (a BR365 é a barra de baixo)
+    return await f(page, M, casa, t, brl, real, minimo)
+
+
 async def _plat_lateral(page, M, casa, t, brl, real, minimo):
     """99play/Betou: acha a seleção como na BR365 (API da plataforma) e usa o bilhete lateral (o mesmo das superodds)."""
     txt = _r(brl)
@@ -990,6 +1087,11 @@ async def executar_so(cli, casa, d, brl, real):
             NAV[k]["ocupado"] = True
             try:
                 r = await asyncio.wait_for(P.executar(page, so, SO_URL[base(casa)], "real" if real else "teste", brl), 300)
+                ev = re.search(r"/event/(\d+)", so.link or "")
+                if not r.ok and not r.tentou_apostar and ev and base(casa) in PLAT and re.match(r"super odd não encontrada|não achei a seção", r.msg):
+                    # 30/12 (Soler, Betou: 5 "super odd não encontrada" com ela no ar): os cards da página não mostram todas -> API da casa
+                    t = {"jogo": so.jogo, "pick": d.get("lado") or "", "odd": so.odd, "justa": so.justa, "_promo": {"ev": ev.group(1), "so": so}}
+                    return await asyncio.wait_for(_executar(page, base(casa), t, brl, real), 300)
                 msg = r.msg if r.ok or not r.tentou_apostar else r.msg + " — CONFIRA NA CASA (pode ter entrado)"
                 if r.ok and not real:
                     msg = "🧪 TESTE: " + msg

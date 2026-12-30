@@ -89,3 +89,8 @@ Robô dos clientes: esperar apostas status='fila' = 0.
   entrar" na janela (ou o Terminei achando a verificação) grava casas.bloqueada; o cartão explica que não é a senha e o robô manda a
   tip no Telegram com valor e link (robo_cli._na_mao). Conectar com sucesso zera. Teste: testes/clientes_casa_barrou.py.
 - **Celular (30/12)**: janela de login em pé abre a casa com 500x680 (letra legível) e rola quando não cabe.
+- **Superodd dos canais do Peixe (30/12, Soler, Betou, Towns duplo-duplo)**: post com "🚦 Limite da aposta" era descartado e o aviso dizia
+  "ainda não aposta nessa casa". Agora, nas casas da plataforma da BR365, o link traz o número da superodd (peixe=a.BASE64 de [{"t": id}] = o
+  "id" da API /promotions da casa) e o robô põe no bilhete a seleção pronta da API ("action"). Valor = 🛑 x unidade, até o 🚦; sem odd
+  mínima; confere a odd do bilhete. Mesmo caminho quando a superodd do tópico não aparece nos cards da página. A mesma superodd pelo
+  Águas e pelo tópico não repete (ja_tem_boost). betou.fun leva para bettou.com (mesma casa). Teste: testes/clientes_superodd_peixe.py.

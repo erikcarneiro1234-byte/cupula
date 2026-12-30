@@ -222,6 +222,49 @@ def ja_tem(cid, jogo, pick=None, dias=3):
     return any(_chave_linha(r["jogo"], r["pick"]) == _chave_linha(jogo, pick) for r in rs)
 
 
+_PAL_COMUNS = {"mais", "menos", "pontos", "rebotes", "assistencias", "total", "jogador", "incluindo", "prorrogacao", "gols", "duplo", "fazer", "para",
+               "chutes", "escanteios", "cartoes", "vencedor", "handicap", "tempo", "jogo", "time", "marcar"}
+
+
+def _boost_de(x, texto=None):
+    """superodd -> (nº do jogo na plataforma, odd, linhas, nomes) para comparar a do tópico da Cúpula com a dos canais do Peixe."""
+    ev = re.search(r"/event/(\d+)", x.get("link") or texto or "")
+    s = A._sem(f"{x.get('pick') or ''}").replace(",", ".")
+    nums = {float(n) for n in re.findall(r"\d+(?:\.\d+)?", s)} - {0.5}   # (duplo-duplo: "mais de 0,5" num, sem linha no outro)
+    return (ev.group(1) if ev else None), float(x.get("odd") or 0), nums, {w for w in re.findall(r"[a-z]{4,}", s)} - _PAL_COMUNS
+
+
+def ja_tem_boost(cid, t):
+    """30/12: a mesma superodd chega pelo tópico Superodds e pelo Águas -> não aposta duas vezes. Superodd x superodd do
+    tópico (Velvet e Betaro, por exemplo) segue como era: cada casa é uma aposta."""
+    ev, odd, nums, nomes = _boost_de(dict(t, link=(t.get("_so") or t).get("link")))
+    if not ev:
+        return False
+    with db() as c:
+        rs = [dict(r) for r in c.execute("select post, tipster, pick from apostas where cliente=? and quando>? and status in ('teste','feita','fila')",
+                                         (cid, time.time() - 2 * 86400))]
+    if t.get("_so"):
+        rs = [r for r in rs if not str(r["post"]).startswith("so:")]
+    if not rs:
+        return False
+    ler = lambda p, vazio: json.loads(p.read_text(encoding="utf-8")) if p.exists() else vazio
+    feed, posts = {str(d.get("msg_id")): d for d in ler(SO_FEED, [])}, ler(POSTS, {})
+    for r in rs:
+        p = str(r["post"]).split("~")[0]
+        if p.startswith("so:"):
+            d = feed.get(p[3:]) or {}
+            e2, o2, n2, m2 = _boost_de({"link": d.get("link"), "pick": r["pick"], "odd": d.get("odd")})
+        else:
+            tx = (posts.get(p) or {}).get("texto") or ""
+            o = re.search(r"(?m)^\W*🏷\ufe0f?\s*([\d.,]+)", tx)
+            if not re.search(r"🚦", tx) or not o:
+                continue
+            e2, o2, n2, m2 = _boost_de({"pick": r["pick"], "odd": o.group(1).replace(",", ".")}, tx)
+        if e2 == ev and abs(o2 - odd) < 0.011 and (n2 <= nums or nums <= n2) and (nomes & m2 or not nomes or not m2):
+            return True
+    return False
+
+
 SEM_SALDO_H = 2
 TRACK_FILA = Path("/opt/cupula/robo_fila")   # 30/12 (dono: "as bets do soler não tão subindo pro Track dele")
 
@@ -396,6 +439,8 @@ def decidir(cli, cands, tip, tk=None):
             return "sem_casa", 0, casa0, f"🔑 {quais}: pausada porque saiu da conta (toque em Entrar de novo no painel)", None
         if any(c in (cli.get("casas_barradas") or ()) for c, _ in cands):
             return "sem_casa", 0, casa0, f"🛡️ {quais}: a casa não deixou conectar — aposte essa na mão", None
+        if not cands and (tip or {}).get("casa") in bases:   # 30/12 (Soler, Betou): a casa o robô sabe; o que ele não leu foi a tip
+            return "sem_casa", 0, casa0, f"{quais}: não consegui ler essa tip — não apostei", None
         if not cands:
             return "sem_casa", 0, casa0, f"{quais}: o robô ainda não aposta nessa casa", None
         return "sem_casa", 0, casa0, f"{quais} não está conectada no seu painel", None
@@ -417,12 +462,16 @@ def decidir(cli, cands, tip, tk=None):
             t = dict(t, aporte=False, nota=f"era {'SOBRECARGA' if re.search(r'sobrecarga', txt, re.I) else 'APORTE'}, mas você não tinha a original: fui no valor cheio ({total:g}u)")
     if not t.get("aporte") and ja_tem(cli["id"], t["jogo"], t["pick"], dias=2):
         return "repetida", 0, casa, "você já tem essa aposta (veio de novo em outro grupo) — não repeti", None
+    if (t.get("_promo") or t.get("_so")) and not t.get("aporte") and ja_tem_boost(cli["id"], t):
+        return "repetida", 0, casa, "você já tem essa superodd (veio de novo em outro grupo) — não repeti", None
     valor = round(min(u * unidade_de(cf, tk), float(cf["teto"])), 2)
     if valor < 1:   # 30/12: nunca vai à casa com valor zero
         return "erro", 0, casa, "o valor da aposta deu R$ 0 (confira a unidade e o máximo por aposta na aba Valores)", None
     contas = contas_de(cli, casa)
     if len(contas) > 1 and cf.get("contas_valor") == "dividir":   # divide entre as contas, arredondando para cima (R$ 1)
         valor = float(math.ceil(valor / len(contas)))
+    if t.get("_limite"):   # superodd do Peixe: nunca passa do 🚦 do post
+        valor = min(valor, float(t["_limite"]))
     if not sem_limite_dia(cli) and ja_hoje(cli["id"]) + valor * len(contas) > float(cf["lim_dia"]):
         return "limite", 0, casa, f"passaria do seu limite do dia (R$ {float(cf['lim_dia']):.0f})", None
     t = dict(t, u=u, _contas=contas)
