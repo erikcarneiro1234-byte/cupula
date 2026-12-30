@@ -264,6 +264,11 @@ input[type=time],input[type=number]{font:16px var(--fb)!important;padding:11px 1
       <p class="suave" style="margin:6px 0 12px;font-size:13px">ℹ️ <b>Por quê:</b> a MyStake é um clone da CocoBet — os mesmos jogos, as mesmas
         linhas e as mesmas odds. Por isso uma tip de uma serve na outra. O padrão é seguir o grupo à risca: tip da MyStake vai só na MyStake e tip da
         CocoBet só na CocoBet. Se você usa <b>só uma</b> das duas, escolha "Todas só na …" para não perder as tips que vêm na outra. Precisa da casa conectada na aba Casas.</p>
+      <label class="campo">Tip de uma casa que o robô ainda não faz<select id="altFora">
+        <option value="0">Não apostar (padrão)</option><option value="1">Apostar na casa alternativa (ALT) que a tip indicar</option></select></label>
+      <p class="suave" style="margin:6px 0 12px;font-size:13px">ℹ️ <b>ALT:</b> às vezes a tip é de uma casa que o robô não faz (Stake.com, Captainsbet),
+        mas o grupo já manda outra opção na CocoBet, MyStake ou Thunderpick. Com isso ligado, o robô aposta nessa outra casa, com a <b>odd e o valor que
+        o grupo escreveu para ela</b>, uma vez só por tip. Precisa da casa conectada na aba Casas. Os seus limites continuam valendo.</p>
       <label class="campo">Tip da Stake<select id="stakeIvi">
         <option value="1">Pegar na Ivibet quando ela pagar igual ou mais</option><option value="0">Pegar direto na Stake</option></select></label>
       <p class="suave" style="margin:6px 0 0;font-size:13px">ℹ️ <b>Stake → Ivibet:</b> quando chega uma tip da Stake num grupo que você segue,
@@ -455,11 +460,11 @@ function tudo() {
       s === "ok" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b2" data-con="${c.k}" style="flex:1">Entrar de novo</button><button class="b b3" data-${c.conta > 1 ? "tirar" : "des"}="${c.k}">${c.conta > 1 ? "Tirar conta" : "Desconectar"}</button></div>` +
         (c.conta === 1 ? `<button class="b b3" data-nova="${c.k}" style="margin-top:8px;width:100%">➕ Outra conta na ${esc(c.n)}</button>` : "") :
       (s === "janela" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b1" data-con="${c.k}" style="flex:1">Voltar à janela</button><button class="b b3" data-jfechar="${c.k}">✖ Fechar sem salvar</button></div>`
-        : c.barrou ? `<p class="suave" style="font-size:13px;margin:0 0 8px">A ${esc(c.n)} pediu uma verificação de segurança e não deixou entrar por aqui. <b>Não é a sua senha.</b> O robô avisa as tips dela ${EU.bot ? "no seu Telegram" : "no Telegram (ligue o bot no Início)"}, com o link, para você apostar na mão.</p><button class="b b2" data-con="${c.k}">Tentar conectar de novo</button>`
+        : c.barrou ? `<p class="suave" style="font-size:13px;margin:0 0 8px">A ${esc(c.n)} pediu uma verificação de segurança e não deixou entrar por aqui. <b>Não é a sua senha.</b> O robô avisa as tips dela ${EU.bot ? "no seu Telegram" : "no Telegram (ligue o bot no Início)"}, com o link, para você apostar na mão.${c.usa_px && !c.px_obrig && c.conta === 1 ? " <b>Antes, tente uma vez sem o proxy:</b> desmarque a opção aqui embaixo e conecte de novo. Vale só para esta casa; as outras continuam no seu proxy." : ""}</p><button class="b b2" data-con="${c.k}">Tentar conectar de novo</button>`
         : `<button class="b b1" data-con="${c.k}">Conectar</button>`);
     const sw = s === "ok" ? `<label class="sw" title="Apostar nessa casa"><input type="checkbox" data-ativa="${c.k}" ${c.ativa ? "checked" : ""} aria-label="Apostar na ${esc(c.n)}"><span></span></label>` : "";
     // 30/12 (dono): o cliente escolhe em quais casas usa o proxy dele (as que exigem ficam sempre com ele)
-    const pxl = c.conta === 1 && !c.api ? (EU.proxy ? `<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0 0" class="suave"><input type="checkbox" data-pxcasa="${c.k}" ${c.usa_px ? "checked" : ""} ${c.px_obrig ? "disabled" : ""}> 🌐 abrir pelo meu proxy${c.px_obrig ? " (obrigatório nessa casa)" : ""}</label>` : "")
+    const pxl = c.conta === 1 && !c.api ? (EU.proxy ? `<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0 0" class="suave"><input type="checkbox" data-pxcasa="${c.k}" ${c.usa_px ? "checked" : ""} ${c.px_obrig ? "disabled" : ""}> 🌐 abrir pelo meu proxy <b>(só esta casa)</b>${c.px_obrig ? " (obrigatório nessa casa)" : ""}</label>` : "")
       + `<small class="suave" style="display:block;font-size:12px;margin:2px 0 6px">${esc(c.px_info || "")}</small>` : "";
     return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}${s === "ok" && c.saldo != null ? `<br><small class="suave">🏦 Saldo: ${esc(c.saldo_moeda)} ${(+c.saldo).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2})} · ${new Date(c.saldo_t * 1000).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}</small>` : ""}</div>${sw}</div><div>${tag}${s === "ok" && c.sem_saldo ? ` <span class="tag t-av">💸 pausada: sem saldo</span>` : ""}${c.apr ? ` <span class="tag t-az">🧪 o robô ainda está aprendendo: não aposta aqui ainda</span>` : ""}${s === "ok" && c.deslogada ? ` <span class="tag t-av">🔑 saiu da conta: toque em Entrar de novo</span>` : ""}</div>${s === "ok" && c.sem_saldo ? `<button class="b b1" data-depositei="${c.k}">Já depositei</button>` : ""}${pxl}${bt}</div>`;
   }).join("") : `<p class="suave">Nenhuma casa liberada ainda — fale com a Cúpula.</p>`;
@@ -470,6 +475,7 @@ function tudo() {
   for (const k of ["unidade", "teto", "lim_dia", "stop"]) if (document.activeElement !== $(k)) $(k).value = e.config[k];
   if ($("contasValor")) $("contasValor").value = e.config.contas_valor || "cheio";
   if ($("cocoCasa")) $("cocoCasa").value = e.config.coco_casa || "cada";
+  if ($("altFora")) $("altFora").value = e.config.alt_fora ? "1" : "0";
   uniTipDesenhar(e);
   cgDesenhar(e);
   if ($("stakeIvi")) $("stakeIvi").value = e.config.stake_ivi === false ? "0" : "1";
@@ -717,7 +723,13 @@ async function fecharJanela(casa) {
 
 // 30/12 (Bika, 99play "Verification failed"): a casa não deixou entrar -> fecha e o robô passa a só avisar as tips dela
 async function barrou() {
-  const casa = janelaCasa;
+  const casa = janelaCasa, c = EU.casas.find(x => x.k === casa);
+  // 30/12 (Bika: a 99play recusava pelo proxy e entrou sem ele): com o proxy ligado, primeiro sugere tentar sem ele, uma vez
+  if (casa && c && c.usa_px && !c.px_obrig && c.conta === 1 && confirm(`A ${c.n} está abrindo pelo seu proxy, e às vezes é o proxy que a casa recusa.\n\nToque em OK para fechar a janela. Depois desmarque "abrir pelo meu proxy" no cartão da ${c.n} e tente conectar mais uma vez. Isso vale só para a ${c.n}: as outras casas continuam no seu proxy.\n\nJá tentou sem o proxy ou não quer desligar? Toque em Cancelar.`)) {
+    $("jTela").src = "about:blank"; $("fundo").classList.remove("ab"); janelaCasa = null;
+    try { EU = await api("/janela_fechar", {casa}); tudo(); } catch (e) { alert(e.message); }
+    return;
+  }
   if (!casa || !confirm("A casa mostrou uma verificação de segurança e não deixou você entrar?\n\nO robô vai te avisar as tips dela no Telegram, com o link, para você apostar na mão. Você pode tentar conectar de novo quando quiser.")) return;
   $("jTela").src = "about:blank"; $("fundo").classList.remove("ab"); janelaCasa = null;
   try { EU = await api("/janela_barrou", {casa}); tudo(); } catch (e) { alert(e.message); }
@@ -805,7 +817,7 @@ document.addEventListener("click", async e => {
       delete $("evCasas").dataset.mexeu; EU = await api("/config", q); tudo(); $("evSalvo").textContent = "Salvo.";
     }
     if (t.id === "salvar") {
-      const q = {modo, contas_valor: $("contasValor").value, stake_ivi: $("stakeIvi").value === "1", coco_casa: $("cocoCasa").value,
+      const q = {modo, contas_valor: $("contasValor").value, stake_ivi: $("stakeIvi").value === "1", coco_casa: $("cocoCasa").value, alt_fora: $("altFora").value === "1",
                  unidade_tip: Object.fromEntries([...document.querySelectorAll("[data-ut]")].map(x => [x.dataset.ut, +x.value || 0]))}; for (const k of ["unidade", "teto", "lim_dia", "stop"]) q[k] = +$(k).value;
       EU = await api("/config", q); tudo(); $("salvo").textContent = "Salvo.";
     }

@@ -76,9 +76,9 @@ def ok(nome, cond, det=""):
     print("ok " if cond else "MAL", nome, "" if cond else det)
 
 
-def ir(texto, casas):
+def ir(texto, casas, **cf):
     cands, _ = A.candidatos(texto)
-    cli = {"id": 5, "admin": 0, "plano": "pro", "casas_ok": set(casas), "casas_off": set(), "cfg": {"unidade": 50, "teto": 200, "lim_dia": 1000}}
+    cli = {"id": 5, "admin": 0, "plano": "pro", "casas_ok": set(casas), "casas_off": set(), "cfg": {"unidade": 50, "teto": 200, "lim_dia": 1000, "alt_fora": True, **cf}}
     return R.decidir(cli, cands, R.ler_tip(texto), "x")
 
 
@@ -97,6 +97,9 @@ st = ir(CACADOR, ["mystake", "thunderpick"])
 ok("tem as duas: uma aposta só, na primeira", st[0] == "fila" and st[2] == "thunderpick" and st[1] == 75, st)
 ok("só MyStake: vai nela", ir(CACADOR, ["mystake"])[2:3] == ("mystake",) and ir(CACADOR, ["mystake"])[0] == "fila")
 ok("só CocoBet: não troca MyStake por CocoBet", ir(CACADOR, ["cocobet"])[0] == "sem_casa")
+st = ir(CACADOR, ["mystake", "thunderpick"], alt_fora=False)
+ok("opção desligada: não aposta e avisa que dá para ligar", st[0] == "sem_casa" and st[3].startswith("Captainsbet: o robô ainda não aposta") and "Valores" in st[3], st)
+ok("opção nunca mexida = desligada", ir(CACADOR, ["mystake"], alt_fora=None)[0] == "sem_casa")
 ok("link da ALT ainda não chegou: espera", A.candidatos(TOPO) == ([], True), A.candidatos(TOPO))
 ok("APORTE não vai na ALT", A.candidatos("APORTE: já temos 0,5%\n" + AGUAS) == ([], False))
 ok("ALT de casa que não pediram (1win): segue sem apostar", A.candidatos(AGUAS.replace("ALT: CocoBet", "ALT: 1win"))[0] == [])

@@ -959,6 +959,8 @@ class H(BaseHTTPRequestHandler):
                 c.execute("insert into px_teste values(?,?,?,?)", (base(casa), 1 if proxy_pw(px_da(self._cli(), casa)) else 0, 1 if ok else 0, time.time()))
         if not ok:
             set_casa(cid, casa, estado="", quando=time.time(), **({"bloqueada": time.time()} if porque == BARROU_MSG else {}))
+            if porque == BARROU_MSG and n_conta(casa) == 1 and proxy_pw(px_da(self._cli(), casa)) and not CASA[base(casa)].get("proxy"):
+                porque += ". Essa casa está abrindo pelo seu proxy: desmarque \"abrir pelo meu proxy\" no cartão dela (vale só para ela; as outras casas continuam no proxy) e tente mais uma vez"
             evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")
             alerta(cid, nome_conta(casa), f"tentou conectar, mas {porque}")
             return self._json({"erro": f"Não conectou a {nome_conta(casa)}: {porque}. Toque em Conectar e entre na conta de novo; "
@@ -1247,6 +1249,8 @@ class H(BaseHTTPRequestHandler):
                     cf.pop("coco_junto", None)
                 if "stake_ivi" in q:   # 30/12 (dono): tip da Stake -> Ivibet quando paga igual ou mais (padrão) ou direto na Stake
                     cf["stake_ivi"] = bool(q["stake_ivi"])
+                if "alt_fora" in q:   # 30/12 (Victor): tip de casa que o robô não faz -> ALT da tip (o cliente liga; padrão desligado)
+                    cf["alt_fora"] = bool(q["alt_fora"])
                 if q.get("contas_valor") in ("cheio", "dividir"):   # 30/12: várias contas na mesma casa
                     cf["contas_valor"] = q["contas_valor"]
                 # 29/12 (dono): apostas EV+ automáticas, só no Elite — liga/desliga e horário (Brasília)

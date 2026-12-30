@@ -412,6 +412,10 @@ def decidir(cli, cands, tip, tk=None):
     cf = cli["cfg"]
     # 30/12 (dono): CocoBet e MyStake (clones). auto = a casa da tip e, sem ela, a outra; cada = tip da MyStake só na MyStake,
     # da CocoBet só na CocoBet (PADRÃO); cocobet/mystake = todas as tips das duas só nessa casa
+    # 30/12 (Victor): "quero que o cliente tenha a opção de ativar isso ou não" — ALT de tip cuja casa o robô não faz; padrão desligado
+    alt_desl = not cf.get("alt_fora") and any(x[1].get("_alt") for x in cands)
+    if alt_desl:
+        cands = [x for x in cands if not x[1].get("_alt")]
     cc = cf.get("coco_casa") or "cada"   # 30/12 (dono): o padrão é cada uma na sua; as outras são alternativas
     if cc == "cada":
         cands = [x for x in cands if not x[1].get("_par")]
@@ -442,7 +446,7 @@ def decidir(cli, cands, tip, tk=None):
         if not cands and (tip or {}).get("casa") in bases:   # 30/12 (Soler, Betou): a casa o robô sabe; o que ele não leu foi a tip
             return "sem_casa", 0, casa0, f"{quais}: não consegui ler essa tip — não apostei", None
         if not cands:
-            return "sem_casa", 0, casa0, f"{quais}: o robô ainda não aposta nessa casa", None
+            return "sem_casa", 0, casa0, f"{quais}: o robô ainda não aposta nessa casa" + (" (a tip tem ALT: dá para ligar na aba Valores)" if alt_desl else ""), None
         return "sem_casa", 0, casa0, f"{quais} não está conectada no seu painel", None
     casa, t = esc
     u = t.get("u")
