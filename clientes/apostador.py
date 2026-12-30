@@ -1731,14 +1731,38 @@ async def _thunderpick(page, t, brl, real, minimo):
         await _tp_limpar(page)
         return True, f"🧪 TESTE: bilhete montado e conferido ({info}), {valor:.2f} {moeda} ≈ {txt} @ {odd} — não apostei", odd, txt
     await botao.click()
+    tentou = False
     for _ in range(20):
         await page.wait_for_timeout(1000)
         msg = (await _tp_txt(page, '[data-testid="bet-slip-summary-message"]') + " " + await _tp_txt(page, "aside")).lower()
         if re.search(r"bet (was )?(placed|accepted)|aposta (feita|aceita|realizada)|success", msg):
             return True, f"✅ {valor:.2f} {moeda} ≈ {txt} @ {odd_bil or odd} · {info}", odd_bil or odd, txt
         if re.search(r"odds (have )?changed|insufficient|rejected|error|not enough|limit", msg):
+            # 30/12 (Bika, Rangers x Dundee 13:46: só "please resolve errors to place a bet"): o motivo fica no próprio item
+            # do bilhete -> lê e diz o motivo; odd que mudou e ainda vale = clica de novo uma vez (com a odd nova)
+            try:
+                det = (await item.inner_text(timeout=3000)).lower()
+            except Exception:
+                det = ""
+            print(f"Thunderpick recusou — item: {det[:300]!r} · resumo: {msg[:200]!r}", flush=True)
+            nova = P._odd_txt(await _tp_txt(page, f'[data-testid="selection-odds-{s["id"]}"]'))
+            if "resolve errors" in msg and not tentou and nova and nova != odd_bil and not _odd_ok(nova, minimo, t):
+                tentou = True
+                odd_bil = nova
+                try:
+                    await botao.click(timeout=6000)
+                    continue
+                except Exception:
+                    pass
             await _tp_limpar(page)
-            return False, _recusa("Thunderpick", msg), odd, txt
+            mm = re.search(r"(?:max(?:imum)?(?: stake| bet)?|máximo)[^\d]{0,20}([\d.,]+)", det + " " + msg)
+            if mm:
+                return False, f"❌ a Thunderpick recusou: valor acima do limite dela (máx {mm.group(1)} {moeda})", odd, txt
+            if re.search(r"suspend|closed|not available|unavailable|indispon", det + " " + msg):
+                return False, "❌ a Thunderpick recusou: o mercado foi suspenso/fechado na hora", odd, txt
+            if nova and odd_bil and nova != odd_bil:
+                return False, f"a odd mudou na hora para {nova} (mínimo {minimo and round(minimo, 3)}) — NÃO apostei", odd, txt
+            return False, _recusa("Thunderpick", (msg + " · " + det[:120]).strip()), odd, txt
     # 30/12 (Bika, KooKoo x Jokerit: entrou, mas o robô disse "não confirmou"): a Thunderpick nem sempre mostra a mensagem;
     # confere pelas apostas em aberto (o jogo e o valor aparecem lá)
     if await _tp_entrou(page, t, valor):
