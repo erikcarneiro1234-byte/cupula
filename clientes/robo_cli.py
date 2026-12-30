@@ -293,6 +293,8 @@ def decidir(cli, cands, tip):
     if not MP.ativo(cli):
         return "parado", 0, casa0, "assinatura vencida — o robô está parado", None
     cf = cli["cfg"]
+    if not cf.get("coco_junto", True):   # 30/12 (dono): CocoBet e MyStake cada uma na sua (tip da MyStake só na MyStake)
+        cands = [x for x in cands if not x[1].get("_par")]
     if cf.get("pausado"):   # 29/12: o cliente pausou pelo bot (/menu)
         return "parado", 0, casa0, "robô pausado por você (no bot: /menu → Voltar a apostar)", None
     bases = {A.base(k) for k in cli["casas_ok"]}
@@ -833,8 +835,13 @@ async def _rodar_ev(cli, aid, casa, i):
         import html as H
         f2 = lambda v: f"{float(v):.2f}".replace(".", ",") if v else "—"
         cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{A.nome(casa)}</b> · ⚡ EV+ automático"
+        try:   # 30/12 (dono: "a liquidez da pina aparecer para os clientes também, igual aparece no meu")
+            import ev_autotracker as EVA
+            liq = EVA.txt_liq(i)
+        except Exception:
+            liq = ""
         await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join([cab, f"🆚 {H.escape(i.get('jogo') or '')}", f"📌 {H.escape(i.get('mercado') or '')}",
-                                f"🏷️ {f2(odd or i.get('odd'))} · justa {f2(i.get('justa'))} · 💰 R$ {f2(valor)}", H.escape(res)] + ([sx] if sx else [])),
+                                f"🏷️ {f2(odd or i.get('odd'))} · justa {f2(i.get('justa'))} · 💰 R$ {f2(valor)}"] + ([liq] if liq else []) + [H.escape(res)] + ([sx] if sx else [])),
                                 not ok and "💸" not in res and "logad" not in res)   # 30/12: "não peguei" do EV+ chega sem som (como no robô do dono)
     except Exception as e:
         print("aviso bot ev:", repr(e)[:120], flush=True)
