@@ -1826,6 +1826,52 @@ async def _tp_limpar(page):
     return await page.locator('[data-testid^="delete-button-"]').count() == 0
 
 
+async def _tp_mostrar(page, mid):
+    """abre o quadro do mercado se estiver recolhido e o "Show more" dele (linhas alternativas ficam cortadas)."""
+    try:
+        if await page.evaluate("""id => {
+            const q = [...document.querySelectorAll('[data-testid^="market-"]')].find(x => x.dataset.testid.slice(7).split(',').includes(id));
+            if (!q) return false;
+            let fez = false;
+            const cab = q.querySelector(':scope > [aria-controls]');
+            if (q.dataset.state === 'closed' && cab) { cab.click(); fez = true; }
+            for (const b of q.querySelectorAll('button[aria-expanded="false"]'))
+                if (/^(show more|mostrar mais|ver mais)$/i.test(b.textContent.trim())) { b.click(); fez = true; }
+            return fez; }""", str(mid)):
+            await page.wait_for_timeout(700)
+    except Exception as e:
+        print("Thunderpick: não abri o quadro do mercado:", repr(e)[:120], flush=True)
+
+
+async def _tp_abrir(page, mercados, m, bt):
+    """30/12 (Bika, rebotes do Poeltl: a linha existia e o robô não achou): a página só desenha os quadros que estão na tela, e a
+    lista de jogadores tem ~28 mil px. Vai na aba do próprio mercado (groupIds da API = data-testid "51-tab"; a menor primeiro,
+    "Player Rebounds" antes de "Player Props") e desce de pouco em pouco até o botão da seleção aparecer."""
+    gs = [str(g) for g in m.get("groupIds") or []]
+    tam = lambda g: sum(g in [str(x) for x in k.get("groupIds") or []] for k in mercados)
+    for aba in sorted(gs, key=tam) + ["all"]:
+        if not await page.evaluate("""a => { const t = document.querySelector(`[data-testid="${a}-tab"]`);
+                                       if (!t) return false; t.click(); window.scrollTo(0, 0); return true; }""", aba):
+            continue
+        await page.wait_for_timeout(1800)
+        for _ in range(130):
+            if m.get("id"):
+                await _tp_mostrar(page, m["id"])
+            if await bt.count():
+                return True
+            if not await page.evaluate("() => { const y = scrollY; window.scrollBy(0, Math.max(300, innerHeight * 0.7)); return scrollY > y + 1; }"):
+                break
+            await page.wait_for_timeout(250)
+        if await bt.count():
+            return True
+    try:   # não achou: deixa no registro o que a página mostrava, para não corrigir no escuro
+        print("Thunderpick: sem o botão —", m.get("id"), m.get("name"), "grupos", gs, "abas",
+              await page.evaluate("() => [...document.querySelectorAll('[data-testid$=\"-tab\"]')].map(x => x.dataset.testid + ' ' + x.innerText)"), flush=True)
+    except Exception:
+        pass
+    return False
+
+
 async def _thunderpick(page, t, brl, real, minimo):
     txt = _r(brl)
     sel = t.get("tp") or {}
@@ -1867,27 +1913,11 @@ async def _thunderpick(page, t, brl, real, minimo):
     if not await _tp_limpar(page):
         return False, "o bilhete tinha seleções antigas e não consegui limpar", odd, txt
     bt = page.locator(f'button.odds-button[data-testid="selection-{s["id"]}"]')
-    if not await bt.count():   # o mercado está em outra aba (Totals, Corners, Players...)
-        # abas da página (os nomes vêm de /api/market-groups); a do mercado costuma bater com uma palavra do nome dele
-        nm = (sel.get("m") or "").lower()
-        abas = ["All", "Corners" if "corner" in nm else "", "Players" if nm.startswith("player") else "", "Player Props" if nm.startswith("player") else "",
-                "Totals" if "total" in nm else "", "Handicaps" if "handicap" in nm else "", "Half 1" if "1st half" in nm else "",
-                "Half 2" if "2nd half" in nm else "", "Cards" if "card" in nm else "", "Main", "Match", "Combined"]
-        for nome in [a for a in dict.fromkeys(abas) if a]:
-            try:
-                await page.get_by_text(nome, exact=True).first.click(timeout=2000)
-                await page.wait_for_timeout(1800)
-            except Exception:
-                continue
-            for _ in range(3):   # a lista é longa: rola até o botão aparecer
-                if await bt.count():
-                    break
-                await page.mouse.wheel(0, 2500)
-                await page.wait_for_timeout(700)
-            if await bt.count():
-                break
+    if not await bt.count():   # o mercado está em outra aba (Player Rebounds, Corners...) ou mais para baixo
+        await _tp_abrir(page, mercados, m, bt)
     if not await bt.count():
         return False, "não achei o botão dessa linha na página da Thunderpick — não apostei", odd, txt
+    await _tp_mostrar(page, m["id"]) if m.get("id") else None
     await bt.first.scroll_into_view_if_needed()
     await bt.first.click()
     await page.wait_for_timeout(2500)
