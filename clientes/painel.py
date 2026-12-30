@@ -456,6 +456,36 @@ async def _vigia():
 
 
 # ---------------------------------------------------------------- respostas
+# 30/12 (dono: "linkar ... com o Telegram que está dentro do Cúpula Track... o Bica já tem o Cúpula Track"): a mesma pessoa
+# nos dois = a mesma conta do Telegram (o Track não tem e-mail: entra pelo @CupulaTrack_bot). Ids do cliente: o chat do
+# @Cupulauto_bot (tg_chat) e a conta que ele ligou no painel (telegram_ok). Só leitura do banco do Track.
+TRACK_DB = os.environ.get("TRACK_DB", "/opt/cupula/cupula_track.db")
+_track_cache = [0.0, {}]
+
+
+def _track_usuarios():
+    if time.time() - _track_cache[0] > 300:
+        try:
+            con = sqlite3.connect(f"file:{TRACK_DB}?mode=ro", uri=True, timeout=5)
+            try:
+                _track_cache[1] = json.loads(con.execute("select dados from meta where chave='usuarios'").fetchone()[0])
+            finally:
+                con.close()
+        except Exception as e:
+            print("painel: não li o Cúpula Track", repr(e)[:120])
+        _track_cache[0] = time.time()
+    return _track_cache[1]
+
+
+def track_de(cli):
+    """id do Telegram do cliente que já usa o Cúpula Track (ou None)."""
+    ids = {str(cli.get("tg_chat") or "")}
+    tq = TG.quem(cli["id"]) or {}
+    ids.add(str(tq.get("id") or ""))
+    us = _track_usuarios()
+    return next((i for i in ids if i and i in us), None)
+
+
 def estado_cliente(cli):
     cs = casas_do(cli["id"])
     casas = []
@@ -469,7 +499,7 @@ def estado_cliente(cli):
         casas.append({"k": c["k"], "n": c["n"], "api": c.get("api", 0), "estado": est, "quando": r.get("quando"),
                       "ativa": r.get("ativa", 1) != 0})
     return {"nome": cli["nome"], "admin": cli["admin"], "plano": PLANOS.get(cli["plano"], (cli["plano"], 0))[0],
-            "pago_ate": cli["pago_ate"], "proxy": bool(cli["proxy"]), "casas": casas, "bot": bool(cli.get("tg_chat")),
+            "pago_ate": cli["pago_ate"], "proxy": bool(cli["proxy"]), "casas": casas, "bot": bool(cli.get("tg_chat")), "track": bool(track_de(cli)),
             "grupos": [{**g, "on": bool(json.loads(cli["grupos"] or "{}").get(g["k"])) and not g.get("breve")} for g in GRUPOS],
             "telegram": TG.quem(cli["id"]) if TG.ligado(cli["id"]) else None, "tg_pronto": bool(TG.app()),
             "tg_grupos": json.loads(cli["grupos"] or "{}").get("tg") or [],
@@ -552,10 +582,12 @@ def lista_admin():
     with db() as c:
         cl = [dict(r) for r in c.execute("select id, nome, telegram, plano, pago_ate, proxy, admin, criado from clientes order by id")]
         cs = [dict(r) for r in c.execute("select * from casas")]
+        tgs = [dict(r) for r in c.execute("select id, tg_chat from clientes")]
         ev = [dict(r) for r in c.execute("select * from eventos order by quando desc limit 30")]
     for x in cl:
         x["proxy"] = bool(x["proxy"])          # o proxy (com senha) nunca volta para a página
         x["casas"] = {r["casa"]: {"lib": r["liberada"], "estado": r["estado"]} for r in cs if r["cliente"] == x["id"]}
+        x["track"] = bool(track_de({**x, "tg_chat": next((r["tg_chat"] for r in tgs if r["id"] == x["id"]), None)}))
     return {"clientes": cl, "casas": [{"k": c["k"], "n": c["n"]} for c in CASAS], "planos": PLANOS, "eventos": ev,
             "tg_pronto": bool(TG.app()), "mp_pronto": bool(MP.token()), "proxies": px_contagem(),
             "janelas": [{"cliente": k[0], "casa": k[1], "desde": v["abriu"]} for k, v in JANELAS.items()]}
