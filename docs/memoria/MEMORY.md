@@ -23,6 +23,7 @@
 - [Inicialização do PC](inicializacao-pc.md) — programas/bot abrem por tarefas agendadas (C:\Users\PC\AutoInicio); trojan removido 09/12
 - [Aviso Ivibet](ivibet.md) — tip que a Ivibet paga igual/mais responde a tip no grupo (como a Cloudbet); qualquer mercado (ivibet.py)
 - [Likes nos canais do Peixe](likes-canais-peixe.md) — 👍 do dono no Águas/Caçador vira aposta no Track; só para ele
+- [Servidor dos clientes](servidor-clientes.md) — desde 30/12 Cúpula Auto em máquina própria 147.15.70.168 (sshfs da principal, túnel do painel)
 - [Contas por casa](contas-casas.md) — perfis do navegador (Erik/Bianca/Débora/Rafael); Track: 99play 4, Velvet 4, Betaro 5, Betou 2, Trunfobet 5
 - [Aposta automática do Chimpa](aposta-auto-chimpa.md) — 15/12: Cloudbet/Golazo pela API, 1u=R$50, simulação; dono liga com 'apostas on'
 - [Status marcado à mão vale](feedback-status-manual-vale.md) — aposta com status manual no Track está certa; não corrigir pela fonte
