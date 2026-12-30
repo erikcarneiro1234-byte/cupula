@@ -81,7 +81,7 @@ EV_MAX_FEED = 0.15
 SHARPS_MIN = 1
 CONF_MIN = 0
 FRESCOR_H = 10 ** 6
-PINNA_LIMITE_MIN = 80  # 22/12: ~€75 (era 500)  # 16/12 (dono): MAX da Pinnacle em vermelho (ex.: $300) = pouca liquidez -> NUNCA pegar
+PINNA_LIMITE_MIN = 250  # 29/12 (dono: "jamais pegue apostas do autotracker... liquidez na Pinnacle"; depois "250 dólares ou mais já está legal") — era 80 (22/12)  # 16/12 (dono): MAX da Pinnacle em vermelho (ex.: $300) = pouca liquidez -> NUNCA pegar
 ANTES_MIN = 3        # jogo a menos de 3 min: não aposta (17/12, dono: era 10)
 GZ_SEM_PROPS = True   # 24/12 (dono): na Golazo só EV+ de linhas (handicap, ML, total, escanteio...); props nunca
 PROP_ANTES_H = 2   # 23/12 (dono: "pegar PROPS NBA na golazo só a partir de 2h antes... quero que seja assim!"); 22/12 tinha ido a 72   # 18/12 (dono): prop de jogador só nas últimas 2 h antes do jogo (era 4; mais cedo o valor some: CLV -7% com 12h+)
@@ -207,7 +207,11 @@ def _boa(i):
     if i.get("suspeito"):
         return "suspeita"
     lim = AT.limite_pinnacle(i)
-    if lim is not None and lim < PINNA_LIMITE_MIN:
+    if not any(AT._e_pinnacle(s.get("nome")) for s in i.get("sharps") or []):
+        return "sem a Pinnacle na referência"   # 29/12 (dono: "sim, bloqueia também as sem Pinnacle")
+    if lim is None:
+        return "liquidez da Pinnacle desconhecida"
+    if lim < PINNA_LIMITE_MIN:
         return f"Pinnacle MAX ${lim:g} (pouca liquidez)"
     visto = i.get("t_soft") or i.get("desde")
     try:
@@ -1202,6 +1206,7 @@ def _uma(i, reg, feitos, chimpa):
     valor_usd = round(min(valor_usd, disp), 2)
     if valor_usd < USD_MIN:
         return _falhou(i, casa, f"pouca liquidez na {casa} nessa odd (US$ {disp:.2f})")
+    import autotracker as AT
     sharps = ", ".join(f"{s.get('nome')}" for s in (i.get("sharps") or [])[:4])
     dados = {"origem": "AutoTracker", "casa": casa, "mercado_id": mid, "id_selecao": chave, "modo": m,
              "quando": datetime.now().isoformat(timespec="seconds"), "jogo": i.get("jogo"), "liga": i.get("liga"),
@@ -1209,7 +1214,7 @@ def _uma(i, reg, feitos, chimpa):
              "ev_feed": i.get("ev"), "ev_esp": i.get("ev_esp"), "justa_agora": i.get("justa"), "grupo": i.get("grupo"),
              "odd_casa": sel["odd"], "odd_real": round(odd_liq, 4), "odd_min": odd_min,
              "ev_liq": round(odd_liq / justa - 1, 4), "unidades": un, "valor_brl": valor_brl, "valor_usd": valor_usd,
-             "cotacao": round(cot, 4), "liquidez_usd": round(disp, 2), "sharps": sharps, "leitura": lt, "link": i.get("url")}
+             "cotacao": round(cot, 4), "liquidez_usd": round(disp, 2), "liq_pin": AT.limite_pinnacle(i), "sharps": sharps, "leitura": lt, "link": i.get("url")}
     feitos.add(mid)
     if m != "real":
         _anotar(chave, **dados, status="simulada")
@@ -1290,7 +1295,9 @@ def _avisar(d, motivo, extra="", feita=False):
         esp = _ESPORTE_TXT.get(str(d.get("esporte") or "").lower())
         linhas = [f"🏠 <b>{casa}</b> · {cab}", f"🆚 {d.get('jogo')}", f"{esp[0]} {esp[1]}" if esp else "",
                   f"📌 {d.get('mercado')}", f"📈 @{f(d['odd_casa'])}{paga}", f"⚖️ Justa @{f(d['justa'])}",
-                  f"🎯 EV {d['ev_liq'] * 100:.1f}% · {d['unidades']:g}u".replace(".", ",")]
+                  f"🎯 EV {d['ev_liq'] * 100:.1f}% · {d['unidades']:g}u".replace(".", ","),
+                  # 29/12 (dono: "cade a liq da pinna aqui nesses?")
+                  f"💧 Liquidez Pinnacle: US$ {d['liq_pin']:,.0f}".replace(",", ".") if d.get("liq_pin") is not None else ""]
         if motivo:
             linhas.append(f"⏭️ Não apostei: {motivo}")
         elif feita:
