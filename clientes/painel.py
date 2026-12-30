@@ -55,7 +55,7 @@ CASAS = [
     {"k": "copawin", "n": "CopaWin", "url": "https://wncopa.com/"},
     {"k": "br365", "n": "BR365", "url": "https://br365.xyz/sports"},
     {"k": "99play", "n": "99play", "url": "https://99play.io/sports"},   # 29/12: mesma plataforma da BR365   # 28/12: mercado normal das tips do Peixe
-    {"k": "thunderpick", "n": "Thunderpick", "url": "https://thunderpick.io/"},   # 29/12 (dono: autorizada): o cliente passa o Cloudflare/captcha na janela
+    {"k": "thunderpick", "n": "Thunderpick", "url": "https://thunderpick.io/", "livre": 1},   # 29/12 (dono: autorizada): o cliente passa o Cloudflare/captcha na janela
     {"k": "cloudbet", "n": "Cloudbet", "api": 1},
     {"k": "golazo", "n": "Golazo", "api": 1},
     {"k": "kalshi", "n": "Kalshi", "api": 1},
@@ -329,6 +329,24 @@ async def abrir_janela(cli, casa):
     if px := proxy_pw(cli.get("proxy")):
         extra["proxy"] = px
     p = await _playwright()
+    if CASA[casa].get("livre") and not (px and px.get("username")):
+        # 29/12 (Thunderpick do dono: "Invalid reCAPTCHA" no login): o reCAPTCHA recusa o navegador controlado pelo
+        # Playwright. Quem entra na conta é a PESSOA -> nessa casa a janela é um Chrome comum, sem controle nenhum
+        # (nada disfarçado); o robô só reusa a sessão (perfil) depois. Proxy com senha não cabe aqui -> fica o modo antigo.
+        _sessao_fica(pasta)
+        cmd = [p.chromium.executable_path, f"--user-data-dir={pasta}", "--kiosk", "--no-first-run", "--no-default-browser-check",
+               "--lang=pt-BR", "--disable-features=Translate", "--window-size=1280,800", "--window-position=0,0",
+               "--password-store=basic", "--no-sandbox"] + ([f"--proxy-server={px['server']}"] if px else []) + [CASA[casa]["url"]]
+        procs.append(subprocess.Popen(cmd, env={**os.environ, "DISPLAY": f":{n}"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        await asyncio.sleep(2)
+        if procs[-1].poll() is not None:
+            _parar(procs, n)
+            raise RuntimeError("o navegador não abriu; tente de novo em 1 minuto")
+        token = secrets.token_urlsafe(18)
+        (TOKENS / f"{token}.cfg").write_text(f"{token}: 127.0.0.1:{5900 + n}\n")
+        JANELAS[(cid, casa)] = {"n": n, "token": token, "ctx": None, "procs": procs, "abriu": time.time()}
+        evento(cid, f"abriu a janela da {CASA[casa]['n']}")
+        return token
     try:
         ctx = await p.chromium.launch_persistent_context(
             str(pasta), headless=False, no_viewport=True, locale="pt-BR", env={**os.environ, "DISPLAY": f":{n}"},
@@ -349,6 +367,19 @@ async def abrir_janela(cli, casa):
     return token
 
 
+def _sessao_fica(pasta):
+    """Chrome comum apaga os cookies de sessão ao fechar; com 'continuar de onde parou' eles ficam no perfil."""
+    arq = Path(pasta) / "Default" / "Preferences"
+    try:
+        pr = json.loads(arq.read_text(encoding="utf-8")) if arq.exists() else {}
+    except Exception:
+        pr = {}
+    pr.setdefault("session", {})["restore_on_startup"] = 1
+    pr.setdefault("profile", {})["exit_type"] = "Normal"
+    arq.parent.mkdir(parents=True, exist_ok=True)
+    arq.write_text(json.dumps(pr), encoding="utf-8")
+
+
 def _parar(procs, n):
     for pr in reversed(procs):          # x11vnc antes, Xvfb por último; terminate deixa o Xvfb apagar a própria trava
         pr.terminate()
@@ -367,6 +398,15 @@ async def digitar(cid, casa, texto, enter=False):
     j = JANELAS.get((cid, casa))
     if not j:
         raise RuntimeError("a janela já fechou; toque em Conectar de novo")
+    if not j["ctx"]:   # Chrome comum (Thunderpick): digita pelo teclado da própria tela virtual
+        env = {**os.environ, "DISPLAY": f":{j['n']}"}
+        if texto:
+            await asyncio.to_thread(subprocess.run, ["xdotool", "type", "--clearmodifiers", "--delay", "15", "--", texto],
+                                    env=env, timeout=60)
+        if enter:
+            await asyncio.to_thread(subprocess.run, ["xdotool", "key", "Return"], env=env, timeout=10)
+        j["abriu"] = max(j["abriu"], time.time() - (JANELA_MIN - 5) * 60)
+        return True
     pg = j["ctx"].pages[-1]
     if texto:
         await pg.keyboard.insert_text(texto)
@@ -380,6 +420,16 @@ async def fechar_janela(cid, casa, salvar=True):
     j = JANELAS.pop((cid, casa), None)
     if not j:
         return False
+    if not j["ctx"]:   # Chrome comum (Thunderpick): fecha com calma para ele gravar a sessão no perfil
+        ch = j["procs"][-1]
+        ch.terminate()
+        try:
+            ch.wait(10)
+        except Exception:
+            ch.kill()
+        _parar(j["procs"][:-1], j["n"])
+        (TOKENS / f"{j['token']}.cfg").unlink(missing_ok=True)
+        return True
     try:
         if salvar:
             cs = await j["ctx"].cookies()

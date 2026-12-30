@@ -77,8 +77,22 @@ def unidades(texto):
         return round(max(0.0, _num(vale.group(1)) - _num(ja.group(1))), 2)
     m = re.search(r"R\$\s*([\d.]+,\d{2})", c)
     if m:
-        return _num(m.group(1)) / 100
+        return _num(m.group(1)) / _unid_canal(texto, _num(m.group(1)))
     return None
+
+
+def _unid_canal(texto, reais):
+    """29/12 (dono: "a unidade do girino é 10 reais"): o Águas usa R$100 por 1% (🛑 1,10% = R$110) e o Girino R$10
+    (🛑 1,57% = R$15,70). Pelos reais ÷ 🛑%: perto de 10 -> R$10; senão R$100 (como antes)."""
+    st = re.search(r"🛑\ufe0f?\s*(\d+(?:[.,]\d+)?)\s*%", texto or "")
+    lim = re.search(r"🚦[^\n]*R\$\s*([\d.]+,\d{2})", texto or "")
+    if lim and abs(_num(lim.group(1)) - reais) < 0.01:
+        return 100.0   # o 💰 é o LIMITE da casa (superodd R$50 do Águas), não a stake do grupo
+    if st and _num(st.group(1)):
+        r = reais / _num(st.group(1))
+        if 7 <= r <= 13:
+            return 10.0
+    return 100.0
 
 
 ARQ_PRINCIPAL = PASTA / "principal_feito.json"
