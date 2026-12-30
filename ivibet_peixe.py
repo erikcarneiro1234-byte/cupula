@@ -365,6 +365,7 @@ def checar(canal, msg_id, texto, data=None):
         return
     if achado["odd"] < tip["odd"] - 1e-9:
         ivibet._log(f"Ivibet {chave}: tem, mas paga menos (@{achado['odd']} x Stake @{tip['odd']})")
+        _fila_menor(chave, nome, tip, achado, texto)
         return
     if achado["odd"] > tip["odd"] * ivibet.DIF_MAX:
         ivibet._log(f"Ivibet {chave}: diferença grande demais (@{achado['odd']} x Stake @{tip['odd']}): não aviso")
@@ -439,6 +440,44 @@ def tipster_track(nome):
 
 _ROBO = True   # 28/12 (dono: "quando chegar uma aposta na Stake tanto do peixe quanto no caçador, que tenha odd igual ou maior na
 # Ivibet, voce aposta na ivibet"): o aviso também vira pedido para o robô (/opt/robo/chasing_ponte.py, mesma fila do Chasing).
+
+
+FILA_MENOR = Path(__file__).with_name("fila_ivi_menor")
+
+
+def justa_do_post(texto):
+    m = re.search(r"Odd justa:\s*(\d+(?:[.,]\d+)?)", texto or "")
+    return _num(m.group(1)) if m else None
+
+
+def peixe_u(justa, odd):
+    """30/12: a calculadora do Peixe = ¼ de Kelly na odd justa do post (confere com os posts: 1.85/1.769 = 1,34%;
+    4.10/3.791 = 0,65%; 1.84/1.767 = 1,22%). -> u (% da banca) nessa odd, 0 = abaixo da justa."""
+    if not justa or not odd or odd <= justa:
+        return 0.0
+    return round(25 * (odd / justa - 1) / (odd - 1), 2)
+
+
+def _fila_menor(chave, nome, tip, achado, texto):
+    """30/12 (dono: clientes "pegar uns tics abaixo" na Ivibet, valendo o que a calculadora do Peixe der nessa odd, desde que
+    acima da justa): a Ivibet paga MENOS que a Stake, mas ainda acima da odd justa -> pedido só para o robô dos CLIENTES
+    (/opt/cupula/fila_ivi_menor/; o robô do dono continua só com igual ou maior, na fila_chasing)."""
+    try:
+        justa = justa_do_post(texto)
+        u = peixe_u(justa, achado["odd"] / 1.02) if justa else 0   # folga de 2% acima da justa, como o EV+
+        if not u:
+            ivibet._log(f"Ivibet {chave}: abaixo da justa ({justa}) também — nada para os clientes")
+            return
+        FILA_MENOR.mkdir(exist_ok=True)
+        pedido = {"chave": chave, "tip": tip, "achado": achado, "u": peixe_u(justa, achado["odd"]), "justa": justa,
+                  "origem": nome, "odd_min": round(justa * 1.02, 3), "menor": True,
+                  "quando": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        arq = FILA_MENOR / f"{int(datetime.now().timestamp() * 1000)}.json"
+        arq.with_suffix(".tmp").write_text(json.dumps(pedido, ensure_ascii=False, default=str), encoding="utf-8")
+        arq.with_suffix(".tmp").rename(arq)
+        ivibet._log(f"Ivibet {chave}: menor que a Stake mas acima da justa (@{achado['odd']} x justa {justa}, {pedido['u']}u) -> clientes")
+    except Exception as ex:
+        ivibet._log(f"Ivibet {chave}: fila dos clientes falhou ({ex})")
 
 
 def _fila_robo(chave, nome, tip, achado, u):

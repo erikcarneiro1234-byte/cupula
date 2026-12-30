@@ -390,12 +390,13 @@ CUPULA = -1004331145790
 # na Ivibet e deixa o pedido em /opt/cupula/fila_chasing/ (o robô do dono pega dali). Aqui o cliente que segue o mesmo grupo e
 # deixou "Stake → Ivibet" ligado (padrão) pega o mesmo pedido, na conta Ivibet dele, com a unidade dele.
 IVI_FILA = Path("/opt/cupula/fila_chasing")
+IVI_MENOR = Path("/opt/cupula/fila_ivi_menor")   # 30/12 (dono): Ivibet paga menos que a Stake, mas acima da justa (calculadora do Peixe)
 IVI_GRUPO = {"Peixe Águas": "aguas", "Peixe Girino": "girino", "Caçador Futebol": "cacador", "Caçador American Dream": "cacador_ad"}
 
 
 async def volta_ivi(est):
     try:
-        fs = sorted(IVI_FILA.glob("*"), key=lambda f: f.name)[-60:]
+        fs = sorted(IVI_FILA.glob("*"), key=lambda f: f.name)[-60:] + sorted(IVI_MENOR.glob("*.json"), key=lambda f: f.name)[-60:]
     except Exception:
         return
     vs = est.setdefault("ivi_vistos", {})
@@ -428,8 +429,9 @@ async def volta_ivi(est):
             CL = clientes_ligados()
         for cli in [x for x in CL if grupo in x["tipsters"] and x["cfg"].get("stake_ivi", True)]:
             odd_stake = float(tip.get("odd") or p.get("odd_min") or 0)
+            odd_min = float(p["odd_min"]) if p.get("menor") else odd_stake   # menor: só acima da justa +2%
             t = {"jogo": (i or {}).get("jogo") or " x ".join(tip.get("times") or []), "pick": (i or {}).get("mercado") or str(tip.get("tipo") or ""),
-                 "odd": (i or {}).get("odd") or odd_stake, "u": float(p.get("u") or 0), "_ivi": i, "_odd_min": odd_stake}
+                 "odd": (i or {}).get("odd") or odd_stake, "u": float(p.get("u") or 0), "_ivi": i, "_odd_min": odd_min}
             if not i:
                 st, valor, casa, msg, t2 = "sem_casa", 0, "ivibet", f"Stake → Ivibet: {mot}", None
             elif not t["u"]:
@@ -437,7 +439,8 @@ async def volta_ivi(est):
             else:
                 st, valor, casa, msg, t2 = decidir(cli, [("ivibet", t)], None)
                 if st == "fila":
-                    msg = msg.replace("⏳ indo na Ivibet", f"⏳ Stake @{odd_stake:g} → indo na Ivibet")
+                    msg = msg.replace("⏳ indo na Ivibet", f"⏳ Stake @{odd_stake:g} → indo na Ivibet"
+                                      + (f" (paga menos, mas acima da justa {p.get('justa')}: valor da calculadora do Peixe)" if p.get("menor") else ""))
             contas = (t2 or {}).get("_contas") or [casa]
             for nconta, conta in enumerate(contas):
                 with db() as c:
@@ -540,6 +543,60 @@ def ev_u_jogo(cid, jogo):
     return sum(float(r["u"] or 0) for r in rs if _chave_linha(r["jogo"], "")[:40] == k)
 
 
+def _top_sel(tipster, pick):
+    """pick guardado -> (mercado, seleção). EV+: "Mercado — tempo: Seleção"; tip dos grupos: "Seleção - Mercado"."""
+    p = str(pick or "")
+    if tipster == "ev" and ": " in p:
+        a, b = p.split(": ", 1)
+        return a.strip(), b.strip()
+    if " - " in p:
+        a, b = p.rsplit(" - ", 1)
+        return b.strip(), a.strip()
+    return p, p
+
+
+def ev_trava(cid, i, u0):
+    """30/12 (dono: "pegou 2 linhas que são 1 depois da outra. Precisa ser EXATAMENTE IGUAL O MEU FILTRO"): as travas do robô
+    do dono (ev_autotracker: trava_dupla, _regra_mercado e teto_estoura), com as apostas DESTE cliente das últimas 36 h
+    (EV+ e tips dos grupos, teste ou real):
+    - mesmo lado (mesmo time / mesma direção do mesmo mercado) em OUTRA linha do mesmo jogo -> não aposta;
+    - no máximo 2 apostas no mesmo mercado do mesmo jogo (o outro lado pode: EV+ igual);
+    - props: até 2u por aposta e 3u por jogador (todas as estatísticas juntas); Ivibet: empate não pega.
+    -> (motivo ou None, u possivelmente limitado)."""
+    import ev_autotracker as EVA
+    top, sel, jogo = i.get("aposta_top") or "", i.get("aposta_sel") or "", i.get("jogo") or ""
+    if i.get("casa") == "ivibet" and (i.get("lado") == "draw" or "empate" in EVA._sem(sel)):
+        return "Ivibet: empate não pega", u0
+    with db() as c:
+        rs = [dict(r) for r in c.execute("select jogo, pick, u, tipster, casa from apostas where cliente=? and quando>? and status in ('teste','feita','fila')",
+                                         (cid, time.time() - 36 * 3600))]
+    f = lambda x: re.sub(r"[^a-z0-9.+-]", "", EVA._sem(x))
+    g = EVA.grupo(jogo, top, sel)
+    jg = EVA._jogador(top)
+    no_merc, u_jog = [], 0.0
+    for r in rs:
+        if not (f(r["jogo"]) == f(jogo) or EVA.mesmo_jogo(r["jogo"], jogo)):
+            continue
+        t2, s2 = _top_sel(r["tipster"], r["pick"])
+        if f(t2) == f(top) and f(s2) == f(sel):
+            return "já tenho essa mesma linha nesse jogo", u0
+        if EVA.grupo(r["jogo"], t2, s2) == g:
+            return f"🔁 já tenho aposta do mesmo lado neste jogo em outra linha ({s2}) — não repeti (regra do robô do dono)", u0
+        if f(t2) == f(top):
+            no_merc.append(s2)
+        if jg and EVA._jogador(t2) == jg:
+            u_jog += float(r["u"] or 0)
+    if len(no_merc) >= 2:
+        return f"já tenho 2 apostas nesse mercado desse jogo ({', '.join(no_merc)}) — máximo 2", u0
+    if jg:
+        u0 = min(u0, EVA.MAX_PROP_U)
+        falta = round(EVA.TETO_JOGADOR_U - u_jog, 2)
+        if falta < 0.25:
+            return f"já tenho {u_jog:g}u nesse jogador — teto de {EVA.TETO_JOGADOR_U:g}u por jogador", u0
+        u0 = min(u0, falta)
+    return None, u0
+
+
 async def volta_ev(est):
     try:
         if time.time() - EV_LISTA.stat().st_mtime > 300:
@@ -572,6 +629,11 @@ async def volta_ev(est):
             if ja_tem(cli["id"], jogo, pick, dias=2):
                 continue
             u0 = A.ev_unidades(i.get("odd"), i.get("justa"), cf["ev_u_max"])
+            mot, u0 = ev_trava(cli["id"], i, u0)
+            if mot:
+                print(f"cliente {cli['id']} EV+ {casa} {jogo} | {pick}: {mot}", flush=True)
+                continue
+            i = dict(i, _u_max=u0)
             if ev_u_jogo(cli["id"], jogo) + u0 > float(cf["ev_u_jogo"]):
                 continue
             valor0 = round(min(u0 * float(cf["unidade"]), float(cf["teto"])), 2)

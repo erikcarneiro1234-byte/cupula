@@ -825,6 +825,8 @@ def _ev_minimo(i, cf):
 
 def _ev_valor(odd, i, cf):
     u = ev_unidades(odd, float(i["justa"]), cf.get("ev_u_max", EV_MAX_U))
+    if i.get("_u_max") is not None:   # 30/12: teto do jogador/prop (regras do robô do dono)
+        u = min(u, float(i["_u_max"]))
     return u, round(min(u * float(cf["unidade"]), float(cf["teto"])), 2)
 
 
@@ -1226,7 +1228,7 @@ async def executar_ivi(cli, casa, i, brl, real, odd_min):
                     if not real:
                         await page.wait_for_timeout(800)
                         await IV.limpar(page)
-                        return True, f"🧪 TESTE: bilhete montado na Ivibet, {_r(brl)} @ {odd} (Stake @{odd_min}) — não apostei", odd, brl
+                        return True, f"🧪 TESTE: bilhete montado na Ivibet, {_r(brl)} @ {odd} (mínimo @{odd_min}) — não apostei", odd, brl
                     linha = IV._linha_bilhete(await page.evaluate(IV.BILHETE))
                     if not linha:
                         await IV.limpar(page)
@@ -1237,7 +1239,7 @@ async def executar_ivi(cli, casa, i, brl, real, odd_min):
                     ok, msg = await IV.apostar(page, linha)
                     if not ok and "contei como feita" in msg:
                         return True, f"{_r(brl)} @ {odd} · ⚠️ {msg} — confira na casa", odd, brl
-                    return ok, (f"✅ {_r(brl)} @ {odd} na Ivibet (Stake @{odd_min}) · {msg}" if ok else msg), odd, brl
+                    return ok, (f"✅ {_r(brl)} @ {odd} na Ivibet (mínimo @{odd_min}) · {msg}" if ok else msg), odd, brl
                 return await asyncio.wait_for(_vai(), 300)
             except asyncio.TimeoutError:
                 return False, "travou no bilhete por 5 min e parei" + (" — CONFIRA NA CASA (pode ter entrado)" if real else ""), None, 0
