@@ -705,9 +705,14 @@ async def _executar(page, casa, t, brl, real):
     return False, f"a {casa} ainda não aposta pelo robô", None, _r(brl)
 
 
+ODD_ACIMA = 1.4   # até 40% acima da odd da tip
+
+
 def _odd_ok(odd, minimo, t):
     if odd is None:
         return "não li a odd do bilhete"
+    if t.get("odd") and odd > t["odd"] * ODD_ACIMA:   # 30/12 (Thunderpick: tip +1 @1.68, o bilhete era -1 @6.20): odd boa demais = outra linha
+        return f"odd no bilhete {odd} muito acima da tip ({t['odd']}): parece outra linha — não apostei"
     if odd + 1e-9 < minimo:
         return f"odd no bilhete {odd} abaixo da {'justa' if t.get('justa') else 'odd da tip -2%'} {round(minimo, 3)} — não peguei"
     if not t.get("_promo") and (t.get("n_sel") or len(t.get("sels") or [1])) == 1 and odd < ODD_MIN:   # (superodd não tem odd mínima)
@@ -1705,6 +1710,22 @@ def _brl_por(moeda):
     return x
 
 
+def _tp_hc(pick):
+    """linha do handicap escrita na tip ("Hapoel Beer Sheva (+1) - Handicap de gols" -> 1.0) ou None."""
+    m = re.search(r"\(([+-]\d+(?:[.,]\d+)?)\)", (pick or "").replace("−", "-"))
+    return float(m.group(1).replace(",", ".")) if m else None
+
+
+def _tp_lado_trocado(item, hc):
+    """o bilhete mostra a linha com o sinal contrário ao da tip (e não mostra a certa)?"""
+    if not hc:
+        return False
+    n = re.escape(f"{abs(hc):g}") + r"(?:\.0+)?(?![\d.])"
+    tem = lambda sinal: re.search(rf"(?<![\w.]){sinal}\s?{n}", (item or "").replace("−", "-"))
+    certo, contra = (r"\+", "-") if hc > 0 else ("-", r"\+")
+    return bool(tem(contra) and not tem(certo))
+
+
 def _tp_achar(mercados, sel):
     """seleção da tip -> (mercado, seleção) na lista da casa (nome do mercado + lado + linha iguais)."""
     try:
@@ -1775,6 +1796,15 @@ async def _tp_limpar(page):
 async def _thunderpick(page, t, brl, real, minimo):
     txt = _r(brl)
     sel = t.get("tp") or {}
+    hc = _tp_hc(t.get("pick")) if "handicap" in str(sel.get("m") or "").lower() else None
+    if hc is not None and str(sel.get("b") or "") != "":
+        # 30/12 (Maccabi x Hapoel: tip "+1" @1.68 e o link dizia -1 -> entrou -1 @6.20 na conta do Bika): quem manda é a linha escrita na tip
+        try:
+            if abs(float(sel["b"]) - hc) > 1e-6:
+                print(f"Thunderpick: o link diz {sel['b']} e a tip {hc:+g} — vale a tip", flush=True)
+                sel = dict(sel, b=f"{hc:+g}")
+        except ValueError:
+            pass
     ev = str(sel.get("e") or "")
     if not ev:
         return False, "a tip não trouxe a seleção da Thunderpick", None, txt
@@ -1836,6 +1866,9 @@ async def _thunderpick(page, t, brl, real, minimo):
     if (e := _odd_ok(odd_bil, minimo, t)):
         await _tp_limpar(page)
         return False, e, odd_bil, txt
+    if _tp_lado_trocado(await item.inner_text(timeout=3000), hc):
+        await _tp_limpar(page)
+        return False, f"o bilhete mostra a linha contrária à da tip ({hc:+g}) — não apostei", odd_bil, txt
     odd = odd_bil
     ic = await item.locator('[data-testid^="currency-icon-"]').first.get_attribute("data-testid") if await item.locator('[data-testid^="currency-icon-"]').count() else ""
     moeda = (ic or "currency-icon-BRL").rsplit("-", 1)[-1]

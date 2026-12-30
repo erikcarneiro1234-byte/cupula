@@ -34,7 +34,7 @@ CP = pegar("robo/coco_ponte.py", {"unidades", "_unid_canal", "_total_aporte", "_
 OP = pegar("robo/onewin_ponte.py", {"ler"}, {"re": re, "CP": CP, "CASA_RE": "1win", "_link_1win": None})
 RP = pegar("robo/br365_ponte.py", {"_link", "CASA_RE", "ler"}, {"re": re, "OW": OP})
 A = pegar("clientes/apostador.py", {"_plat", "PLAT", "_ler_plat", "_promo_id", "_ler_promo", "_ler_br365", "_executar", "_odd_ok", "PROMO_API", "_promo",
-                                    "_plat_lateral", "_plat_apostar", "ODD_MIN", "NOME", "base", "_sem", "_r"},
+                                    "_plat_lateral", "_plat_apostar", "ODD_MIN", "ODD_ACIMA", "NOME", "base", "_sem", "_r"},
           {"re": re, "json": json, "asyncio": asyncio, "importlib": importlib, "ROBO": RAIZ / "robo", "P": P, "OP": OP, "RP": RP, "urlsplit": urlsplit,
            "_gs": lambda p, s: None})
 ler_betou = A._ler_plat(r"bett?ou(?:\.fun|\.com)?", r"bett?ou\.\w+/\S*?[?&]peixe=([\w.\-]+)")

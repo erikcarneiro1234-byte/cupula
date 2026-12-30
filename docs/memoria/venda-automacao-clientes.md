@@ -94,3 +94,6 @@ Robô dos clientes: esperar apostas status='fila' = 0.
   "id" da API /promotions da casa) e o robô põe no bilhete a seleção pronta da API ("action"). Valor = 🛑 x unidade, até o 🚦; sem odd
   mínima; confere a odd do bilhete. Mesmo caminho quando a superodd do tópico não aparece nos cards da página. A mesma superodd pelo
   Águas e pelo tópico não repete (ja_tem_boost). betou.fun leva para bettou.com (mesma casa). Teste: testes/clientes_superodd_peixe.py.
+- **Thunderpick com a linha trocada (30/12, tip +1 @1.68 virou -1 @6.20 na conta de um cliente)**: no link da tip o "b" do handicap é a linha do
+  MANDANTE; no visitante o sinal vem invertido. Agora vale a linha escrita na tip, o bilhete é conferido (sinal contrário = não aposta) e, em
+  todas as casas, odd mais de 40% acima da tip = "parece outra linha", não aposta (ODD_ACIMA). Teste: testes/clientes_thunderpick_max.py.
