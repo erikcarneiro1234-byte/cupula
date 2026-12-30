@@ -51,7 +51,7 @@ CASAS = [
     {"k": "ivibet", "n": "Ivibet", "url": "https://ivibet.com/"},
     {"k": "betako", "n": "Betako", "url": "https://betako.space/esportes"},   # 30/12: betako.io saiu do ar (Bika: DNS_PROBE_FINISHED_NXDOMAIN)
     {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook", "sessao": 1},
-    {"k": "mystake", "n": "MyStake", "url": "https://mystake.com/br/sportsbook", "sessao": 1, "proxy": 1},   # 30/12 (dono): clone da CocoBet; recusa o servidor (403)   # 30/12 (Soler: INVALID_V3_CODE no login): Chrome comum
+    {"k": "mystake", "n": "MyStake", "url": "https://mystake.win/br/sportsbook", "sessao": 1, "proxy": 1},   # 30/12 (dono): clone da CocoBet; recusa o servidor (403)   # 30/12 (Soler: INVALID_V3_CODE no login): Chrome comum
     {"k": "botaficha", "n": "Bota Ficha", "url": "https://botaficha.bet/esportes", "sessao": 1},
     {"k": "luckvolt", "n": "LuckVolt", "url": "https://luckvolt-b3.com"},
     {"k": "1win", "n": "1win", "url": "https://1win.com/pt"},   # 30/12 (Soler: erro no captcha do login): Chrome comum
@@ -202,7 +202,7 @@ def criar_banco():
             c.execute("alter table casas add column proxy text")
         except Exception:
             pass
-        for col in ("ativa integer default 1", "saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real"):   # 30/12: saldo / sessão
+        for col in ("ativa integer default 1", "saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "sem_proxy integer default 0"):   # 30/12: saldo / sessão / proxy por casa
             try:
                 c.execute(f"alter table casas add column {col}")
             except Exception:
@@ -402,7 +402,7 @@ async def _abrir_janela(cli, casa):
     for f in ("SingletonLock", "SingletonSocket", "SingletonCookie"):   # trava do Chrome de uma janela que caiu
         (pasta / f).unlink(missing_ok=True)
     extra = {}
-    pxv = cli.get("proxy")
+    pxv = px_da(cli, casa)
     if n_conta(casa) > 1:
         pxv = casas_do(cid).get(casa, {}).get("proxy")
         if not proxy_pw(pxv):
@@ -597,13 +597,24 @@ _SAIU = re.compile(r"^(entrar|login|log in|fazer login|iniciar sess[aã]o|cadast
 _DENTRO = re.compile(r"\b(depositar|dep[oó]sito|deposit|saldo|balance|wallet|carteira|sair|logout|log out|minha conta|meu perfil|saque|sacar|withdraw)\b|R\$\s*\d", re.I)
 
 
+def px_da(cli, casa):
+    """30/12 (dono: "o cliente escolher em qual casa e qual conta ele quer usar o proxy"): conta a mais = o proxy dela;
+    conta principal = o proxy do cliente, a não ser que ele tenha desligado o proxy nessa casa (casa que exige proxy: sempre)."""
+    r = casas_do(cli["id"]).get(casa, {})
+    if n_conta(casa) > 1:
+        return r.get("proxy")
+    if r.get("sem_proxy") and not CASA[base(casa)].get("proxy"):
+        return None
+    return cli.get("proxy")
+
+
 async def conferir_login(cli, casa):
     """depois do Terminei: abre a sessão salva (sem mostrar) e vê se a conta está logada.
     -> (True, "") logada · (False, motivo) · ("?", "") não deu para saber (fica conectada)."""
     pasta = perfil(cli["id"], casa)
     for f in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
         (pasta / f).unlink(missing_ok=True)
-    pxv = cli.get("proxy") if n_conta(casa) == 1 else casas_do(cli["id"]).get(casa, {}).get("proxy")
+    pxv = px_da(cli, casa)
     extra = {"proxy": proxy_pw(pxv)} if proxy_pw(pxv) else {}
     ctx = None
     try:
@@ -709,6 +720,7 @@ def estado_cliente(cli):
                           "saldo": r.get("saldo"), "saldo_moeda": r.get("saldo_moeda") or "R$", "saldo_t": r.get("saldo_t"),
                           "sem_saldo": time.time() - float(r.get("sem_saldo") or 0) < 2 * 3600,
                           "deslogada": bool(r.get("deslogada")),
+                          "usa_px": bool(proxy_pw(px_da(cli, k))), "px_obrig": bool(c.get("proxy")),
                           "px": True if n_conta(k) == 1 else bool(proxy_pw(r.get("proxy"))), "contas": 1 + len(extras),
                           "precisa_px": bool(c.get("proxy")) and not proxy_pw(cli.get("proxy") if n_conta(k) == 1 else r.get("proxy"))})
     return {"nome": cli["nome"], "admin": cli["admin"], "plano": PLANOS.get(cli["plano"], (cli["plano"], 0))[0],
@@ -987,6 +999,15 @@ class H(BaseHTTPRequestHandler):
                 set_casa(cid, casa, sem_saldo=0)
                 evento(cid, f"depositou na {nome_conta(casa)} (casa liberada)")
                 return self._json(estado_cliente(self._cli()))
+            if rota == "/casa_proxy":   # 30/12 (dono): o cliente escolhe se a casa abre pelo proxy dele ou pela rede do servidor
+                casa = str(q.get("casa") or "")
+                if not chave_ok(casa) or n_conta(casa) > 1:
+                    return self._json({"erro": "casa?"}, 400)
+                if CASA[base(casa)].get("proxy") and not q.get("on"):
+                    return self._json({"erro": f"a {CASA[base(casa)]['n']} recusa o endereço do servidor: nela o proxy é obrigatório"}, 400)
+                set_casa(cid, casa, sem_proxy=0 if q.get("on") else 1)
+                evento(cid, f"{'ligou' if q.get('on') else 'desligou'} o proxy na {nome_conta(casa)}")
+                return self._json(estado_cliente(self._cli()))
             if rota == "/casa_ativa":   # 29/12 (dono): o cliente liga/desliga cada casa conectada
                 casa = str(q.get("casa") or "")
                 if not chave_ok(casa):
@@ -1000,7 +1021,7 @@ class H(BaseHTTPRequestHandler):
                 if not chave_ok(casa) or not lib or CASA[base(casa)].get("api") or (n_conta(casa) > 1 and casa not in casas_do(cid)):
                     return self._json({"erro": "casa não liberada"}, 403)
                 if rota == "/janela":
-                    pxv = cli.get("proxy") if n_conta(casa) == 1 else casas_do(cid).get(casa, {}).get("proxy")
+                    pxv = px_da(cli, casa)
                     if CASA[base(casa)].get("proxy") and not proxy_pw(pxv):
                         return self._json({"erro": f"a {CASA[base(casa)]['n']} só abre com proxy (ela recusa o endereço do nosso servidor). "
                                                    "Fale com o suporte da Cúpula para cadastrar o seu proxy"}, 403)

@@ -77,7 +77,9 @@ function tudo() {
       (s === "janela" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b1" data-con="${c.k}" style="flex:1">Voltar à janela</button><button class="b b3" data-jfechar="${c.k}">✖ Fechar janela</button></div>`
         : `<button class="b b1" data-con="${c.k}">Conectar</button>`);
     const sw = s === "ok" ? `<label class="sw" title="Apostar nessa casa"><input type="checkbox" data-ativa="${c.k}" ${c.ativa ? "checked" : ""} aria-label="Apostar na ${esc(c.n)}"><span></span></label>` : "";
-    return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}${s === "ok" && c.saldo != null ? `<br><small class="suave">🏦 Saldo: ${esc(c.saldo_moeda)} ${(+c.saldo).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2})} · ${new Date(c.saldo_t * 1000).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}</small>` : ""}</div>${sw}</div><div>${tag}${s === "ok" && c.sem_saldo ? ` <span class="tag t-av">💸 pausada: sem saldo</span>` : ""}${c.apr ? ` <span class="tag t-az">🧪 o robô ainda está aprendendo: não aposta aqui ainda</span>` : ""}${s === "ok" && c.deslogada ? ` <span class="tag t-av">🔑 saiu da conta: toque em Entrar de novo</span>` : ""}</div>${s === "ok" && c.sem_saldo ? `<button class="b b1" data-depositei="${c.k}">Já depositei</button>` : ""}${bt}</div>`;
+    // 30/12 (dono): o cliente escolhe em quais casas usa o proxy dele (as que exigem ficam sempre com ele)
+    const pxl = EU.proxy && c.conta === 1 && !c.api ? `<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0" class="suave"><input type="checkbox" data-pxcasa="${c.k}" ${c.usa_px ? "checked" : ""} ${c.px_obrig ? "disabled" : ""}> 🌐 abrir pelo meu proxy${c.px_obrig ? " (obrigatório nessa casa)" : ""}</label>` : "";
+    return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}${s === "ok" && c.saldo != null ? `<br><small class="suave">🏦 Saldo: ${esc(c.saldo_moeda)} ${(+c.saldo).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2})} · ${new Date(c.saldo_t * 1000).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}</small>` : ""}</div>${sw}</div><div>${tag}${s === "ok" && c.sem_saldo ? ` <span class="tag t-av">💸 pausada: sem saldo</span>` : ""}${c.apr ? ` <span class="tag t-az">🧪 o robô ainda está aprendendo: não aposta aqui ainda</span>` : ""}${s === "ok" && c.deslogada ? ` <span class="tag t-av">🔑 saiu da conta: toque em Entrar de novo</span>` : ""}</div>${s === "ok" && c.sem_saldo ? `<button class="b b1" data-depositei="${c.k}">Já depositei</button>` : ""}${pxl}${bt}</div>`;
   }).join("") : `<p class="suave">Nenhuma casa liberada ainda — fale com a Cúpula.</p>`;
   cupDesenhar();
   $("listaGrupos").innerHTML = e.grupos.map(g => `<div class="grupo"><div><h3>${esc(g.n)}</h3><p class="suave" style="font-size:14px">${esc(g.d)}</p></div>
@@ -386,6 +388,10 @@ document.addEventListener("click", async e => {
 document.addEventListener("change", async e => {
   const t = e.target;
   try {
+    if (t.dataset.pxcasa) {
+      try { EU = await api("/casa_proxy", {casa: t.dataset.pxcasa, on: t.checked}); tudo();
+        if (EU.casas.find(x => x.k === t.dataset.pxcasa)?.estado === "ok") alert("Pronto. Como o site vai ver outro endereço, toque em \"Entrar de novo\" nessa casa para a conta não cair.");
+      } catch (e) { alert(e.message); t.checked = !t.checked; } return; }
     if (t.dataset.ativa) { EU = await api("/casa_ativa", {casa: t.dataset.ativa, on: t.checked}); tudo(); return; }
     if (t.dataset.g) { const g = {}; document.querySelectorAll("[data-g]").forEach(x => g[x.dataset.g] = x.checked); EU = await api("/grupos", {grupos: g}); tudo(); }
     if (t.dataset.ed) {

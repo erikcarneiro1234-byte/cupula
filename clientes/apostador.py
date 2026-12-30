@@ -36,7 +36,7 @@ def _mystake():
     spec = importlib.util.spec_from_file_location("cocobet_mystake", CB.__file__)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    m.BASE = "https://mystake.com/br/sportsbook/prematch/match/"
+    m.BASE = "https://mystake.win/br/sportsbook/prematch/match/"   # 30/12: a mystake.com bloqueia (Cloudflare 403); os links do grupo usam a .win
     return m
 
 
@@ -457,7 +457,7 @@ async def pagina(cli, casa):
     for f in ("SingletonLock", "SingletonSocket", "SingletonCookie", ".fechar"):
         (pasta / f).unlink(missing_ok=True)
     extra = {}
-    pxv = cli.get("proxy")
+    pxv = None if casa in (cli.get("sem_px") or ()) else cli.get("proxy")   # 30/12: o cliente pode desligar o proxy por casa
     if n_conta(casa) > 1:   # 30/12: conta a mais = proxy próprio dela (o cliente manda); sem ele não abre
         pxv = (cli.get("contas_px") or {}).get(casa)
         if not proxy_pw(pxv):

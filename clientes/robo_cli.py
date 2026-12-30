@@ -56,7 +56,7 @@ def criar():
             c.execute("alter table casas add column ativa integer default 1")
         except sqlite3.OperationalError:
             pass
-        for col in ("saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real"):   # 30/12: aviso de saldo / sessão
+        for col in ("saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "sem_proxy integer default 0"):   # 30/12: aviso de saldo / sessão / proxy por casa
             try:
                 c.execute(f"alter table casas add column {col}")
             except Exception:
@@ -169,6 +169,7 @@ def clientes_ligados(todos=False):
         lib = lambda k: (meu.get(A.base(k), {}).get("liberada") or x["admin"])
         # 30/12: contas a mais ("betou~2") só entram com o proxy delas cadastrado
         x["contas_px"] = {k: v.get("proxy") for k, v in meu.items() if "~" in k}
+        x["sem_px"] = {k for k, v in meu.items() if v.get("sem_proxy") and "~" not in k}   # 30/12: casa que o cliente abre sem o proxy
         x["casas_ok"] = {k for k, v in meu.items()
                          if v.get("estado") == "ok" and lib(k) and v.get("ativa", 1) != 0 and ("~" not in k or A.proxy_pw(v.get("proxy")))}
         x["casas_off"] = {k for k, v in cs.get(x["id"], {}).items() if v.get("estado") == "ok" and v.get("ativa", 1) == 0}

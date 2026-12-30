@@ -517,7 +517,23 @@ def ft_ok():
         return False
 
 
+_TRAVA_NAV = {}
+
+
 async def abrir_navegador(nome):
+    """30/12 (1win: "Opening in existing browser session"): sem fila, duas tips da mesma conta chegavam juntas e as duas
+    abriam o mesmo perfil -> abre uma vez só por conta; quem chega depois usa o navegador que a primeira abriu."""
+    async with _TRAVA_NAV.setdefault(nome, asyncio.Lock()):
+        if contextos.get(nome):
+            try:
+                _ = contextos[nome].pages
+                return contextos[nome]
+            except Exception:
+                pass
+        return await _abrir_navegador(nome)
+
+
+async def _abrir_navegador(nome):
     if nome in (CONTA_BK, CONTA_FT):
         nav = await pw.chromium.connect_over_cdp(f"http://127.0.0.1:{bk_porta() if nome == CONTA_BK else 9224}", timeout=15000)
         ctx = nav.contexts[0] if nav.contexts else await nav.new_context()
