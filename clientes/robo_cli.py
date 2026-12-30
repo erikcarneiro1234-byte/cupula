@@ -177,7 +177,7 @@ def clientes_ligados(todos=False):
         x["contas_px"] = {k: v.get("proxy") for k, v in meu.items() if "~" in k}
         x["sem_px"] = {k for k, v in meu.items() if v.get("sem_proxy") and "~" not in k}   # 30/12: casa que o cliente abre sem o proxy
         x["casas_ok"] = {k for k, v in meu.items()
-                         if v.get("estado") == "ok" and lib(k) and v.get("ativa", 1) != 0 and ("~" not in k or A.proxy_pw(v.get("proxy")))}
+                         if v.get("estado") == "ok" and lib(k) and v.get("ativa", 1) != 0 and ("~" not in k or A.base(k) in A.MULTI_LIVRE or A.proxy_pw(v.get("proxy")))}
         x["casas_off"] = {k for k, v in cs.get(x["id"], {}).items() if v.get("estado") == "ok" and v.get("ativa", 1) == 0}
         # 30/12 (dono: aviso de saldo igual ao robô dele): casa que ficou sem saldo pausa até o cliente depositar ("Já depositei")
         # ou por SEM_SALDO_H horas (aí o robô tenta de novo e, se ainda faltar, pausa e avisa outra vez)

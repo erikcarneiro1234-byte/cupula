@@ -295,6 +295,9 @@ def proxy_pw(v):
 # 30/12 (dono: "um lugar para o cliente colocar mais de uma conta... quantas o cliente quiser"; "um proxy para cada conta"):
 # conta principal = "betou"; contas a mais = "betou~2", "betou~3"... (perfil e sessão próprios). A conta a mais só abre e
 # aposta depois que o dono cadastra o proxy DELA (o cliente paga e manda; o plano dá só o da conta principal).
+MULTI_LIVRE = {"trunfobet", "velvetspin", "betaro", "betou", "br365", "99play"}   # 30/12 (dono): casas das superodds — contas a mais SEM proxy próprio (não pegam IP, multicontas liberado pelo dono)
+
+
 def base(k):
     return str(k or "").split("~")[0]
 
@@ -413,7 +416,7 @@ async def _abrir_janela(cli, casa):
         (pasta / f).unlink(missing_ok=True)
     extra = {}
     pxv = px_da(cli, casa)
-    if n_conta(casa) > 1:
+    if n_conta(casa) > 1 and base(casa) not in MULTI_LIVRE:
         pxv = casas_do(cid).get(casa, {}).get("proxy")
         if not proxy_pw(pxv):
             _parar(procs, n)
@@ -612,8 +615,11 @@ _DENTRO = re.compile(r"\b(depositar|dep[oó]sito|deposit|saldo|balance|wallet|ca
 def px_da(cli, casa):
     """30/12 (dono: "o cliente escolher em qual casa e qual conta ele quer usar o proxy"): conta a mais = o proxy dela;
     conta principal = o proxy do cliente, a não ser que ele tenha desligado o proxy nessa casa (casa que exige proxy: sempre)."""
-    r = casas_do(cli["id"]).get(casa, {})
+    cs = casas_do(cli["id"])
+    r = cs.get(casa, {})
     if n_conta(casa) > 1:
+        if base(casa) in MULTI_LIVRE and not proxy_pw(r.get("proxy")):   # 30/12: conta a mais = mesma rede da conta principal
+            return None if cs.get(base(casa), {}).get("sem_proxy") else cli.get("proxy")
         return r.get("proxy")
     if r.get("sem_proxy") and not CASA[base(casa)].get("proxy"):
         return None
@@ -754,7 +760,7 @@ def estado_cliente(cli):
                           "sem_saldo": time.time() - float(r.get("sem_saldo") or 0) < 2 * 3600,
                           "deslogada": bool(r.get("deslogada")),
                           "usa_px": bool(proxy_pw(px_da(cli, k))), "px_obrig": bool(c.get("proxy")), "px_info": px_info(c["k"]),
-                          "px": True if n_conta(k) == 1 else bool(proxy_pw(r.get("proxy"))), "contas": 1 + len(extras),
+                          "px": True if n_conta(k) == 1 or base(k) in MULTI_LIVRE else bool(proxy_pw(r.get("proxy"))), "contas": 1 + len(extras),
                           "precisa_px": bool(c.get("proxy")) and not proxy_pw(cli.get("proxy") if n_conta(k) == 1 else r.get("proxy"))})
     return {"nome": cli["nome"], "admin": cli["admin"], "plano": PLANOS.get(cli["plano"], (cli["plano"], 0))[0],
             "pago_ate": cli["pago_ate"], "proxy": bool(cli["proxy"]), "casas": casas, "bot": bool(cli.get("tg_chat")), "track": bool(track_de(cli)), "tg_passo": TG.passo(cli["id"]),
@@ -1076,8 +1082,8 @@ class H(BaseHTTPRequestHandler):
                 if b not in CASA or CASA[b].get("api") or not (cs.get(b, {}).get("liberada") or cli["admin"]):
                     return self._json({"erro": "casa não liberada"}, 403)
                 nn = max([n_conta(k) for k in cs if base(k) == b] + [1]) + 1
-                if nn > 20:
-                    return self._json({"erro": "até 20 contas por casa"}, 400)
+                if nn > (60 if b in MULTI_LIVRE else 20):
+                    return self._json({"erro": f"até {60 if b in MULTI_LIVRE else 20} contas por casa"}, 400)
                 set_casa(cid, f"{b}~{nn}", liberada=1, estado="", quando=time.time())
                 evento(cid, f"➕ pediu a conta {nn} da {CASA[b]['n']} (falta cadastrar o proxy dela)")
                 return self._json(estado_cliente(self._cli()))

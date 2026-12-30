@@ -315,6 +315,9 @@ def base(k):
     return str(k or "").split("~")[0]
 
 
+MULTI_LIVRE = {"trunfobet", "velvetspin", "betaro", "betou", "br365", "99play"}   # 30/12 (dono): casas das superodds — contas a mais SEM proxy próprio (não pegam IP, multicontas liberado pelo dono)
+
+
 def n_conta(k):
     p = str(k or "").split("~")
     return int(p[1]) if len(p) > 1 and p[1].isdigit() else 1
@@ -466,7 +469,9 @@ async def pagina(cli, casa):
         (pasta / f).unlink(missing_ok=True)
     extra = {}
     pxv = None if casa in (cli.get("sem_px") or ()) else cli.get("proxy")   # 30/12: o cliente pode desligar o proxy por casa
-    if n_conta(casa) > 1:   # 30/12: conta a mais = proxy próprio dela (o cliente manda); sem ele não abre
+    if n_conta(casa) > 1 and base(casa) in MULTI_LIVRE and not proxy_pw((cli.get("contas_px") or {}).get(casa)):
+        pxv = None if base(casa) in (cli.get("sem_px") or ()) else cli.get("proxy")   # 30/12: mesma rede da conta principal
+    elif n_conta(casa) > 1:   # 30/12: conta a mais = proxy próprio dela (o cliente manda); sem ele não abre
         pxv = (cli.get("contas_px") or {}).get(casa)
         if not proxy_pw(pxv):
             raise RuntimeError(f"a {nome(casa)} ainda não tem proxy próprio")
