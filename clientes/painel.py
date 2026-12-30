@@ -65,6 +65,8 @@ CASAS = [
     {"k": "trunfobet", "n": "Trunfo", "url": "https://trunfopt.com/sports"},
     {"k": "jogou", "n": "Jogou", "url": "https://jogou.io/esportes/odds"},   # 30/12 (dono)   # 30/12 (Soler: captcha não preenchia): Chrome comum   # 29/12: mesma plataforma da BR365   # 28/12: mercado normal das tips do Peixe
     {"k": "thunderpick", "n": "Thunderpick", "url": "https://thunderpick.io/"},   # 29/12 (dono: autorizada): o cliente passa o Cloudflare/captcha na janela
+    {"k": "captainsbet", "n": "Captainsbet", "url": "https://captainsbet.com/", "proxy": 1, "aprendendo": 1},   # 30/12 (dono)
+    {"k": "apexium", "n": "Apexium", "url": "https://apexiumbet.com/", "aprendendo": 1},   # 30/12 (dono)
     {"k": "cloudbet", "n": "Cloudbet", "api": 1},
     {"k": "golazo", "n": "Golazo", "api": 1},
     {"k": "kalshi", "n": "Kalshi", "api": 1},
@@ -90,10 +92,12 @@ SITUACAO = {
     "bingoemcasa": ("fazer", "abre normal no robô: falta ensinar"), "oddsturbo": ("fazer", "abre normal no robô: falta ensinar"),
     "finta": ("fazer", "abre normal no robô: falta ensinar"), "betazo": ("fazer", "abre normal no robô: falta ensinar"),
     "legendz": ("fazer", "abre normal no robô: falta ensinar"), "magicmarkets": ("fazer", "abre normal no robô: falta ensinar"),
-    "apexium": ("fazer", "abre normal no robô: falta ensinar"),
+    "apexium": ("fazer", "conecte a conta: o robô está aprendendo essa casa"), "apexiumbet": ("fazer", "conecte a conta: o robô está aprendendo essa casa"),
     "stake": ("nao", "a casa bloqueia robôs"),
-    "mystake": ("nao", "verificação anti-robô na entrada"), "betonline": ("nao", "verificação anti-robô na entrada"),
-    "captainsbet": ("nao", "verificação anti-robô na entrada"),
+    "betonline": ("nao", "verificação anti-robô na entrada"),   # 30/12: tirei a MyStake daqui (apagava o "ok" dela)
+    # 30/12 (dono: "adiciona captainsbet e apexium pros clientes"): já conectam no painel (a Captainsbet com proxy: Cloudflare
+    # recusa o servidor; a pessoa passa uma vez na janela); o bilhete o robô aprende com a 1ª conta conectada
+    "captainsbet": ("fazer", "conecte a conta: o robô está aprendendo essa casa"),
     "thunderpick": ("ok", "thunderpick"),   # 29/12 (dono: autorizada): o cliente passa o captcha na janela uma vez
     "bet25": ("nao", "verificação anti-robô na entrada"),
     "overtimesportsbook": ("nao", "aposta por carteira cripto"), "polymarket": ("nao", "aposta por carteira cripto"),
@@ -679,7 +683,7 @@ def estado_cliente(cli):
             est = r.get("estado") or ""
             if (cli["id"], k) in JANELAS:
                 est = "janela"
-            casas.append({"k": k, "n": nome_conta(k), "logo": c["n"], "conta": n_conta(k), "api": c.get("api", 0), "estado": est,
+            casas.append({"k": k, "n": nome_conta(k), "logo": c["n"], "conta": n_conta(k), "api": c.get("api", 0), "apr": c.get("aprendendo", 0), "estado": est,
                           "quando": r.get("quando"), "ativa": r.get("ativa", 1) != 0,
                           "saldo": r.get("saldo"), "saldo_moeda": r.get("saldo_moeda") or "R$", "saldo_t": r.get("saldo_t"),
                           "sem_saldo": time.time() - float(r.get("sem_saldo") or 0) < 2 * 3600,
