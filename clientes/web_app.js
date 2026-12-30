@@ -24,7 +24,7 @@ async function api(rota, corpo) {
 
 function abas() {
   const a = [["inicio","Início"],["casas","Casas"],["grupos","Grupos"],["ev","⚡ EV+"],["valores","Valores"]];
-  if (EU && EU.admin) a.push(["clientes","Clientes"],["eventos","Atividade"]);
+  if (EU && EU.admin) a.push(["problemas","🚨 Problemas"],["clientes","Clientes"],["eventos","Atividade"]);
   return a;
 }
 function nav() {
@@ -33,6 +33,7 @@ function nav() {
   $("nav").innerHTML = a.map(([k, t]) => `<a href="#${k}" class="${k === atual ? "on" : ""}">${t}</a>`).join("");
   document.querySelectorAll("main>section").forEach(s => s.hidden = s.id !== "s-" + atual);
   if (atual === "clientes" || atual === "eventos") carregarAdm();
+  if (atual === "problemas") carregarProblemas();
 }
 
 function tudo() {
@@ -336,6 +337,16 @@ async function carregarAdm() {
   $("eventos").innerHTML = ADM.eventos.map(e => `<div class="ap"><span class="suave" style="font-size:13px">${new Date(e.quando * 1000).toLocaleString("pt-BR", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"})}</span>
     <div><b>${esc(nome(e.cliente))}</b><small>${esc(e.texto)}</small></div><div></div></div>`).join("") || `<p class="suave">Nada ainda.</p>`;
 }
+// 30/12 (dono): todo problema dos clientes (aposta que não saiu, página/janela que não abriu, proxy, login que caiu)
+async function carregarProblemas() {
+  let j; try { j = await api("/problemas"); } catch (e) { return; }
+  const hm = q => new Date(q * 1000).toLocaleString("pt-BR", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"});
+  $("problemas").innerHTML = (j.problemas || []).map(p => `<div class="ap"><span class="suave" style="font-size:13px">${hm(p.quando)}</span>
+    <div><b>${esc(p.nome || "?")}</b> <span class="suave">(cliente ${p.cliente})</span>${p.casa ? ` · <b>${esc(p.casa)}</b>` : ""}<small>${esc(p.texto)}</small></div><div></div></div>`).join("")
+    || `<p class="suave">Nenhum problema até agora.</p>`;
+}
+setInterval(() => { if ((location.hash || "") === "#problemas" && EU && EU.admin) carregarProblemas(); }, 30000);
+
 function mostrarLink(k) {
   $("linkTxt").textContent = location.origin + "/cliente/?k=" + k;
   $("linkBox").hidden = false; $("copiado").textContent = "";

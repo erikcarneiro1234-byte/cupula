@@ -403,6 +403,38 @@ def decidir(cli, cands, tip, tk=None):
     return "fila", valor, casa, f"⏳ indo na {A.NOME.get(casa, casa)}{alt}{nc}: R$ {valor:.2f} ({u:g}u) @ {t.get('odd') or '?'}", t
 
 
+# 30/12 (dono: "se a casa principal deu algum problema, e tiver disponível alguma ALT em casa que o cliente tem registrado, ele
+# tenta pegar pela alt e avisa"): só quando é certo que NÃO entrou na principal (nada de "CONFIRA NA CASA"/"pode ter entrado")
+_INCERTO = re.compile(r"confira na casa|pode ter entrado|travou|n[aã]o confirmou", re.I)
+
+
+def _plano_alt(cli, casa, t, ok, res):
+    """principal falhou -> (aid, conta, t, valor) da tentativa na próxima casa da tip (ALT) que o cliente tem; senão None."""
+    if ok or not t.get("_cands") or (_INCERTO.search(res or "") and not re.search(r"n[aã]o entrou", res or "", re.I)):
+        return None
+    tent = set(t.get("_tentadas") or ()) | {A.base(casa)}
+    resto = [(c, x) for c, x in t["_cands"] if c not in tent]
+    if not resto:
+        return None
+    st, v, casa2, msg, t2 = decidir(cli, resto, t.get("_tipobj"), t.get("_tipster"))
+    contas = (t2 or {}).get("_contas") or [casa2]
+    if st != "fila" or len(contas) != 1:
+        return None
+    nota = f"ALT: a {A.nome(casa)} (casa principal) não deu ({str(res)[:90]}) — fui na {A.nome(casa2)}"
+    t2 = dict(t2, _tipster=t.get("_tipster"), _post=t.get("_post"), _cands=t["_cands"], _tipobj=t.get("_tipobj"), _k=t.get("_k"),
+              _tentadas=tent, nota=(f"{t2['nota']} · " if t2.get("nota") else "") + nota)
+    with db() as c:
+        cur = c.execute("insert or ignore into apostas(cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg)"
+                        " values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (cli["id"], time.time(), f"{t.get('_k')}~alt{len(tent)}", t.get("_tipster"), contas[0], t2.get("jogo") or "",
+                         t2.get("pick") or "", t2.get("odd"), t2.get("u"), v, cli["cfg"]["modo"], "fila", f"↪️ {msg}"))
+        aid = cur.lastrowid if cur.rowcount else None
+    if not aid:
+        return None
+    print(f"cliente {cli['id']} ALT: {A.nome(casa)} falhou -> {A.nome(casa2)}", flush=True)
+    return aid, contas[0], t2, v
+
+
 async def _rodar(cli, aid, casa, t, valor):
     real = cli["cfg"]["modo"] == "real"
     try:
@@ -420,6 +452,11 @@ async def _rodar(cli, aid, casa, t, valor):
     with db() as c:
         c.execute("update apostas set status=?, msg=?, odd=coalesce(?, odd) where id=?", (st, res[:400], odd, aid))
     print(f"cliente {cli['id']} {A.nome(casa)}: {res[:160]}", flush=True)
+    alt_task = None
+    try:
+        alt_task = _plano_alt(cli, casa, t, ok, res)
+    except Exception as e:
+        print(f"cliente {cli['id']} ALT:", repr(e)[:150], flush=True)
     sx = await saldo_depois(cli, casa, ok, real, valor, res)
     if ok and real:
         if t.get("_ivi"):
@@ -430,7 +467,7 @@ async def _rodar(cli, aid, casa, t, valor):
                         (t.get("_ivi") or {}).get("inicio") or t.get("inicio"), TG.TIPSTER.get(t.get("_tipster"), t.get("_tipster") or "Cúpula Auto"))
     # 29/12 (dono): 👍 automático pela conta do cliente no post da tip, igual ao do dono; 30/12 (dono: "quando você NÃO PEGAR A
     # APOSTA, precisa dar deslike na bet"): não entrou no real -> 👎 no post
-    if real and t.get("_post"):
+    if real and t.get("_post") and not alt_task:   # (indo para a ALT: o 👍/👎 fica para o resultado da ALT)
         emo = "👍" if ok else "👎"
         try:
             canal, mid = str(t["_post"]).rsplit(":", 1)
@@ -446,9 +483,12 @@ async def _rodar(cli, aid, casa, t, valor):
         cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{A.nome(casa)}</b> · {TG.TIPSTER.get(t.get('_tipster'), t.get('_tipster') or '')}"
         await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join([cab, f"🆚 {H.escape(t.get('jogo') or '')}", f"📌 {H.escape(t.get('pick') or '')}",
                                 f"🏷️ {f2(odd or t.get('odd'))} · 💰 R$ {f2(valor)}",
-                                H.escape(res)] + ([sx] if sx else [])))
+                                H.escape(res)] + ([sx] if sx else []) +
+                                ([f"↪️ Vou tentar na ALT: <b>{A.nome(alt_task[1])}</b>"] if alt_task else [])))
     except Exception as e:
         print("aviso bot:", repr(e)[:120], flush=True)
+    if alt_task:
+        asyncio.create_task(_rodar(cli, *alt_task))
 
 
 ESPERA_LINK = 600     # o link (ABRIR TIP) às vezes chega depois do post
@@ -525,7 +565,8 @@ async def volta(est):
                     asyncio.create_task(_deslike(cli, canal, p["id"]))
                 if st == "fila" and aid:   # 👍 no post só uma vez (pela conta principal do Telegram)
                     asyncio.create_task(_rodar(cli, aid, conta, dict(t, _tipster=CANAL_TIPSTER[canal],
-                                                                     _post=k if canal in cli["canais"] and not nconta else None), valor))
+                                                                     _post=k if canal in cli["canais"] and not nconta else None,
+                                                                     **({"_cands": cands, "_tipobj": tip, "_k": k} if len(contas) == 1 else {})), valor))
 
 
 # ------------------------------------------------------------------ 30/12 (dono): superodds da Cúpula

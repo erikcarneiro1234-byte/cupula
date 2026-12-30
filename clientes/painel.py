@@ -199,6 +199,7 @@ def criar_banco():
         create table if not exists casas(cliente integer, casa text, liberada integer default 0, estado text default '',
             quando real, primary key(cliente, casa));
         create table if not exists eventos(quando real, cliente integer, texto text);
+        create table if not exists alertas(quando real, cliente integer, casa text, texto text, ref text unique);
         create table if not exists pagamentos(id text primary key, cliente integer, plano text, valor real, quando real, vence text);
         """)
         try:   # 30/12: proxy próprio de cada conta a mais (casa~2, casa~3...)
@@ -463,6 +464,8 @@ async def _abrir_janela(cli, casa):
         await pg.goto(CASA[base(casa)]["url"], wait_until="domcontentloaded", timeout=60000)
     except Exception as e:
         print("painel: a casa demorou para abrir", casa, repr(e)[:120])
+        alerta(cli["id"], nome_conta(casa), f"a página da casa não abriu na janela de login: {str(e)[:150]}"
+               + (" (com proxy: pode ser o proxy)" if extra.get("proxy") else ""))
     token = secrets.token_urlsafe(18)
     (TOKENS / f"{token}.cfg").write_text(f"{token}: 127.0.0.1:{5900 + n}\n")
     JANELAS[(cid, casa)] = {"n": n, "token": token, "ctx": ctx, "procs": procs, "abriu": time.time()}
@@ -836,6 +839,67 @@ def _px_vigia():
         time.sleep(3600)
 
 
+# ---------------------------------------------------------------- problemas dos clientes (30/12, dono: "me avisasse sempre que
+# desse algum erro em algum dos clientes ... o nome do cliente, o perfil, o que aconteceu, página que não abriu, proxy")
+# Tudo vai para a tabela alertas (aba Problemas dos admins) e para o Telegram de cada admin (clientes.admin=1).
+_INICIO = time.time()
+_NAO_E_PROBLEMA = re.compile(r"abaixo d[ao] (?:m[ií]nimo|justa)|n[aã]o est[aá] mais na|suspensa|odd (?:caiu|mudou)|j[aá] tem essa aposta", re.I)
+
+
+def _alerta_tg(nome, cid, casa, texto):
+    import html
+    try:
+        import bot_cli
+        with db() as c:
+            adms = [r[0] for r in c.execute("select id from clientes where admin=1")]
+        for a in adms:
+            bot_cli.avisar(a, f"🚨 <b>{html.escape(nome)}</b> (cliente {cid})" + (f" · {html.escape(casa)}" if casa else "") +
+                           f"\n{html.escape(texto)}")
+    except Exception as e:
+        print("alerta tg:", repr(e)[:150], flush=True)
+
+
+def alerta(cid, casa, texto, ref=None):
+    """registra um problema de cliente (ref repetida = já avisado) e avisa os admins."""
+    texto = str(texto or "")[:400]
+    ref = ref or f"{cid}|{casa}|{texto}|{int(time.time() // 1800)}"   # mesmo problema: no máximo 1 aviso a cada 30 min
+    try:
+        with _trava, db() as c:
+            if not c.execute("insert or ignore into alertas values(?,?,?,?,?)", (time.time(), cid, casa or "", texto, ref)).rowcount:
+                return
+            r = c.execute("select nome, admin from clientes where id=?", (cid,)).fetchone()
+        threading.Thread(target=_alerta_tg, args=(r[0] if r else "?", cid, casa, texto), daemon=True).start()
+    except Exception as e:
+        print("alerta:", repr(e)[:150], flush=True)
+
+
+def _vigia_problemas():
+    """aposta que deu erro e casa que deslogou (o robô grava no banco) -> alerta."""
+    while True:
+        try:
+            desde = max(_INICIO, time.time() - 6 * 3600)
+            with db() as c:
+                er = [dict(r) for r in c.execute("select id, cliente, casa, jogo, pick, msg from apostas where status='erro' and quando>?", (desde,))]
+                dl = [dict(r) for r in c.execute("select cliente, casa, deslogada from casas where deslogada>?", (desde,))]
+            for a in er:
+                if _NAO_E_PROBLEMA.search(a["msg"] or ""):
+                    continue
+                alerta(a["cliente"], CASA.get(base(a["casa"] or ""), {}).get("n", a["casa"]),
+                       f"aposta não saiu — {a['jogo'] or ''} · {a['pick'] or ''}: {a['msg'] or ''}", ref=f"a{a['id']}")
+            for x in dl:
+                alerta(x["cliente"], nome_conta(x["casa"]), "a sessão da casa caiu (deslogou): o robô pausou essa casa até o cliente tocar em Entrar de novo",
+                       ref=f"d{x['cliente']}|{x['casa']}|{int(x['deslogada'])}")
+        except Exception as e:
+            print("vigia problemas:", repr(e)[:150], flush=True)
+        time.sleep(20)
+
+
+def lista_problemas():
+    with db() as c:
+        return [dict(r) for r in c.execute("select a.quando, a.cliente, k.nome, a.casa, a.texto from alertas a left join clientes k on k.id=a.cliente"
+                                           " order by a.quando desc limit 200")]
+
+
 def lista_admin():
     with db() as c:
         cl = [dict(r) for r in c.execute("select id, nome, telegram, plano, pago_ate, proxy, admin, criado from clientes order by id")]
@@ -877,6 +941,7 @@ class H(BaseHTTPRequestHandler):
         if not ok:
             set_casa(cid, casa, estado="", quando=time.time())
             evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")
+            alerta(cid, nome_conta(casa), f"tentou conectar, mas {porque}")
             return self._json({"erro": f"Não conectou a {nome_conta(casa)}: {porque}. Toque em Conectar e entre na conta de novo; "
                                        "toque em Terminei só quando aparecer o seu saldo."}, 400)
         set_casa(cid, casa, estado="ok", quando=time.time(), deslogada=0)
@@ -929,6 +994,8 @@ class H(BaseHTTPRequestHandler):
                                "tipster": tips[:1], "mais": max(0, len(tips) - 1)})
         if rota == "/adm" and cli["admin"]:
             return self._json(lista_admin())
+        if rota == "/problemas" and cli["admin"]:
+            return self._json({"problemas": lista_problemas()})
         self._json({"erro": "não achei"}, 404)
 
     def do_POST(self):
@@ -1062,7 +1129,11 @@ class H(BaseHTTPRequestHandler):
                     feitas = {base(k) for k, v in casas_do(cid).items() if v.get("estado") == "ok"}   # o limite conta casas, não contas
                     if lc and base(casa) not in feitas and len(feitas) >= lc:
                         return self._json({"erro": f"o seu plano conecta até {lc} casas — desconecte uma ou mude para o Pro"}, 403)
-                    tok = em_loop(abrir_janela(cli, casa))
+                    try:
+                        tok = em_loop(abrir_janela(cli, casa))
+                    except Exception as e:
+                        alerta(cid, nome_conta(casa), f"a janela de login não abriu: {e}" + (" (com proxy)" if proxy_pw(px_da(cli, casa)) else ""))
+                        raise
                     return self._json({"token": tok})
                 if rota == "/janela_fechar":   # 30/12 (Bika): fecha a janela sem salvar; a conexão de antes fica como estava
                     em_loop(fechar_janela(cid, casa, salvar=False))
@@ -1273,6 +1344,7 @@ def main():
     liberar_casas_novas()
     threading.Thread(target=_rodar_loop, daemon=True).start()
     threading.Thread(target=_px_vigia, daemon=True).start()
+    threading.Thread(target=_vigia_problemas, daemon=True).start()
     asyncio.run_coroutine_threadsafe(_vigia(), LOOP)
     for f in TOKENS.glob("*.cfg"):
         f.unlink()
