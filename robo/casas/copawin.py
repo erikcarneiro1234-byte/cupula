@@ -69,7 +69,12 @@ async def abrir_jogo(page, chave):
                        else f"achei {r.get('n')} botões para {sel} em \"{nome}\""), None, info, None
     odd_pag = num_br(r.get("odd") or "")
     print("copawin jogo:", nome, sel, r)
-    await page.locator("[data-bot-alvo]").first.click(timeout=8000)
+    try:
+        await page.locator("[data-bot-alvo]").first.click(timeout=8000)
+    except Exception as e:   # 30/12 (Soler, Fulham x Arsenal): o botão da odd achado, mas algo por cima não deixou o clique sair -> clica no próprio botão (só põe no bilhete)
+        if "Timeout" not in repr(e):
+            raise
+        await page.locator("[data-bot-alvo]").first.evaluate("b => b.click()")
     for _ in range(8):
         await page.wait_for_timeout(700)
         info = await ler(page)

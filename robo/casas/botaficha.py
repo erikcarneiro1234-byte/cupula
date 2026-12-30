@@ -293,7 +293,13 @@ async def _apostar(page):
             except Exception:
                 aviso = ""
             return False, "o botão Confirmar aposta da BotaFicha ficou desligado por 25 s (a casa conferindo o preço) — NÃO apostei" + (f" | site: {aviso}" if aviso else "")
-        await bt.first.click(timeout=8000)
+        try:
+            await bt.first.click(timeout=8000)
+        except Exception as e:   # 30/12 11:31 (servidor pesado): botão ligado, mas o clique não saiu em 8 s (algo por cima/animação)
+            if "Timeout" not in repr(e) or not await bt.first.is_enabled():
+                raise
+            print("BotaFicha: clique no Confirmar não saiu em 8 s — clico pelo próprio botão")
+            await bt.first.evaluate("b => b.click()")
     else:
         try:
             await page.get_by_role("button", name=re.compile(r"Confirmar aposta", re.I)).first.click(timeout=6000)

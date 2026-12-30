@@ -35,7 +35,18 @@ def _mystake():
     seleção, mesmo site) -> o mesmo módulo casas/cocobet com o endereço da MyStake."""
     spec = importlib.util.spec_from_file_location("cocobet_mystake", CB.__file__)
     m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
+    # 30/12 (Soler/Bika, Galatasaray/Mens Sana: "não li a odd total"): o bilhete da MyStake é outra versão (sportsbookv4) com
+    # outros nomes: "Total de cotas" (= Probabilidades Totais), "Apostar" (= Fazer Aposta), "Limpar Betslip" (= Limpar Boletim)
+    src = Path(CB.__file__).read_text(encoding="utf-8")
+    for velho, novo in (('"Probabilidades Totais" in t', 're.search(r"Probabilidades Totais", t)'),
+                        ("Probabilidades Totais", "(?:Probabilidades Totais|Total de cotas)"),
+                        ("Fazer Aposta|Nenhuma aposta selecionada", "Fazer Aposta|Nenhuma aposta selecionada|Limpar Betslip"),
+                        ("Limpar Boletim", "Limpar (?:Boletim|Betslip)"),
+                        ("^\\\\s*Fazer Aposta\\\\s*$", "^\\\\s*(?:Fazer Aposta|Apostar)\\\\s*$"),
+                        ("^\\s*Fazer Aposta\\s*$", "^\\s*(?:Fazer Aposta|Apostar)\\s*$"),
+                        ('name=re.compile(r"Fazer Aposta"', 'name=re.compile(r"^\\s*(?:Fazer Aposta|Apostar)\\s*$"')):
+        src = src.replace(velho, novo)
+    exec(compile(src, CB.__file__ + " (MyStake)", "exec"), m.__dict__)
     m.BASE = "https://mystake.win/br/sportsbook/prematch/match/"   # 30/12: a mystake.com bloqueia (Cloudflare 403); os links do grupo usam a .win
     return m
 
