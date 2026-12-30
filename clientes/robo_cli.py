@@ -287,6 +287,42 @@ def contas_de(cli, casa):
     return sorted((k for k in cli["casas_ok"] if A.base(k) == casa), key=A.n_conta)
 
 
+def sem_limite_dia(cli):
+    """30/12 (dono): "esses 2 dias de teste não pode ter limite ... deixa a pessoa aproveitar bastante todas as ferramentas":
+    no teste grátis não vale o limite do dia (teto por aposta e stop continuam). Acabou o teste, o robô para (MP.ativo)."""
+    return cli.get("plano") == "teste" and not cli.get("admin")
+
+
+PAINEL_URL = "https://150-230-229-46.sslip.io/cliente/"
+
+
+async def aviso_fim_teste(est):
+    """30/12 (dono): no último dia do teste grátis, avisa no Telegram do cliente (bot) para renovar o plano. Uma vez por cliente."""
+    from datetime import date
+    hoje = date.today().isoformat()
+    if datetime.now().hour < 9:
+        return
+    vs = est.setdefault("fim_teste", {})
+    with db() as c:
+        cs = [dict(r) for r in c.execute("select id, nome, plano, pago_ate, admin from clientes where plano='teste' and pago_ate=?", (hoje,))]
+    for x in cs:
+        k = f"{x['id']}:{hoje}"
+        if x.get("admin") or k in vs:
+            continue
+        vs[k] = time.time()
+        try:
+            import bot_cli
+            await asyncio.to_thread(bot_cli.avisar, x["id"],
+                "⏳ <b>O seu teste grátis da Cúpula Auto termina hoje</b> (até 23h59).\n\n"
+                "Amanhã o robô para de apostar. Para ele continuar pegando as tips e o EV+ sem parar, escolha o seu plano no painel "
+                f"(aba Início, logo abaixo do plano):\n{PAINEL_URL}")
+            with db() as c:
+                c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), x["id"], "⏳ avisado no Telegram: o teste grátis termina hoje"))
+            print(f"aviso fim do teste: cliente {x['id']}", flush=True)
+        except Exception as e:
+            print("aviso fim do teste:", repr(e)[:120], flush=True)
+
+
 def decidir(cli, cands, tip):
     """-> (status, valor, casa, msg, t). status 'fila' = vai para o bilhete (teste ou real)."""
     casa0 = (cands[0][0] if cands else None) or (tip or {}).get("casa") or (tip or {}).get("alt")
@@ -337,7 +373,7 @@ def decidir(cli, cands, tip):
     contas = contas_de(cli, casa)
     if len(contas) > 1 and cf.get("contas_valor") == "dividir":   # divide entre as contas, arredondando para cima (R$ 1)
         valor = float(math.ceil(valor / len(contas)))
-    if ja_hoje(cli["id"]) + valor * len(contas) > float(cf["lim_dia"]):
+    if not sem_limite_dia(cli) and ja_hoje(cli["id"]) + valor * len(contas) > float(cf["lim_dia"]):
         return "limite", 0, casa, f"passaria do seu limite do dia (R$ {float(cf['lim_dia']):.0f})", None
     t = dict(t, u=u, _contas=contas)
     alt = " (ALT)" if t.get("alt") or casa != cands[0][0] else ""
@@ -800,7 +836,7 @@ async def volta_ev(est):
             if ev_u_jogo(cli["id"], jogo) + u0 > float(cf["ev_u_jogo"]):
                 continue
             valor0 = round(min(u0 * float(cf["unidade"]), float(cf["teto"])), 2)
-            if ja_hoje(cli["id"]) + valor0 * len(contas) > float(cf["lim_dia"]):
+            if not sem_limite_dia(cli) and ja_hoje(cli["id"]) + valor0 * len(contas) > float(cf["lim_dia"]):
                 continue
             for nconta, conta in enumerate(contas):   # 30/12: a mesma linha em cada conta da casa
                 with db() as c:
@@ -873,6 +909,8 @@ async def main():
             await volta_so(est)
             await volta_ivi(est)
             await volta_cupula(est)
+            if time.time() - est.get("ft_t", 0) > 600:
+                est["ft_t"] = time.time(); await aviso_fim_teste(est)
             if time.time() - est.get("aq_t", 0) > 300:
                 est["aq_t"] = time.time(); asyncio.create_task(A.aquecer(clientes_ligados(todos=True)))
             if time.time() - est.get("ev_t", 0) > 45:
