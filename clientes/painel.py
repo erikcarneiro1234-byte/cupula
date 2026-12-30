@@ -43,19 +43,22 @@ TECLADO_NUM = ("KP_0-0,KP_1-1,KP_2-2,KP_3-3,KP_4-4,KP_5-5,KP_6-6,KP_7-7,KP_8-8,K
                "KP_Add-plus,KP_Subtract-minus,KP_Multiply-asterisk,KP_Divide-slash,KP_Enter-Return")
 
 # casas que o painel conhece (o dono libera por cliente). api=1: conecta com chave, não com janela (próxima etapa)
+# 30/12 (dono: "deixar tudo 100% pros próximos clientes"): a janela de conectar é um Chrome COMUM em todas as casas (o
+# captcha/reCAPTCHA recusa o navegador controlado pelo robô — 1win, 99play, Thunderpick); "pw": 1 = janela antiga pelo
+# Playwright (CocoBet/Bota Ficha guardam cookies de sessão que só ele lê). "proxy": 1 = a casa recusa o IP do servidor.
 CASAS = [
     {"k": "betou", "n": "Betou", "url": "https://betou.fun/sports"},
     {"k": "ivibet", "n": "Ivibet", "url": "https://ivibet.com/"},
     {"k": "betako", "n": "Betako", "url": "https://betako.io/esportes"},
-    {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook"},
-    {"k": "botaficha", "n": "Bota Ficha", "url": "https://botaficha.bet/esportes"},
+    {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook", "pw": 1},
+    {"k": "botaficha", "n": "Bota Ficha", "url": "https://botaficha.bet/esportes", "pw": 1},
     {"k": "luckvolt", "n": "LuckVolt", "url": "https://luckvolt-b3.com"},
-    {"k": "1win", "n": "1win", "url": "https://1win.com/pt", "livre": 1},   # 30/12 (Soler: erro no captcha do login): Chrome comum
+    {"k": "1win", "n": "1win", "url": "https://1win.com/pt"},   # 30/12 (Soler: erro no captcha do login): Chrome comum
     {"k": "bullsw", "n": "Bullsw", "url": "https://bullsw.com/"},
-    {"k": "copawin", "n": "CopaWin", "url": "https://wncopa.com/"},
+    {"k": "copawin", "n": "CopaWin", "url": "https://wncopa.com/", "proxy": 1},   # 30/12: o site recusa o IP do servidor (403)
     {"k": "br365", "n": "BR365", "url": "https://br365.xyz/sports"},
-    {"k": "99play", "n": "99play", "url": "https://99play.io/sports", "livre": 1},   # 30/12 (Soler: captcha não preenchia): Chrome comum   # 29/12: mesma plataforma da BR365   # 28/12: mercado normal das tips do Peixe
-    {"k": "thunderpick", "n": "Thunderpick", "url": "https://thunderpick.io/", "livre": 1},   # 29/12 (dono: autorizada): o cliente passa o Cloudflare/captcha na janela
+    {"k": "99play", "n": "99play", "url": "https://99play.io/sports"},   # 30/12 (Soler: captcha não preenchia): Chrome comum   # 29/12: mesma plataforma da BR365   # 28/12: mercado normal das tips do Peixe
+    {"k": "thunderpick", "n": "Thunderpick", "url": "https://thunderpick.io/"},   # 29/12 (dono: autorizada): o cliente passa o Cloudflare/captcha na janela
     {"k": "cloudbet", "n": "Cloudbet", "api": 1},
     {"k": "golazo", "n": "Golazo", "api": 1},
     {"k": "kalshi", "n": "Kalshi", "api": 1},
@@ -360,22 +363,29 @@ async def abrir_janela(cli, casa):
     if px := proxy_pw(pxv):
         extra["proxy"] = px
     p = await _playwright()
-    if CASA[base(casa)].get("livre") and not (px and px.get("username")):
+    if not CASA[base(casa)].get("pw"):
         # 29/12 (Thunderpick do dono: "Invalid reCAPTCHA" no login): o reCAPTCHA recusa o navegador controlado pelo
         # Playwright. Quem entra na conta é a PESSOA -> nessa casa a janela é um Chrome comum, sem controle nenhum
         # (nada disfarçado); o robô só reusa a sessão (perfil) depois. Proxy com senha não cabe aqui -> fica o modo antigo.
         _sessao_fica(pasta)
+        ponte = None
+        servidor_px = px["server"] if px else None
+        if px and px.get("username"):   # proxy com senha: o Chrome comum não aceita senha na linha -> ponte local que põe a senha
+            ponte, porta = await _ponte_proxy(px)
+            servidor_px = f"http://127.0.0.1:{porta}"
         cmd = [p.chromium.executable_path, f"--user-data-dir={pasta}", "--kiosk", "--no-first-run", "--no-default-browser-check",
                "--lang=pt-BR", "--disable-features=Translate", "--window-size=1280,800", "--window-position=0,0",
-               "--password-store=basic", "--no-sandbox"] + ([f"--proxy-server={px['server']}"] if px else []) + [CASA[base(casa)]["url"]]
+               "--password-store=basic", "--no-sandbox"] + ([f"--proxy-server={servidor_px}"] if px else []) + [CASA[base(casa)]["url"]]
         procs.append(subprocess.Popen(cmd, env={**os.environ, "DISPLAY": f":{n}"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         await asyncio.sleep(2)
         if procs[-1].poll() is not None:
             _parar(procs, n)
+            if ponte:
+                ponte.close()
             raise RuntimeError("o navegador não abriu; tente de novo em 1 minuto")
         token = secrets.token_urlsafe(18)
         (TOKENS / f"{token}.cfg").write_text(f"{token}: 127.0.0.1:{5900 + n}\n")
-        JANELAS[(cid, casa)] = {"n": n, "token": token, "ctx": None, "procs": procs, "abriu": time.time()}
+        JANELAS[(cid, casa)] = {"n": n, "token": token, "ctx": None, "procs": procs, "abriu": time.time(), "ponte": ponte}
         evento(cid, f"abriu a janela da {CASA[base(casa)]['n']}")
         return token
     try:
@@ -396,6 +406,44 @@ async def abrir_janela(cli, casa):
     JANELAS[(cid, casa)] = {"n": n, "token": token, "ctx": ctx, "procs": procs, "abriu": time.time()}
     evento(cid, f"abriu a janela da {CASA[base(casa)]['n']}")
     return token
+
+
+async def _ponte_proxy(px):
+    """proxy http com usuário/senha -> proxy local sem senha (127.0.0.1:porta) que repassa tudo pondo a senha.
+    -> (servidor asyncio, porta)."""
+    import base64
+    up = urlparse(px["server"])
+    chave = ("Proxy-Authorization: Basic " + base64.b64encode(f"{px.get('username', '')}:{px.get('password', '')}".encode()).decode()).encode()
+
+    async def cano(a, b):
+        try:
+            while d := await a.read(65536):
+                b.write(d)
+                await b.drain()
+        except Exception:
+            pass
+        finally:
+            try:
+                b.close()
+            except Exception:
+                pass
+
+    async def lidar(r, w):
+        try:
+            cab = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 30)
+            ur, uw = await asyncio.wait_for(asyncio.open_connection(up.hostname, up.port), 20)
+            ls = cab.split(b"\r\n")
+            uw.write(b"\r\n".join([ls[0], chave] + [x for x in ls[1:] if not x.lower().startswith(b"proxy-authorization")]))
+            await uw.drain()
+            await asyncio.gather(cano(r, uw), cano(ur, w))
+        except Exception:
+            try:
+                w.close()
+            except Exception:
+                pass
+
+    srv = await asyncio.start_server(lidar, "127.0.0.1", 0)
+    return srv, srv.sockets[0].getsockname()[1]
 
 
 def _sessao_fica(pasta):
@@ -459,6 +507,8 @@ async def fechar_janela(cid, casa, salvar=True):
         except Exception:
             ch.kill()
         _parar(j["procs"][:-1], j["n"])
+        if j.get("ponte"):
+            j["ponte"].close()
         (TOKENS / f"{j['token']}.cfg").unlink(missing_ok=True)
         return True
     try:
@@ -475,6 +525,46 @@ async def fechar_janela(cid, casa, salvar=True):
         _parar(j["procs"], j["n"])
         (TOKENS / f"{j['token']}.cfg").unlink(missing_ok=True)
     return True
+
+
+_SAIU = re.compile(r"^(entrar|login|log in|fazer login|iniciar sess[aã]o|cadastr(e-se|ar)|registr(ar|e-se)|join|sign ?up|sign in|criar conta)$", re.I)
+_DENTRO = re.compile(r"\b(depositar|dep[oó]sito|deposit|saldo|balance|wallet|carteira|sair|logout|log out|minha conta|meu perfil|saque|sacar|withdraw)\b|R\$\s*\d", re.I)
+
+
+async def conferir_login(cli, casa):
+    """depois do Terminei: abre a sessão salva (sem mostrar) e vê se a conta está logada.
+    -> (True, "") logada · (False, motivo) · ("?", "") não deu para saber (fica conectada)."""
+    pasta = perfil(cli["id"], casa)
+    for f in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+        (pasta / f).unlink(missing_ok=True)
+    pxv = cli.get("proxy") if n_conta(casa) == 1 else casas_do(cli["id"]).get(casa, {}).get("proxy")
+    extra = {"proxy": proxy_pw(pxv)} if proxy_pw(pxv) else {}
+    ctx = None
+    try:
+        p = await _playwright()
+        ctx = await p.chromium.launch_persistent_context(str(pasta), headless=True, locale="pt-BR", viewport={"width": 1366, "height": 900}, **extra)
+        pg = ctx.pages[0] if ctx.pages else await ctx.new_page()
+        await pg.goto(CASA[base(casa)]["url"], wait_until="domcontentloaded", timeout=45000)
+        await pg.wait_for_timeout(9000)
+        txt = await pg.evaluate("document.body ? document.body.innerText : ''")
+        if re.search(r"403 Forbidden|Access denied|Acesso negado", txt[:400], re.I):
+            return False, "o site recusou a entrada (precisa de proxy)"
+        botoes = await pg.evaluate("""() => [...document.querySelectorAll('button,a,[role=button]')].filter(e => e.offsetParent !== null)
+                                       .map(e => (e.innerText || '').trim()).filter(t => t && t.length < 30)""")
+        saiu = any(_SAIU.match(b) for b in botoes)
+        dentro = bool(_DENTRO.search(txt))
+        if saiu and not dentro:
+            return False, "a conta não estava logada (apareceu o botão de entrar)"
+        return (True, "") if dentro else ("?", "")
+    except Exception as e:
+        print("painel: conferir_login", casa, repr(e)[:150])
+        return "?", ""
+    finally:
+        if ctx:
+            try:
+                await ctx.close()
+            except Exception:
+                pass
 
 
 async def _vigia():
@@ -532,7 +622,8 @@ def estado_cliente(cli):
                 est = "janela"
             casas.append({"k": k, "n": nome_conta(k), "logo": c["n"], "conta": n_conta(k), "api": c.get("api", 0), "estado": est,
                           "quando": r.get("quando"), "ativa": r.get("ativa", 1) != 0,
-                          "px": True if n_conta(k) == 1 else bool(proxy_pw(r.get("proxy"))), "contas": 1 + len(extras)})
+                          "px": True if n_conta(k) == 1 else bool(proxy_pw(r.get("proxy"))), "contas": 1 + len(extras),
+                          "precisa_px": bool(c.get("proxy")) and not proxy_pw(cli.get("proxy") if n_conta(k) == 1 else r.get("proxy"))})
     return {"nome": cli["nome"], "admin": cli["admin"], "plano": PLANOS.get(cli["plano"], (cli["plano"], 0))[0],
             "pago_ate": cli["pago_ate"], "proxy": bool(cli["proxy"]), "casas": casas, "bot": bool(cli.get("tg_chat")), "track": bool(track_de(cli)), "tg_passo": TG.passo(cli["id"]),
             "grupos": [{**g, "on": bool(json.loads(cli["grupos"] or "{}").get(g["k"])) and not g.get("breve")} for g in GRUPOS],
@@ -799,6 +890,10 @@ class H(BaseHTTPRequestHandler):
                 if not chave_ok(casa) or not lib or CASA[base(casa)].get("api") or (n_conta(casa) > 1 and casa not in casas_do(cid)):
                     return self._json({"erro": "casa não liberada"}, 403)
                 if rota == "/janela":
+                    pxv = cli.get("proxy") if n_conta(casa) == 1 else casas_do(cid).get(casa, {}).get("proxy")
+                    if CASA[base(casa)].get("proxy") and not proxy_pw(pxv):
+                        return self._json({"erro": f"a {CASA[base(casa)]['n']} só abre com proxy (ela recusa o endereço do nosso servidor). "
+                                                   "Fale com o suporte da Cúpula para cadastrar o seu proxy"}, 403)
                     lc = limites(cli)[1]
                     feitas = {base(k) for k, v in casas_do(cid).items() if v.get("estado") == "ok"}   # o limite conta casas, não contas
                     if lc and base(casa) not in feitas and len(feitas) >= lc:
@@ -807,8 +902,15 @@ class H(BaseHTTPRequestHandler):
                     return self._json({"token": tok})
                 if rota == "/janela_fim":
                     em_loop(fechar_janela(cid, casa, salvar=True))
+                    # 30/12 (Soler: "Terminei" na 1win e na CopaWin sem ter logado): confere a sessão antes de dar como conectada
+                    ok, porque = em_loop(conferir_login(cli, casa), 75)
+                    if not ok:
+                        set_casa(cid, casa, estado="", quando=time.time())
+                        evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")
+                        return self._json({"erro": f"Não conectou a {nome_conta(casa)}: {porque}. Toque em Conectar e entre na conta de novo; "
+                                                   "toque em Terminei só quando aparecer o seu saldo."}, 400)
                     set_casa(cid, casa, estado="ok", quando=time.time())
-                    evento(cid, f"conectou a {nome_conta(casa)}")
+                    evento(cid, f"conectou a {nome_conta(casa)}" + ("" if ok is True else " (não deu para conferir o login)"))
                     return self._json(estado_cliente(self._cli()))
                 em_loop(fechar_janela(cid, casa, salvar=False))
                 shutil.rmtree(perfil(cid, casa), ignore_errors=True)

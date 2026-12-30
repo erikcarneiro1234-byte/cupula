@@ -400,6 +400,9 @@ function tudo() {
       <div><span class="tag t-av">aguardando proxy</span></div>
       <p class="suave" style="font-size:13px">Cada conta a mais precisa de um proxy próprio (pago por você). Mande o proxy para o suporte da Cúpula; quando ele for cadastrado, o botão Conectar aparece aqui.</p>
       <button class="b b3" data-tirar="${c.k}">Tirar essa conta</button></div>`;
+    if (c.precisa_px && s !== "ok") return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3><small class="suave">essa casa recusa o endereço do nosso servidor</small></div></div>
+      <div><span class="tag t-av">precisa de proxy</span></div>
+      <p class="suave" style="font-size:13px">A ${esc(c.n)} só abre com um proxy seu. Fale com o suporte da Cúpula para cadastrar; depois o botão Conectar aparece aqui.</p></div>`;
     const tag = s === "ok" ? `<span class="tag t-ok">conectada</span>` : s === "janela" ? `<span class="tag t-az">janela aberta</span>` :
       c.api ? `<span class="tag t-no">em breve</span>` : `<span class="tag t-no">não conectada</span>`;
     const bt = c.api ? `<button class="b b2" disabled>Conexão por chave em breve</button>` :
@@ -562,7 +565,9 @@ async function terminei() {
   $("fundo").classList.remove("ab");
   janelaCasa = null;
   if (!casa) return;
-  try { EU = await api("/janela_fim", {casa}); tudo(); } catch (e) { alertar(e.message); }
+  // 30/12: o painel confere se a conta ficou logada antes de dar a casa como conectada
+  const card = document.querySelector(`[data-con="${casa}"]`); if (card) { card.disabled = true; card.textContent = "Conferindo o login…"; }
+  try { EU = await api("/janela_fim", {casa}); tudo(); } catch (e) { alert(e.message); try { EU = await api("/eu"); tudo(); } catch (_) {} }
 }
 
 function alertar(t) { $("salvo").textContent = t; }

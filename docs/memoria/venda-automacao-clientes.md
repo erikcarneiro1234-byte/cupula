@@ -68,3 +68,9 @@ Cúpula Track fora dos planos (29/12, dono: "nela vamos pensar só depois"): Eli
 EV+ automático do Elite (29/12, dono escolheu "só no Elite"; AutoTracker é de um parceiro, ler o painel para os clientes está liberado): robo_cli.volta_ev lê /opt/robo/ev_ultima_lista.json (a lista que o robô do dono já baixa; nada de 2ª leitura), regras do dono (EV>=2%, 2 sharps, Pinnacle MAX>=US$250, odd>=1,60 e >=justa, até 4h antes, 4u por jogo, ¼ Kelly até 3u); config do cliente ev/ev_de/ev_ate (aba Valores, só Elite/admin, começa desligado); apostador.executar_ev = link do bilhete do AutoTracker (como apostar_betou). Casas: Betou e 99play; faltam BR365, Bota Ficha, Betako, Ivibet. Não ligar o EV do cliente 1 (dono): duplicaria o robô dele.
 EV+ do cliente (29/12, dono): aba própria "⚡ EV+" no painel; cliente configura EV mínimo, odd mín/máx, horas à frente (até 168), teto u por aposta e por jogo, horário. FIXO (não muda): liquidez Pinnacle >= US$250 e ¼ Kelly. Padrões = regras do robô do dono.
 Sem fila entre clientes (29/12, dono: "a odd que vier no grupo precisa pegar pra todos... por DEMORA do nosso bot, não pode acontecer nunca"): apostador.LIMITE=8 bilhetes juntos (era 2), MAX_CHROME=12, aquecer() deixa aberto o Chrome das casas dos clientes em REAL; cupula-clientes-robo CPUWeight=1000. "Prioridade na fila" saiu do Elite. Com muitos clientes: VPS própria dos clientes.
+
+Cúpula Track x Cúpula Auto (dono, 30/12): nenhum dos dois usa e-mail. A mesma pessoa = a mesma conta do Telegram (id numérico):
+painel.py track_de() cruza tg_chat (@Cupulauto_bot) e telegram_ok com os usuários do Track (/opt/cupula/cupula_track.db, só leitura).
+Quem já tem o Track (ex.: Bika) vê "✅ Você já tem o Cúpula Track" e não recebe outro; o acesso ao Track continua sendo ser membro do grupo da Cúpula.
+
+Teste grátis (dono, 30/12): os 2 dias grátis têm TUDO do Elite (sem limite de casas/grupos, EV+ automático). LIMITES sem 'teste'; ev_pode e robo_cli aceitam plano teste.
