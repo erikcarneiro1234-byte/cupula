@@ -173,8 +173,13 @@ async function apostas() {
     const brl = v => (v < 0 ? "-" : v > 0 ? "+" : "") + "R$ " + Math.abs(v).toLocaleString("pt-BR", {maximumFractionDigits: 0});
     const cor = v => v > 0 ? "color:#3ddc84" : v < 0 ? "color:#e07a5f" : "";
     $("kAp").textContent = R.hoje.n; $("kVal").textContent = "R$ " + R.hoje.valor.toFixed(0);
-    $("kMes").textContent = brl(R.mes.lucro); $("kMes").style.cssText = cor(R.mes.lucro);
-    const m = R.mes, tp = R.tipster[0];
+    /* 30/12 (Soler: um número no painel, outro no Track): com Track, os lucros são os da página do Track */
+    const K = R.track, lh = K ? K.hoje.lucro : R.hoje.lucro, lm = K ? K.mes.lucro : R.mes.lucro;
+    $("kHoje").textContent = brl(lh); $("kHoje").style.cssText = cor(lh);
+    $("kMes").textContent = brl(lm); $("kMes").style.cssText = cor(lm);
+    const fora = K && (K.mes.n !== R.mes.n || Math.abs(K.mes.lucro - R.mes.lucro) > 1);
+    $("kNota").hidden = !K; $("kNota").textContent = K ? "Lucros iguais aos do seu Cúpula Track, pelo dia do jogo." + (fora ? ` Só as apostas do robô: ${brl(R.hoje.lucro || 0)} hoje e ${brl(R.mes.lucro)} no mês.` : "") : "";
+    const m = K ? {n: K.mes.n, roi: K.mes.roi, acerto: K.mes.green + K.mes.red ? Math.round(100 * K.mes.green / (K.mes.green + K.mes.red)) : null} : R.mes, tp = R.tipster[0];
     $("amostra").innerHTML = `<div class="linha" style="margin-bottom:10px"><h3>Seu mês</h3><span class="tag t-az">amostra do Cúpula Track</span></div>
       <div class="kpis">
         <div class="card"><small>Apostas</small><b>${m.n}</b></div>

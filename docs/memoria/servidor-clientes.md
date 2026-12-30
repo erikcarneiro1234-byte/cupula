@@ -24,3 +24,12 @@ A principal (cupula-a1, ARM grátis) ficou só com o robô do dono e a Cúpula. 
 
 **Why:** separar os clientes do robô do dono (um não deixa o outro lento) e caber 10+ clientes.
 **How to apply:** todo deploy/teste dos clientes é na máquina nova; aumentar a AMD é na própria tela de Edit (tem vaga).
+
+## 30/12 (noite) — lucro do painel, stop do dia, Thunderpick e múltiplas (pacote 3012i)
+- **Lucro**: o painel copiava o resultado da mesma tip no Track de OUTRA pessoa (19 de 99 fechadas no Soler; painel -421, Track +139). Agora `clientes/ganhos.py`
+  usa o Track do próprio cliente (ev_id `cli<cliente>:<id>`), com a conta e o dia da página do Track (dia do JOGO); sem linha no Track dele, usa a tip do dono.
+- **"Parar se perder no dia"** (`stop`) existia no painel e nada olhava: `perdeu_hoje`/`no_stop` em robo_cli (decidir e EV+), 0 = não parar, aviso 1x por dia.
+- **Tip no Track**: `_top_sel` cortava no último " - " e mandava só "1º período"/mercado da 2ª perna -> múltipla não fechava ou perdia o tempo. Agora a múltipla vai
+  inteira ("Múltipla") e o tempo fica junto do mercado. track_robo: `_arrumar_textos` (conserta as pendentes ao ligar) e `_irmas` (mesma tip já decidida
+  para outra pessoa -> mesmo resultado, só aposta do robô dos clientes, pendente, sem resultado à mão). track_print.leitura_robo exige o período escrito.
+- **Thunderpick**: abas têm data-testid `<grupo>-tab` (groupIds de /api/markets/<jogo>) e quadros `market-<ids>`; a página só desenha o que está na tela -> `_tp_abrir`.

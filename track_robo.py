@@ -123,10 +123,112 @@ def aplicar_nova(p):
     return i
 
 
+def _limpo(x):
+    import re
+    import unicodedata
+    s = unicodedata.normalize("NFD", str(x or "").lower().replace(",", ".")).encode("ascii", "ignore").decode()
+    return tuple(re.findall(r"[a-z]+|[+-]?\d+(?:\.\d+)?", s))
+
+
+def _tip_inteira(b):
+    """texto da tip na ordem em que foi escrita: o robô do dono guarda tudo em "aposta" (e a casa em "mercado"); o dos clientes
+    separa "seleção" e "mercado". Assim as duas ficam iguais."""
+    import re
+    ap = re.sub(r"^\s*(cocobet|bota ?ficha)\s*:\s*", "", str(b.get("aposta") or ""), flags=re.I)
+    me, l = str(b.get("mercado") or ""), _limpo(ap)
+    junta = " ".join
+    if not me or _limpo(me) in ((), ("multipla",), ("odd", "turbinada"), _limpo(b.get("casa")), ("win",), ("cocobet",), ("bota", "ficha")) \
+            or f" {junta(_limpo(me))} " in f" {junta(l)} ":
+        return l
+    return l + _limpo(me)
+
+
+def _arrumar_textos():
+    """30/12, uma vez ao ligar: o robô dos clientes cortava a tip no último " - " e punha só o fim em "mercado" ("1º período", ou o mercado
+    da 2ª perna) -> a múltipla nunca era conferida ou perdia o tempo. Junta de volta nas PENDENTES e deixa a conferência ler de novo."""
+    import re
+    per = re.compile(r"\s*\d\s*[ºªo°]\s*(?:tempo|per[ií]odo|quarto|set|metade|mapa|game)\w*\s*", re.I)
+
+    def velhas(d):
+        for i, b in d["apostas"].items():
+            m, a = str(b.get("mercado") or ""), str(b.get("aposta") or "")
+            if b["status"] == "pendente" and not b.get("excluida") and str(b.get("ev_id") or "").startswith("cli") and m and a and \
+                    m != "Múltipla" and (" / " in str(b.get("jogo") or "") or (per.fullmatch(m) and " - " in a)):
+                yield i, m, a
+    if not list(velhas(T._ler())):
+        return 0
+    with T._trava:
+        d, n = T._ler(), 0
+        for i, m, a in list(velhas(d)):
+            b = d["apostas"][i]
+            if " / " in b["jogo"]:
+                b["mercado"], b["aposta"] = "Múltipla", f"{a} - {m}"
+            else:
+                sel, merc = a.rsplit(" - ", 1)
+                b["mercado"], b["aposta"] = f"{merc.strip()} - {m.strip()}", sel.strip()
+            b["descricao"] = f"{b['mercado']}: {b['aposta']}"
+            b.pop("leitura", None)
+            n += 1
+        T._gravar(d)
+    log.info(f"Track robô: {n} apostas dos clientes com a tip inteira de novo")
+    return n
+
+
+def _irmas(agora=None):
+    """30/12 (Soler: 8 apostas já decididas e abertas no Track dele): a mesma tip apostada pelo robô para outra pessoa já tem
+    resultado -> a do cliente ganha o mesmo. Só aposta do robô dos clientes (ev_id "cli..."), pendente, sem resultado à mão; só se o
+    jogo e o texto da aposta são os mesmos, feitas a menos de 12 h uma da outra, e todas as iguais já decididas dizem o mesmo."""
+    from datetime import datetime
+    seg = lambda b: datetime.fromisoformat(b["criada"]).timestamp()
+    agora = agora or time.time()
+
+    def acha(d):
+        pend, dec = [], {}
+        for i, b in d["apostas"].items():
+            if b.get("excluida") or not b.get("jogo") or agora - seg(b) > 6 * 86400:
+                continue
+            ch = (_limpo(b["jogo"]), _tip_inteira(b))
+            if not ch[1]:
+                continue
+            if b["status"] == "pendente":
+                if str(b.get("ev_id") or "").startswith("cli") and "status" not in (b.get("mao") or []):
+                    pend.append((i, ch, seg(b)))
+            elif b["status"] in T.FRACAO:
+                dec.setdefault(ch, []).append((i, b["status"], seg(b), b.get("placar")))
+        for i, ch, q in pend:
+            iguais = [x for x in dec.get(ch, ()) if abs(x[2] - q) < 12 * 3600]
+            if iguais and len({x[1] for x in iguais}) == 1:
+                yield i, iguais[0]
+    if not list(acha(T._ler())):
+        return 0
+    with T._trava:
+        d, n = T._ler(), 0
+        for i, (de, st, _, placar) in list(acha(d)):
+            d["apostas"][i]["status"] = st
+            if placar:
+                d["apostas"][i]["placar"] = placar
+            n += 1
+            log.info(f"Track robô: aposta {i} {st}, igual à {de} (mesma tip)")
+        if n:
+            T._gravar(d)
+    return n
+
+
 def _laco():
+    ult = 0
+    try:
+        _arrumar_textos()
+    except Exception as ex:
+        log.error(f"Track robô: arrumar textos ({type(ex).__name__}: {ex})")
     PASTA.mkdir(exist_ok=True)
     FEITOS.mkdir(exist_ok=True)
     while True:
+        if time.time() - ult > 120:
+            ult = time.time()
+            try:
+                _irmas()
+            except Exception as ex:
+                log.error(f"Track robô: apostas iguais ({type(ex).__name__}: {ex})")
         for f in sorted(PASTA.glob("*.json")):
             try:
                 p = json.loads(f.read_text(encoding="utf-8"))

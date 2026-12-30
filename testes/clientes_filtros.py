@@ -89,7 +89,7 @@ ver("recusa o que não faz sentido", falha({"casa": "zz"}) and falha({"casa": "b
 # ---- dentro do decidir de verdade
 A = types.SimpleNamespace(base=lambda k: k.split("~")[0], NOME={}, n_conta=lambda k: 1)
 R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "unidade_de", "contas_de", "sem_limite_dia"},
-          {"re": re, "json": json, "A": A, "FI": FI, "CP": None, "MP": types.SimpleNamespace(ativo=lambda c: True), "math": __import__("math"),
+          {"no_stop": lambda c: False, "re": re, "json": json, "A": A, "FI": FI, "CP": None, "MP": types.SimpleNamespace(ativo=lambda c: True), "math": __import__("math"),
            "ja_tem": lambda *a, **k: False, "ja_tem_boost": lambda *a: False, "ja_hoje": lambda c: 0})
 cli = lambda **cf: {"id": 5, "admin": 0, "plano": "pro", "casas_ok": ["99play", "cocobet"], "casas_off": [], "casas": {}, "cfg": {"unidade": 50, "teto": 200, "lim_dia": 1000, "modo": "real", **cf}}
 t = lambda **k: {"jogo": "a x b", "pick": "x", "odd": 1.6, "u": 1, **k}
@@ -185,7 +185,8 @@ if len(sys.argv) > 1:
             if self.path.startswith("/cliente/api/eu"):
                 return self.r(eu()) if st["in"] else self.r({"erro": "entrar"}, 401)
             if self.path.startswith("/cliente/api"):
-                return self.r({"apostas": [], "hoje": {"n": 0, "valor": 0}, "mes": {"n": 0, "valor": 0, "fechadas": 0, "lucro": 0, "roi": None, "acerto": None}, "tipster": [], "mais": 0})
+                return self.r({"apostas": [], "hoje": {"n": 0, "valor": 0}, "mes": {"n": 0, "valor": 0, "fechadas": 0, "lucro": 0, "roi": None, "acerto": None}, "tipster": [], "mais": 0,
+                               "track": {"hoje": {"n": 81, "lucro": 139.33, "green": 20, "red": 24, "abertas": 37, "roi": 5.6}, "mes": {"n": 93, "lucro": -20.5, "green": 20, "red": 26, "abertas": 47, "roi": -0.8}}})
             self.r((RAIZ / "clientes/web/index.html").read_bytes(), tipo="text/html")
 
         def do_POST(self):
@@ -214,6 +215,9 @@ if len(sys.argv) > 1:
         pg.fill("#entCod", "zzzz-zzzz"); pg.click("#entBt"); pg.wait_for_function("document.querySelector('#msgEntrar').textContent.includes('errado')")
         ver("código errado: avisa e deixa tentar de novo", pg.locator("#entBt").is_enabled())
         pg.fill("#entCod", "abcd-efgh"); pg.click("#entBt"); pg.wait_for_selector("#ola", state="visible")
+        pg.wait_for_function("document.getElementById('kHoje').textContent.includes('139')")
+        ver("lucro de hoje e do mês do Track", pg.inner_text("#kMes") == "-R$ 21" and "Track" in pg.inner_text("#kNota"), pg.inner_text("#kMes"))
+        FOTOS and pg.screenshot(path=str(FOTOS / "inicio.png"))
         ver("código certo: entra", True)
         st["in"] = False
         pg.goto("about:blank"); pg.goto(U + "#entrar=ABCDEFGH"); pg.wait_for_selector("#ola", state="visible")

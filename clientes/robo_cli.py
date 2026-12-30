@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pagamento as MP
 import telegram_cli as TG
+import ganhos as GA               # 30/12: lucro do cliente = Track dele
 import filtros as FI              # 30/12: esportes e odd que o cliente escolheu em cada casa
 import apostador as A          # 29/12: aposta de verdade com a sessão do cliente
 from apostador import CP
@@ -95,24 +96,62 @@ def _indice_track():
 
 
 def resultados():
-    """26/12 (dono: "amostra do Cúpula Track" no Início): resultado de cada aposta do cliente = o da mesma tip no Track do dono."""
+    """resultado de cada aposta do cliente. 30/12 (Soler): quem manda é a linha dela no Track DO CLIENTE (inclusive correção feita
+    depois); só quem não tem a aposta no próprio Track usa o resultado da mesma tip no Track do dono."""
     with db() as c:
-        abertas = [dict(r) for r in c.execute("select id, post, valor, odd from apostas where status in ('teste','feita') and resultado is null"
-                                              " and quando > ?", (time.time() - 10 * 86400,))]
-    if not abertas:
+        aps = [dict(r) for r in c.execute("select id, cliente, post, valor, odd, resultado, lucro from apostas where status in ('teste','feita')"
+                                          " and quando > ?", (time.time() - 40 * 86400,))]
+    if not aps:
         return
-    ix = _indice_track(); n = 0
-    with db() as c:
-        for a in abertas:
-            r = ix.get(a["post"])
-            if not r:
+    meu, ix, muda = GA.do_robo(), _indice_track(), []
+    for a in aps:
+        b = meu.get(f"cli{a['cliente']}:{a['id']}")
+        if b:
+            luc = GA.lucro(b)
+            novo = (b.get("status"), round(luc, 2)) if luc is not None else (None, None)
+        elif a["resultado"] or not (r := ix.get(a["post"])):
+            continue
+        else:
+            luc = GA.lucro({"status": r[0], "valor": a["valor"], "odd": a["odd"] or r[1]})
+            if luc is None:
                 continue
-            st, odd = r[0], a["odd"] or r[1] or 0
-            luc = (a["valor"] * (odd - 1) if st == "green" else -a["valor"] if st == "red" else
-                   a["valor"] * (odd - 1) / 2 if st in ("meio_green", "half_green") else -a["valor"] / 2 if st in ("meio_red", "half_red") else 0)
-            c.execute("update apostas set resultado=?, lucro=? where id=?", (st, round(luc, 2), a["id"])); n += 1
-    if n:
-        print("resultados:", n, flush=True)
+            novo = (r[0], round(luc, 2))
+        if novo != (a["resultado"], a["lucro"]):
+            muda.append((*novo, a["id"]))
+    if muda:
+        with db() as c:
+            c.executemany("update apostas set resultado=?, lucro=? where id=?", muda)
+        print("resultados:", len(muda), flush=True)
+
+
+def perdeu_hoje(cli):
+    """30/12: quanto as apostas de hoje do robô já perderam (0 se está no lucro). O campo "Parar se perder no dia" existia no
+    painel e nada no robô olhava para ele."""
+    ini = datetime.now(BRT).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    with db() as c:
+        r = c.execute("select coalesce(sum(lucro),0) from apostas where cliente=? and quando>=? and status=?",
+                      (cli["id"], ini, "feita" if cli["cfg"].get("modo") == "real" else "teste")).fetchone()
+    return max(0.0, -float(r[0] or 0))
+
+
+def no_stop(cli):
+    return perdeu_hoje(cli) >= float(cli["cfg"].get("stop") or 1e9)
+
+
+async def aviso_stop(est):
+    """bateu o "Parar se perder no dia" -> uma mensagem do bot por dia."""
+    hoje = datetime.now(BRT).date().isoformat()
+    vs = est.setdefault("stop", {})
+    for x in clientes_ligados(todos=True):
+        if x["cfg"].get("modo") != "real" or x["cfg"].get("pausado") or vs.get(str(x["id"])) == hoje or not no_stop(x):
+            continue
+        vs[str(x["id"])] = hoje
+        try:
+            import bot_cli
+            await asyncio.to_thread(bot_cli.avisar, x["id"], f"🛑 Parei por hoje: suas apostas de hoje estão em -R$ {perdeu_hoje(x):.0f} e o seu limite de perda é "
+                                          f"R$ {float(x['cfg']['stop']):.0f}. Volto à meia-noite. Para continuar hoje, aumente esse valor na aba Valores do painel.")
+        except Exception as e:
+            print("aviso do stop:", repr(e)[:120], flush=True)
 
 
 def ler_tip(texto):
@@ -500,6 +539,8 @@ def decidir(cli, cands, tip, tk=None):
         return "repetida", 0, casa, "você já tem essa aposta (veio de novo em outro grupo) — não repeti", None
     if (t.get("_promo") or t.get("_so")) and not t.get("aporte") and ja_tem_boost(cli["id"], t):
         return "repetida", 0, casa, "você já tem essa superodd (veio de novo em outro grupo) — não repeti", None
+    if no_stop(cli):
+        return "limite", 0, casa, f"🛑 você já perdeu R$ {perdeu_hoje(cli):.0f} hoje e pediu para parar em R$ {float(cf['stop']):.0f} (aba Valores)", None
     valor = round(min(u * unidade_de(cf, tk), float(cf["teto"])), 2)
     if valor < 1:   # 30/12: nunca vai à casa com valor zero
         return "erro", 0, casa, "o valor da aposta deu R$ 0 (confira a unidade e o máximo por aposta na aba Valores)", None
@@ -1106,6 +1147,12 @@ def _top_sel(tipster, pick):
     if tipster == "ev" and ": " in p:
         a, b = p.split(": ", 1)
         return a.strip(), b.strip()
+    # 30/12 (Soler: múltiplas que não fechavam e "1º período" lido como jogo inteiro): múltipla vai inteira, cada perna com o seu
+    # mercado; e o tempo/período do fim faz parte do mercado ("X (-1,25) - Handicap de gols - 1º tempo"), não É o mercado
+    if " / " in p and " - " in p:
+        return "Múltipla", p.strip()
+    if m := re.match(r"(.+) - ([^-]+(?:-[^ ][^-]*)*) - (\d\s*[ºªo°]\s*(?:tempo|per[ií]odo|quarto|set|metade|mapa|game)\w*)\s*$", p, re.I):
+        return f"{m.group(2).strip()} - {m.group(3).strip()}", m.group(1).strip()
     if " - " in p:
         a, b = p.rsplit(" - ", 1)
         return b.strip(), a.strip()
@@ -1170,6 +1217,8 @@ async def volta_ev(est):
     vistos = est.setdefault("ev_vistos", {})
     for cli in CL:
         cf = cli["cfg"]
+        if no_stop(cli):
+            continue
         for i in sorted(bons, key=lambda x: -(x.get("ev") or 0)):
             casa = i["casa"]
             # 30/12 (dono: "um botão pra ele selecionar quais casas ele quer que puxe bets de EV+"); sem escolha = todas
@@ -1277,6 +1326,7 @@ async def main():
                 est["ev_t"] = time.time(); await volta_ev(est)
             if time.time() - est.get("res_t", 0) > 300:
                 est["res_t"] = time.time(); await asyncio.to_thread(resultados)
+                await aviso_stop(est)
             corte = time.time() - 4 * 86400
             est["vistos"] = {k: v for k, v in est["vistos"].items() if v > corte}
             ESTADO.write_text(json.dumps(est), encoding="utf-8")

@@ -28,7 +28,7 @@ A = pegar("clientes/apostador.py", {"_tp_chave", "_tp_sels", "_ler_tp", "ALT_CAS
           {"re": re, "json": json, "CP": CP, "OP": OP, "LEITORES": []})
 A.candidatos.__globals__["LEITORES"][:] = [(None, CP.ler), ("thunderpick", A._ler_tp)]
 R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "ler_tip", "CASA_RX", "unidade_de", "contas_de", "sem_limite_dia"},
-          {"FI": __import__("filtros"), "re": re, "json": json, "A": A, "CP": CP, "MP": types.SimpleNamespace(ativo=lambda c: True), "ja_tem": lambda *a, **k: False,
+          {"no_stop": lambda c: False, "FI": __import__("filtros"), "re": re, "json": json, "A": A, "CP": CP, "MP": types.SimpleNamespace(ativo=lambda c: True), "ja_tem": lambda *a, **k: False,
            "ja_tem_boost": lambda *a: False, "ja_hoje": lambda c: 0})
 
 AGUAS = """🏠 Stake.com

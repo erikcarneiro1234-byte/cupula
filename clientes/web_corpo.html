@@ -23,11 +23,13 @@
     <div class="topo">
       <div class="card">
         <div class="linha"><h3>Hoje</h3><span class="tag" id="modoTag"></span></div>
-        <div class="kpis">
+        <div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
           <div class="card"><small>Apostas hoje</small><b id="kAp">0</b></div>
           <div class="card"><small>Valor hoje</small><b id="kVal">R$ 0</b></div>
+          <div class="card"><small>Lucro de hoje</small><b id="kHoje">R$ 0</b></div>
           <div class="card"><small>Lucro do mês</small><b id="kMes">R$ 0</b></div>
         </div>
+        <p class="suave" id="kNota" style="font-size:14px;margin-top:8px" hidden></p>
         <div class="card" id="amostra" style="margin-top:14px"></div>
         <div class="feed" id="feedAp" style="margin-top:14px"><p class="suave" style="font-size:15px">As apostas do robô aparecem aqui assim que chegar uma tip dos seus grupos.</p></div>
       </div>

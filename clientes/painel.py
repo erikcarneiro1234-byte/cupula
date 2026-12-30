@@ -29,6 +29,7 @@ import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pagamento as MP          # 26/12 (dono): Mercado Pago
 import telegram_cli as TG       # 26/12 (dono): Telegram do próprio cliente -> grupos dele
+import ganhos as GA             # 30/12: lucro do cliente = Track dele
 import filtros as FI            # 30/12 (Victor): esportes e odd que o cliente escolheu em cada casa
 
 PASTA = Path(os.environ.get("CLIENTES_PASTA", "/opt/clientes"))
@@ -1038,7 +1039,7 @@ class H(BaseHTTPRequestHandler):
                 por.setdefault(x["tipster"], []).append(x)
             tips = sorted(({"t": TG.TIPSTER.get(k, k), **res(v)} for k, v in por.items()), key=lambda q: -q["n"])
             return self._json({"apostas": rs, "hoje": res([x for x in mes if x["quando"] >= d0]), "mes": res(mes),
-                               "tipster": tips[:1], "mais": max(0, len(tips) - 1)})
+                               "tipster": tips[:1], "mais": max(0, len(tips) - 1), "track": GA.resumo(track_de(cli))})
         if rota == "/adm" and cli["admin"]:
             return self._json(lista_admin())
         if rota == "/problemas" and cli["admin"]:
