@@ -849,7 +849,8 @@ def _px_vigia():
 # desse algum erro em algum dos clientes ... o nome do cliente, o perfil, o que aconteceu, página que não abriu, proxy")
 # Tudo vai para a tabela alertas (aba Problemas dos admins) e para o Telegram de cada admin (clientes.admin=1).
 _INICIO = time.time()
-_NAO_E_PROBLEMA = re.compile(r"abaixo d[ao] (?:m[ií]nimo|justa)|n[aã]o est[aá] mais na|suspensa|odd (?:caiu|mudou)|j[aá] tem essa aposta", re.I)
+_NAO_E_PROBLEMA = re.compile(r"abaixo d[ao] (?:m[ií]nimo|justa|odd)|n[aã]o est[aá] mais na|suspensa|odd (?:caiu|mudou)|j[aá] tem essa aposta"
+                             r"|n[aã]o peguei|o rob[oô] est[aá] apostando nessa casa agora", re.I)   # 30/12: odd que caiu e janela ocupada não são problema
 
 
 def _alerta_tg(nome, cid, casa, texto):
@@ -868,6 +869,8 @@ def _alerta_tg(nome, cid, casa, texto):
 def alerta(cid, casa, texto, ref=None):
     """registra um problema de cliente (ref repetida = já avisado) e avisa os admins."""
     texto = str(texto or "")[:400]
+    if _NAO_E_PROBLEMA.search(texto):
+        return
     ref = ref or f"{cid}|{casa}|{texto}|{int(time.time() // 1800)}"   # mesmo problema: no máximo 1 aviso a cada 30 min
     try:
         with _trava, db() as c:
@@ -891,7 +894,8 @@ def _vigia_problemas():
                 if _NAO_E_PROBLEMA.search(a["msg"] or ""):
                     continue
                 alerta(a["cliente"], CASA.get(base(a["casa"] or ""), {}).get("n", a["casa"]),
-                       f"aposta não saiu — {a['jogo'] or ''} · {a['pick'] or ''}: {a['msg'] or ''}", ref=f"a{a['id']}")
+                       f"aposta não saiu — {a['jogo'] or ''} · {a['pick'] or ''}: {a['msg'] or ''}",
+                       ref=f"a{a['cliente']}|{base(a['casa'] or '')}|{a['jogo']}|{re.sub(r'[0-9.,]+', '', a['msg'] or '')[:60]}")   # 30/12: várias contas da mesma casa na mesma aposta = 1 aviso
             for x in dl:
                 alerta(x["cliente"], nome_conta(x["casa"]), "a sessão da casa caiu (deslogou): o robô pausou essa casa até o cliente tocar em Entrar de novo",
                        ref=f"d{x['cliente']}|{x['casa']}|{int(x['deslogada'])}")

@@ -235,6 +235,19 @@ def track_do(cli):
     return next((i for i in ids if i and i in us), None)
 
 
+def inicio_do_jogo(jogo):
+    """30/12: superodd/tip de grupo não traz a hora do jogo -> procura o jogo na lista do AutoTracker (mesmos jogos das casas);
+    não achou = hora da aposta (o Track não fica com a data em branco)."""
+    try:
+        import ev_autotracker as EVA
+        for i in ([] if " / " in str(jogo) else json.loads(EV_LISTA.read_text(encoding="utf-8")).get("itens") or []):   # múltipla: não chuta a data por uma perna
+            if i.get("inicio") and EVA.mesmo_jogo(i.get("jogo"), jogo):
+                return EVA._ini_brt(i["inicio"])
+    except Exception as e:
+        print("inicio do jogo:", repr(e)[:120], flush=True)
+    return datetime.now(timezone(timedelta(hours=-3))).replace(microsecond=0).isoformat()
+
+
 def track_planilhar(cli, aid, casa, jogo, mercado, aposta, odd, valor, inicio, tipster):
     """aposta REAL feita pelo robô -> aposta nova no Track do cliente, pela mesma fila que o robô do dono usa no EV+
     (/opt/cupula/robo_fila, o cupula-track grava; ev_id único = nunca planilha 2 vezes)."""
@@ -246,6 +259,8 @@ def track_planilhar(cli, aid, casa, jogo, mercado, aposta, odd, valor, inicio, t
         ini = EVA._ini_brt(inicio) if inicio else None
     except Exception:
         ini = inicio
+    if not ini:
+        ini = inicio_do_jogo(jogo)   # 30/12 (dono: "tudo que o bot pegou pro bika foi sem data pro tracker")
     nova = {"jogo": jogo, "mercado": mercado, "aposta": aposta, "odd": odd, "valor": round(float(valor), 2),
             "casa": A.nome(casa), "inicio": ini, "tipster": tipster}
     nome = f"{int(time.time() * 1000)}_cli{cli['id']}_{aid}"
