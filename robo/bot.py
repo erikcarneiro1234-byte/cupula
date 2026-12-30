@@ -204,6 +204,28 @@ async def mensagem_valida(msg, chat_id):
     return so
 
 
+SO_FEED = Path(__file__).with_name("superodds_feed.json")
+
+
+def _feed_so(so, editada=False):
+    """30/12 (dono): cada superodd do grupo vai também para o robô dos clientes da Cúpula Auto (que não lê o grupo).
+    Só grava um arquivo (as últimas 300); nunca atrapalha o robô do dono."""
+    try:
+        try:
+            d = json.loads(SO_FEED.read_text(encoding="utf-8"))
+        except Exception:
+            d = []
+        d.append({"msg_id": so.msg_id, "quando": time.time(), "editada": editada, "casa": so.casa, "jogo": so.jogo,
+                  "liga": so.liga, "mercado": so.mercado, "lado": so.lado, "odd": so.odd, "odd_normal": so.odd_normal,
+                  "vale_pct": so.vale_pct, "limite": so.limite, "justa": so.justa, "link": so.link, "tipo": so.tipo,
+                  "texto": (so.texto_original or "")[:1500]})
+        tmp = SO_FEED.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d[-300:], ensure_ascii=False), encoding="utf-8")
+        tmp.replace(SO_FEED)
+    except Exception as e:
+        print("feed superodds:", repr(e)[:120])
+
+
 async def nova_mensagem(event):
     # comandos nas Mensagens Salvas
     if event.is_private and event.chat_id == meu_id:
@@ -213,6 +235,7 @@ async def nova_mensagem(event):
         return
     so = await mensagem_valida(event.message, event.chat_id)
     if so:
+        _feed_so(so)
         await fila.put(so)
 
 
@@ -227,6 +250,7 @@ async def mensagem_editada(event):
     so = await mensagem_valida(event.message, event.chat_id)
     if so and so.justa is not None and so.vale_pct:
         _editadas.add(event.message.id)
+        _feed_so(so, editada=True)
         await fila.put(so)
 
 

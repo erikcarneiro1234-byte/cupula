@@ -15,9 +15,11 @@ from telethon import TelegramClient, errors, utils
 PASTA = Path("/opt/clientes")
 APP = PASTA / "telegram_app.json"
 # grupos que o robô já sabe ler e apostar (id do Telegram ou nome) -> chave do tipster
-SUPORTADOS = {-1002455542600: "aguas", -1003939908146: "girino", -1003680547854: "cacador", -1003859161625: "cacador_ad"}
+SUPORTADOS = {-1002455542600: "aguas", -1003939908146: "girino", -1003680547854: "cacador", -1003859161625: "cacador_ad",
+              -1004331145790: "superodds"}   # 30/12 (dono): o grupo da Cúpula (tópico das superodds), para quem é membro
 NOMES = []   # só pelo id: nome parecido não garante que é o mesmo grupo
-TIPSTER = {"aguas": "Peixe · Águas Profundas", "girino": "Peixe Girino", "cacador": "Caçador Futebol", "cacador_ad": "Caçador American Dream"}
+TIPSTER = {"aguas": "Peixe · Águas Profundas", "girino": "Peixe Girino", "cacador": "Caçador Futebol", "cacador_ad": "Caçador American Dream",
+           "superodds": "Cúpula · Superodds"}
 PENDENTE = {}      # cid -> {"cl": TelegramClient, "tel": "+55...", "hash": "...", "t": time}
 
 

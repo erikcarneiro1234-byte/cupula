@@ -602,6 +602,44 @@ async def _plat_lateral(page, M, casa, t, brl, real, minimo):
 
 
 # ------------------------------------------------------------------ 29/12 (dono): EV+ automático do Elite
+# ------------------------------------------------------------------ 30/12 (dono): superodds da Cúpula para os clientes
+# O robô do dono grava cada superodd do grupo em /opt/robo/superodds_feed.json; aqui ela vai na conta do cliente com o
+# MESMO executor do robô do dono (casas/plataforma.py: abre o link, acha o card da super odd e confere tudo).
+SO_URL = {"99play": "https://99play.io/sports", "velvetspin": "https://velvetspin.fun/sports", "betou": "https://betou.fun/sports",
+          "betaro": "https://betarobet.com/sports", "br365": "https://br365.xyz/sports", "trunfobet": "https://trunfopt.com/sports"}
+SO_CASA = [(r"99\s*play", "99play"), (r"velvet", "velvetspin"), (r"bett?ou", "betou"), (r"betaro", "betaro"),
+           (r"br\s*365", "br365"), (r"trunfo", "trunfobet")]
+
+
+def so_casa(nome):
+    return next((k for rx, k in SO_CASA if re.search(rx, nome or "", re.I)), None)
+
+
+async def executar_so(cli, casa, d, brl, real):
+    """-> (ok, texto, odd, valor_txt), como executar()."""
+    from parser_msg import SuperOdd
+    so = SuperOdd(casa=d.get("casa") or "", jogo=d.get("jogo") or "", liga=d.get("liga") or "", mercado=d.get("mercado") or "",
+                  lado=d.get("lado") or "", odd=float(d.get("odd") or 0), odd_normal=d.get("odd_normal"), vale_pct=d.get("vale_pct"),
+                  limite=d.get("limite"), justa=d.get("justa"), link=d.get("link"), tipo=d.get("tipo") or "", msg_id=d.get("msg_id"))
+    k = (cli["id"], casa)
+    async with LIMITE:
+        async with TRAVAS.setdefault(k, asyncio.Lock()):
+            page = await pagina(cli, casa)
+            NAV[k]["ocupado"] = True
+            try:
+                r = await asyncio.wait_for(P.executar(page, so, SO_URL[base(casa)], "real" if real else "teste", brl), 300)
+                msg = r.msg if r.ok or not r.tentou_apostar else r.msg + " — CONFIRA NA CASA (pode ter entrado)"
+                if r.ok and not real:
+                    msg = "🧪 TESTE: " + msg
+                return r.ok, msg, so.odd, _r(brl)
+            except asyncio.TimeoutError:
+                return False, "travou no bilhete por 5 min e parei" + (" — CONFIRA NA CASA (pode ter entrado)" if real else ""), None, _r(brl)
+            finally:
+                if k in NAV:
+                    NAV[k]["ocupado"] = False
+                    NAV[k]["uso"] = time.time()
+
+
 EV_CASAS = ("betou", "99play")    # bilhete lateral da plataforma: o link do AutoTracker já põe a seleção (próximas: BR365, Bota Ficha, Betako, Ivibet)
 EV_MIN_BILHETE = 0.02                     # igual ao robô do dono: odd do bilhete >= justa +2%
 EV_MAX_U = 3.0

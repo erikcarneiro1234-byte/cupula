@@ -219,12 +219,19 @@ def decidir(cli, cands, tip):
     u = t.get("u")
     if not u or u <= 0:
         return "erro", 0, casa, "não li o valor (💰/🛑) da tip", None
-    if t.get("aporte"):   # APORTE = só a diferença; quem não pegou a original vai no valor cheio
-        total = CP._total_aporte(t.get("_texto") or "")
-        if total and total > u and not ja_tem(cli["id"], t["jogo"]):
+    if t.get("aporte"):   # APORTE/SOBRECARGA = só a diferença; quem não pegou a original vai no valor cheio (regra do dono)
+        # 30/12 (dono: "as regras de SOBRECARGA precisam se aplicar aos clientes também, assim como é comigo"): o total vem do
+        # "valeria X%" (APORTE) ou do "Já temos X% que converge" + a diferença (SOBRECARGA); e a original já pega NÃO é repetida
+        txt = t.get("_texto") or ""
+        total = CP._total_aporte(txt)
+        if not total and (mj := re.search(r"j[áa] temos\s*(\d+(?:[.,]\d+)?)\s*(?:u|%)", txt, re.I)):
+            total = round(float(mj.group(1).replace(",", ".")) + u, 2)
+        if ja_tem(cli["id"], t["jogo"], t["pick"], dias=2):
+            t = dict(t, nota=f"{'SOBRECARGA' if re.search(r'sobrecarga', txt, re.I) else 'APORTE'}: você já tinha a original, fui só na diferença")
+        elif total and total > u:
             u = total
-            t = dict(t, aporte=False, nota="era APORTE, mas você não tinha a original: fui no valor cheio")
-    if ja_tem(cli["id"], t["jogo"], t["pick"], dias=2):
+            t = dict(t, aporte=False, nota=f"era {'SOBRECARGA' if re.search(r'sobrecarga', txt, re.I) else 'APORTE'}, mas você não tinha a original: fui no valor cheio ({total:g}u)")
+    if not t.get("aporte") and ja_tem(cli["id"], t["jogo"], t["pick"], dias=2):
         return "repetida", 0, casa, "você já tem essa aposta (veio de novo em outro grupo) — não repeti", None
     valor = round(min(u * float(cf["unidade"]), float(cf["teto"])), 2)
     contas = contas_de(cli, casa)
@@ -241,7 +248,10 @@ def decidir(cli, cands, tip):
 async def _rodar(cli, aid, casa, t, valor):
     real = cli["cfg"]["modo"] == "real"
     try:
-        ok, res, odd, _ = await A.executar(cli, casa, t, valor, real)
+        if t.get("_so"):   # 30/12: superodd da Cúpula
+            ok, res, odd, _ = await A.executar_so(cli, casa, t["_so"], valor, real)
+        else:
+            ok, res, odd, _ = await A.executar(cli, casa, t, valor, real)
     except Exception as e:
         ok, res, odd = False, f"erro abrindo a casa: {e!r}"[:200], None
     st = ("feita" if real else "teste") if ok else "erro"
@@ -322,6 +332,61 @@ async def volta(est):
                 if st == "fila" and aid:   # 👍 no post só uma vez (pela conta principal do Telegram)
                     asyncio.create_task(_rodar(cli, aid, conta, dict(t, _tipster=CANAL_TIPSTER[canal],
                                                                      _post=k if canal in cli["canais"] and not nconta else None), valor))
+
+
+# ------------------------------------------------------------------ 30/12 (dono): superodds da Cúpula
+# "o grupo de superodds é um tópico dentro da Cúpula. Quem estiver dentro do grupo pode configurar pra pegar as tips":
+# o cliente que é membro do grupo e marca "Cúpula · Superodds" no painel pega cada superodd, com o "Vale X%" na unidade
+# dele (u = %), sem passar do limite da superodd (🚦) nem do teto dele. Fonte: o robô do dono (superodds_feed.json).
+SO_FEED = Path("/opt/robo/superodds_feed.json")
+CUPULA = -1004331145790
+
+
+async def volta_so(est):
+    try:
+        L = json.loads(SO_FEED.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    vs = est.setdefault("so_vistos", {})
+    if not est.get("so_ini"):   # 1ª vez: o que já está no arquivo conta como visto
+        est["so_ini"] = 1
+        for d in L:
+            vs[str(d.get("msg_id"))] = time.time()
+        return
+    novos = [d for d in L if str(d.get("msg_id")) not in vs]
+    if not novos:
+        return
+    CL = [x for x in clientes_ligados() if CUPULA in x["canais"] or "superodds" in x["tipsters"]]
+    for d in novos:
+        mid = str(d.get("msg_id"))
+        if time.time() - float(d.get("quando") or 0) > 1800:
+            vs[mid] = time.time()
+            continue
+        if not d.get("vale_pct"):   # sem "Vale" ainda (a justa vem depois, na edição do post): espera a edição
+            continue
+        vs[mid] = time.time()
+        casa = A.so_casa(d.get("casa"))
+        pick = f"{d.get('lado') or ''} - {d.get('mercado') or ''}"
+        t = {"jogo": d.get("jogo") or "", "pick": pick, "odd": d.get("odd"), "u": float(d["vale_pct"]), "_so": d}
+        for cli in CL:
+            if not casa:
+                st, valor, msg, t2 = "sem_casa", 0, f"{d.get('casa')}: o robô ainda não aposta superodd nessa casa", None
+            else:
+                st, valor, casa, msg, t2 = decidir(cli, [(casa, t)], None)
+                if st == "fila" and d.get("limite") and valor > float(d["limite"]):
+                    valor = round(float(d["limite"]), 2)
+                    msg = f"⏳ indo na {A.NOME.get(casa, casa)}: R$ {valor:.2f} (limite da superodd) @ {d.get('odd')}"
+            contas = (t2 or {}).get("_contas") or [casa]
+            for nconta, conta in enumerate(contas):
+                with db() as c:
+                    cur = c.execute("insert or ignore into apostas(cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg)"
+                                    " values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                    (cli["id"], time.time(), f"so:{mid}" + (f"~{A.n_conta(conta)}" if nconta else ""), "superodds", conta or "",
+                                     t["jogo"], pick, d.get("odd"), t["u"], valor, cli["cfg"]["modo"], st, msg))
+                    aid = cur.lastrowid if cur.rowcount else None
+                print(f"cliente {cli['id']} superodd {mid} {conta}: {msg}", flush=True)
+                if st == "fila" and aid:
+                    asyncio.create_task(_rodar(cli, aid, conta, dict(t2, _tipster="superodds", _post=None), valor))
 
 
 # ------------------------------------------------------------------ 29/12 (dono): EV+ automático do Elite
@@ -457,6 +522,7 @@ async def main():
     while True:
         try:
             await volta(est)
+            await volta_so(est)
             if time.time() - est.get("aq_t", 0) > 300:
                 est["aq_t"] = time.time(); asyncio.create_task(A.aquecer(clientes_ligados(todos=True)))
             if time.time() - est.get("ev_t", 0) > 45:
