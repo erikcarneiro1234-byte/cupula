@@ -54,7 +54,7 @@ CASAS = [
     {"k": "bullsw", "n": "Bullsw", "url": "https://bullsw.com/"},
     {"k": "copawin", "n": "CopaWin", "url": "https://wncopa.com/"},
     {"k": "br365", "n": "BR365", "url": "https://br365.xyz/sports"},
-    {"k": "99play", "n": "99play", "url": "https://99play.io/sports"},   # 29/12: mesma plataforma da BR365   # 28/12: mercado normal das tips do Peixe
+    {"k": "99play", "n": "99play", "url": "https://99play.io/sports", "livre": 1},   # 30/12 (Soler: captcha não preenchia): Chrome comum   # 29/12: mesma plataforma da BR365   # 28/12: mercado normal das tips do Peixe
     {"k": "thunderpick", "n": "Thunderpick", "url": "https://thunderpick.io/", "livre": 1},   # 29/12 (dono: autorizada): o cliente passa o Cloudflare/captcha na janela
     {"k": "cloudbet", "n": "Cloudbet", "api": 1},
     {"k": "golazo", "n": "Golazo", "api": 1},
