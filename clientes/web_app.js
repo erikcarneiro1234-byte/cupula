@@ -340,8 +340,8 @@ async function fecharJanela(casa) {
 // 30/12 (Bika, 99play "Verification failed"): a casa não deixou entrar -> fecha e o robô passa a só avisar as tips dela
 async function barrou() {
   const casa = janelaCasa, c = EU.casas.find(x => x.k === casa);
-  // 30/12 (Bika: a 99play recusava pelo proxy e entrou sem ele): com o proxy ligado, primeiro sugere tentar sem ele, uma vez
-  if (casa && c && c.usa_px && !c.px_obrig && c.conta === 1 && confirm(`A ${c.n} está abrindo pelo seu proxy, e às vezes é o proxy que a casa recusa.\n\nToque em OK para fechar a janela. Depois desmarque "abrir pelo meu proxy" no cartão da ${c.n} e tente conectar mais uma vez. Isso vale só para a ${c.n}: as outras casas continuam no seu proxy.\n\nJá tentou sem o proxy ou não quer desligar? Toque em Cancelar.`)) {
+  // 30/12 (Bika, 99play): nela falhou com e sem proxy, mas em outra casa pode ser ele; com o proxy ligado, primeiro sugere tentar sem ele, uma vez
+  if (casa && c && c.usa_px && !c.px_obrig && c.conta === 1 && confirm(`A ${c.n} está abrindo pelo seu proxy, e às vezes é o proxy que a casa recusa. Sem ele pode funcionar ou não.\n\nToque em OK para fechar a janela. Depois desmarque "abrir pelo meu proxy" no cartão da ${c.n} e tente conectar mais uma vez. Isso vale só para a ${c.n}: as outras casas continuam no seu proxy.\n\nJá tentou sem o proxy ou não quer desligar? Toque em Cancelar.`)) {
     $("jTela").src = "about:blank"; $("fundo").classList.remove("ab"); janelaCasa = null;
     try { EU = await api("/janela_fechar", {casa}); tudo(); } catch (e) { alert(e.message); }
     return;
