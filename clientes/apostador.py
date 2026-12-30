@@ -376,6 +376,37 @@ LEITORES = [   # (casa, leitor). coco_ponte.ler devolve cocobet (também MyStake
 ]
 
 
+# 30/12 (Victor): a casa principal da tip é uma que o robô dos clientes não faz (Stake.com, Captainsbet) e a tip traz ALT numa que ele
+# faz -> vai na ALT, com a odd, o valor e o link escritos para a própria ALT (antes só a ALT da Bota Ficha era aproveitada)
+ALT_CASAS = (("cocobet", r"coco\s*bet", "CocoBet"), ("mystake", r"my\s*stake", "MyStake"), ("thunderpick", r"thunder\s*pick(?:\.io)?", "Thunderpick"))
+_ALT_RX = re.compile(r"^\W*ALT:?\s+([^@\n]+?)\s*@\s*([\d.,]+)\s*·\s*([\d.,]+)\s*(?:u|%)\W*$", re.I)
+
+
+def _alts(texto):
+    """-> (lista [(casa, t)] das ALTs, esperar). esperar=True: a tip cita a ALT, mas a linha/o link dela ainda não chegou."""
+    ls = (texto or "").splitlines()
+    if re.search(r"\b(aporte|sobrecarga)\b", texto or "", re.I) or not re.search(r"(?mi)^\W*ALTS?\b", texto or ""):
+        return [], False   # APORTE: a conta do que já temos é da casa principal
+    corpo = "\n".join(x for x in ls if not re.match(r"\s*https?://|\W*ALTS?\b|\s*(?:🏠|🏷|💰|🛑|🚦)", x, re.I))
+    out, citou, linhas = [], False, 0
+    for i, x in enumerate(ls):
+        if re.match(r"\W*ALTS?:", x, re.I) and any(re.search(rx, x, re.I) for _, rx, _ in ALT_CASAS):
+            citou = True
+        m = _ALT_RX.match(x)
+        cs = next(((k, n) for k, rx, n in ALT_CASAS if m and re.fullmatch(rx, m.group(1).strip(), re.I)), None)
+        if not cs:
+            continue
+        citou = True
+        link = next((y.strip() for y in ls[i + 1:] if y.strip()), "")
+        if not re.match(r"https?://", link):
+            continue
+        linhas += 1
+        t = (_ler_tp if cs[0] == "thunderpick" else CP.ler)(f"🏠 {cs[1]}\n{corpo}\n🏷 {m.group(2)}\n💰 {m.group(3)}u\n{link}")
+        if t and not t.get("esperar") and t.get("odd") and t.get("u") and cs[0] not in [c for c, _ in out]:
+            out.append((cs[0], dict(t, _alt=1)))
+    return out, citou and not linhas
+
+
 def candidatos(texto):
     """-> (lista [(casa, t)], esperar). esperar=True: é tip de casa que sabemos, mas o link ainda não chegou (ABRIR TIP)."""
     out, esperar = [], False
@@ -396,6 +427,8 @@ def candidatos(texto):
             out.append((cs, t))        # ALT vai por último
         else:
             out.insert(len([1 for c, x in out if not x.get("alt")]), (cs, t))
+    if not out and not esperar:
+        out, esperar = _alts(texto)
     # 30/12: CocoBet e MyStake são clones (mesmos números de jogo e de seleção): a tip vai na casa que o grupo mandou e, como
     # segunda opção (_par), na outra. O cliente escolhe no painel (coco_junto): "uma só" (padrão) usa a outra se não tiver a
     # casa da tip; "cada uma na sua" tira a segunda opção (robo_cli.decidir). O leitor devolve "cocobet" para as duas.

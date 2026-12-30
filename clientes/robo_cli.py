@@ -475,7 +475,7 @@ def decidir(cli, cands, tip, tk=None):
     if not sem_limite_dia(cli) and ja_hoje(cli["id"]) + valor * len(contas) > float(cf["lim_dia"]):
         return "limite", 0, casa, f"passaria do seu limite do dia (R$ {float(cf['lim_dia']):.0f})", None
     t = dict(t, u=u, _contas=contas)
-    alt = " (ALT)" if t.get("alt") or casa != cands[0][0] else ""
+    alt = " (ALT)" if t.get("alt") or t.get("_alt") or casa != cands[0][0] else ""
     nc = f" em {len(contas)} contas" if len(contas) > 1 else ""
     return "fila", valor, casa, f"⏳ indo na {A.NOME.get(casa, casa)}{alt}{nc}: R$ {valor:.2f} ({u:g}u) @ {t.get('odd') or '?'}", t
 

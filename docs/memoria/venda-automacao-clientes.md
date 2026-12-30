@@ -97,3 +97,4 @@ Robô dos clientes: esperar apostas status='fila' = 0.
 - **Thunderpick com a linha trocada (30/12, tip +1 @1.68 virou -1 @6.20 na conta de um cliente)**: no link da tip o "b" do handicap é a linha do
   MANDANTE; no visitante o sinal vem invertido. Agora vale a linha escrita na tip, o bilhete é conferido (sinal contrário = não aposta) e, em
   todas as casas, odd mais de 40% acima da tip = "parece outra linha", não aposta (ODD_ACIMA). Teste: testes/clientes_thunderpick_max.py.
+- **ALT quando a principal é casa que o robô não faz (30/12, Victor)**: Stake.com/Captainsbet com ALT CocoBet, MyStake ou Thunderpick -> `_alts` (apostador.py) monta a tip da ALT com a odd, o valor e o link dela. Só se nenhum leitor achou a principal; APORTE não vai. Teste: testes/clientes_alt.py.
