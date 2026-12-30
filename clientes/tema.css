@@ -72,3 +72,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .evbox{margin-top:16px;padding:14px;border-radius:14px;background:var(--fco);border:1px solid var(--borda)}
 .evbox .linha{align-items:flex-start;gap:12px}
 input[type=time],input[type=number]{font:16px var(--fb)!important;padding:11px 12px;border-radius:12px!important;border:1px solid var(--borda);background:var(--painel);color:var(--texto);min-height:44px;width:100%}
+
+/* 29/12: logo nova (Cúpula Relâmpago) */
+.logo svg{width:26px!important;height:26px!important}

@@ -5450,6 +5450,2425 @@
           ]
         }
       ]
+    },
+    {
+      "type": "page",
+      "id": "QiKP2",
+      "name": "Logo",
+      "children": [
+        {
+          "type": "frame",
+          "id": "OHIsi",
+          "x": 0,
+          "y": 0,
+          "name": "Logo Board",
+          "width": 1440,
+          "fill": "#F3F5F9",
+          "layout": "vertical",
+          "gap": 28,
+          "padding": 48,
+          "children": [
+            {
+              "type": "text",
+              "id": "ohw7P",
+              "name": "Board Title",
+              "fill": "#0B1220",
+              "fontFamily": "Bricolage Grotesque",
+              "fontSize": 40,
+              "fontWeight": "800",
+              "content": "Cúpula Auto — logo"
+            },
+            {
+              "type": "frame",
+              "id": "hrS1U",
+              "name": "Proposta A",
+              "width": "fill_container",
+              "fill": "#FFFFFF",
+              "cornerRadius": 20,
+              "layout": "vertical",
+              "clip": true,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "jVMdy",
+                  "name": "Cabecalho A",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 4,
+                  "padding": [
+                    18,
+                    24,
+                    14,
+                    24
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "l9rAAR",
+                      "name": "Titulo A",
+                      "fill": "#0B1220",
+                      "fontFamily": "Bricolage Grotesque",
+                      "fontSize": 22,
+                      "fontWeight": "800",
+                      "content": "A · Cúpula Relâmpago"
+                    },
+                    {
+                      "type": "text",
+                      "id": "nkRLM",
+                      "name": "Ideia A",
+                      "fill": "#5A6478",
+                      "fontFamily": "Manrope",
+                      "fontSize": 14,
+                      "fontWeight": "normal",
+                      "content": "A odd pega na hora: o raio corta a cúpula. A base verde é a aposta feita."
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "jqUBp",
+                  "name": "Usos A",
+                  "width": "fill_container",
+                  "height": 170,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "w2A1Bn",
+                      "name": "Lockup dark A",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "#08133A",
+                      "gap": 14,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "XQA2m",
+                          "name": "Marca dark A",
+                          "width": 84,
+                          "height": 84,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "path",
+                              "id": "AbjMq",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca dark A 1",
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#5B82FF",
+                              "geometry": "M8 50a24 24 0 0 1 48 0z",
+                              "viewBox": [
+                                3,
+                                9,
+                                58,
+                                58
+                              ]
+                            },
+                            {
+                              "type": "path",
+                              "id": "XYF7U",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca dark A 2",
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#08133A",
+                              "geometry": "M37 17l-13 20h8.5l-4 13 13.5-20h-8.5z",
+                              "viewBox": [
+                                3,
+                                9,
+                                58,
+                                58
+                              ]
+                            },
+                            {
+                              "type": "path",
+                              "id": "Lk8Yb",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca dark A 3",
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#3DDC84",
+                              "geometry": "M6 54h52v5h-52z",
+                              "viewBox": [
+                                3,
+                                9,
+                                58,
+                                58
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "D2v9z",
+                          "name": "Nome dark A",
+                          "gap": 10,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "zR2io",
+                              "name": "Cupula dark A",
+                              "fill": "#EEF2FF",
+                              "fontFamily": "Bricolage Grotesque",
+                              "fontSize": 46,
+                              "fontWeight": "800",
+                              "letterSpacing": -1,
+                              "content": "Cúpula"
+                            },
+                            {
+                              "type": "text",
+                              "id": "fkFXZ",
+                              "name": "Auto dark A",
+                              "fill": "#5B82FF",
+                              "fontFamily": "Bricolage Grotesque",
+                              "fontSize": 46,
+                              "fontWeight": "800",
+                              "letterSpacing": -1,
+                              "content": "Auto"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "SBOZA",
+                      "name": "Lockup light A",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "#FFFFFF",
+                      "gap": 14,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "GeddJ",
+                          "name": "Marca light A",
+                          "width": 84,
+                          "height": 84,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "path",
+                              "id": "vWpXh",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca light A 1",
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#2D5BFF",
+                              "geometry": "M8 50a24 24 0 0 1 48 0z",
+                              "viewBox": [
+                                3,
+                                9,
+                                58,
+                                58
+                              ]
+                            },
+                            {
+                              "type": "path",
+                              "id": "bZjVV",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca light A 2",
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#FFFFFF",
+                              "geometry": "M37 17l-13 20h8.5l-4 13 13.5-20h-8.5z",
+                              "viewBox": [
+                                3,
+                                9,
+                                58,
+                                58
+                              ]
+                            },
+                            {
+                              "type": "path",
+                              "id": "KtL5b",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca light A 3",
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#12A35A",
+                              "geometry": "M6 54h52v5h-52z",
+                              "viewBox": [
+                                3,
+                                9,
+                                58,
+                                58
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "ajBJo",
+                          "name": "Nome light A",
+                          "gap": 10,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "jaCPN",
+                              "name": "Cupula light A",
+                              "fill": "#0B1220",
+                              "fontFamily": "Bricolage Grotesque",
+                              "fontSize": 46,
+                              "fontWeight": "800",
+                              "letterSpacing": -1,
+                              "content": "Cúpula"
+                            },
+                            {
+                              "type": "text",
+                              "id": "XcBS7",
+                              "name": "Auto light A",
+                              "fill": "#2D5BFF",
+                              "fontFamily": "Bricolage Grotesque",
+                              "fontSize": 46,
+                              "fontWeight": "800",
+                              "letterSpacing": -1,
+                              "content": "Auto"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "p22vVQ",
+                      "name": "Icones A",
+                      "width": 400,
+                      "height": "fill_container",
+                      "fill": "#EEF1F7",
+                      "gap": 14,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "e8TYWY",
+                          "name": "Icone dark A",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#08133A",
+                          "cornerRadius": 22,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "aFSRe",
+                              "name": "Marca icone dark A",
+                              "width": 62,
+                              "height": 62,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "t5ScHW",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone dark A 1",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#5B82FF",
+                                  "geometry": "M8 50a24 24 0 0 1 48 0z",
+                                  "viewBox": [
+                                    3,
+                                    9,
+                                    58,
+                                    58
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "En84m",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone dark A 2",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#08133A",
+                                  "geometry": "M37 17l-13 20h8.5l-4 13 13.5-20h-8.5z",
+                                  "viewBox": [
+                                    3,
+                                    9,
+                                    58,
+                                    58
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "fQg1u",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone dark A 3",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#3DDC84",
+                                  "geometry": "M6 54h52v5h-52z",
+                                  "viewBox": [
+                                    3,
+                                    9,
+                                    58,
+                                    58
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "YoRf5",
+                          "name": "Icone light A",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#FFFFFF",
+                          "cornerRadius": 22,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "zIH9s",
+                              "name": "Marca icone light A",
+                              "width": 62,
+                              "height": 62,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "QVJy5",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone light A 1",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#2D5BFF",
+                                  "geometry": "M8 50a24 24 0 0 1 48 0z",
+                                  "viewBox": [
+                                    3,
+                                    9,
+                                    58,
+                                    58
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "CTg1y",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone light A 2",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#FFFFFF",
+                                  "geometry": "M37 17l-13 20h8.5l-4 13 13.5-20h-8.5z",
+                                  "viewBox": [
+                                    3,
+                                    9,
+                                    58,
+                                    58
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "X2cK9",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone light A 3",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#12A35A",
+                                  "geometry": "M6 54h52v5h-52z",
+                                  "viewBox": [
+                                    3,
+                                    9,
+                                    58,
+                                    58
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "U4wW3s",
+                          "name": "Icone cob A",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#2D5BFF",
+                          "cornerRadius": 22,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "Tj2wT",
+                              "name": "Marca icone cob A",
+                              "width": 62,
+                              "height": 62,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "zoCCe",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone cob A 1",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#FFFFFF",
+                                  "geometry": "M8 50a24 24 0 0 1 48 0z",
+                                  "viewBox": [
+                                    3,
+                                    9,
+                                    58,
+                                    58
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "B3k58",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone cob A 2",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#2D5BFF",
+                                  "geometry": "M37 17l-13 20h8.5l-4 13 13.5-20h-8.5z",
+                                  "viewBox": [
+                                    3,
+                                    9,
+                                    58,
+                                    58
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "yE3w0",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone cob A 3",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#3DDC84",
+                                  "geometry": "M6 54h52v5h-52z",
+                                  "viewBox": [
+                                    3,
+                                    9,
+                                    58,
+                                    58
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "dJG56",
+                          "name": "Minis A",
+                          "layout": "vertical",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "k7bE4",
+                              "name": "Mini 32 A",
+                              "width": 38,
+                              "height": 38,
+                              "fill": "#2D5BFF",
+                              "cornerRadius": 8,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "l46VP4",
+                                  "name": "Marca 32 A",
+                                  "width": 32,
+                                  "height": 32,
+                                  "layout": "none",
+                                  "children": [
+                                    {
+                                      "type": "path",
+                                      "id": "qUPiW",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 32 A 1",
+                                      "width": 32,
+                                      "height": 32,
+                                      "fill": "#FFFFFF",
+                                      "geometry": "M8 50a24 24 0 0 1 48 0z",
+                                      "viewBox": [
+                                        3,
+                                        9,
+                                        58,
+                                        58
+                                      ]
+                                    },
+                                    {
+                                      "type": "path",
+                                      "id": "FMPUI",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 32 A 2",
+                                      "width": 32,
+                                      "height": 32,
+                                      "fill": "#2D5BFF",
+                                      "geometry": "M37 17l-13 20h8.5l-4 13 13.5-20h-8.5z",
+                                      "viewBox": [
+                                        3,
+                                        9,
+                                        58,
+                                        58
+                                      ]
+                                    },
+                                    {
+                                      "type": "path",
+                                      "id": "tFQXh",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 32 A 3",
+                                      "width": 32,
+                                      "height": 32,
+                                      "fill": "#3DDC84",
+                                      "geometry": "M6 54h52v5h-52z",
+                                      "viewBox": [
+                                        3,
+                                        9,
+                                        58,
+                                        58
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "McuM6",
+                              "name": "Mini 16 A",
+                              "width": 22,
+                              "height": 22,
+                              "fill": "#2D5BFF",
+                              "cornerRadius": 4,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "u9xvT",
+                                  "name": "Marca 16 A",
+                                  "width": 16,
+                                  "height": 16,
+                                  "layout": "none",
+                                  "children": [
+                                    {
+                                      "type": "path",
+                                      "id": "Kt0Q7",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 16 A 1",
+                                      "width": 16,
+                                      "height": 16,
+                                      "fill": "#FFFFFF",
+                                      "geometry": "M8 50a24 24 0 0 1 48 0z",
+                                      "viewBox": [
+                                        3,
+                                        9,
+                                        58,
+                                        58
+                                      ]
+                                    },
+                                    {
+                                      "type": "path",
+                                      "id": "WNMEE",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 16 A 2",
+                                      "width": 16,
+                                      "height": 16,
+                                      "fill": "#2D5BFF",
+                                      "geometry": "M37 17l-13 20h8.5l-4 13 13.5-20h-8.5z",
+                                      "viewBox": [
+                                        3,
+                                        9,
+                                        58,
+                                        58
+                                      ]
+                                    },
+                                    {
+                                      "type": "path",
+                                      "id": "o8Cma",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 16 A 3",
+                                      "width": 16,
+                                      "height": 16,
+                                      "fill": "#3DDC84",
+                                      "geometry": "M6 54h52v5h-52z",
+                                      "viewBox": [
+                                        3,
+                                        9,
+                                        58,
+                                        58
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "ZBQ1r",
+              "name": "Proposta B",
+              "width": "fill_container",
+              "fill": "#FFFFFF",
+              "cornerRadius": 20,
+              "layout": "vertical",
+              "clip": true,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "xjsH3",
+                  "name": "Cabecalho B",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 4,
+                  "padding": [
+                    18,
+                    24,
+                    14,
+                    24
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "kcwEi",
+                      "name": "Titulo B",
+                      "fill": "#0B1220",
+                      "fontFamily": "Bricolage Grotesque",
+                      "fontSize": 22,
+                      "fontWeight": "800",
+                      "content": "B · Cúpula Sinal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "v9Urs",
+                      "name": "Ideia B",
+                      "fill": "#5A6478",
+                      "fontFamily": "Manrope",
+                      "fontSize": 14,
+                      "fontWeight": "normal",
+                      "content": "A tip chega do grupo e o robô aposta: dois arcos de sinal e o ponto verde no centro."
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "BG3p1",
+                  "name": "Usos B",
+                  "width": "fill_container",
+                  "height": 170,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "vPJvZ",
+                      "name": "Lockup dark B",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "#08133A",
+                      "gap": 14,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "Bj3qC",
+                          "name": "Marca dark B",
+                          "width": 84,
+                          "height": 84,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "path",
+                              "id": "j2Tfct",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca dark B 1",
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#5B82FF",
+                              "geometry": "M6 52a26 26 0 0 1 52 0h-7.5a18.5 18.5 0 0 0-37 0z",
+                              "viewBox": [
+                                4,
+                                11,
+                                56,
+                                56
+                              ]
+                            },
+                            {
+                              "type": "path",
+                              "id": "pecuk",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca dark B 2",
+                              "opacity": 0.55,
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#5B82FF",
+                              "geometry": "M20 52a12 12 0 0 1 24 0h-6.5a5.5 5.5 0 0 0-11 0z",
+                              "viewBox": [
+                                4,
+                                11,
+                                56,
+                                56
+                              ]
+                            },
+                            {
+                              "type": "path",
+                              "id": "Ii79T",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca dark B 3",
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#3DDC84",
+                              "geometry": "M27 52a5 5 0 0 1 10 0z",
+                              "viewBox": [
+                                4,
+                                11,
+                                56,
+                                56
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Xdpkw",
+                          "name": "Nome dark B",
+                          "gap": 10,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "x34lf",
+                              "name": "Cupula dark B",
+                              "fill": "#EEF2FF",
+                              "fontFamily": "Bricolage Grotesque",
+                              "fontSize": 46,
+                              "fontWeight": "800",
+                              "letterSpacing": -1,
+                              "content": "Cúpula"
+                            },
+                            {
+                              "type": "text",
+                              "id": "k1VhW",
+                              "name": "Auto dark B",
+                              "fill": "#5B82FF",
+                              "fontFamily": "Bricolage Grotesque",
+                              "fontSize": 46,
+                              "fontWeight": "800",
+                              "letterSpacing": -1,
+                              "content": "Auto"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "h6ff7",
+                      "name": "Lockup light B",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "#FFFFFF",
+                      "gap": 14,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "c3Jkq",
+                          "name": "Marca light B",
+                          "width": 84,
+                          "height": 84,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "path",
+                              "id": "t2waAM",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca light B 1",
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#2D5BFF",
+                              "geometry": "M6 52a26 26 0 0 1 52 0h-7.5a18.5 18.5 0 0 0-37 0z",
+                              "viewBox": [
+                                4,
+                                11,
+                                56,
+                                56
+                              ]
+                            },
+                            {
+                              "type": "path",
+                              "id": "iIC4v",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca light B 2",
+                              "opacity": 0.55,
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#2D5BFF",
+                              "geometry": "M20 52a12 12 0 0 1 24 0h-6.5a5.5 5.5 0 0 0-11 0z",
+                              "viewBox": [
+                                4,
+                                11,
+                                56,
+                                56
+                              ]
+                            },
+                            {
+                              "type": "path",
+                              "id": "NlhgQ",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca light B 3",
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#12A35A",
+                              "geometry": "M27 52a5 5 0 0 1 10 0z",
+                              "viewBox": [
+                                4,
+                                11,
+                                56,
+                                56
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "iY20g",
+                          "name": "Nome light B",
+                          "gap": 10,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "RIhAS",
+                              "name": "Cupula light B",
+                              "fill": "#0B1220",
+                              "fontFamily": "Bricolage Grotesque",
+                              "fontSize": 46,
+                              "fontWeight": "800",
+                              "letterSpacing": -1,
+                              "content": "Cúpula"
+                            },
+                            {
+                              "type": "text",
+                              "id": "BnsJv",
+                              "name": "Auto light B",
+                              "fill": "#2D5BFF",
+                              "fontFamily": "Bricolage Grotesque",
+                              "fontSize": 46,
+                              "fontWeight": "800",
+                              "letterSpacing": -1,
+                              "content": "Auto"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "ItGja",
+                      "name": "Icones B",
+                      "width": 400,
+                      "height": "fill_container",
+                      "fill": "#EEF1F7",
+                      "gap": 14,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "oyVJK",
+                          "name": "Icone dark B",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#08133A",
+                          "cornerRadius": 22,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "M65L8c",
+                              "name": "Marca icone dark B",
+                              "width": 62,
+                              "height": 62,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "O4kH9n",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone dark B 1",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#5B82FF",
+                                  "geometry": "M6 52a26 26 0 0 1 52 0h-7.5a18.5 18.5 0 0 0-37 0z",
+                                  "viewBox": [
+                                    4,
+                                    11,
+                                    56,
+                                    56
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "mykdD",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone dark B 2",
+                                  "opacity": 0.55,
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#5B82FF",
+                                  "geometry": "M20 52a12 12 0 0 1 24 0h-6.5a5.5 5.5 0 0 0-11 0z",
+                                  "viewBox": [
+                                    4,
+                                    11,
+                                    56,
+                                    56
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "hljL9",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone dark B 3",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#3DDC84",
+                                  "geometry": "M27 52a5 5 0 0 1 10 0z",
+                                  "viewBox": [
+                                    4,
+                                    11,
+                                    56,
+                                    56
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "N8QJRZ",
+                          "name": "Icone light B",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#FFFFFF",
+                          "cornerRadius": 22,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "O7uy4",
+                              "name": "Marca icone light B",
+                              "width": 62,
+                              "height": 62,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "iuA7O",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone light B 1",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#2D5BFF",
+                                  "geometry": "M6 52a26 26 0 0 1 52 0h-7.5a18.5 18.5 0 0 0-37 0z",
+                                  "viewBox": [
+                                    4,
+                                    11,
+                                    56,
+                                    56
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "b7cnL",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone light B 2",
+                                  "opacity": 0.55,
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#2D5BFF",
+                                  "geometry": "M20 52a12 12 0 0 1 24 0h-6.5a5.5 5.5 0 0 0-11 0z",
+                                  "viewBox": [
+                                    4,
+                                    11,
+                                    56,
+                                    56
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "e7VKWh",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone light B 3",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#12A35A",
+                                  "geometry": "M27 52a5 5 0 0 1 10 0z",
+                                  "viewBox": [
+                                    4,
+                                    11,
+                                    56,
+                                    56
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "vwFBF",
+                          "name": "Icone cob B",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#2D5BFF",
+                          "cornerRadius": 22,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "hRY3M",
+                              "name": "Marca icone cob B",
+                              "width": 62,
+                              "height": 62,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "v7iHR",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone cob B 1",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#FFFFFF",
+                                  "geometry": "M6 52a26 26 0 0 1 52 0h-7.5a18.5 18.5 0 0 0-37 0z",
+                                  "viewBox": [
+                                    4,
+                                    11,
+                                    56,
+                                    56
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "WPDsh",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone cob B 2",
+                                  "opacity": 0.55,
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#FFFFFF",
+                                  "geometry": "M20 52a12 12 0 0 1 24 0h-6.5a5.5 5.5 0 0 0-11 0z",
+                                  "viewBox": [
+                                    4,
+                                    11,
+                                    56,
+                                    56
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "JcJ5a",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone cob B 3",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#3DDC84",
+                                  "geometry": "M27 52a5 5 0 0 1 10 0z",
+                                  "viewBox": [
+                                    4,
+                                    11,
+                                    56,
+                                    56
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "tKZwY",
+                          "name": "Minis B",
+                          "layout": "vertical",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "dj5wH",
+                              "name": "Mini 32 B",
+                              "width": 38,
+                              "height": 38,
+                              "fill": "#2D5BFF",
+                              "cornerRadius": 8,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "g1KIPm",
+                                  "name": "Marca 32 B",
+                                  "width": 32,
+                                  "height": 32,
+                                  "layout": "none",
+                                  "children": [
+                                    {
+                                      "type": "path",
+                                      "id": "ysZB5",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 32 B 1",
+                                      "width": 32,
+                                      "height": 32,
+                                      "fill": "#FFFFFF",
+                                      "geometry": "M6 52a26 26 0 0 1 52 0h-7.5a18.5 18.5 0 0 0-37 0z",
+                                      "viewBox": [
+                                        4,
+                                        11,
+                                        56,
+                                        56
+                                      ]
+                                    },
+                                    {
+                                      "type": "path",
+                                      "id": "xjcu8",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 32 B 2",
+                                      "opacity": 0.55,
+                                      "width": 32,
+                                      "height": 32,
+                                      "fill": "#FFFFFF",
+                                      "geometry": "M20 52a12 12 0 0 1 24 0h-6.5a5.5 5.5 0 0 0-11 0z",
+                                      "viewBox": [
+                                        4,
+                                        11,
+                                        56,
+                                        56
+                                      ]
+                                    },
+                                    {
+                                      "type": "path",
+                                      "id": "L5j3d",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 32 B 3",
+                                      "width": 32,
+                                      "height": 32,
+                                      "fill": "#3DDC84",
+                                      "geometry": "M27 52a5 5 0 0 1 10 0z",
+                                      "viewBox": [
+                                        4,
+                                        11,
+                                        56,
+                                        56
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "s1Im8R",
+                              "name": "Mini 16 B",
+                              "width": 22,
+                              "height": 22,
+                              "fill": "#2D5BFF",
+                              "cornerRadius": 4,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "YTG7s",
+                                  "name": "Marca 16 B",
+                                  "width": 16,
+                                  "height": 16,
+                                  "layout": "none",
+                                  "children": [
+                                    {
+                                      "type": "path",
+                                      "id": "xazKf",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 16 B 1",
+                                      "width": 16,
+                                      "height": 16,
+                                      "fill": "#FFFFFF",
+                                      "geometry": "M6 52a26 26 0 0 1 52 0h-7.5a18.5 18.5 0 0 0-37 0z",
+                                      "viewBox": [
+                                        4,
+                                        11,
+                                        56,
+                                        56
+                                      ]
+                                    },
+                                    {
+                                      "type": "path",
+                                      "id": "r5B01",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 16 B 2",
+                                      "opacity": 0.55,
+                                      "width": 16,
+                                      "height": 16,
+                                      "fill": "#FFFFFF",
+                                      "geometry": "M20 52a12 12 0 0 1 24 0h-6.5a5.5 5.5 0 0 0-11 0z",
+                                      "viewBox": [
+                                        4,
+                                        11,
+                                        56,
+                                        56
+                                      ]
+                                    },
+                                    {
+                                      "type": "path",
+                                      "id": "HQ1su",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 16 B 3",
+                                      "width": 16,
+                                      "height": 16,
+                                      "fill": "#3DDC84",
+                                      "geometry": "M27 52a5 5 0 0 1 10 0z",
+                                      "viewBox": [
+                                        4,
+                                        11,
+                                        56,
+                                        56
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "O776n",
+              "name": "Proposta C",
+              "width": "fill_container",
+              "fill": "#FFFFFF",
+              "cornerRadius": 20,
+              "layout": "vertical",
+              "clip": true,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "Aqmtj",
+                  "name": "Cabecalho C",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 4,
+                  "padding": [
+                    18,
+                    24,
+                    14,
+                    24
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "U7xUn",
+                      "name": "Titulo C",
+                      "fill": "#0B1220",
+                      "fontFamily": "Bricolage Grotesque",
+                      "fontSize": 22,
+                      "fontWeight": "800",
+                      "content": "C · Cúpula Check"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Pzrdz",
+                      "name": "Ideia C",
+                      "fill": "#5A6478",
+                      "fontFamily": "Manrope",
+                      "fontSize": 14,
+                      "fontWeight": "normal",
+                      "content": "Aposta feita e conferida centavo a centavo: o ✓ verde sai de dentro da cúpula."
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "ZEACT",
+                  "name": "Usos C",
+                  "width": "fill_container",
+                  "height": 170,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "lNZb8",
+                      "name": "Lockup dark C",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "#08133A",
+                      "gap": 14,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "qrvCV",
+                          "name": "Marca dark C",
+                          "width": 84,
+                          "height": 84,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "path",
+                              "id": "D8hc5V",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca dark C 1",
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#5B82FF",
+                              "geometry": "M8 54v-8a24 24 0 0 1 48 0v8z",
+                              "viewBox": [
+                                5,
+                                11,
+                                54,
+                                54
+                              ]
+                            },
+                            {
+                              "type": "path",
+                              "id": "NDHSH",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca dark C 2",
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#3DDC84",
+                              "geometry": "M19.5 40.5l4-4 5.5 5.5 14-14 4 4-18 18z",
+                              "viewBox": [
+                                5,
+                                11,
+                                54,
+                                54
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "CQAO7",
+                          "name": "Nome dark C",
+                          "gap": 10,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "OOLnM",
+                              "name": "Cupula dark C",
+                              "fill": "#EEF2FF",
+                              "fontFamily": "Bricolage Grotesque",
+                              "fontSize": 46,
+                              "fontWeight": "800",
+                              "letterSpacing": -1,
+                              "content": "Cúpula"
+                            },
+                            {
+                              "type": "text",
+                              "id": "YvjLs",
+                              "name": "Auto dark C",
+                              "fill": "#5B82FF",
+                              "fontFamily": "Bricolage Grotesque",
+                              "fontSize": 46,
+                              "fontWeight": "800",
+                              "letterSpacing": -1,
+                              "content": "Auto"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "hox0x",
+                      "name": "Lockup light C",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "#FFFFFF",
+                      "gap": 14,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "jdcsr",
+                          "name": "Marca light C",
+                          "width": 84,
+                          "height": 84,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "path",
+                              "id": "Q1zQJy",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca light C 1",
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#2D5BFF",
+                              "geometry": "M8 54v-8a24 24 0 0 1 48 0v8z",
+                              "viewBox": [
+                                5,
+                                11,
+                                54,
+                                54
+                              ]
+                            },
+                            {
+                              "type": "path",
+                              "id": "EEHbo",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Marca light C 2",
+                              "width": 84,
+                              "height": 84,
+                              "fill": "#12A35A",
+                              "geometry": "M19.5 40.5l4-4 5.5 5.5 14-14 4 4-18 18z",
+                              "viewBox": [
+                                5,
+                                11,
+                                54,
+                                54
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Qt0ga",
+                          "name": "Nome light C",
+                          "gap": 10,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "U5KNX",
+                              "name": "Cupula light C",
+                              "fill": "#0B1220",
+                              "fontFamily": "Bricolage Grotesque",
+                              "fontSize": 46,
+                              "fontWeight": "800",
+                              "letterSpacing": -1,
+                              "content": "Cúpula"
+                            },
+                            {
+                              "type": "text",
+                              "id": "oTDjk",
+                              "name": "Auto light C",
+                              "fill": "#2D5BFF",
+                              "fontFamily": "Bricolage Grotesque",
+                              "fontSize": 46,
+                              "fontWeight": "800",
+                              "letterSpacing": -1,
+                              "content": "Auto"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "DqSpN",
+                      "name": "Icones C",
+                      "width": 400,
+                      "height": "fill_container",
+                      "fill": "#EEF1F7",
+                      "gap": 14,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "X5ZEwX",
+                          "name": "Icone dark C",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#08133A",
+                          "cornerRadius": 22,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "pQer5",
+                              "name": "Marca icone dark C",
+                              "width": 62,
+                              "height": 62,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "tzUPU",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone dark C 1",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#5B82FF",
+                                  "geometry": "M8 54v-8a24 24 0 0 1 48 0v8z",
+                                  "viewBox": [
+                                    5,
+                                    11,
+                                    54,
+                                    54
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "pkvtl",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone dark C 2",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#3DDC84",
+                                  "geometry": "M19.5 40.5l4-4 5.5 5.5 14-14 4 4-18 18z",
+                                  "viewBox": [
+                                    5,
+                                    11,
+                                    54,
+                                    54
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "W0Cgb",
+                          "name": "Icone light C",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#FFFFFF",
+                          "cornerRadius": 22,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "y9hvs4",
+                              "name": "Marca icone light C",
+                              "width": 62,
+                              "height": 62,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "y5isy4",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone light C 1",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#2D5BFF",
+                                  "geometry": "M8 54v-8a24 24 0 0 1 48 0v8z",
+                                  "viewBox": [
+                                    5,
+                                    11,
+                                    54,
+                                    54
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "UkbF4",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone light C 2",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#12A35A",
+                                  "geometry": "M19.5 40.5l4-4 5.5 5.5 14-14 4 4-18 18z",
+                                  "viewBox": [
+                                    5,
+                                    11,
+                                    54,
+                                    54
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "q9MQN0",
+                          "name": "Icone cob C",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#2D5BFF",
+                          "cornerRadius": 22,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "NxKks",
+                              "name": "Marca icone cob C",
+                              "width": 62,
+                              "height": 62,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "path",
+                                  "id": "Hxetk",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone cob C 1",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#FFFFFF",
+                                  "geometry": "M8 54v-8a24 24 0 0 1 48 0v8z",
+                                  "viewBox": [
+                                    5,
+                                    11,
+                                    54,
+                                    54
+                                  ]
+                                },
+                                {
+                                  "type": "path",
+                                  "id": "thgOi",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Marca icone cob C 2",
+                                  "width": 62,
+                                  "height": 62,
+                                  "fill": "#3DDC84",
+                                  "geometry": "M19.5 40.5l4-4 5.5 5.5 14-14 4 4-18 18z",
+                                  "viewBox": [
+                                    5,
+                                    11,
+                                    54,
+                                    54
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "dBPvY",
+                          "name": "Minis C",
+                          "layout": "vertical",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "HeJY4",
+                              "name": "Mini 32 C",
+                              "width": 38,
+                              "height": 38,
+                              "fill": "#2D5BFF",
+                              "cornerRadius": 8,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "JWneS",
+                                  "name": "Marca 32 C",
+                                  "width": 32,
+                                  "height": 32,
+                                  "layout": "none",
+                                  "children": [
+                                    {
+                                      "type": "path",
+                                      "id": "B76EoO",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 32 C 1",
+                                      "width": 32,
+                                      "height": 32,
+                                      "fill": "#FFFFFF",
+                                      "geometry": "M8 54v-8a24 24 0 0 1 48 0v8z",
+                                      "viewBox": [
+                                        5,
+                                        11,
+                                        54,
+                                        54
+                                      ]
+                                    },
+                                    {
+                                      "type": "path",
+                                      "id": "gRYYS",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 32 C 2",
+                                      "width": 32,
+                                      "height": 32,
+                                      "fill": "#3DDC84",
+                                      "geometry": "M19.5 40.5l4-4 5.5 5.5 14-14 4 4-18 18z",
+                                      "viewBox": [
+                                        5,
+                                        11,
+                                        54,
+                                        54
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "y2d3ly",
+                              "name": "Mini 16 C",
+                              "width": 22,
+                              "height": 22,
+                              "fill": "#2D5BFF",
+                              "cornerRadius": 4,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "ILpzw",
+                                  "name": "Marca 16 C",
+                                  "width": 16,
+                                  "height": 16,
+                                  "layout": "none",
+                                  "children": [
+                                    {
+                                      "type": "path",
+                                      "id": "ecVwT",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 16 C 1",
+                                      "width": 16,
+                                      "height": 16,
+                                      "fill": "#FFFFFF",
+                                      "geometry": "M8 54v-8a24 24 0 0 1 48 0v8z",
+                                      "viewBox": [
+                                        5,
+                                        11,
+                                        54,
+                                        54
+                                      ]
+                                    },
+                                    {
+                                      "type": "path",
+                                      "id": "qOmZm",
+                                      "x": 0,
+                                      "y": 0,
+                                      "name": "Marca 16 C 2",
+                                      "width": 16,
+                                      "height": 16,
+                                      "fill": "#3DDC84",
+                                      "geometry": "M19.5 40.5l4-4 5.5 5.5 14-14 4 4-18 18z",
+                                      "viewBox": [
+                                        5,
+                                        11,
+                                        54,
+                                        54
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "rFzMO",
+          "x": 0,
+          "y": 1041,
+          "name": "Logo Final A",
+          "fill": "#F3F5F9",
+          "layout": "vertical",
+          "gap": 24,
+          "padding": 40,
+          "children": [
+            {
+              "type": "text",
+              "id": "WAlgo",
+              "name": "Final Title",
+              "fill": "#0B1220",
+              "fontFamily": "Bricolage Grotesque",
+              "fontSize": 28,
+              "fontWeight": "800",
+              "content": "Logo final — A · Cúpula Relâmpago"
+            },
+            {
+              "type": "frame",
+              "id": "XPhu4",
+              "name": "Final Linha",
+              "gap": 24,
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "Jn8CF",
+                  "name": "Logo Fundo Escuro",
+                  "fill": "#08133A",
+                  "gap": 14,
+                  "padding": [
+                    18,
+                    26,
+                    18,
+                    20
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "YvuXn",
+                      "name": "Logo Fundo Escuro Marca",
+                      "width": 84,
+                      "height": 84,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "lw0mn",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Logo Fundo Escuro P1",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#5B82FF",
+                          "geometry": "M8 50a24 24 0 0 1 48 0z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        },
+                        {
+                          "type": "path",
+                          "id": "WA3kW",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Logo Fundo Escuro P2",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#08133A",
+                          "geometry": "M37 17l-13 20h8.5l-4 13 13.5-20h-8.5z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        },
+                        {
+                          "type": "path",
+                          "id": "WQKy9",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Logo Fundo Escuro P3",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#3DDC84",
+                          "geometry": "M6 54h52v5h-52z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "as3AR",
+                      "name": "Logo Fundo Escuro Cupula",
+                      "fill": "#EEF2FF",
+                      "fontFamily": "Bricolage Grotesque",
+                      "fontSize": 50,
+                      "fontWeight": "800",
+                      "letterSpacing": -1,
+                      "content": "Cúpula"
+                    },
+                    {
+                      "type": "text",
+                      "id": "t4QuIP",
+                      "name": "Logo Fundo Escuro Auto",
+                      "fill": "#5B82FF",
+                      "fontFamily": "Bricolage Grotesque",
+                      "fontSize": 50,
+                      "fontWeight": "800",
+                      "letterSpacing": -1,
+                      "content": "Auto"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "L8mFy7",
+                  "name": "Logo Fundo Claro",
+                  "fill": "#FFFFFF",
+                  "gap": 14,
+                  "padding": [
+                    18,
+                    26,
+                    18,
+                    20
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "WORPr",
+                      "name": "Logo Fundo Claro Marca",
+                      "width": 84,
+                      "height": 84,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "l3t8m",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Logo Fundo Claro P1",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#2D5BFF",
+                          "geometry": "M8 50a24 24 0 0 1 48 0z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        },
+                        {
+                          "type": "path",
+                          "id": "jsGcy",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Logo Fundo Claro P2",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#FFFFFF",
+                          "geometry": "M37 17l-13 20h8.5l-4 13 13.5-20h-8.5z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        },
+                        {
+                          "type": "path",
+                          "id": "Br4vn",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Logo Fundo Claro P3",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#12A35A",
+                          "geometry": "M6 54h52v5h-52z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "Foh6a",
+                      "name": "Logo Fundo Claro Cupula",
+                      "fill": "#0B1220",
+                      "fontFamily": "Bricolage Grotesque",
+                      "fontSize": 50,
+                      "fontWeight": "800",
+                      "letterSpacing": -1,
+                      "content": "Cúpula"
+                    },
+                    {
+                      "type": "text",
+                      "id": "rUOab",
+                      "name": "Logo Fundo Claro Auto",
+                      "fill": "#2D5BFF",
+                      "fontFamily": "Bricolage Grotesque",
+                      "fontSize": 50,
+                      "fontWeight": "800",
+                      "letterSpacing": -1,
+                      "content": "Auto"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "sXnEa",
+              "name": "Final Icones",
+              "gap": 24,
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "YqOmi",
+                  "name": "Icone App",
+                  "width": 512,
+                  "height": 512,
+                  "fill": "#2D5BFF",
+                  "cornerRadius": 120,
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "JP8NS",
+                      "name": "Icone App Marca",
+                      "width": 380,
+                      "height": 380,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "X4LYE",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Icone App P1",
+                          "width": 380,
+                          "height": 380,
+                          "fill": "#FFFFFF",
+                          "geometry": "M8 50a24 24 0 0 1 48 0z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        },
+                        {
+                          "type": "path",
+                          "id": "VDvdp",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Icone App P2",
+                          "width": 380,
+                          "height": 380,
+                          "fill": "#2D5BFF",
+                          "geometry": "M37 17l-13 20h8.5l-4 13 13.5-20h-8.5z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        },
+                        {
+                          "type": "path",
+                          "id": "OWJ5w",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Icone App P3",
+                          "width": 380,
+                          "height": 380,
+                          "fill": "#3DDC84",
+                          "geometry": "M6 54h52v5h-52z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "OuXRM",
+              "name": "Final Transparentes",
+              "gap": 24,
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "eciq3",
+                  "name": "Logo Transparente Texto Claro",
+                  "fill": "#08133A00",
+                  "gap": 14,
+                  "padding": [
+                    18,
+                    26,
+                    18,
+                    20
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "acNYD",
+                      "name": "Logo Fundo Escuro Marca",
+                      "width": 84,
+                      "height": 84,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "Jwoep",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Logo Fundo Escuro P1",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#5B82FF",
+                          "geometry": "M8 50a24 24 0 0 1 48 0z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        },
+                        {
+                          "type": "path",
+                          "id": "jZ1in",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Logo Fundo Escuro P2",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#08133A",
+                          "geometry": "M37 17l-13 20h8.5l-4 13 13.5-20h-8.5z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        },
+                        {
+                          "type": "path",
+                          "id": "F3ZtKY",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Logo Fundo Escuro P3",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#3DDC84",
+                          "geometry": "M6 54h52v5h-52z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "X4wCy",
+                      "name": "Logo Fundo Escuro Cupula",
+                      "fill": "#EEF2FF",
+                      "fontFamily": "Bricolage Grotesque",
+                      "fontSize": 50,
+                      "fontWeight": "800",
+                      "letterSpacing": -1,
+                      "content": "Cúpula"
+                    },
+                    {
+                      "type": "text",
+                      "id": "II7fc",
+                      "name": "Logo Fundo Escuro Auto",
+                      "fill": "#5B82FF",
+                      "fontFamily": "Bricolage Grotesque",
+                      "fontSize": 50,
+                      "fontWeight": "800",
+                      "letterSpacing": -1,
+                      "content": "Auto"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "NLnBK",
+                  "name": "Logo Transparente Texto Escuro",
+                  "fill": "#FFFFFF00",
+                  "gap": 14,
+                  "padding": [
+                    18,
+                    26,
+                    18,
+                    20
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "D1taIj",
+                      "name": "Logo Fundo Claro Marca",
+                      "width": 84,
+                      "height": 84,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "s2wcr0",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Logo Fundo Claro P1",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#2D5BFF",
+                          "geometry": "M8 50a24 24 0 0 1 48 0z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        },
+                        {
+                          "type": "path",
+                          "id": "P3vShD",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Logo Fundo Claro P2",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#FFFFFF",
+                          "geometry": "M37 17l-13 20h8.5l-4 13 13.5-20h-8.5z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        },
+                        {
+                          "type": "path",
+                          "id": "b3qs3A",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Logo Fundo Claro P3",
+                          "width": 84,
+                          "height": 84,
+                          "fill": "#12A35A",
+                          "geometry": "M6 54h52v5h-52z",
+                          "viewBox": [
+                            3,
+                            9,
+                            58,
+                            58
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "xSVi0",
+                      "name": "Logo Fundo Claro Cupula",
+                      "fill": "#0B1220",
+                      "fontFamily": "Bricolage Grotesque",
+                      "fontSize": 50,
+                      "fontWeight": "800",
+                      "letterSpacing": -1,
+                      "content": "Cúpula"
+                    },
+                    {
+                      "type": "text",
+                      "id": "d2dCIF",
+                      "name": "Logo Fundo Claro Auto",
+                      "fill": "#2D5BFF",
+                      "fontFamily": "Bricolage Grotesque",
+                      "fontSize": 50,
+                      "fontWeight": "800",
+                      "letterSpacing": -1,
+                      "content": "Auto"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ],
   "variables": {

@@ -117,3 +117,5 @@ footer{background:var(--nt);color:#8F9CC7;padding:48px 0;font-size:13px}
 @media (max-width:1100px){.passos{grid-template-columns:repeat(2,1fr)}.casas{grid-template-columns:repeat(3,1fr)}.links{display:none}nav{justify-content:space-between}.entrar{margin-left:auto}}
 @media (max-width:900px){.hrow,.rcab,.faq{grid-template-columns:1fr}.rgrade,.planos{grid-template-columns:1fr}.cab{flex-direction:column;align-items:flex-start}.hrow{margin-top:48px}}
 @media (max-width:600px){.sec{padding:64px 0}.passos{grid-template-columns:1fr}.casas{grid-template-columns:repeat(2,1fr)}.checks,.nums{grid-template-columns:repeat(2,1fr)}.entrar{display:none}.hero{padding-bottom:56px}}
+
+.mk svg{width:26px!important;height:26px!important}

@@ -9,6 +9,7 @@ css = css.replace("</style>", ".falso{min-height:44px;border-radius:10px;backgro
 css = css.replace('"Plus Jakarta Sans"', '"Bricolage Grotesque"').replace("Inter", "Manrope")
 css = css.replace("</style>", open("tema.css", encoding="utf-8").read() + "\n</style>")   # 29/12: mesmo visual da página de venda
 L = json.loads(re.search(r"const LOGOS=(\{.*?\});", proto, re.S).group(1))
+FAV = open(__import__('os').path.join(__import__('os').path.dirname(__file__), 'favicon.txt')).read().strip()
 import base64   # 29/12 (dono: "bota os emojis"): logos que faltavam no protótipo
 _LG = r"C:/Users/PC/OneDrive/Documentos/Bot Nomade/docs/design/cupula-auto/logos/"
 for _n, _f in (("BR365", "br365.webp"), ("99play", "99play.webp")):
@@ -21,6 +22,7 @@ html = f'''<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cúpula Auto</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,{FAV}">
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Manrope:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -79,6 +81,7 @@ v_css = open("venda.css", encoding="utf-8").read()
 venda = f"""<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cúpula Auto · robô que aposta as tips dos seus grupos</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,{FAV}">
 <meta name="description" content="O robô lê as tips dos grupos e aposta nas suas casas com a sua unidade. Modo teste, limites e avisos no Telegram.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Manrope:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
