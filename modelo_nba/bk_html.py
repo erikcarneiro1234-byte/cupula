@@ -5,6 +5,17 @@ Uso (com o Python do robô, que tem o Playwright): bk_html.py URL  -> HTML na sa
 import sys
 from playwright.sync_api import sync_playwright
 
+import os, time
+# 29/12: o dono loga pela tela -> /opt/robo/bk_pausa (até 20 min) para de abrir/fechar abas (a tela piscava)
+try:
+    if time.time() - os.path.getmtime("/opt/robo/bk_pausa") < 1200: sys.exit(2)
+except OSError: pass
+# 30/12: Betako pedindo a verificação do Cloudflare (/opt/robo/bk_bloqueio.json) -> não abre aba: cada aba nova reiniciava
+# a verificação que o dono estava fazendo pela tela (e a tela ficava abrindo páginas sem parar)
+try:
+    import json as _j
+    if _j.load(open("/opt/robo/bk_bloqueio.json")).get("desde"): sys.exit(2)
+except (OSError, ValueError): pass
 url = sys.argv[1]
 with sync_playwright() as pw:
     nav = pw.chromium.connect_over_cdp("http://127.0.0.1:9223", timeout=15000)

@@ -4,6 +4,8 @@ description: OddsCup — painel EV+ de várias casas (no estilo do OddsRadar do 
 metadata:
   type: project
 ---
+**30/12/2026: DESLIGADO e desabilitado** (dono: "desative a oddscup, a gente não tá usando ela pra nada, só tá pesando"): `systemctl disable --now cupula-oddscup`. Não religar sem o dono pedir.
+
 30/11/2026: o usuário decidiu que "todo nosso foco será no OddsCup": um painel que monitora EV+ 24h em várias casas, o mais
 parecido possível com o OddsRadar (do ex-chefe dele): abas Mercados de jogo / Props / Super Odds; filtros EV% (mín/máx),
 odd (faixa), começa em até X h, liquidez mínima US$, casas (brasileiras/internacionais, todas/nenhuma), formato da odd;

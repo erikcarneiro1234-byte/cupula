@@ -44,3 +44,5 @@
 - [Unidade R$50 em tudo](unidade-50.md) — 29/12 dono padronizou: EV+, 1win, superodds e Track em 1u=R$50
 - [Casas autorizadas](casas-autorizadas.md) — 29/12: todas as casas têm autorização dos donos; Stake depois, como a Betako
 - [Várias contas por casa (cliente)](multi-contas-cliente.md) — 29/12: cliente conecta N contas na mesma casa; permitido pelas casas
+- [Erro de cliente na hora](feedback-erro-cliente-na-hora.md) — erro novo de cliente: avisar "estou resolvendo", corrigir, avisar o cliente e o dono/Victor
+- [Passagem para o Victor](passagem-victor.md) — 30/12 o Erik viajou; o Victor assumiu pelo Claude dele; estado de tudo nessa hora
