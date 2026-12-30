@@ -536,6 +536,24 @@ async def _na_mao(cli, casa, t, tk, limite=None):
     await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join(ls))
 
 
+_TAREFAS = set()
+
+
+def _tarefa(co):
+    """30/12 (Bika: apostou e o robô não avisou, "Task was destroyed but it is pending"): o asyncio só guarda referência FRACA da
+    tarefa; sem alguém segurando, o Python pode jogá-la fora no meio, depois da aposta e antes do aviso. Aqui ela fica guardada
+    até acabar, e erro que ninguém pegou vai para o log."""
+    tk = asyncio.create_task(co)
+    _TAREFAS.add(tk)
+
+    def fim(x):
+        _TAREFAS.discard(x)
+        if not x.cancelled() and x.exception():
+            print("tarefa do robô caiu:", repr(x.exception())[:200], flush=True)
+    tk.add_done_callback(fim)
+    return tk
+
+
 async def _rodar(cli, aid, casa, t, valor):
     real = cli["cfg"]["modo"] == "real"
     t = {k: v for k, v in t.items() if k != "_valor_feito"}   # cópia: cada conta/ALT anota o próprio valor
@@ -572,17 +590,7 @@ async def _rodar(cli, aid, casa, t, valor):
             mt, ap = _top_sel("tip", t.get("pick"))
         track_planilhar(cli, aid, casa, t.get("jogo") or "", mt, ap, odd or t.get("odd"), valor,
                         (t.get("_ivi") or {}).get("inicio") or t.get("inicio"), TG.TIPSTER.get(t.get("_tipster"), t.get("_tipster") or "Cúpula Auto"))
-    # 29/12 (dono): 👍 automático pela conta do cliente no post da tip, igual ao do dono; 30/12 (dono: "quando você NÃO PEGAR A
-    # APOSTA, precisa dar deslike na bet"): não entrou no real -> 👎 no post
-    if real and t.get("_post") and not alt_task:   # (indo para a ALT: o 👍/👎 fica para o resultado da ALT)
-        emo = "👍" if ok else "👎"
-        try:
-            canal, mid = str(t["_post"]).rsplit(":", 1)
-            await TG.curtir(cli["id"], canal, mid, emo)
-        except Exception as e:
-            print(f"cliente {cli['id']} {emo}:", repr(e)[:150], flush=True)
-            with db() as c:
-                c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cli["id"], f"não consegui dar o {emo} no post da tip ({e!r})"[:200]))
+    # 30/12 (Bika: "pegou e não avisou"): o aviso sai ANTES do 👍 (o Telegram do cliente pode demorar ou cair)
     try:   # 29/12: aviso no @Cupulauto_bot do cliente
         import bot_cli
         import html as H
@@ -593,11 +601,22 @@ async def _rodar(cli, aid, casa, t, valor):
                                 H.escape(res)] + ([sx] if sx else []) +
                                 ([f"↪️ Vou tentar na ALT: <b>{A.nome(alt_task[1])}</b>"] if alt_task else [])))
         if real and not ok and _INCERTO.search(res or "") and not re.search(r"n[aã]o entrou", res or "", re.I):
-            asyncio.create_task(_conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso))
+            _tarefa(_conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso))
     except Exception as e:
         print("aviso bot:", repr(e)[:120], flush=True)
     if alt_task:
-        asyncio.create_task(_rodar(cli, *alt_task))
+        _tarefa(_rodar(cli, *alt_task))
+    # 29/12 (dono): 👍 automático pela conta do cliente no post da tip, igual ao do dono; 30/12 (dono: "quando você NÃO PEGAR A
+    # APOSTA, precisa dar deslike na bet"): não entrou no real -> 👎 no post
+    if real and t.get("_post") and not alt_task:   # (indo para a ALT: o 👍/👎 fica para o resultado da ALT)
+        emo = "👍" if ok else "👎"
+        try:
+            canal, mid = str(t["_post"]).rsplit(":", 1)
+            await asyncio.wait_for(TG.curtir(cli["id"], canal, mid, emo), 180)
+        except Exception as e:
+            print(f"cliente {cli['id']} {emo}:", repr(e)[:150], flush=True)
+            with db() as c:
+                c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cli["id"], f"não consegui dar o {emo} no post da tip ({e!r})"[:200]))
 
 
 async def _conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso):
@@ -703,12 +722,12 @@ async def volta(est):
                 # 30/12 (dono): o robô queria pegar, mas não deu (limite, sem saldo, saiu da conta) -> 👎 no post (real)
                 if (aid and not nconta and canal in cli["canais"] and cli["cfg"].get("modo") == "real"
                         and (st == "limite" or str(msg).startswith(("💸", "🔑")))):
-                    asyncio.create_task(_deslike(cli, canal, p["id"]))
+                    _tarefa(_deslike(cli, canal, p["id"]))
                 if aid and not nconta and str(msg).startswith("🛡️"):
                     cb, tb = next((x for x in cands if x[0] in cli["casas_barradas"]))
-                    asyncio.create_task(_na_mao(cli, cb, tb, CANAL_TIPSTER[canal]))
+                    _tarefa(_na_mao(cli, cb, tb, CANAL_TIPSTER[canal]))
                 if st == "fila" and aid:   # 👍 no post só uma vez (pela conta principal do Telegram)
-                    asyncio.create_task(_rodar(cli, aid, conta, dict(t, _tipster=CANAL_TIPSTER[canal],
+                    _tarefa(_rodar(cli, aid, conta, dict(t, _tipster=CANAL_TIPSTER[canal],
                                                                      _post=k if canal in cli["canais"] and not nconta else None,
                                                                      **({"_cands": cands, "_tipobj": tip, "_k": k} if len(contas) == 1 else {})), valor))
 
@@ -793,7 +812,7 @@ async def volta_ivi(est):
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} Stake→Ivibet {p.get('chave')} {conta}: {msg}", flush=True)
                 if st == "fila" and aid:
-                    asyncio.create_task(_rodar(cli, aid, conta, dict(t2, _tipster=grupo, _post=None), valor))
+                    _tarefa(_rodar(cli, aid, conta, dict(t2, _tipster=grupo, _post=None), valor))
 
 
 # 30/12 (dono: "membros da cúpula podem habilitar pro bot pegar só os tópicos que eles quiserem, nas casas que quiserem"):
@@ -910,9 +929,9 @@ async def volta_cupula(est):
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} Cúpula {k} {conta}: {msg}", flush=True)
                 if aid and not nconta and str(msg).startswith("🛡️"):
-                    asyncio.create_task(_na_mao(cli, casa, tt, t["tipster"]))
+                    _tarefa(_na_mao(cli, casa, tt, t["tipster"]))
                 if st == "fila" and aid:
-                    asyncio.create_task(_rodar(cli, aid, conta, dict(t2, _tipster=t["tipster"], _post=None), valor))
+                    _tarefa(_rodar(cli, aid, conta, dict(t2, _tipster=t["tipster"], _post=None), valor))
     est["ct_vistos"] = {a: b for a, b in vs.items() if b > agora - 3 * 86400}
 
 
@@ -988,9 +1007,9 @@ async def volta_so(est):
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} superodd {mid} {conta}: {msg}", flush=True)
                 if aid and not nconta and str(msg).startswith("🛡️"):
-                    asyncio.create_task(_na_mao(cli, casa_so if casa_so in cli["casas_barradas"] else SO_CLONE[casa_so], t, "superodds", d.get("limite")))
+                    _tarefa(_na_mao(cli, casa_so if casa_so in cli["casas_barradas"] else SO_CLONE[casa_so], t, "superodds", d.get("limite")))
                 if st == "fila" and aid:
-                    asyncio.create_task(_rodar(cli, aid, conta, dict(t2, _tipster="superodds", _post=None), valor))
+                    _tarefa(_rodar(cli, aid, conta, dict(t2, _tipster="superodds", _post=None), valor))
 
 
 # ------------------------------------------------------------------ 29/12 (dono): EV+ automático do Elite
@@ -1142,7 +1161,7 @@ async def volta_ev(est):
                 if not aid:
                     continue
                 print(f"cliente {cli['id']} EV+ {conta} {jogo} | {pick}", flush=True)
-                asyncio.create_task(_rodar_ev(cli, aid, conta, i))
+                _tarefa(_rodar_ev(cli, aid, conta, i))
     corte = time.time() - 2 * 86400
     est["ev_vistos"] = {k: v for k, v in vistos.items() if v > corte}
 
@@ -1194,7 +1213,7 @@ async def main():
             pass
     with db() as c:   # o que ficou na fila quando o serviço caiu: não sei se entrou
         c.execute("update apostas set status='erro', msg='o robô reiniciou no meio — confira na casa' where status='fila'")
-    asyncio.create_task(A.faxina())
+    _tarefa(A.faxina())
     print("robô dos clientes ligado (aposta com a sessão de cada cliente; teste/real pelo painel)", flush=True)
     while True:
         try:
@@ -1205,7 +1224,7 @@ async def main():
             if time.time() - est.get("ft_t", 0) > 600:
                 est["ft_t"] = time.time(); await aviso_fim_teste(est)
             if time.time() - est.get("aq_t", 0) > 300:
-                est["aq_t"] = time.time(); asyncio.create_task(A.aquecer(clientes_ligados(todos=True)))
+                est["aq_t"] = time.time(); _tarefa(A.aquecer(clientes_ligados(todos=True)))
             if time.time() - est.get("ev_t", 0) > 45:
                 est["ev_t"] = time.time(); await volta_ev(est)
             if time.time() - est.get("res_t", 0) > 300:
