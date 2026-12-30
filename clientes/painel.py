@@ -50,7 +50,7 @@ CASAS = [
     {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook"},
     {"k": "botaficha", "n": "Bota Ficha", "url": "https://botaficha.bet/esportes"},
     {"k": "luckvolt", "n": "LuckVolt", "url": "https://luckvolt-b3.com"},
-    {"k": "1win", "n": "1win", "url": "https://1win.com/pt"},
+    {"k": "1win", "n": "1win", "url": "https://1win.com/pt", "livre": 1},   # 30/12 (Soler: erro no captcha do login): Chrome comum
     {"k": "bullsw", "n": "Bullsw", "url": "https://bullsw.com/"},
     {"k": "copawin", "n": "CopaWin", "url": "https://wncopa.com/"},
     {"k": "br365", "n": "BR365", "url": "https://br365.xyz/sports"},
