@@ -433,7 +433,7 @@ async def montar(page, i, stake_de_odd, justa_min):
     await page.wait_for_timeout(2500)
     b = await page.evaluate(BILHETE)
     m = re.search(r"BOLETIM DE APOSTAS\s*\n\s*(\d+)", b)
-    for _ in range(11):   # 23/12 (Allen Graves): o bilhete às vezes demora a aparecer ("? seleções"): espera mais até ~8 s
+    for _ in range(35):   # 23/12 (Allen Graves): o bilhete às vezes demora a aparecer ("? seleções"); 30/12 (Tofas x Slask, servidor cheio): até ~20 s
         if m:
             break
         await page.wait_for_timeout(500)
