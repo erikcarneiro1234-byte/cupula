@@ -755,6 +755,8 @@ async def _saldo_aba(casa):
     async with SO_ABRE:
         if casa == "betako" and not bk_pc_ok():
             return None   # 28/12: a Betako vai pelo Chrome do PC do dono; PC desligado = sem saldo novo
+        if casa == "betako" and EV.bk_pausada():
+            return None   # 30/12: verificação do Cloudflare pendente: não abre página (reiniciava a verificação do dono)
         if casa == "futamina" and not ft_ok():
             return None
         cta = CONTA_BK if casa == "betako" else CONTA_FT if casa == "futamina" else EV.CONTA

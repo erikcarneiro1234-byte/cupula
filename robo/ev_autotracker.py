@@ -924,6 +924,8 @@ async def _apostar_bk(bot, i, teste, casa):
     # 28/12: a Futamina tem o mesmo site, mas o cupom com outros nomes (.sb-sel / .sb-pill / button.sb-place)
     FT = casa == "futamina"
     X, ODDS, CTA = (".sb-sel", ".sb-pill", "button.sb-place") if FT else (".betslip-x", ".betslip-bar__odds", "button.betslip-cta")
+    if casa == "betako" and bk_pausada():   # 30/12: verificação/bloqueio pendente: não abre jogo na aba (reiniciava a verificação que o dono estava fazendo)
+        return False, "🛡️ a Betako está pedindo a verificação do Cloudflare — NÃO tentei (abra a tela)"
     page = await bot.obter_pagina(bot.CONTA_FT if casa == "futamina" else bot.CONTA_BK, casa)   # 28/12: Chrome do servidor
     n = 0
     for tent in range(2):   # 23/12: 1ª aposta real veio com o cupom vazio (a página demorou) -> espera mais e tenta de novo
