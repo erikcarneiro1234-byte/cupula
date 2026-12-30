@@ -166,6 +166,22 @@ async def sair(cid):
 _TRAVA_LIKE = {}
 
 
+async def reagiu(cid, canal, msg_id, emoji="👍"):
+    """30/12 (Bika: "eu dei like na original"): o cliente deu 👍 nesse post (pegou a tip na mão)?"""
+    import asyncio
+    tr = _TRAVA_LIKE.setdefault(cid, asyncio.Lock())
+    async with tr:
+        cl = await _cliente(cid)
+        try:
+            if not await cl.is_user_authorized():
+                return False
+            m = await cl.get_messages(await cl.get_input_entity(int(canal)), ids=int(msg_id))
+            rs = m.reactions.results if m and m.reactions else []
+            return any(getattr(x.reaction, "emoticon", "") == emoji and x.chosen_order is not None for x in rs)
+        finally:
+            await cl.disconnect()
+
+
 async def curtir(cid, canal, msg_id, emoji="👍"):
     """29/12 (dono: "o LIKE na mensagem do telegram de cada cliente, no grupo que foi pega a tip, precisa aparecer"):
     dá o 👍 pela conta do cliente no post da tip, igual ao robô do dono (bot.curtir), e CONFERE que ficou (3 tentativas)."""

@@ -196,6 +196,13 @@ def _chave_linha(jogo, pick):
     return n(jogo)[:40] + "|" + n(pick)[:60]
 
 
+def tem_post(cid, post):
+    """o robô pegou esse post (canal:id) para o cliente?"""
+    with db() as c:
+        return bool(c.execute("select 1 from apostas where cliente=? and (post=? or post like ?) and status in ('teste','feita','fila')",
+                              (cid, str(post), f"{post}~%")).fetchone())
+
+
 def ja_tem(cid, jogo, pick=None, dias=3):
     """o cliente já tem essa linha (ou esse jogo, com pick=None) feita/testada nos últimos dias?"""
     with db() as c:
@@ -362,7 +369,7 @@ def decidir(cli, cands, tip):
         total = CP._total_aporte(txt)
         if not total and (mj := re.search(r"j[áa] temos\s*(\d+(?:[.,]\d+)?)\s*(?:u|%)", txt, re.I)):
             total = round(float(mj.group(1).replace(",", ".")) + u, 2)
-        if ja_tem(cli["id"], t["jogo"], t["pick"], dias=2):
+        if ja_tem(cli["id"], t["jogo"], t["pick"], dias=2) or t.get("_ref_ok"):
             t = dict(t, nota=f"{'SOBRECARGA' if re.search(r'sobrecarga', txt, re.I) else 'APORTE'}: você já tinha a original, fui só na diferença")
         elif total and total > u:
             u = total
@@ -471,6 +478,18 @@ async def volta(est):
         for cli in CL:
             if canal not in cli["canais"] and CANAL_TIPSTER[canal] not in cli["tipsters"]:
                 continue
+            # 30/12 (Bika: "eu dei like na original"): APORTE/SOBRECARGA aponta a original (ref); o cliente tem a original se o
+            # robô pegou aquele post para ele OU se ele mesmo deu 👍 nele (pegou na mão)
+            if p.get("ref") and cands and re.search(r"aporte|sobrecarga", texto, re.I):
+                ok_ref = tem_post(cli["id"], p["ref"])
+                if not ok_ref and TG.ligado(cli["id"]):
+                    try:
+                        rc, rm = str(p["ref"]).rsplit(":", 1)
+                        ok_ref = await TG.reagiu(cli["id"], rc, rm)
+                    except Exception as e:
+                        print(f"cliente {cli['id']} ref {p['ref']}:", repr(e)[:120], flush=True)
+                for _, tt in cands:
+                    tt["_ref_ok"] = ok_ref
             st, valor, casa, msg, t = decidir(cli, cands, tip)
             if esperar and st == "sem_casa" and not cands:
                 msg = "o link da tip não chegou em 10 min — não apostei"

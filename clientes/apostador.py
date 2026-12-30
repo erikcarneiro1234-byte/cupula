@@ -566,6 +566,13 @@ async def _coco(page, cs, t, brl, real, minimo):
             return False, f"ALT na Bota Ficha: {info} — não apostei", None, _r(brl)
         sels, nota = [sel], f"ALT da {t.get('casa_tip')} na Bota Ficha · "
     ok, msg, odd = await M.montar(page, sels)
+    if not ok:   # 30/12 (Bika, MyStake): a casa mostrou a verificação de segurança (Cloudflare) ao robô -> diz isso (nunca tenta passar)
+        try:
+            if re.search(r"verificação de segurança|Verifying you are human|Just a moment", await page.evaluate("document.body.innerText.slice(0,400)"), re.I):
+                msg = (f"a {NOME.get(cs, cs)} pediu a verificação de segurança (Cloudflare) e o robô não passa por ela — "
+                       f"aposte essa na mão ou escolha pegar as {'MyStake na CocoBet' if cs == 'mystake' else 'CocoBet na MyStake'} (aba Valores)")
+        except Exception:
+            pass
     if ok and (e := _odd_ok(odd, minimo, dict(t, sels=sels))):
         ok, msg = False, e
     try:
