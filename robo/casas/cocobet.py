@@ -194,8 +194,13 @@ async def _clicar_fazer(fr):
     js = """() => { const e = [...document.querySelectorAll('button,a,div,span')].reverse().find(x => /^\\s*Fazer Aposta\\s*$/i.test(x.textContent || '') && x.offsetParent !== null);
                      if (!e) return false; const b = e.closest('button,[class*=btn]') || e;
                      if (b.disabled || /disabled|inactive|locked/i.test(b.className || '')) return false; b.click(); return true; }"""
-    if not await fr.evaluate(js):
-        raise RuntimeError("botão Fazer Aposta não está visível/clicável na CocoBet — NÃO apostei")
+    # 30/12 (Bika, MyStake Kalev x Riga 13:07: odd mudou, aceitei e o botão ainda estava desligado -> RuntimeError):
+    # depois de aceitar a odd nova o botão volta desligado por uns segundos -> tenta por até ~8 s
+    for _ in range(10):
+        if await fr.evaluate(js):
+            return
+        await fr.wait_for_timeout(800)
+    raise RuntimeError("botão Fazer Aposta não está visível/clicável na CocoBet — NÃO apostei")
 
 
 async def apostar(page, minimo=None):
