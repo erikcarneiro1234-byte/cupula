@@ -74,7 +74,8 @@ function tudo() {
     const bt = c.api ? `<button class="b b2" disabled>Conexão por chave em breve</button>` :
       s === "ok" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b2" data-con="${c.k}" style="flex:1">Entrar de novo</button><button class="b b3" data-${c.conta > 1 ? "tirar" : "des"}="${c.k}">${c.conta > 1 ? "Tirar conta" : "Desconectar"}</button></div>` +
         (c.conta === 1 ? `<button class="b b3" data-nova="${c.k}" style="margin-top:8px;width:100%">➕ Outra conta na ${esc(c.n)}</button>` : "") :
-      `<button class="b b1" data-con="${c.k}">${s === "janela" ? "Voltar à janela" : "Conectar"}</button>`;
+      (s === "janela" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b1" data-con="${c.k}" style="flex:1">Voltar à janela</button><button class="b b3" data-jfechar="${c.k}">✖ Fechar janela</button></div>`
+        : `<button class="b b1" data-con="${c.k}">Conectar</button>`);
     const sw = s === "ok" ? `<label class="sw" title="Apostar nessa casa"><input type="checkbox" data-ativa="${c.k}" ${c.ativa ? "checked" : ""} aria-label="Apostar na ${esc(c.n)}"><span></span></label>` : "";
     return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}${s === "ok" && c.saldo != null ? `<br><small class="suave">🏦 Saldo: ${esc(c.saldo_moeda)} ${(+c.saldo).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2})} · ${new Date(c.saldo_t * 1000).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}</small>` : ""}</div>${sw}</div><div>${tag}${s === "ok" && c.sem_saldo ? ` <span class="tag t-av">💸 pausada: sem saldo</span>` : ""}${c.apr ? ` <span class="tag t-az">🧪 o robô ainda está aprendendo: não aposta aqui ainda</span>` : ""}${s === "ok" && c.deslogada ? ` <span class="tag t-av">🔑 saiu da conta: toque em Entrar de novo</span>` : ""}</div>${s === "ok" && c.sem_saldo ? `<button class="b b1" data-depositei="${c.k}">Já depositei</button>` : ""}${bt}</div>`;
   }).join("") : `<p class="suave">Nenhuma casa liberada ainda — fale com a Cúpula.</p>`;
@@ -265,6 +266,13 @@ $("jTela").addEventListener("load", () => {
   } catch (e) {}
 });
 
+// 30/12 (Bika: "aonde fecho a janela?"): fecha a janela da casa SEM salvar nada (a conexão que existia continua como estava)
+async function fecharJanela(casa) {
+  $("jTela").src = "about:blank"; $("fundo").classList.remove("ab"); janelaCasa = null;
+  if (!casa) return;
+  try { EU = await api("/janela_fechar", {casa}); tudo(); } catch (e) { alert(e.message); }
+}
+
 async function terminei() {
   const casa = janelaCasa;
   $("jTela").src = "about:blank";
@@ -324,6 +332,7 @@ document.addEventListener("click", async e => {
     if (t.dataset.pxsalvar) { const i = document.querySelector(`input[data-px="${t.dataset.pxsalvar}"]`);
       ADM = await api("/adm/conta_proxy", {id: +t.dataset.pxcli, casa: t.dataset.pxsalvar, proxy: i.value}); carregarAdm(); }
     if (t.id === "jFim") terminei();
+    if (t.id === "jFechar" || t.dataset.jfechar) fecharJanela(t.dataset.jfechar || janelaCasa);
     if (t.dataset.depositei) { EU = await api("/casa_saldo_ok", {casa: t.dataset.depositei}); tudo(); }
     if (t.id === "dEnv" || t.id === "dEnter") { const v = $("dTxt").value; $("dTxt").value = ""; digitarNaJanela(v, t.id === "dEnter"); }
     if (t.id === "dVer") { const p = $("dTxt").type === "password"; $("dTxt").type = p ? "text" : "password"; t.textContent = p ? "Esconder" : "Mostrar"; }

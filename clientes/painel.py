@@ -318,6 +318,18 @@ LOOP = asyncio.new_event_loop()
 _pw = {}
 _CAD = {}                # 29/12: cadastros por IP (no máximo 5 por hora)
 JANELAS = {}
+JANELAS_ARQ = PASTA / ".janelas"   # 30/12 (Bika: a janela da CopaWin caiu num reinício do painel): existe enquanto tem janela de
+# conectar aberta ou abrindo — quem sobe código espera ele sumir (o reinício do painel derruba as janelas)
+
+
+def marcar_janelas(abrindo=False):
+    try:
+        if JANELAS or abrindo:
+            JANELAS_ARQ.write_text(json.dumps({"t": time.time(), "abertas": [f"{c}:{k}" for c, k in JANELAS] + (["abrindo"] if abrindo else [])}))
+        else:
+            JANELAS_ARQ.unlink(missing_ok=True)
+    except Exception:
+        pass
 OCUPADO = PASTA / ".conferindo"   # 30/12: existe enquanto o Terminei confere o login (não reiniciar o painel)            # (cid, casa) -> {"n", "token", "ctx", "procs", "abriu"}
 
 
@@ -346,6 +358,14 @@ def _display_livre():
 
 
 async def abrir_janela(cli, casa):
+    marcar_janelas(abrindo=True)
+    try:
+        return await _abrir_janela(cli, casa)
+    finally:
+        marcar_janelas()
+
+
+async def _abrir_janela(cli, casa):
     cid = cli["id"]
     if (cid, casa) in JANELAS:
         return JANELAS[(cid, casa)]["token"]
@@ -530,6 +550,7 @@ async def digitar(cid, casa, texto, enter=False):
 
 async def fechar_janela(cid, casa, salvar=True):
     j = JANELAS.pop((cid, casa), None)
+    marcar_janelas()
     if not j:
         return False
     if not j["ctx"]:   # Chrome comum (Thunderpick): fecha com calma para ele gravar a sessão no perfil
@@ -973,7 +994,7 @@ class H(BaseHTTPRequestHandler):
                 set_casa(cid, casa, ativa=1 if q.get("on") else 0)
                 evento(cid, f"{'ligou' if q.get('on') else 'desligou'} a {nome_conta(casa)}")
                 return self._json(estado_cliente(self._cli()))
-            if rota in ("/janela", "/janela_fim", "/desconectar"):
+            if rota in ("/janela", "/janela_fim", "/desconectar", "/janela_fechar"):
                 casa = str(q.get("casa") or "")
                 lib = casas_do(cid).get(base(casa), {}).get("liberada") or cli["admin"]
                 if not chave_ok(casa) or not lib or CASA[base(casa)].get("api") or (n_conta(casa) > 1 and casa not in casas_do(cid)):
@@ -989,6 +1010,12 @@ class H(BaseHTTPRequestHandler):
                         return self._json({"erro": f"o seu plano conecta até {lc} casas — desconecte uma ou mude para o Pro"}, 403)
                     tok = em_loop(abrir_janela(cli, casa))
                     return self._json({"token": tok})
+                if rota == "/janela_fechar":   # 30/12 (Bika): fecha a janela sem salvar; a conexão de antes fica como estava
+                    em_loop(fechar_janela(cid, casa, salvar=False))
+                    if casas_do(cid).get(casa, {}).get("estado") == "janela":
+                        set_casa(cid, casa, estado="", quando=time.time())
+                    evento(cid, f"fechou a janela da {nome_conta(casa)} sem salvar")
+                    return self._json(estado_cliente(self._cli()))
                 if rota == "/janela_fim":
                     OCUPADO.write_text(str(time.time()))   # 30/12: quem sobe código espera este arquivo sumir (ver atualizar)
                     try:
@@ -1177,6 +1204,7 @@ def aviso_mp(q, qs):
 
 
 def main():
+    JANELAS_ARQ.unlink(missing_ok=True)   # 30/12: reiniciou = nenhuma janela aberta
     criar_banco()
     liberar_casas_novas()
     threading.Thread(target=_rodar_loop, daemon=True).start()

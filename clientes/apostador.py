@@ -326,6 +326,54 @@ def perfil(cid, casa):
     return PASTA / f"c{cid}" / "perfis" / casa
 
 
+PONTES = {}   # proxy -> (servidor local, porta)
+
+
+async def _px_local(px):
+    """30/12 (Bika: "ERR_PROXY_CONNECTION_FAILED" na Bullsw): alguns proxies com senha derrubam a 1ª conexão do Chrome (que
+    manda sem senha e espera o pedido de senha) -> o robô passa por uma ponte local (127.0.0.1, sem senha) que já manda a
+    senha em toda conexão, igual à janela do painel. Proxy sem senha vai direto."""
+    if not px.get("username"):
+        return px
+    k = (px["server"], px["username"], px.get("password"))
+    if k not in PONTES:
+        import base64
+        from urllib.parse import urlparse
+        up = urlparse(px["server"])
+        chave = ("Proxy-Authorization: Basic " + base64.b64encode(f"{px['username']}:{px.get('password', '')}".encode()).decode()).encode()
+
+        async def cano(a, b):
+            try:
+                while d := await a.read(65536):
+                    b.write(d)
+                    await b.drain()
+            except Exception:
+                pass
+            finally:
+                try:
+                    b.close()
+                except Exception:
+                    pass
+
+        async def lidar(r, w):
+            try:
+                cab = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 30)
+                ur, uw = await asyncio.wait_for(asyncio.open_connection(up.hostname, up.port), 20)
+                ls = cab.split(b"\r\n")
+                uw.write(b"\r\n".join([ls[0], chave] + [x for x in ls[1:] if not x.lower().startswith(b"proxy-authorization")]))
+                await uw.drain()
+                await asyncio.gather(cano(r, uw), cano(ur, w))
+            except Exception:
+                try:
+                    w.close()
+                except Exception:
+                    pass
+
+        srv = await asyncio.start_server(lidar, "127.0.0.1", 0)
+        PONTES[k] = (srv, srv.sockets[0].getsockname()[1])
+    return {"server": f"http://127.0.0.1:{PONTES[k][1]}"}
+
+
 def proxy_pw(v):
     from urllib.parse import unquote, urlparse
     v = (v or "").strip()
@@ -415,7 +463,7 @@ async def pagina(cli, casa):
         if not proxy_pw(pxv):
             raise RuntimeError(f"a {nome(casa)} ainda não tem proxy próprio")
     if px := proxy_pw(pxv):
-        extra["proxy"] = px
+        extra["proxy"] = await _px_local(px)
     p = await _playwright()
     ctx = await p.chromium.launch_persistent_context(
         str(pasta), headless=False, viewport={"width": 1920, "height": 1080}, locale="pt-BR",
