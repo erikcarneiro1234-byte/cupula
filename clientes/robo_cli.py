@@ -287,7 +287,8 @@ async def saldo_depois(cli, casa, ok, real, valor, res):
             v = round(v - float(valor), 2)   # o saldo foi lido antes de apostar
         with db() as c:
             c.execute("update casas set saldo=?, saldo_moeda=?, saldo_t=? where cliente=? and casa=?", (v, moeda, time.time(), cli["id"], casa))
-        extra = f"🏦 Saldo na {A.nome(casa)}: {moeda} {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        antes = " (antes da aposta)" if real and not ok and _INCERTO.search(res or "") else ""   # 30/12: não deu para ler depois
+        extra = f"🏦 Saldo na {A.nome(casa)}{antes}: {moeda} {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
     if not ok and real and re.search(r"não está logad|deslogad", res or "", re.I):
         with db() as c:
             c.execute("update casas set deslogada=? where cliente=? and casa=?", (time.time(), cli["id"], casa))

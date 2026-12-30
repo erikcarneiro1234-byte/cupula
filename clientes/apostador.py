@@ -757,6 +757,10 @@ async def _coco(page, cs, t, brl, real, minimo):
                 break
         else:   # 30/12 (Bika, MyStake: "NÃO apostei" e o saldo caiu R$ 50): cliquei e não li o saldo -> não dá para garantir que
             # não entrou; "CONFIRA NA CASA" também impede a ALT de apostar a mesma tip em outra casa
+            try:
+                print(f"{cs} saldo não lido depois do clique: {page.url[:90]} {(await page.evaluate('document.body.innerText.slice(0,300)'))!r}", flush=True)
+            except Exception as e:
+                print(f"{cs} saldo não lido depois do clique:", repr(e)[:150], flush=True)
             if not ok and "não entrou" not in msg2.lower():
                 msg2 = (re.sub(r"\s*—?\s*NÃO apostei", "", msg2).replace(" (contei como feita)", "").replace("CONFIRA NA CASA", "").rstrip(" .")
                         + " — cliquei em apostar e não consegui conferir pelo saldo. CONFIRA NA CASA (pode ter entrado)")

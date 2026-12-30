@@ -132,6 +132,8 @@ async def montar(page, sels, _de_novo=True):
         await page.wait_for_timeout(1500)
         if await limpar(page):
             return await montar(page, sels, _de_novo=False)
+    if n_selecoes(t) < len(sels) and _de_novo and await limpar(page):   # 30/12 (Bika, Lillehammer/SCL Tigers: só 1 de 2 entrou): monta de novo 1 vez
+        return await montar(page, sels, _de_novo=False)
     if n_selecoes(t) != len(sels):
         return False, f"o bilhete ficou com {n_selecoes(t)} seleções, a tip tem {len(sels)} (alguma não entrou)", odd
     return True, t, odd
@@ -228,7 +230,10 @@ async def apostar(page, minimo=None):
 
     # 30/12 (Bika, MyStake 13:10: "a odd mudou para 3.46", a MESMA da tip, e o saldo caiu R$ 50): se a casa já escreve "aceitar
     # alterações" no bilhete ANTES do clique (opção fixa), isso não é aviso -> só conta o que aparecer a mais depois de clicar
-    fixo = len(RX_ODD_MUDOU.findall((await ler_tudo())[1]))
+    t0, c0 = await ler_tudo()
+    fixo = len(RX_ODD_MUDOU.findall(c0))
+    m0 = re.search(r"Probabilidades Totais\s*\n?\s*([\d.]+)", t0 or "")
+    odd0, iguais = (float(m0.group(1)) if m0 else None), 0
     antes = await saldo(page)
     await _clicar_fazer(fr)
     for _ in range(40):
@@ -236,9 +241,16 @@ async def apostar(page, minimo=None):
         t, corpo = await ler_tudo()
         if re.search(r"saldo insuficiente|fundos insuficientes|insufficient", corpo, re.I):
             return False, "💸 SALDO INSUFICIENTE — NÃO entrou"
-        if len(RX_ODD_MUDOU.findall(corpo)) > fixo:
+        mudou = len(RX_ODD_MUDOU.findall(corpo)) > fixo
+        if mudou:
             mo = re.search(r"Probabilidades Totais\s*\n?\s*([\d.]+)", t or corpo)
             nova = float(mo.group(1)) if mo else None
+            if not aceitou and not iguais:   # guarda o que a casa mostrou (30/12: 3.46 e 3.2 eram as MESMAS odds do bilhete)
+                print(f"CocoBet/MyStake aviso de odd: {odd0} -> {nova} (fixo {fixo}) bilhete: {(t or '')[-500:]!r}", flush=True)
+            if not aceitou and nova is not None and nova == odd0 and iguais < 12:   # mesma odd = não mudou: dá ~6 s para a casa responder
+                iguais += 1
+                mudou = False
+        if mudou:
             # 29/12 (ZED/Wealdstone 13:39 e Wealdstone/Benfica 10:12: "mudou na hora para 3.76", a MESMA odd da tip): o aviso
             # "Aceitar Alterações" fica na tela uns segundos depois do clique e contava como outra mudança -> a mesma odd que já
             # aceitei não conta de novo (no máximo 6 vezes no total)

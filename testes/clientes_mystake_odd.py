@@ -30,7 +30,7 @@ HTML = """<body style="margin:0"><div id=topo>R$ 220.00</div><div id=b style="po
 <input value=""><div>TOTAL</div><div>3.46</div><div>GANHOS</div><div>172.90 BRL</div><button id=ap onclick="ap_()">APOSTAR</button>
 <div>LIMPAR</div>FIXO</div></div><script>window.n=0;const modo="MODO";let mudou=0;
 function fim(){c.innerHTML='<div>Nenhuma aposta selecionada</div>';topo.innerText='R$ 170.00'}
-function ap_(){n++;if(modo=='some'||mudou){ap.remove();setTimeout(fim,1500);return}
+function ap_(){n++;if(modo=='some'||modo=='some_aviso'||mudou){ap.remove();setTimeout(fim,1500);if(modo=='some_aviso')c.insertAdjacentHTML('beforeend','<div><span>Aceitar Alterações</span></div>');return}
 ap.disabled=true;const a=document.createElement('button');a.innerText='Aceitar Alterações';ap.after(a);
 if(modo=='entrou_fica')topo.innerText='R$ 170.00';
 a.onclick=()=>{a.remove();if(modo=='muda_entra'){fim();return}if(modo=='muda_some'){ap.remove();return}mudou=1;ap.disabled=false}}</script>"""
@@ -95,6 +95,7 @@ async def main():
             caso(b, "MyStake, odd mudou de verdade + opção fixa", MS, "muda", True, True, "esvaziou", 2),
             caso(b, "MyStake, odd mudou, sem opção fixa", MS, "muda", False, True, "esvaziou", 2),
             caso(b, "CocoBet, odd mudou (como antes)", CB, "muda", False, True, "esvaziou", 2),
+            caso(b, "aviso aparece enquanto processa, odd igual (Bika 14:10)", MS, "some_aviso", False, True, "esvaziou", 1),
             caso(b, "CocoBet, normal", CB, "some", False, True, "esvaziou", 1),
             caso(b, "aceitar já apostou: não clica de novo", MS, "muda_entra", False, True, "esvaziou", 1),
             caso(b, "1º clique entrou e o bilhete ficou: não aposta 2x", MS, "entrou_fica", False, False, "não cliquei de novo", 1),
