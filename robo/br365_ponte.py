@@ -53,6 +53,10 @@ def _link(u):
 
 
 def ler(texto):
+    # 30/12 (09:57: 4 superodds do Águas recusadas com a odd do mercado comum): post de SUPERODD (🚦 Limite da aposta) não é
+    # mercado normal -> fica para o caminho das superodds (o link aponta a seleção turbinada, que o texto não acha)
+    if re.search(r"🚦|Limite da aposta", texto or ""):
+        return None
     t = OW.ler(texto, CASA_RE, _link)
     if t and not t.get("esperar") and " / " in (t.get("pick") or ""):
         return None   # múltipla: ainda não

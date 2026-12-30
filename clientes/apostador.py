@@ -91,6 +91,8 @@ def _ler_plat(casa_re, link_re):
         return ("p" + m.group(1)) if m else None
 
     def ler(texto):
+        if re.search(r"🚦|Limite da aposta", texto or ""):
+            return None   # 30/12: superodd (🚦) vai pelo caminho das Superodds (volta_so), não pela tip normal
         t = OP.ler(texto, casa_re, chave)
         if t and not t.get("esperar") and " / " in (t.get("pick") or ""):
             return None   # múltipla: ainda não
