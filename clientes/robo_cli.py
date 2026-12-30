@@ -27,11 +27,11 @@ POSTS = Path("/opt/cupula/peixe_posts.json")
 ESTADO = PASTA / "robo_estado.json"
 BRT = timezone(timedelta(hours=-3))
 CANAL_TIPSTER = {-1002455542600: "aguas", -1003939908146: "girino", -1003680547854: "cacador", -1003859161625: "cacador_ad"}
-CASA_RX = [(r"coco\s*bet|my\s*stake", "cocobet"), (r"bota\s*ficha", "botaficha"), (r"bullsw", "bullsw"), (r"copa\s*win|wncopa", "copawin"),
+CASA_RX = [(r"coco\s*bet", "cocobet"), (r"my\s*stake", "mystake"), (r"bota\s*ficha", "botaficha"), (r"bullsw", "bullsw"), (r"copa\s*win|wncopa", "copawin"),
            (r"\b1\s*win", "1win"), (r"betako", "betako"), (r"ivibet", "ivibet"), (r"betou", "betou"), (r"luck\s*volt", "luckvolt"),
            (r"cloudbet", "cloudbet"), (r"golazo|4casters", "golazo"), (r"kalshi", "kalshi"), (r"br\s*365", "br365"),
            (r"velvet", "velvetspin"), (r"betaro", "betaro"), (r"trunfo", "trunfobet"), (r"99\s*play", "99play"), (r"jogou", "jogou")]   # 30/12   # 28/12: BR365 (mercado normal)
-NOME = {"cocobet": "CocoBet", "botaficha": "Bota Ficha", "bullsw": "Bullsw", "copawin": "CopaWin", "1win": "1win", "betako": "Betako",
+NOME = {"mystake": "MyStake", "cocobet": "CocoBet", "botaficha": "Bota Ficha", "bullsw": "Bullsw", "copawin": "CopaWin", "1win": "1win", "betako": "Betako",
         "ivibet": "Ivibet", "betou": "Betou", "luckvolt": "LuckVolt", "cloudbet": "Cloudbet", "golazo": "Golazo", "kalshi": "Kalshi", "br365": "BR365",
         "velvetspin": "Velvet", "betaro": "Betaro", "trunfobet": "Trunfo", "99play": "99play", "jogou": "Jogou"}
 
@@ -434,6 +434,7 @@ CUPULA = -1004331145790
 # deixou "Stake → Ivibet" ligado (padrão) pega o mesmo pedido, na conta Ivibet dele, com a unidade dele.
 IVI_FILA = Path("/opt/cupula/fila_chasing")
 IVI_MENOR = Path("/opt/cupula/fila_ivi_menor")   # 30/12 (dono): Ivibet paga menos que a Stake, mas acima da justa (calculadora do Peixe)
+IVI_TOPICO = {"Chimpa Chasing", "Cobaias do Chimpa"}   # 30/12: tópicos da Cúpula que o robô do dono pega na Ivibet (odd maior)
 IVI_GRUPO = {"Peixe Águas": "aguas", "Peixe Girino": "girino", "Caçador Futebol": "cacador", "Caçador American Dream": "cacador_ad"}
 
 
@@ -464,13 +465,18 @@ async def volta_ivi(est):
             continue   # ainda sendo escrito: tenta de novo na próxima volta
         vs[f.stem] = time.time()
         tip = p.get("tip") or {}
-        grupo = IVI_GRUPO.get(p.get("origem") or str(p.get("chave") or "").split(":")[0])
-        if not p.get("achado") or str(tip.get("casa") or "").lower() != "stake" or not grupo:
+        orig = p.get("origem") or str(p.get("chave") or "").split(":")[0]
+        grupo = IVI_GRUPO.get(orig)
+        topico = orig if orig in IVI_TOPICO else None
+        if not p.get("achado") or not (topico or (str(tip.get("casa") or "").lower() == "stake" and grupo)):
             continue
+        grupo = grupo or topico
         i, mot = CH.item(p)
         if CL is None:
             CL = clientes_ligados()
-        for cli in [x for x in CL if grupo in x["tipsters"] and x["cfg"].get("stake_ivi", True)]:
+        quem = ([x for x in CL if CUPULA in x["canais"] and topico in (x["cfg"].get("cupula_topicos") or [])] if topico else
+                [x for x in CL if grupo in x["tipsters"] and x["cfg"].get("stake_ivi", True)])
+        for cli in quem:
             odd_stake = float(tip.get("odd") or p.get("odd_min") or 0)
             odd_min = float(p["odd_min"]) if p.get("menor") else odd_stake   # menor: só acima da justa +2%
             t = {"jogo": (i or {}).get("jogo") or " x ".join(tip.get("times") or []), "pick": (i or {}).get("mercado") or str(tip.get("tipo") or ""),
@@ -482,7 +488,7 @@ async def volta_ivi(est):
             else:
                 st, valor, casa, msg, t2 = decidir(cli, [("ivibet", t)], None)
                 if st == "fila":
-                    msg = msg.replace("⏳ indo na Ivibet", f"⏳ Stake @{odd_stake:g} → indo na Ivibet"
+                    msg = msg.replace("⏳ indo na Ivibet", f"⏳ {tip.get('casa') or 'Stake'} @{odd_stake:g} → indo na Ivibet"
                                       + (f" (paga menos, mas acima da justa {p.get('justa')}: valor da calculadora do Peixe)" if p.get("menor") else ""))
             contas = (t2 or {}).get("_contas") or [casa]
             for nconta, conta in enumerate(contas):
@@ -495,6 +501,96 @@ async def volta_ivi(est):
                 print(f"cliente {cli['id']} Stake→Ivibet {p.get('chave')} {conta}: {msg}", flush=True)
                 if st == "fila" and aid:
                     asyncio.create_task(_rodar(cli, aid, conta, dict(t2, _tipster=grupo, _post=None), valor))
+
+
+# 30/12 (dono: "membros da cúpula podem habilitar pro bot pegar só os tópicos que eles quiserem, nas casas que quiserem"):
+# as tips que a Cúpula já leu e registrou (/opt/cupula/cupula_tips.json, só leitura) dos tópicos marcados pelo cliente no painel
+# (cfg "cupula_topicos"). A tip vem estruturada (time, mercado, linha) -> vira o texto de seleção do Peixe que o leitor da
+# plataforma da BR365 (BR365, 99play, Velvet, Betaro, Trunfo, Betou) já sabe achar na casa. Casas = as ligadas do cliente.
+CUPULA_TIPS = Path("/opt/cupula/cupula_tips.json")
+TOPICOS = ["Lemos", "Padovan All Sports", "Padovan NBANFL", "Envios Cúpula", "Chimpa Chasing", "Cobaias do Chimpa", "Lucxs", "Lucxs PROPS"]
+_STAT = {"PTS": "Pontos", "REB": "Rebotes", "AST": "Assistências", "3PM": "Cestas de 3", "PRA": "Pontos + Rebotes + Assistências",
+         "PR": "Pontos + Rebotes", "PA": "Pontos + Assistências", "RA": "Rebotes + Assistências", "STL": "Roubos de bola"}
+
+
+def _n_br(x):
+    return f"{float(x):g}".replace(".", ",")
+
+
+def pick_da_tip(t):
+    """tip estruturada da Cúpula -> "Seleção - Mercado[ - Período]" (o formato do Peixe que o leitor da BR365 entende) ou None."""
+    tipo, esp, per = t.get("tipo"), t.get("esporte"), t.get("periodo") or "ft"
+    if per not in ("ft", "1t") or t.get("quarto"):
+        return None
+    sp = " - 1º tempo" if per == "1t" else ""
+    lado = {"over": "Mais", "under": "Menos"}.get(t.get("lado"))
+    basq = esp == "basketball"
+    if tipo == "total" and lado and t.get("linha") is not None:
+        return f"{lado} de {_n_br(t['linha'])} - Total de {'pontos' if basq else 'gols'} do jogo{sp}"
+    if tipo == "time_total" and lado and t.get("time") and t.get("linha") is not None:
+        return f"{t['time']} {lado.lower()} de {_n_br(t['linha'])} - Total de {'pontos' if basq else 'gols'} do time{sp}"
+    if tipo == "handicap" and t.get("time") and t.get("handicap") is not None:
+        h = float(t["handicap"])
+        return f"{t['time']} ({'+' if h > 0 else ''}{_n_br(h)}) - Handicap de {'pontos' if basq else 'gols'}{sp}"
+    if tipo == "vencedor" and t.get("time"):
+        return f"{t['time']} - " + ("Vencedor (sem empate)" if basq else "Resultado final (1X2)") + sp
+    if tipo == "dnb" and t.get("time"):
+        return f"{t['time']} - Empate anula{sp}"
+    if tipo == "ambas":
+        return f"{'Sim' if t.get('sim', True) else 'Não'} - Ambas marcam{sp}"
+    if tipo == "jogador" and basq and lado and t.get("jogador") and t.get("stat") in _STAT and t.get("linha") is not None and not sp:
+        return f"{t['jogador']} {lado.lower()} de {_n_br(t['linha'])} - {_STAT[t['stat']]}"
+    return None
+
+
+async def volta_cupula(est):
+    CL = [x for x in clientes_ligados() if CUPULA in x["canais"] and x["cfg"].get("cupula_topicos")]
+    if not CL:
+        return
+    try:
+        if CUPULA_TIPS.stat().st_mtime == est.get("ct_mtime"):
+            return
+        est["ct_mtime"] = CUPULA_TIPS.stat().st_mtime
+        tips = json.loads(CUPULA_TIPS.read_text(encoding="utf-8")).get("tips") or {}
+    except Exception as e:
+        print("tips da Cúpula:", repr(e)[:120], flush=True); return
+    vs = est.setdefault("ct_vistos", {})
+    agora = time.time()
+    for k, t in list(tips.items())[-300:]:
+        if k in vs or t.get("tipster") not in TOPICOS or t.get("tipster") in IVI_TOPICO:
+            continue   # (Chasing/Cobaias: como no robô do dono, só pela Ivibet quando ela paga mais — volta_ivi)
+        try:
+            quando = datetime.fromisoformat(str(t.get("recebida")).replace("Z", "+00:00")).timestamp()
+        except Exception:
+            quando = 0
+        vs[k] = agora
+        if agora - quando > 1200 or t.get("status") not in (None, "aberta") or t.get("repetida_de"):
+            continue   # tip velha, já liquidada ou repetida de outro tópico
+        casa = next((c for rx, c in CASA_RX if re.search(rx, str(t.get("casa") or ""), re.I)), None)
+        pick = pick_da_tip(t)
+        jogo = " x ".join(t.get("times") or [])
+        tt = {"jogo": jogo, "pick": pick or str(t.get("texto") or "")[:80], "odd": t.get("odd"), "u": float(t.get("unidades") or 0)}
+        for cli in [x for x in CL if t["tipster"] in x["cfg"]["cupula_topicos"]]:
+            if not casa:
+                st, valor, cs, msg, t2 = "sem_casa", 0, "", f"{t.get('casa') or '?'}: o robô ainda não aposta nessa casa", None
+            elif casa not in A.CASAS_TIP_CUPULA:
+                st, valor, cs, msg, t2 = "sem_casa", 0, casa, f"{A.NOME.get(casa, casa)}: tip da Cúpula nessa casa ainda não liga no robô", None
+            elif not pick or not jogo or not tt["u"]:
+                st, valor, cs, msg, t2 = "sem_casa", 0, casa, "mercado da tip que o robô ainda não leva para a casa", None
+            else:
+                st, valor, cs, msg, t2 = decidir(cli, [(casa, tt)], None)
+            contas = (t2 or {}).get("_contas") or [cs]
+            for nconta, conta in enumerate(contas):
+                with db() as c:
+                    cur = c.execute("insert or ignore into apostas(cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg)"
+                                    " values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                    (cli["id"], agora, f"cup:{k}" + (f"~{A.n_conta(conta)}" if nconta else ""), t["tipster"], conta or "",
+                                     jogo, tt["pick"], t.get("odd"), tt["u"], valor, cli["cfg"]["modo"], st, msg))
+                    aid = cur.lastrowid if cur.rowcount else None
+                print(f"cliente {cli['id']} Cúpula {k} {conta}: {msg}", flush=True)
+                if st == "fila" and aid:
+                    asyncio.create_task(_rodar(cli, aid, conta, dict(t2, _tipster=t["tipster"], _post=None), valor))
+    est["ct_vistos"] = {a: b for a, b in vs.items() if b > agora - 3 * 86400}
 
 
 async def volta_so(est):
@@ -747,6 +843,7 @@ async def main():
             await volta(est)
             await volta_so(est)
             await volta_ivi(est)
+            await volta_cupula(est)
             if time.time() - est.get("aq_t", 0) > 300:
                 est["aq_t"] = time.time(); asyncio.create_task(A.aquecer(clientes_ligados(todos=True)))
             if time.time() - est.get("ev_t", 0) > 45:

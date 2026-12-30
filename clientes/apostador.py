@@ -28,6 +28,19 @@ import bullsw_ponte as BP        # noqa: E402
 import copawin_ponte as WP       # noqa: E402
 import br365_ponte as RP         # noqa: E402
 from casas import cocobet as CB, botaficha as BF, onewin as W, bullsw as BU, copawin as CW, plataforma as P   # noqa: E402
+
+
+def _mystake():
+    """30/12 (dono: "adiciona a MYSTAKE também pros clientes"): a MyStake é o clone da CocoBet (mesmos números de jogo e de
+    seleção, mesmo site) -> o mesmo módulo casas/cocobet com o endereço da MyStake."""
+    spec = importlib.util.spec_from_file_location("cocobet_mystake", CB.__file__)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    m.BASE = "https://mystake.com/br/sportsbook/prematch/match/"
+    return m
+
+
+MS = _mystake()
 os.chdir(_cwd)
 
 PASTA = Path(os.environ.get("CLIENTES_PASTA", "/opt/clientes"))
@@ -35,7 +48,7 @@ DISPLAY = ":120"
 PARADO_MIN = 10
 MAX_CHROME = int(os.environ.get("CLIENTES_MAX_CHROME", "12"))   # 29/12 (dono: a odd tem que pegar para TODOS; demora do robô nunca): era 4
 ODD_MIN = 1.6
-NOME = {"cocobet": "CocoBet", "botaficha": "Bota Ficha", "1win": "1win", "bullsw": "Bullsw", "copawin": "CopaWin",
+NOME = {"mystake": "MyStake", "cocobet": "CocoBet", "botaficha": "Bota Ficha", "1win": "1win", "bullsw": "Bullsw", "copawin": "CopaWin",
         "br365": "BR365", "99play": "99play", "betou": "Betou", "thunderpick": "Thunderpick",
         "velvetspin": "Velvet", "betaro": "Betaro", "trunfobet": "Trunfo", "jogou": "Jogou"}
 
@@ -267,6 +280,10 @@ def candidatos(texto):
             out.append((cs, t))        # ALT vai por último
         else:
             out.insert(len([1 for c, x in out if not x.get("alt")]), (cs, t))
+    # 30/12: tip da CocoBet (ou da MyStake) vale nas duas: mesmos números de jogo e de seleção (clone)
+    for cs, t in list(out):
+        if cs == "cocobet" and not any(c == "mystake" for c, _ in out):
+            out.insert(out.index((cs, t)) + 1, ("mystake", t))
     return out, (esperar and not out)
 
 
@@ -452,7 +469,7 @@ async def _executar(page, casa, t, brl, real):
     minimo = t.get("justa") or (t["odd"] * 0.98 if t.get("odd") else None)
     if not minimo:
         return False, "não li a odd da tip — não apostei", None, _r(brl)
-    if casa in ("cocobet", "botaficha"):
+    if casa in ("cocobet", "botaficha", "mystake"):
         return await _coco(page, casa, t, brl, real, minimo)
     if casa == "1win":
         return await _1win(page, t, brl, real, minimo)
@@ -480,7 +497,7 @@ def _odd_ok(odd, minimo, t):
 
 
 async def _coco(page, cs, t, brl, real, minimo):
-    M = BF if cs == "botaficha" else CB
+    M = BF if cs == "botaficha" else MS if cs == "mystake" else CB
     sels, nota = t["sels"], ""
     if sels == [("alt", "alt")]:
         sel, info = await BF.achar(page, t["jogo"], t["pick"])
@@ -494,7 +511,7 @@ async def _coco(page, cs, t, brl, real, minimo):
         topo = await page.evaluate("document.body.innerText.slice(0,300)")
     except Exception:
         topo = ""
-    em_usd = ok and cs == "cocobet" and bool(re.search(r"\bUSD\b|US\$", msg)) and "R$" not in topo
+    em_usd = ok and cs in ("cocobet", "mystake") and bool(re.search(r"\bUSD\b|US\$", msg)) and "R$" not in topo
     valor, txt = brl, _r(brl)
     if ok and em_usd:
         cot = await asyncio.to_thread(CP.dolar)
@@ -514,7 +531,7 @@ async def _coco(page, cs, t, brl, real, minimo):
             ok, msg = False, f"💸 saldo {saldo:.2f}, precisa de {txt}"
     if ok and not await M.por_valor(page, valor):
         ok, msg = False, "não consegui escrever o valor no bilhete — não apostei"
-    if ok and cs == "cocobet":   # o "Ganhos Possíveis" tem que bater com valor x odd, na moeda certa
+    if ok and cs in ("cocobet", "mystake"):   # o "Ganhos Possíveis" tem que bater com valor x odd, na moeda certa
         try:
             tg = await M.texto_slip(page)
         except Exception:
@@ -534,8 +551,8 @@ async def _coco(page, cs, t, brl, real, minimo):
     if not real:
         await M.limpar(page)
         return True, nota + f"🧪 TESTE: bilhete montado e conferido, {txt} @ {odd} — não apostei", odd, txt
-    ok, msg2 = await (M.apostar(page, minimo) if cs == "cocobet" else M.apostar(page))
-    if ok and cs == "cocobet" and getattr(M, "ULT_ODD", [None])[0]:
+    ok, msg2 = await (M.apostar(page, minimo) if cs in ("cocobet", "mystake") else M.apostar(page))
+    if ok and cs in ("cocobet", "mystake") and getattr(M, "ULT_ODD", [None])[0]:
         odd = M.ULT_ODD[0]
     if saldo is not None and (not ok or "contei como feita" in msg2):   # sem confirmação: o saldo diz se entrou
         for _ in range(6):
@@ -1184,6 +1201,7 @@ async def _ev_ivi(page, casa, i, cf, real):
     return ok, (f"✅ {_r(brl)} ({vu.get('u', 0):g}u) @ {odd} · {msg}" if ok else msg), odd, brl
 
 
+CASAS_TIP_CUPULA = ("br365", "99play", "velvetspin", "betaro", "trunfobet", "betou")   # 30/12: tips dos tópicos da Cúpula
 SALDO_PAG = {}   # 30/12 (dono: aviso de saldo como no robô dele): id(page) -> (valor, moeda, quando) do último saldo lido
 SALDOS = {}      # (cliente, casa) -> (valor, moeda, quando)
 

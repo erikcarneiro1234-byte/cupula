@@ -50,7 +50,8 @@ CASAS = [
     {"k": "betou", "n": "Betou", "url": "https://betou.fun/sports"},
     {"k": "ivibet", "n": "Ivibet", "url": "https://ivibet.com/"},
     {"k": "betako", "n": "Betako", "url": "https://betako.io/esportes"},
-    {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook", "sessao": 1},   # 30/12 (Soler: INVALID_V3_CODE no login): Chrome comum
+    {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook", "sessao": 1},
+    {"k": "mystake", "n": "MyStake", "url": "https://mystake.com/br/sportsbook", "sessao": 1, "proxy": 1},   # 30/12 (dono): clone da CocoBet; recusa o servidor (403)   # 30/12 (Soler: INVALID_V3_CODE no login): Chrome comum
     {"k": "botaficha", "n": "Bota Ficha", "url": "https://botaficha.bet/esportes", "sessao": 1},
     {"k": "luckvolt", "n": "LuckVolt", "url": "https://luckvolt-b3.com"},
     {"k": "1win", "n": "1win", "url": "https://1win.com/pt"},   # 30/12 (Soler: erro no captcha do login): Chrome comum
@@ -74,7 +75,7 @@ CASA = {c["k"]: c for c in CASAS}
 # situação de cada casa que aparece nas tips (🏠 da 1ª linha). ok = o robô já aposta (conectar); breve = conecta por chave;
 # fazer = abre normal no robô, falta ensinar; nao = não dá (motivo). Testado do servidor em 28/12.
 SITUACAO = {
-    "cocobet": ("ok", "cocobet"), "botaficha": ("ok", "botaficha"), "bullsw": ("ok", "bullsw"), "betou": ("ok", "betou"),
+    "cocobet": ("ok", "cocobet"), "mystake": ("ok", "mystake"), "botaficha": ("ok", "botaficha"), "bullsw": ("ok", "bullsw"), "betou": ("ok", "betou"),
     "copawin": ("ok", "copawin"), "1win": ("ok", "1win"), "ivibet": ("ok", "ivibet"), "betako": ("ok", "betako"),
     "luckvolt": ("ok", "luckvolt"),
     "cloudbet": ("breve", "conecta pela chave da API (em breve)"), "4casters": ("breve", "Golazo: conecta pela chave (em breve)"),
@@ -1041,6 +1042,9 @@ class H(BaseHTTPRequestHandler):
                         cf[k] = max(0.0, min(100000.0, float(q[k])))
                 if q.get("modo") in ("teste", "real"):
                     cf["modo"] = q["modo"]
+                if isinstance(q.get("cupula_topicos"), list):   # 30/12 (dono): tópicos da Cúpula que o membro quer
+                    ok_t = {"Lemos", "Padovan All Sports", "Padovan NBANFL", "Envios Cúpula", "Chimpa Chasing", "Cobaias do Chimpa", "Lucxs", "Lucxs PROPS"}
+                    cf["cupula_topicos"] = [str(x) for x in q["cupula_topicos"] if str(x) in ok_t]
                 if "stake_ivi" in q:   # 30/12 (dono): tip da Stake -> Ivibet quando paga igual ou mais (padrão) ou direto na Stake
                     cf["stake_ivi"] = bool(q["stake_ivi"])
                 if q.get("contas_valor") in ("cheio", "dividir"):   # 30/12: várias contas na mesma casa

@@ -78,13 +78,27 @@ function tudo() {
     const sw = s === "ok" ? `<label class="sw" title="Apostar nessa casa"><input type="checkbox" data-ativa="${c.k}" ${c.ativa ? "checked" : ""} aria-label="Apostar na ${esc(c.n)}"><span></span></label>` : "";
     return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}${s === "ok" && c.saldo != null ? `<br><small class="suave">🏦 Saldo: ${esc(c.saldo_moeda)} ${(+c.saldo).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2})} · ${new Date(c.saldo_t * 1000).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}</small>` : ""}</div>${sw}</div><div>${tag}${s === "ok" && c.sem_saldo ? ` <span class="tag t-av">💸 pausada: sem saldo</span>` : ""}</div>${s === "ok" && c.sem_saldo ? `<button class="b b1" data-depositei="${c.k}">Já depositei</button>` : ""}${bt}</div>`;
   }).join("") : `<p class="suave">Nenhuma casa liberada ainda — fale com a Cúpula.</p>`;
+  // 30/12 (dono): membro da Cúpula escolhe de quais tópicos o robô pega (nas casas que estão ligadas na aba Casas)
+  const membro = (e.tg_grupos || []).some(g => String(g.id) === "-1004331145790");
+  $("cupTop").hidden = !membro;
+  if (membro && !$("cupTop").dataset.mexeu) { const ct = e.config.cupula_topicos || [];
+    $("cupTop").innerHTML = `<h3>🏛️ Tópicos da Cúpula</h3><p class="suave" style="font-size:13px;margin:4px 0 10px">Marque de quais tópicos o robô pega as tips (salva na hora).
+      Ele aposta só nas casas ligadas na aba Casas. Hoje: Lemos, Padovan, Envios e Lucxs nas casas BR365, 99play, Velvet, Betaro, Trunfo e Betou;
+      Chimpa Chasing e Cobaias como no robô da Cúpula: na Ivibet, quando ela paga mais que a casa da tip. As superodds seguem o grupo da Cúpula marcado acima.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">${["Lemos","Padovan All Sports","Padovan NBANFL","Envios Cúpula","Chimpa Chasing","Cobaias do Chimpa","Lucxs","Lucxs PROPS"].map(n =>
+        `<label class="falso" style="gap:8px;cursor:pointer"><input type="checkbox" data-cupt="${esc(n)}" ${ct.includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>
+      <p class="suave" id="cupMsg" style="font-size:13px;margin-top:8px"></p>`; }
   $("listaGrupos").innerHTML = e.grupos.map(g => `<div class="grupo"><div><h3>${esc(g.n)}</h3><p class="suave" style="font-size:14px">${esc(g.d)}</p></div>
     ${g.breve ? `<span class="tag t-no">em breve</span>` : `<label class="sw"><input type="checkbox" data-g="${g.k}" ${g.on ? "checked" : ""} aria-label="${esc(g.n)}"><span></span></label>`}</div>`).join("");
   tgDesenhar();
   for (const k of ["unidade", "teto", "lim_dia", "stop"]) if (document.activeElement !== $(k)) $(k).value = e.config[k];
   if ($("contasValor")) $("contasValor").value = e.config.contas_valor || "cheio";
   if ($("stakeIvi")) $("stakeIvi").value = e.config.stake_ivi === false ? "0" : "1";
-  if (!window._evcOuve) { window._evcOuve = 1; document.addEventListener("change", async ev => { if (ev.target.dataset && ev.target.dataset.evc) {
+  if (!window._evcOuve) { window._evcOuve = 1; document.addEventListener("change", async ev => { if (ev.target.dataset && ev.target.dataset.cupt) {
+    $("cupTop").dataset.mexeu = 1; $("cupMsg").textContent = "Salvando…";
+    try { EU = await api("/config", {cupula_topicos: [...document.querySelectorAll("[data-cupt]")].filter(x => x.checked).map(x => x.dataset.cupt)});
+      delete $("cupTop").dataset.mexeu; $("cupMsg").textContent = "Tópicos salvos ✓"; } catch (e) { $("cupMsg").textContent = "Não salvou — tente de novo"; } return; }
+  if (ev.target.dataset && ev.target.dataset.evc) {
     // 30/12 (Soler: "desmarco e aparece que não salva"): cada casa marcada/desmarcada já salva sozinha
     $("evCasas").dataset.mexeu = 1; $("evSalvo").textContent = "Salvando…"; evResumo();
     try { EU = await api("/config", {ev_casas: [...document.querySelectorAll("[data-evc]")].filter(x => x.checked).map(x => x.dataset.evc)});
