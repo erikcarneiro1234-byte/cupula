@@ -24,7 +24,9 @@ Sempre em **português**. O usuário acompanha pelo celular: respostas curtas, s
 - Scripts de teste em `/tmp/s` (nunca direto em `/tmp`: tem módulos velhos lá).
 - Patch com regex: ferramenta Write/Edit com strings raw; confira que não entrou `\x08` nem quebra de linha dentro de regex.
 - Nada de mensagem nova no grupo da Cúpula (o bot já posta os resultados). Nada de apostar, de mexer no `.env`, de
-  contornar proteção de sites (Stake e 99play bloqueiam: fica o OCR), de ligar aposta automática, de 2ª conta Cloudbet.
+  resolver captcha/Cloudflare pelo robô, de ligar aposta automática, de 2ª conta Cloudbet.
+- Casas da automação (dono, 29/12/2026): todas as casas que entram têm autorização dos donos (inclusive a Stake, para depois).
+  Proteção tipo Cloudflare: a PESSOA passa uma vez na janela do painel e o robô reusa a sessão (como na Betako).
 - Não registre o que não tem certeza: deixe na lista de não lidas e pergunte.
 - Unidade = R$50 (u = % = stake; desde 16/12/2026; R$100 de 07/12 a 15/12, R$50 de 07/11 a 06/12). Limite em reais na tip ("só passa 100 reais", "limite R$X") = X/50 u. Superodd (limite R$50) = 1u. Odd de múltipla = produto das seleções. "Botão azul = odd da aposta".
 
