@@ -160,7 +160,7 @@ def limites(cli):
 
 def reais(v):
     return f"{float(v):.2f}".replace(".", ",").replace(",00", "")
-CONFIG_PADRAO = {"unidade": 50, "teto": 200, "lim_dia": 1000, "stop": 300, "modo": "teste", "ev": False, "ev_de": "00:00", "ev_ate": "23:59",
+CONFIG_PADRAO = {"unidade": 50, "teto": 200, "lim_dia": 1000, "stop": 300, "modo": "teste", "contas_valor": "cheio", "ev": False, "ev_de": "00:00", "ev_ate": "23:59",
                  "ev_min": 2.0, "ev_odd_min": 1.6, "ev_odd_max": 10.0, "ev_horas": 4, "ev_u_max": 3.0, "ev_u_jogo": 4.0}
 
 
@@ -187,6 +187,10 @@ def criar_banco():
         create table if not exists eventos(quando real, cliente integer, texto text);
         create table if not exists pagamentos(id text primary key, cliente integer, plano text, valor real, quando real, vence text);
         """)
+        try:   # 30/12: proxy próprio de cada conta a mais (casa~2, casa~3...)
+            c.execute("alter table casas add column proxy text")
+        except sqlite3.OperationalError:
+            pass
 
 
 def _h(k):
@@ -252,6 +256,27 @@ def proxy_pw(v):
         return None
     return {"server": f"{u.scheme}://{u.hostname}:{u.port}", "username": unquote(u.username or ""),
             "password": unquote(u.password or "")}
+
+
+# 30/12 (dono: "um lugar para o cliente colocar mais de uma conta... quantas o cliente quiser"; "um proxy para cada conta"):
+# conta principal = "betou"; contas a mais = "betou~2", "betou~3"... (perfil e sessão próprios). A conta a mais só abre e
+# aposta depois que o dono cadastra o proxy DELA (o cliente paga e manda; o plano dá só o da conta principal).
+def base(k):
+    return str(k or "").split("~")[0]
+
+
+def n_conta(k):
+    p = str(k or "").split("~")
+    return int(p[1]) if len(p) > 1 and p[1].isdigit() else 1
+
+
+def nome_conta(k):
+    b = CASA.get(base(k), {}).get("n", base(k))
+    return b if n_conta(k) == 1 else f"{b} · conta {n_conta(k)}"
+
+
+def chave_ok(k):
+    return base(k) in CASA and (n_conta(k) == 1 and "~" not in str(k) or n_conta(k) >= 2)
 
 
 def perfil(cid, casa):
@@ -326,17 +351,23 @@ async def abrir_janela(cli, casa):
     for f in ("SingletonLock", "SingletonSocket", "SingletonCookie"):   # trava do Chrome de uma janela que caiu
         (pasta / f).unlink(missing_ok=True)
     extra = {}
-    if px := proxy_pw(cli.get("proxy")):
+    pxv = cli.get("proxy")
+    if n_conta(casa) > 1:
+        pxv = casas_do(cid).get(casa, {}).get("proxy")
+        if not proxy_pw(pxv):
+            _parar(procs, n)
+            raise RuntimeError("essa conta ainda não tem proxy próprio: mande o seu proxy para o suporte da Cúpula")
+    if px := proxy_pw(pxv):
         extra["proxy"] = px
     p = await _playwright()
-    if CASA[casa].get("livre") and not (px and px.get("username")):
+    if CASA[base(casa)].get("livre") and not (px and px.get("username")):
         # 29/12 (Thunderpick do dono: "Invalid reCAPTCHA" no login): o reCAPTCHA recusa o navegador controlado pelo
         # Playwright. Quem entra na conta é a PESSOA -> nessa casa a janela é um Chrome comum, sem controle nenhum
         # (nada disfarçado); o robô só reusa a sessão (perfil) depois. Proxy com senha não cabe aqui -> fica o modo antigo.
         _sessao_fica(pasta)
         cmd = [p.chromium.executable_path, f"--user-data-dir={pasta}", "--kiosk", "--no-first-run", "--no-default-browser-check",
                "--lang=pt-BR", "--disable-features=Translate", "--window-size=1280,800", "--window-position=0,0",
-               "--password-store=basic", "--no-sandbox"] + ([f"--proxy-server={px['server']}"] if px else []) + [CASA[casa]["url"]]
+               "--password-store=basic", "--no-sandbox"] + ([f"--proxy-server={px['server']}"] if px else []) + [CASA[base(casa)]["url"]]
         procs.append(subprocess.Popen(cmd, env={**os.environ, "DISPLAY": f":{n}"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         await asyncio.sleep(2)
         if procs[-1].poll() is not None:
@@ -345,7 +376,7 @@ async def abrir_janela(cli, casa):
         token = secrets.token_urlsafe(18)
         (TOKENS / f"{token}.cfg").write_text(f"{token}: 127.0.0.1:{5900 + n}\n")
         JANELAS[(cid, casa)] = {"n": n, "token": token, "ctx": None, "procs": procs, "abriu": time.time()}
-        evento(cid, f"abriu a janela da {CASA[casa]['n']}")
+        evento(cid, f"abriu a janela da {CASA[base(casa)]['n']}")
         return token
     try:
         ctx = await p.chromium.launch_persistent_context(
@@ -357,13 +388,13 @@ async def abrir_janela(cli, casa):
         raise RuntimeError("o navegador não abriu; tente de novo em 1 minuto")
     pg = ctx.pages[0] if ctx.pages else await ctx.new_page()
     try:
-        await pg.goto(CASA[casa]["url"], wait_until="domcontentloaded", timeout=60000)
+        await pg.goto(CASA[base(casa)]["url"], wait_until="domcontentloaded", timeout=60000)
     except Exception as e:
         print("painel: a casa demorou para abrir", casa, repr(e)[:120])
     token = secrets.token_urlsafe(18)
     (TOKENS / f"{token}.cfg").write_text(f"{token}: 127.0.0.1:{5900 + n}\n")
     JANELAS[(cid, casa)] = {"n": n, "token": token, "ctx": ctx, "procs": procs, "abriu": time.time()}
-    evento(cid, f"abriu a janela da {CASA[casa]['n']}")
+    evento(cid, f"abriu a janela da {CASA[base(casa)]['n']}")
     return token
 
 
@@ -493,11 +524,15 @@ def estado_cliente(cli):
         r = cs.get(c["k"], {})
         if not (r.get("liberada") or cli["admin"]):
             continue
-        est = r.get("estado") or ""
-        if (cli["id"], c["k"]) in JANELAS:
-            est = "janela"
-        casas.append({"k": c["k"], "n": c["n"], "api": c.get("api", 0), "estado": est, "quando": r.get("quando"),
-                      "ativa": r.get("ativa", 1) != 0})
+        extras = sorted((k for k in cs if base(k) == c["k"] and n_conta(k) > 1), key=n_conta)
+        for k in [c["k"]] + extras:
+            r = cs.get(k, {})
+            est = r.get("estado") or ""
+            if (cli["id"], k) in JANELAS:
+                est = "janela"
+            casas.append({"k": k, "n": nome_conta(k), "logo": c["n"], "conta": n_conta(k), "api": c.get("api", 0), "estado": est,
+                          "quando": r.get("quando"), "ativa": r.get("ativa", 1) != 0,
+                          "px": True if n_conta(k) == 1 else bool(proxy_pw(r.get("proxy"))), "contas": 1 + len(extras)})
     return {"nome": cli["nome"], "admin": cli["admin"], "plano": PLANOS.get(cli["plano"], (cli["plano"], 0))[0],
             "pago_ate": cli["pago_ate"], "proxy": bool(cli["proxy"]), "casas": casas, "bot": bool(cli.get("tg_chat")), "track": bool(track_de(cli)), "tg_passo": TG.passo(cli["id"]),
             "grupos": [{**g, "on": bool(json.loads(cli["grupos"] or "{}").get(g["k"])) and not g.get("breve")} for g in GRUPOS],
@@ -586,7 +621,8 @@ def lista_admin():
         ev = [dict(r) for r in c.execute("select * from eventos order by quando desc limit 30")]
     for x in cl:
         x["proxy"] = bool(x["proxy"])          # o proxy (com senha) nunca volta para a página
-        x["casas"] = {r["casa"]: {"lib": r["liberada"], "estado": r["estado"]} for r in cs if r["cliente"] == x["id"]}
+        x["casas"] = {r["casa"]: {"lib": r["liberada"], "estado": r["estado"], "px": bool(proxy_pw(r.get("proxy")))}
+                      for r in cs if r["cliente"] == x["id"]}
         x["track"] = bool(track_de({**x, "tg_chat": next((r["tg_chat"] for r in tgs if r["id"] == x["id"]), None)}))
     return {"clientes": cl, "casas": [{"k": c["k"], "n": c["n"]} for c in CASAS], "planos": PLANOS, "eventos": ev,
             "tg_pronto": bool(TG.app()), "mp_pronto": bool(MP.token()), "proxies": px_contagem(),
@@ -728,35 +764,57 @@ class H(BaseHTTPRequestHandler):
                 with _trava, db() as c:
                     c.execute("update clientes set bot_cod=? where id=?", (cod, cid))
                 return self._json({"url": f"https://t.me/Cupulauto_bot?start={cod}"})
+            if rota == "/conta_nova":   # 30/12: mais uma conta na mesma casa
+                b = str(q.get("casa") or "")
+                cs = casas_do(cid)
+                if b not in CASA or CASA[b].get("api") or not (cs.get(b, {}).get("liberada") or cli["admin"]):
+                    return self._json({"erro": "casa não liberada"}, 403)
+                nn = max([n_conta(k) for k in cs if base(k) == b] + [1]) + 1
+                if nn > 20:
+                    return self._json({"erro": "até 20 contas por casa"}, 400)
+                set_casa(cid, f"{b}~{nn}", liberada=1, estado="", quando=time.time())
+                evento(cid, f"➕ pediu a conta {nn} da {CASA[b]['n']} (falta cadastrar o proxy dela)")
+                return self._json(estado_cliente(self._cli()))
+            if rota == "/conta_remover":
+                k = str(q.get("casa") or "")
+                if not chave_ok(k) or n_conta(k) < 2 or k not in casas_do(cid):
+                    return self._json({"erro": "conta?"}, 400)
+                em_loop(fechar_janela(cid, k, salvar=False))
+                shutil.rmtree(perfil(cid, k), ignore_errors=True)
+                (perfil(cid, k).parent / f"cookies_{k}.json").unlink(missing_ok=True)
+                with _trava, db() as c:
+                    c.execute("delete from casas where cliente=? and casa=?", (cid, k))
+                evento(cid, f"tirou a {nome_conta(k)}")
+                return self._json(estado_cliente(self._cli()))
             if rota == "/casa_ativa":   # 29/12 (dono): o cliente liga/desliga cada casa conectada
                 casa = str(q.get("casa") or "")
-                if casa not in CASA:
+                if not chave_ok(casa):
                     return self._json({"erro": "casa?"}, 400)
                 set_casa(cid, casa, ativa=1 if q.get("on") else 0)
-                evento(cid, f"{'ligou' if q.get('on') else 'desligou'} a {CASA[casa]['n']}")
+                evento(cid, f"{'ligou' if q.get('on') else 'desligou'} a {nome_conta(casa)}")
                 return self._json(estado_cliente(self._cli()))
             if rota in ("/janela", "/janela_fim", "/desconectar"):
                 casa = str(q.get("casa") or "")
-                lib = casas_do(cid).get(casa, {}).get("liberada") or cli["admin"]
-                if casa not in CASA or not lib or CASA[casa].get("api"):
+                lib = casas_do(cid).get(base(casa), {}).get("liberada") or cli["admin"]
+                if not chave_ok(casa) or not lib or CASA[base(casa)].get("api") or (n_conta(casa) > 1 and casa not in casas_do(cid)):
                     return self._json({"erro": "casa não liberada"}, 403)
                 if rota == "/janela":
                     lc = limites(cli)[1]
-                    if lc and casa not in [k for k, v in casas_do(cid).items() if v.get("estado") == "ok"] and \
-                            sum(1 for v in casas_do(cid).values() if v.get("estado") == "ok") >= lc:
+                    feitas = {base(k) for k, v in casas_do(cid).items() if v.get("estado") == "ok"}   # o limite conta casas, não contas
+                    if lc and base(casa) not in feitas and len(feitas) >= lc:
                         return self._json({"erro": f"o seu plano conecta até {lc} casas — desconecte uma ou mude para o Pro"}, 403)
                     tok = em_loop(abrir_janela(cli, casa))
                     return self._json({"token": tok})
                 if rota == "/janela_fim":
                     em_loop(fechar_janela(cid, casa, salvar=True))
                     set_casa(cid, casa, estado="ok", quando=time.time())
-                    evento(cid, f"conectou a {CASA[casa]['n']}")
+                    evento(cid, f"conectou a {nome_conta(casa)}")
                     return self._json(estado_cliente(self._cli()))
                 em_loop(fechar_janela(cid, casa, salvar=False))
                 shutil.rmtree(perfil(cid, casa), ignore_errors=True)
                 (perfil(cid, casa).parent / f"cookies_{casa}.json").unlink(missing_ok=True)
                 set_casa(cid, casa, estado="", quando=time.time())
-                evento(cid, f"desconectou a {CASA[casa]['n']}")
+                evento(cid, f"desconectou a {nome_conta(casa)}")
                 return self._json(estado_cliente(self._cli()))
             if rota == "/grupos":
                 g = {**json.loads(cli["grupos"] or "{}"),
@@ -804,6 +862,8 @@ class H(BaseHTTPRequestHandler):
                         cf[k] = max(0.0, min(100000.0, float(q[k])))
                 if q.get("modo") in ("teste", "real"):
                     cf["modo"] = q["modo"]
+                if q.get("contas_valor") in ("cheio", "dividir"):   # 30/12: várias contas na mesma casa
+                    cf["contas_valor"] = q["contas_valor"]
                 # 29/12 (dono): apostas EV+ automáticas, só no Elite — liga/desliga e horário (Brasília)
                 if "ev" in q and (cli["plano"] == "completo" or cli["admin"]):
                     cf["ev"] = bool(q["ev"])
@@ -861,6 +921,16 @@ class H(BaseHTTPRequestHandler):
                         cl = dict(c.execute("select * from clientes where id=?", (i,)).fetchone())
                     if MP.ativo(cl) and cl.get("pago_ate"):
                         dar_proxy(i)
+                return self._json(lista_admin())
+            if rota == "/adm/conta_proxy":   # 30/12: o dono cadastra o proxy que o cliente mandou para a conta a mais
+                k = str(q.get("casa") or "")
+                if not chave_ok(k) or n_conta(k) < 2 or k not in casas_do(alvo):
+                    return self._json({"erro": "conta?"}, 400)
+                v = str(q.get("proxy") or "").strip()
+                if v and not proxy_pw(v):
+                    return self._json({"erro": "proxy em formato inválido (host:porta:usuário:senha)"}, 400)
+                set_casa(alvo, k, proxy=v)
+                evento(alvo, f"{'proxy cadastrado' if v else 'proxy tirado'} na {nome_conta(k)}")
                 return self._json(lista_admin())
             if rota == "/adm/link":
                 return self._json({"chave": novo_link(alvo)})

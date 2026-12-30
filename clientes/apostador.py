@@ -139,6 +139,21 @@ TRAVAS = {}
 LIMITE = asyncio.Semaphore(int(os.environ.get("CLIENTES_PARALELO", "8")))   # 29/12 (dono): todos os clientes ao mesmo tempo (era 2 = fila)
 
 
+def base(k):
+    """30/12: "betou~2" (conta 2 da Betou) -> "betou"."""
+    return str(k or "").split("~")[0]
+
+
+def n_conta(k):
+    p = str(k or "").split("~")
+    return int(p[1]) if len(p) > 1 and p[1].isdigit() else 1
+
+
+def nome(k):
+    b = NOME.get(base(k), base(k))
+    return b if n_conta(k) == 1 else f"{b} · conta {n_conta(k)}"
+
+
 def perfil(cid, casa):
     return PASTA / f"c{cid}" / "perfis" / casa
 
@@ -211,7 +226,7 @@ async def pagina(cli, casa):
         await fechar(k)
     pasta = perfil(*k)
     if not pasta.exists():
-        raise RuntimeError(f"a {NOME.get(casa, casa)} não está conectada no painel")
+        raise RuntimeError(f"a {nome(casa)} não está conectada no painel")
     for _ in range(12):   # a janela de conexão do painel está aberta nessa casa: espera até 1 min
         if not _chrome_vivo(pasta):
             break
@@ -226,7 +241,12 @@ async def pagina(cli, casa):
     for f in ("SingletonLock", "SingletonSocket", "SingletonCookie", ".fechar"):
         (pasta / f).unlink(missing_ok=True)
     extra = {}
-    if px := proxy_pw(cli.get("proxy")):
+    pxv = cli.get("proxy")
+    if n_conta(casa) > 1:   # 30/12: conta a mais = proxy próprio dela (o cliente manda); sem ele não abre
+        pxv = (cli.get("contas_px") or {}).get(casa)
+        if not proxy_pw(pxv):
+            raise RuntimeError(f"a {nome(casa)} ainda não tem proxy próprio")
+    if px := proxy_pw(pxv):
         extra["proxy"] = px
     p = await _playwright()
     ctx = await p.chromium.launch_persistent_context(
@@ -281,7 +301,7 @@ async def executar(cli, casa, t, brl, real):
             page = await pagina(cli, casa)
             NAV[k]["ocupado"] = True
             try:
-                return await asyncio.wait_for(_executar(page, casa, t, brl, real), 420)
+                return await asyncio.wait_for(_executar(page, base(casa), t, brl, real), 420)
             except asyncio.TimeoutError:
                 return False, "travou no bilhete por 7 min e parei" + (" — CONFIRA NA CASA (pode ter entrado)" if real else ""), None, _r(brl)
             finally:
@@ -602,7 +622,7 @@ async def executar_ev(cli, casa, i, cf, real):
             page = await pagina(cli, casa)
             NAV[k]["ocupado"] = True
             try:
-                return await asyncio.wait_for(_ev_plat(page, casa, i, cf, real), 300)
+                return await asyncio.wait_for(_ev_plat(page, base(casa), i, cf, real), 300)
             except asyncio.TimeoutError:
                 return False, "travou no bilhete por 5 min e parei" + (" — CONFIRA NA CASA (pode ter entrado)" if real else ""), None, 0
             finally:
@@ -689,7 +709,7 @@ async def _ev_plat(page, casa, i, cf, real):
 async def aquecer(clis):
     """29/12 (dono: "por DEMORA do nosso bot, não pode acontecer nunca"): deixa aberto (logado, já na casa) o navegador de
     cada casa dos clientes em modo REAL — quando a tip chega, o bilhete começa na hora, sem esperar o Chrome abrir."""
-    quer = [(c, casa) for c in clis if c["cfg"].get("modo") == "real" for casa in c["casas_ok"] if casa in NOME]
+    quer = [(c, casa) for c in clis if c["cfg"].get("modo") == "real" for casa in c["casas_ok"] if base(casa) in NOME]
     alvo = {(c["id"], casa) for c, casa in quer}
     for k, n in NAV.items():
         n["quente"] = k in alvo

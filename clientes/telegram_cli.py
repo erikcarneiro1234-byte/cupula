@@ -98,6 +98,10 @@ async def entrar(cid, codigo=None, senha=None):
         raise RuntimeError("código errado ou vencido")
     except errors.PasswordHashInvalidError:
         raise RuntimeError("senha de 2 etapas errada")
+    except errors.FloodWaitError as e:   # 30/12 (Soler): várias tentativas -> o Telegram trava por um tempo
+        PENDENTE.pop(cid, None)
+        raise RuntimeError(f"o Telegram travou novas tentativas por {e.seconds // 60 + 1} min (muitas tentativas seguidas). "
+                           "Espere esse tempo e peça o código de novo — e confira a senha de 2 etapas antes de tocar em Entrar")
     eu = await cl.get_me()
     await cl.disconnect()
     PENDENTE.pop(cid, None)

@@ -30,7 +30,7 @@ function nav() {
 }
 
 function tudo() {
-  const e = EU, nc = e.casas.filter(c => c.estado === "ok").length, ng = e.tg_grupos.length + e.grupos.filter(g => g.on).length;
+  const e = EU, nc = new Set(e.casas.filter(c => c.estado === "ok").map(c => c.k.split("~")[0])).size, ng = e.tg_grupos.length + e.grupos.filter(g => g.on).length;
   $("quem").textContent = e.nome + (e.admin ? " · dono" : "");
   $("ola").textContent = "Olá, " + e.nome.split(" ")[0] + ".";
   $("botBox").innerHTML = e.bot ? `<div class="lin" style="gap:12px"><div style="flex:1"><h3>🤖 Bot do Telegram ligado</h3><p class="suave" style="font-size:14px">As suas apostas chegam no @Cupulauto_bot. Mande /menu lá para ligar/desligar casas ou pausar o robô.</p></div><a class="b b2" href="https://t.me/Cupulauto_bot" target="_blank" rel="noopener">Abrir</a></div>`
@@ -48,21 +48,28 @@ function tudo() {
     (!e.ativo && e.plano_k !== "teste" ? `<br><b style="color:#e07a5f">Assinatura vencida: o robô está parado.</b>` : "");
   const p = [["Assinatura" + (e.ativo ? "" : " (vencida)"), e.ativo], ["Ligar o Telegram", !!e.telegram], [`Conectar casas (${nc} conectadas)`, nc > 0], [`Escolher grupos (${ng} ligados)`, ng > 0]];
   $("passos").innerHTML = p.map(([t, ok], i) => `<div class="passo ${ok ? "ok" : ""}"><i>${ok ? "✓" : i + 1}</i><span>${esc(t)}</span></div>`).join("");
-  $("contaCasas").textContent = nc + " de " + e.casas.length + " conectadas";
+  $("contaCasas").textContent = nc + " de " + e.casas.filter(c => c.conta === 1).length + " conectadas";
   $("gradeCasas").innerHTML = e.casas.length ? e.casas.map(c => {
     const s = c.estado;
+    // 30/12 (dono): conta a mais na mesma casa — só abre depois que o proxy dela for cadastrado pela Cúpula
+    if (c.conta > 1 && !c.px) return `<div class="card casa"><div class="lin">${lg(c.logo)}<div style="flex:1"><h3>${esc(c.n)}</h3><small class="suave">falta o proxy dessa conta</small></div></div>
+      <div><span class="tag t-av">aguardando proxy</span></div>
+      <p class="suave" style="font-size:13px">Cada conta a mais precisa de um proxy próprio (pago por você). Mande o proxy para o suporte da Cúpula; quando ele for cadastrado, o botão Conectar aparece aqui.</p>
+      <button class="b b3" data-tirar="${c.k}">Tirar essa conta</button></div>`;
     const tag = s === "ok" ? `<span class="tag t-ok">conectada</span>` : s === "janela" ? `<span class="tag t-az">janela aberta</span>` :
       c.api ? `<span class="tag t-no">em breve</span>` : `<span class="tag t-no">não conectada</span>`;
     const bt = c.api ? `<button class="b b2" disabled>Conexão por chave em breve</button>` :
-      s === "ok" ? `<div style="display:flex;gap:8px"><button class="b b2" data-con="${c.k}" style="flex:1">Entrar de novo</button><button class="b b3" data-des="${c.k}">Desconectar</button></div>` :
+      s === "ok" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b2" data-con="${c.k}" style="flex:1">Entrar de novo</button><button class="b b3" data-${c.conta > 1 ? "tirar" : "des"}="${c.k}">${c.conta > 1 ? "Tirar conta" : "Desconectar"}</button></div>` +
+        (c.conta === 1 ? `<button class="b b3" data-nova="${c.k}" style="margin-top:8px;width:100%">➕ Outra conta na ${esc(c.n)}</button>` : "") :
       `<button class="b b1" data-con="${c.k}">${s === "janela" ? "Voltar à janela" : "Conectar"}</button>`;
     const sw = s === "ok" ? `<label class="sw" title="Apostar nessa casa"><input type="checkbox" data-ativa="${c.k}" ${c.ativa ? "checked" : ""} aria-label="Apostar na ${esc(c.n)}"><span></span></label>` : "";
-    return `<div class="card casa"><div class="lin">${lg(c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}</div>${sw}</div><div>${tag}</div>${bt}</div>`;
+    return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}</div>${sw}</div><div>${tag}</div>${bt}</div>`;
   }).join("") : `<p class="suave">Nenhuma casa liberada ainda — fale com a Cúpula.</p>`;
   $("listaGrupos").innerHTML = e.grupos.map(g => `<div class="grupo"><div><h3>${esc(g.n)}</h3><p class="suave" style="font-size:14px">${esc(g.d)}</p></div>
     ${g.breve ? `<span class="tag t-no">em breve</span>` : `<label class="sw"><input type="checkbox" data-g="${g.k}" ${g.on ? "checked" : ""} aria-label="${esc(g.n)}"><span></span></label>`}</div>`).join("");
   tgDesenhar();
   for (const k of ["unidade", "teto", "lim_dia", "stop"]) if (document.activeElement !== $(k)) $(k).value = e.config[k];
+  if ($("contasValor")) $("contasValor").value = e.config.contas_valor || "cheio";
   $("evBox").hidden = !e.ev_pode; $("evTrava").hidden = !!e.ev_pode;
   if (e.ev_pode) { $("evOn").checked = !!e.config.ev;
     for (const [id, k] of [["evDe","ev_de"],["evAte","ev_ate"],["ev_min","ev_min"],["ev_odd_min","ev_odd_min"],["ev_odd_max","ev_odd_max"],["ev_horas","ev_horas"],["ev_u_max","ev_u_max"],["ev_u_jogo","ev_u_jogo"]])
@@ -234,6 +241,10 @@ async function carregarAdm() {
     <p class="suave" style="font-size:13px;margin-bottom:6px">Casas liberadas (toque para trocar)</p>
     <div class="chips">${ADM.casas.map(k => { const x = (c.casas || {})[k.k] || {};
       return `<button class="chip ${x.lib ? "on" : "off"}" data-cli="${c.id}" data-casa="${k.k}" data-lib="${x.lib ? 0 : 1}">${esc(k.n)}${x.estado === "ok" ? " ✓" : ""}</button>`; }).join("")}</div>
+    ${Object.entries(c.casas || {}).filter(([k]) => k.includes("~")).map(([k, x]) => { const nm = ((ADM.casas.find(q => q.k === k.split("~")[0]) || {}).n || k) + " · conta " + k.split("~")[1];
+      return `<div class="form" style="margin-top:10px"><label class="campo">${esc(nm)} ${x.px ? '<span class="tag t-ok">proxy ok</span>' : '<span class="tag t-av">falta proxy</span>'}${x.estado === "ok" ? " ✓ conectada" : ""}
+        <input type="password" autocomplete="off" data-px="${k}" placeholder="proxy que o cliente mandou (host:porta:usuário:senha)"></label>
+        <button class="b b2" data-pxsalvar="${k}" data-pxcli="${c.id}" style="align-self:end">Salvar proxy</button></div>`; }).join("")}
     <div class="linha" style="margin:12px 0 0"><span></span><button class="b b2" data-link="${c.id}">Gerar novo link</button></div>
   </div>`).join("");
   const nome = id => (ADM.clientes.find(c => c.id === id) || {}).nome || "?";
@@ -253,6 +264,10 @@ document.addEventListener("click", async e => {
     if (t.id === "botLigar") { const r = await api("/bot_link", {}); window.open(r.url, "_blank"); return; }
     if (t.dataset.con) abrirJanela(t.dataset.con);
     if (t.dataset.des) { EU = await api("/desconectar", {casa: t.dataset.des}); tudo(); }
+    if (t.dataset.nova) { EU = await api("/conta_nova", {casa: t.dataset.nova}); tudo(); }
+    if (t.dataset.tirar && confirm("Tirar essa conta do robô? A sessão dela é apagada.")) { EU = await api("/conta_remover", {casa: t.dataset.tirar}); tudo(); }
+    if (t.dataset.pxsalvar) { const i = document.querySelector(`input[data-px="${t.dataset.pxsalvar}"]`);
+      ADM = await api("/adm/conta_proxy", {id: +t.dataset.pxcli, casa: t.dataset.pxsalvar, proxy: i.value}); carregarAdm(); }
     if (t.id === "jFim") terminei();
     if (t.id === "dEnv" || t.id === "dEnter") { const v = $("dTxt").value; $("dTxt").value = ""; digitarNaJanela(v, t.id === "dEnter"); }
     if (t.id === "dVer") { const p = $("dTxt").type === "password"; $("dTxt").type = p ? "text" : "password"; t.textContent = p ? "Esconder" : "Mostrar"; }
@@ -263,7 +278,7 @@ document.addEventListener("click", async e => {
       EU = await api("/config", q); tudo(); $("evSalvo").textContent = "Salvo.";
     }
     if (t.id === "salvar") {
-      const q = {modo}; for (const k of ["unidade", "teto", "lim_dia", "stop"]) q[k] = +$(k).value;
+      const q = {modo, contas_valor: $("contasValor").value}; for (const k of ["unidade", "teto", "lim_dia", "stop"]) q[k] = +$(k).value;
       EU = await api("/config", q); tudo(); $("salvo").textContent = "Salvo.";
     }
     if (t.id === "assTrack") { await api("/quero_track", {}); t.textContent = "Pedido enviado — a Cúpula vai te chamar"; t.disabled = true; }

@@ -8,6 +8,7 @@ cliente ativo (assinatura em dia) com o Telegram ligado e aquele grupo escolhido
   a aposta de verdade pela sessão do cliente é a próxima etapa).
 Serviço: cupula-clientes-robo (/opt/robo/venv/bin/python /opt/clientes/robo_cli.py)."""
 import json
+import math
 import re
 import sqlite3
 import time
@@ -157,8 +158,12 @@ def clientes_ligados(todos=False):
         x["tipsters"] = {gr.get("tipster") for gr in g if gr.get("tipster")}
         x["cfg"] = {"unidade": 50, "teto": 200, "lim_dia": 1000, "stop": 300, "modo": "teste", **EV_PADRAO, **json.loads(x["config"] or "{}")}
         # 29/12 (dono: menu para o cliente ativar/desativar cada casa): ativa=0 = o cliente desligou a casa
-        x["casas_ok"] = {k for k, v in cs.get(x["id"], {}).items()
-                         if v.get("estado") == "ok" and (v.get("liberada") or x["admin"]) and v.get("ativa", 1) != 0}
+        meu = cs.get(x["id"], {})
+        lib = lambda k: (meu.get(A.base(k), {}).get("liberada") or x["admin"])
+        # 30/12: contas a mais ("betou~2") só entram com o proxy delas cadastrado
+        x["contas_px"] = {k: v.get("proxy") for k, v in meu.items() if "~" in k}
+        x["casas_ok"] = {k for k, v in meu.items()
+                         if v.get("estado") == "ok" and lib(k) and v.get("ativa", 1) != 0 and ("~" not in k or A.proxy_pw(v.get("proxy")))}
         x["casas_off"] = {k for k, v in cs.get(x["id"], {}).items() if v.get("estado") == "ok" and v.get("ativa", 1) == 0}
         out.append(x)
     return out
@@ -186,6 +191,11 @@ def ja_tem(cid, jogo, pick=None, dias=3):
     return any(_chave_linha(r["jogo"], r["pick"]) == _chave_linha(jogo, pick) for r in rs)
 
 
+def contas_de(cli, casa):
+    """30/12: todas as contas ligadas dessa casa (principal primeiro)."""
+    return sorted((k for k in cli["casas_ok"] if A.base(k) == casa), key=A.n_conta)
+
+
 def decidir(cli, cands, tip):
     """-> (status, valor, casa, msg, t). status 'fila' = vai para o bilhete (teste ou real)."""
     casa0 = (cands[0][0] if cands else None) or (tip or {}).get("casa") or (tip or {}).get("alt")
@@ -194,7 +204,8 @@ def decidir(cli, cands, tip):
     cf = cli["cfg"]
     if cf.get("pausado"):   # 29/12: o cliente pausou pelo bot (/menu)
         return "parado", 0, casa0, "robô pausado por você (no bot: /menu → Voltar a apostar)", None
-    esc = next(((c, t) for c, t in cands if c in cli["casas_ok"]), None)
+    bases = {A.base(k) for k in cli["casas_ok"]}
+    esc = next(((c, t) for c, t in cands if c in bases), None)
     if not esc:
         quais = " / ".join(dict.fromkeys(A.NOME.get(c, c) for c, _ in cands)) or (tip or {}).get("casa_txt") or "?"
         if any(c in cli["casas_off"] for c, _ in cands):
@@ -214,11 +225,15 @@ def decidir(cli, cands, tip):
     if ja_tem(cli["id"], t["jogo"], t["pick"], dias=2):
         return "repetida", 0, casa, "você já tem essa aposta (veio de novo em outro grupo) — não repeti", None
     valor = round(min(u * float(cf["unidade"]), float(cf["teto"])), 2)
-    if ja_hoje(cli["id"]) + valor > float(cf["lim_dia"]):
+    contas = contas_de(cli, casa)
+    if len(contas) > 1 and cf.get("contas_valor") == "dividir":   # divide entre as contas, arredondando para cima (R$ 1)
+        valor = float(math.ceil(valor / len(contas)))
+    if ja_hoje(cli["id"]) + valor * len(contas) > float(cf["lim_dia"]):
         return "limite", 0, casa, f"passaria do seu limite do dia (R$ {float(cf['lim_dia']):.0f})", None
-    t = dict(t, u=u)
+    t = dict(t, u=u, _contas=contas)
     alt = " (ALT)" if t.get("alt") or casa != cands[0][0] else ""
-    return "fila", valor, casa, f"⏳ indo na {A.NOME.get(casa, casa)}{alt}: R$ {valor:.2f} ({u:g}u) @ {t.get('odd') or '?'}", t
+    nc = f" em {len(contas)} contas" if len(contas) > 1 else ""
+    return "fila", valor, casa, f"⏳ indo na {A.NOME.get(casa, casa)}{alt}{nc}: R$ {valor:.2f} ({u:g}u) @ {t.get('odd') or '?'}", t
 
 
 async def _rodar(cli, aid, casa, t, valor):
@@ -232,7 +247,7 @@ async def _rodar(cli, aid, casa, t, valor):
         res = f"ℹ️ {t['nota']} · " + res
     with db() as c:
         c.execute("update apostas set status=?, msg=?, odd=coalesce(?, odd) where id=?", (st, res[:400], odd, aid))
-    print(f"cliente {cli['id']} {A.NOME.get(casa, casa)}: {res[:160]}", flush=True)
+    print(f"cliente {cli['id']} {A.nome(casa)}: {res[:160]}", flush=True)
     if ok and real and t.get("_post"):   # 29/12 (dono): 👍 automático pela conta do cliente no post da tip, igual ao do dono
         try:
             canal, mid = str(t["_post"]).rsplit(":", 1)
@@ -245,7 +260,7 @@ async def _rodar(cli, aid, casa, t, valor):
         import bot_cli
         import html as H
         f2 = lambda v: f"{float(v):.2f}".replace(".", ",") if v else "—"
-        cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{A.NOME.get(casa, casa)}</b> · {TG.TIPSTER.get(t.get('_tipster'), t.get('_tipster') or '')}"
+        cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{A.nome(casa)}</b> · {TG.TIPSTER.get(t.get('_tipster'), t.get('_tipster') or '')}"
         await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join([cab, f"🆚 {H.escape(t.get('jogo') or '')}", f"📌 {H.escape(t.get('pick') or '')}",
                                 f"🏷️ {f2(odd or t.get('odd'))} · 💰 R$ {f2(valor)}",
                                 H.escape(res)]))
@@ -292,16 +307,19 @@ async def volta(est):
             if esperar and st == "sem_casa" and not cands:
                 msg = "o link da tip não chegou em 10 min — não apostei"
             base = t or (cands[0][1] if cands else {}) or tip or {}
-            with db() as c:
-                cur = c.execute("insert or ignore into apostas(cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg)"
-                                " values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                                (cli["id"], time.time(), k, CANAL_TIPSTER[canal], casa, base.get("jogo") or "", base.get("pick") or "",
-                                 base.get("odd"), base.get("u"), valor, cli["cfg"]["modo"], st, msg))
-                aid = cur.lastrowid if cur.rowcount else None
-            print(f"cliente {cli['id']} {k}: {msg}", flush=True)
-            if st == "fila" and aid:
-                asyncio.create_task(_rodar(cli, aid, casa, dict(t, _tipster=CANAL_TIPSTER[canal],
-                                                                _post=k if canal in cli["canais"] else None), valor))
+            contas = (t or {}).get("_contas") or [casa]
+            for nconta, conta in enumerate(contas):
+                with db() as c:
+                    cur = c.execute("insert or ignore into apostas(cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg)"
+                                    " values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                    (cli["id"], time.time(), k if not nconta else f"{k}~{A.n_conta(conta)}", CANAL_TIPSTER[canal], conta,
+                                     base.get("jogo") or "", base.get("pick") or "", base.get("odd"), base.get("u"), valor,
+                                     cli["cfg"]["modo"], st, msg))
+                    aid = cur.lastrowid if cur.rowcount else None
+                print(f"cliente {cli['id']} {k} {conta}: {msg}", flush=True)
+                if st == "fila" and aid:   # 👍 no post só uma vez (pela conta principal do Telegram)
+                    asyncio.create_task(_rodar(cli, aid, conta, dict(t, _tipster=CANAL_TIPSTER[canal],
+                                                                     _post=k if canal in cli["canais"] and not nconta else None), valor))
 
 
 # ------------------------------------------------------------------ 29/12 (dono): EV+ automático do Elite
@@ -363,7 +381,8 @@ async def volta_ev(est):
         cf = cli["cfg"]
         for i in sorted(bons, key=lambda x: -(x.get("ev") or 0)):
             casa = i["casa"]
-            if casa not in cli["casas_ok"] or not ev_passa(i, cf):
+            contas = contas_de(cli, casa)
+            if not contas or not ev_passa(i, cf):
                 continue
             k = f"{cli['id']}|{i.get('id')}"
             if k in vistos:
@@ -376,18 +395,20 @@ async def volta_ev(est):
             if ev_u_jogo(cli["id"], jogo) + u0 > float(cf["ev_u_jogo"]):
                 continue
             valor0 = round(min(u0 * float(cf["unidade"]), float(cf["teto"])), 2)
-            if ja_hoje(cli["id"]) + valor0 > float(cf["lim_dia"]):
+            if ja_hoje(cli["id"]) + valor0 * len(contas) > float(cf["lim_dia"]):
                 continue
-            with db() as c:
-                cur = c.execute("insert or ignore into apostas(cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg)"
-                                " values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                                (cli["id"], time.time(), "ev:" + str(i.get("id")), "ev", casa, jogo, pick, i.get("odd"), u0, valor0,
-                                 cf["modo"], "fila", f"⏳ EV+ {i.get('ev', 0) * 100:.1f}% indo na {A.NOME.get(casa, casa)}: @ {i.get('odd')} (justa {i.get('justa')})"))
-                aid = cur.lastrowid if cur.rowcount else None
-            if not aid:
-                continue
-            print(f"cliente {cli['id']} EV+ {casa} {jogo} | {pick}", flush=True)
-            asyncio.create_task(_rodar_ev(cli, aid, casa, i))
+            for nconta, conta in enumerate(contas):   # 30/12: a mesma linha em cada conta da casa
+                with db() as c:
+                    cur = c.execute("insert or ignore into apostas(cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg)"
+                                    " values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                    (cli["id"], time.time(), "ev:" + str(i.get("id")) + (f"~{A.n_conta(conta)}" if nconta else ""), "ev", conta,
+                                     jogo, pick, i.get("odd"), u0, valor0, cf["modo"], "fila",
+                                     f"⏳ EV+ {i.get('ev', 0) * 100:.1f}% indo na {A.nome(conta)}: @ {i.get('odd')} (justa {i.get('justa')})"))
+                    aid = cur.lastrowid if cur.rowcount else None
+                if not aid:
+                    continue
+                print(f"cliente {cli['id']} EV+ {conta} {jogo} | {pick}", flush=True)
+                asyncio.create_task(_rodar_ev(cli, aid, conta, i))
     corte = time.time() - 2 * 86400
     est["ev_vistos"] = {k: v for k, v in vistos.items() if v > corte}
 
@@ -402,14 +423,14 @@ async def _rodar_ev(cli, aid, casa, i):
     with db() as c:
         c.execute("update apostas set status=?, msg=?, odd=coalesce(?, odd), valor=case when ? > 0 then ? else valor end where id=?",
                   (st, res[:400], odd, valor or 0, valor or 0, aid))
-    print(f"cliente {cli['id']} EV+ {A.NOME.get(casa, casa)}: {res[:160]}", flush=True)
+    print(f"cliente {cli['id']} EV+ {A.nome(casa)}: {res[:160]}", flush=True)
     if not ok and not real:
         return                                        # no teste, só avisa o que montou
     try:
         import bot_cli
         import html as H
         f2 = lambda v: f"{float(v):.2f}".replace(".", ",") if v else "—"
-        cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{A.NOME.get(casa, casa)}</b> · ⚡ EV+ automático"
+        cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{A.nome(casa)}</b> · ⚡ EV+ automático"
         await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join([cab, f"🆚 {H.escape(i.get('jogo') or '')}", f"📌 {H.escape(i.get('mercado') or '')}",
                                 f"🏷️ {f2(odd or i.get('odd'))} · justa {f2(i.get('justa'))} · 💰 R$ {f2(valor)}", H.escape(res)]))
     except Exception as e:
