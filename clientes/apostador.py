@@ -37,7 +37,7 @@ MAX_CHROME = int(os.environ.get("CLIENTES_MAX_CHROME", "12"))   # 29/12 (dono: a
 ODD_MIN = 1.6
 NOME = {"cocobet": "CocoBet", "botaficha": "Bota Ficha", "1win": "1win", "bullsw": "Bullsw", "copawin": "CopaWin",
         "br365": "BR365", "99play": "99play", "betou": "Betou", "thunderpick": "Thunderpick",
-        "velvetspin": "Velvet", "betaro": "Betaro", "trunfobet": "Trunfo"}
+        "velvetspin": "Velvet", "betaro": "Betaro", "trunfobet": "Trunfo", "jogou": "Jogou"}
 
 
 # ------------------------------------------------------------------ 99play e Betou = plataforma da BR365 (mesmos jogos e ids)
@@ -106,6 +106,135 @@ def _ler_tp(texto):
     return dict(t, tp=dict(sels[0], e=ev))
 
 
+# ------------------------------------------------------------------ 30/12 (dono: "precisamos adicionar essa"): Jogou
+# Plataforma própria, página em HTML puro: cada odd é um <button class="sbo-odd" data-selection-id=...>. O link da tip do
+# Peixe traz a seleção: jogou.io/esportes/odds/jogo/87614?peixe=f.BASE64([{"so":390,"s":["11028778"],"e":"87614","o":3.28}])
+JG = "https://jogou.io"
+
+
+def _jg_chave(u):
+    m = re.search(r"jogou\.io/esportes/odds/jogo/(\d+)\?peixe=(f\.[\w\-]+)", u or "")
+    return m.group(0) if m else None
+
+
+def _ler_jg(texto):
+    import base64
+    t = OP.ler(texto or "", r"jogou(?:\.io)?", _jg_chave)
+    if not t or t.get("esperar"):
+        return t
+    m = re.search(r"jogo/(\d+)\?peixe=f\.([\w\-]+)", t.get("sb") or "")
+    if not m:
+        return None
+    try:
+        sels = json.loads(base64.urlsafe_b64decode(m.group(2) + "=" * (-len(m.group(2)) % 4)))
+    except Exception:
+        return None
+    if len(sels) != 1 or len(sels[0].get("s") or []) != 1:
+        return None   # múltipla/criar aposta: ainda não
+    return dict(t, jg={"e": m.group(1), "s": str(sels[0]["s"][0]), "o": sels[0].get("o")})
+
+
+async def _jg_limpar(page):
+    for _ in range(3):
+        if not await page.locator(".sbo-cupom-item").count():
+            return True
+        try:
+            await page.locator("button.sbo-cupom-limpar", has_text="Limpar").first.click(timeout=3000)
+        except Exception:
+            try:
+                await page.locator("button.sbo-cupom-item-remove").first.click(timeout=3000)
+            except Exception:
+                pass
+        await page.wait_for_timeout(1200)
+    return not await page.locator(".sbo-cupom-item").count()
+
+
+async def _jogou(page, t, brl, real, minimo):
+    txt = _r(brl)
+    sel = t.get("jg") or {}
+    if not sel.get("s"):
+        return False, "a tip não trouxe a seleção da Jogou", None, txt
+    await page.goto(f"{JG}/esportes/odds/jogo/{sel['e']}", wait_until="domcontentloaded", timeout=60000)
+    await page.wait_for_timeout(5000)
+    if await page.get_by_text("Você tem 18 anos ou mais?").count() and await page.get_by_text("Você tem 18 anos ou mais?").first.is_visible():
+        return False, "a Jogou está pedindo a confirmação de idade: abra a Jogou no painel (Conectar), confirme e toque em Terminei", None, txt
+    if not await _jg_limpar(page):
+        return False, "o bilhete tinha seleções antigas e não consegui limpar", None, txt
+    bt = page.locator(f'button.sbo-odd[data-selection-id="{sel["s"]}"]')
+    if not await bt.count():
+        return False, "🚫 a linha não está mais na Jogou — pulei", None, txt
+    vis = page.locator(f'button.sbo-odd[data-selection-id="{sel["s"]}"] >> visible=true')   # há cópias escondidas (dicas)
+    b = vis.first if await vis.count() else bt.first
+    try:
+        odd = float(await b.get_attribute("data-odd"))
+    except Exception:
+        odd = None
+    if (e := _odd_ok(odd, minimo, t)):
+        return False, e, odd, txt
+    info = f"{await b.get_attribute('data-mercado') or ''} · {await b.get_attribute('data-rotulo') or ''}".strip(" ·")
+    try:
+        await b.scroll_into_view_if_needed(timeout=5000)
+        await b.click(timeout=8000)
+    except Exception:
+        await b.evaluate("e => e.click()")   # algo por cima do botão (aviso/banner): clica direto nele
+    await page.wait_for_timeout(2500)
+    if await page.locator(".sbo-cupom-item").count() != 1:
+        n = await page.locator(".sbo-cupom-item").count()
+        await _jg_limpar(page)
+        return False, f"o bilhete ficou com {n} seleções — limpei", odd, txt
+    try:   # Simples (não múltipla)
+        await page.locator("button.sbo-cupom-tipo-aba", has_text="Simples").first.click(timeout=2000)
+    except Exception:
+        pass
+    odd_bil = P._odd_txt(await P._txt(page, ".sbo-cupom-item-odd"))
+    if (e := _odd_ok(odd_bil, minimo, t)):
+        await _jg_limpar(page)
+        return False, e, odd_bil, txt
+    odd = odd_bil
+    vis = page.locator("input[name=aposta] >> visible=true")
+    if not await vis.count():   # bilhete recolhido: abre
+        try:
+            await page.locator(".sbo-cupom-topo").first.click(timeout=4000)
+            await page.wait_for_timeout(1200)
+        except Exception:
+            pass
+    if not await vis.count():
+        await _jg_limpar(page)
+        return False, "não achei o campo do valor no bilhete da Jogou — não apostei", odd, txt
+    campo = vis.first
+    try:
+        await campo.click(timeout=5000)
+        await campo.fill("")
+        await campo.type(P._fmt_valor(brl), delay=40)
+    except Exception:   # algo por cima do campo: põe o valor direto nele (o retorno abaixo confere)
+        await campo.fill(P._fmt_valor(brl), force=True)
+    await page.wait_for_timeout(1200)
+    ret = P._odd_txt((await P._txt(page, ".sbo-cupom-retorno")).replace("Retorno potencial", ""))
+    if not ret or abs(ret - brl * odd) > max(0.05, brl * odd * 0.002):
+        await _jg_limpar(page)
+        return False, f"o bilhete mostra retorno {ret} e esperava {brl * odd:.2f} — não apostei", odd, txt
+    botao = page.locator("button.sbo-cupom-confirmar").first
+    rot = (await P._txt(page, "button.sbo-cupom-confirmar")).lower()
+    if "entrar" in rot or "cadastr" in rot:
+        await _jg_limpar(page)
+        if real:
+            return False, "a Jogou não está logada (conecte de novo no painel) — não apostei", odd, txt
+        return True, f"🧪 TESTE: bilhete montado e conferido ({info}), {txt} @ {odd} — não apostei (a conta não está logada)", odd, txt
+    if not real:
+        await _jg_limpar(page)
+        return True, f"🧪 TESTE: bilhete montado e conferido ({info}), {txt} @ {odd} — não apostei", odd, txt
+    await botao.click()
+    for _ in range(20):
+        await page.wait_for_timeout(1000)
+        msg = (await P._txt(page, ".sbo-cupom-painel") + " " + await P._txt(page, "[role=alert], .toast, [class*=toast]")).lower()
+        if re.search(r"aposta (feita|realizada|confirmada|registrada|aceita)|sucesso|boa sorte", msg):
+            return True, f"✅ {txt} @ {odd} · {info}", odd, txt
+        if re.search(r"saldo insuficiente|recusad|erro|limite|odd mudou|indispon", msg) and "odd mudou até" not in msg:
+            await _jg_limpar(page)
+            return False, f"❌ a Jogou recusou: {msg[:140]}", odd, txt
+    return False, "a Jogou não confirmou em 20 s — CONFIRA NA CASA (pode ter entrado)", odd, txt
+
+
 LEITORES = [   # (casa, leitor). coco_ponte.ler devolve cocobet (também MyStake) ou botaficha (também ALT Bota Ficha)
     (None, CP.ler), ("1win", OP.ler), ("bullsw", BP.ler), ("copawin", WP.ler), ("br365", RP.ler),
     ("99play", _ler_plat(r"99\s*play(?:\.\w+)?", r"99play\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
@@ -114,6 +243,7 @@ LEITORES = [   # (casa, leitor). coco_ponte.ler devolve cocobet (também MyStake
     ("betaro", _ler_plat(r"betaro(?:bet)?(?:\.\w+)?", r"betarobet\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
     ("trunfobet", _ler_plat(r"trunfo(?:bet|pt)?(?:\.\w+)?", r"trunfo\w*\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
     ("thunderpick", _ler_tp),   # 29/12 (dono: autorizada)
+    ("jogou", _ler_jg),         # 30/12
 ]
 
 
@@ -330,6 +460,8 @@ async def _executar(page, casa, t, brl, real):
         return await _bullsw(page, BU if casa == "bullsw" else CW, casa, t, brl, real, minimo)
     if casa == "thunderpick":
         return await _thunderpick(page, t, brl, real, minimo)
+    if casa == "jogou":
+        return await _jogou(page, t, brl, real, minimo)
     if casa in ("99play", "betou", "velvetspin", "betaro", "trunfobet"):   # bilhete do lado da página (a BR365 é a barra de baixo)
         return await _plat_lateral(page, PLAT[casa], casa, t, brl, real, minimo)
     if casa in PLAT:
@@ -640,7 +772,10 @@ async def executar_so(cli, casa, d, brl, real):
                     NAV[k]["uso"] = time.time()
 
 
-EV_CASAS = ("betou", "99play")    # bilhete lateral da plataforma: o link do AutoTracker já põe a seleção (próximas: BR365, Bota Ficha, Betako, Ivibet)
+# 30/12 (dono: "precisa puxar bets em todas as casas que ele colocou"): Velvet, Betaro e Trunfo = o mesmo bilhete lateral
+EV_CASAS = ("betou", "99play", "velvetspin", "betaro", "trunfobet")
+EV_MAPA = {"betarobet": "betaro"}   # nome da casa na lista do AutoTracker -> nome aqui
+EV_CASAS_ANTES = ("betou", "99play")    # bilhete lateral da plataforma: o link do AutoTracker já põe a seleção (próximas: BR365, Bota Ficha, Betako, Ivibet)
 EV_MIN_BILHETE = 0.02                     # igual ao robô do dono: odd do bilhete >= justa +2%
 EV_MAX_U = 3.0
 

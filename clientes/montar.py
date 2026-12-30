@@ -12,7 +12,7 @@ L = json.loads(re.search(r"const LOGOS=(\{.*?\});", proto, re.S).group(1))
 FAV = open(__import__('os').path.join(__import__('os').path.dirname(__file__), 'favicon.txt')).read().strip()
 import base64   # 29/12 (dono: "bota os emojis"): logos que faltavam no protótipo
 _LG = r"C:/Users/PC/OneDrive/Documentos/Bot Nomade/docs/design/cupula-auto/logos/"
-for _n, _f in (("BR365", "br365.webp"), ("99play", "99play.webp"), ("Velvet", "velvet.webp"), ("Betaro", "betaro.webp"), ("Trunfo", "trunfo.webp")):
+for _n, _f in (("BR365", "br365.webp"), ("99play", "99play.webp"), ("Velvet", "velvet.webp"), ("Betaro", "betaro.webp"), ("Trunfo", "trunfo.webp"), ("Jogou", "jogou.webp")):
     L.setdefault(_n, base64.b64encode(open(_LG + _f, "rb").read()).decode())
 corpo = open("web_corpo.html", encoding="utf-8").read()
 js = open("web_app.js", encoding="utf-8").read()

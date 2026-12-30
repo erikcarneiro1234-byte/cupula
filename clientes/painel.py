@@ -50,8 +50,8 @@ CASAS = [
     {"k": "betou", "n": "Betou", "url": "https://betou.fun/sports"},
     {"k": "ivibet", "n": "Ivibet", "url": "https://ivibet.com/"},
     {"k": "betako", "n": "Betako", "url": "https://betako.io/esportes"},
-    {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook"},   # 30/12 (Soler: INVALID_V3_CODE no login): Chrome comum
-    {"k": "botaficha", "n": "Bota Ficha", "url": "https://botaficha.bet/esportes"},
+    {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook", "sessao": 1},   # 30/12 (Soler: INVALID_V3_CODE no login): Chrome comum
+    {"k": "botaficha", "n": "Bota Ficha", "url": "https://botaficha.bet/esportes", "sessao": 1},
     {"k": "luckvolt", "n": "LuckVolt", "url": "https://luckvolt-b3.com"},
     {"k": "1win", "n": "1win", "url": "https://1win.com/pt"},   # 30/12 (Soler: erro no captcha do login): Chrome comum
     {"k": "bullsw", "n": "Bullsw", "url": "https://bullsw.com/"},
@@ -61,7 +61,8 @@ CASAS = [
     # 30/12 (dono: "adicionar todas as casas que eu usava pras superodds"): mesma plataforma da BR365/99play (mesma API e bilhete)
     {"k": "velvetspin", "n": "Velvet", "url": "https://velvetspin.fun/sports"},
     {"k": "betaro", "n": "Betaro", "url": "https://betarobet.com/sports"},
-    {"k": "trunfobet", "n": "Trunfo", "url": "https://trunfopt.com/sports"},   # 30/12 (Soler: captcha não preenchia): Chrome comum   # 29/12: mesma plataforma da BR365   # 28/12: mercado normal das tips do Peixe
+    {"k": "trunfobet", "n": "Trunfo", "url": "https://trunfopt.com/sports"},
+    {"k": "jogou", "n": "Jogou", "url": "https://jogou.io/esportes/odds"},   # 30/12 (dono)   # 30/12 (Soler: captcha não preenchia): Chrome comum   # 29/12: mesma plataforma da BR365   # 28/12: mercado normal das tips do Peixe
     {"k": "thunderpick", "n": "Thunderpick", "url": "https://thunderpick.io/"},   # 29/12 (dono: autorizada): o cliente passa o Cloudflare/captcha na janela
     {"k": "cloudbet", "n": "Cloudbet", "api": 1},
     {"k": "golazo", "n": "Golazo", "api": 1},
@@ -84,7 +85,7 @@ SITUACAO = {
     "velvetspin": ("ok", "velvetspin"), "velvet": ("ok", "velvetspin"), "betaro": ("ok", "betaro"),   # 30/12: ligadas
     "br365": ("ok", "br365"),
     "trunfobet": ("ok", "trunfobet"), "trunfo": ("ok", "trunfobet"),   # 30/12 (dono): de volta para os clientes
-    "jogou": ("fazer", "abre normal no robô: falta ensinar"), 
+    "jogou": ("ok", "jogou"),   # 30/12
     "bingoemcasa": ("fazer", "abre normal no robô: falta ensinar"), "oddsturbo": ("fazer", "abre normal no robô: falta ensinar"),
     "finta": ("fazer", "abre normal no robô: falta ensinar"), "betazo": ("fazer", "abre normal no robô: falta ensinar"),
     "legendz": ("fazer", "abre normal no robô: falta ensinar"), "magicmarkets": ("fazer", "abre normal no robô: falta ensinar"),
@@ -377,7 +378,11 @@ async def abrir_janela(cli, casa):
             servidor_px = f"http://127.0.0.1:{porta}"
         cmd = [p.chromium.executable_path, f"--user-data-dir={pasta}", "--kiosk", "--no-first-run", "--no-default-browser-check",
                "--lang=pt-BR", "--disable-features=Translate", "--window-size=1280,800", "--window-position=0,0",
-               "--password-store=basic", "--no-sandbox"] + ([f"--proxy-server={servidor_px}"] if px else []) + [CASA[base(casa)]["url"]]
+               "--password-store=basic", "--no-sandbox"] + ([f"--proxy-server={servidor_px}"] if px else []) \
+            + ([f"--remote-debugging-port={9300 + n}", "--remote-debugging-address=127.0.0.1"] if CASA[base(casa)].get("sessao") else []) \
+            + [CASA[base(casa)]["url"]]
+        # 30/12 (Soler: CocoBet "não estava logada"): CocoBet/Bota Ficha guardam o login em cookies DE SESSÃO, que o Chrome
+        # apaga ao fechar -> nessas o painel lê os cookies pela porta local (127.0.0.1) antes de fechar e guarda no cookies_X.json
         procs.append(subprocess.Popen(cmd, env={**os.environ, "DISPLAY": f":{n}"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         await asyncio.sleep(2)
         if procs[-1].poll() is not None:
@@ -387,7 +392,8 @@ async def abrir_janela(cli, casa):
             raise RuntimeError("o navegador não abriu; tente de novo em 1 minuto")
         token = secrets.token_urlsafe(18)
         (TOKENS / f"{token}.cfg").write_text(f"{token}: 127.0.0.1:{5900 + n}\n")
-        JANELAS[(cid, casa)] = {"n": n, "token": token, "ctx": None, "procs": procs, "abriu": time.time(), "ponte": ponte}
+        JANELAS[(cid, casa)] = {"n": n, "token": token, "ctx": None, "procs": procs, "abriu": time.time(), "ponte": ponte,
+                                "cdp": 9300 + n if CASA[base(casa)].get("sessao") else None}
         evento(cid, f"abriu a janela da {CASA[base(casa)]['n']}")
         return token
     try:
@@ -502,6 +508,18 @@ async def fechar_janela(cid, casa, salvar=True):
     if not j:
         return False
     if not j["ctx"]:   # Chrome comum (Thunderpick): fecha com calma para ele gravar a sessão no perfil
+        if salvar and j.get("cdp"):
+            try:
+                p = await _playwright()
+                br = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{j['cdp']}", timeout=15000)
+                cs = [c for ctx in br.contexts for c in await ctx.cookies()]
+                if cs:
+                    arq = perfil(cid, casa).parent / f"cookies_{casa}.json"
+                    arq.write_text(json.dumps(cs), encoding="utf-8")
+                    os.chmod(arq, 0o600)
+                print(f"painel: {len(cs)} cookies guardados ({casa})", flush=True)
+            except Exception as e:
+                print("painel: cookies pela porta local", casa, repr(e)[:150], flush=True)
         ch = j["procs"][-1]
         ch.terminate()
         try:
@@ -545,6 +563,16 @@ async def conferir_login(cli, casa):
     try:
         p = await _playwright()
         ctx = await p.chromium.launch_persistent_context(str(pasta), headless=True, locale="pt-BR", viewport={"width": 1366, "height": 900}, **extra)
+        arq = pasta.parent / f"cookies_{casa}.json"
+        if arq.exists():   # cookies de sessão (CocoBet/Bota Ficha), como o robô faz ao abrir a casa
+            try:
+                salvos = json.loads(arq.read_text(encoding="utf-8"))
+                atuais = {(c["name"], c["domain"], c["path"]) for c in await ctx.cookies()}
+                faltam = [c for c in salvos if (c["name"], c["domain"], c["path"]) not in atuais]
+                if faltam:
+                    await ctx.add_cookies(faltam)
+            except Exception as e:
+                print("painel: cookies (restaurar)", repr(e)[:120])
         pg = ctx.pages[0] if ctx.pages else await ctx.new_page()
         await pg.goto(CASA[base(casa)]["url"], wait_until="domcontentloaded", timeout=45000)
         await pg.wait_for_timeout(9000)
@@ -642,6 +670,9 @@ def estado_cliente(cli):
             "varredura": varredura(cli, casas),
             "ativo": MP.ativo(cli), "preco": PLANOS.get(cli["plano"], ("", 0))[1], "mp_pronto": bool(MP.token()),
             "plano_k": cli["plano"], "limites": limites(cli), "ev_pode": cli["plano"] in ("completo", "teste") or bool(cli["admin"]),
+            # 30/12: casas que o EV+ sabe apostar (o cliente escolhe quais; as não conectadas aparecem apagadas)
+            "ev_casas": [{"k": k, "n": CASA[k]["n"], "con": any(base(c["k"]) == k and c["estado"] == "ok" for c in casas)}
+                         for k in ("betou", "99play", "velvetspin", "betaro", "trunfobet") if k in CASA],
             "planos_pagos": [[k, PLANOS[k][0], PLANOS[k][1]] for k in ("basico", "pro", "completo")],
             "config": {**CONFIG_PADRAO, **json.loads(cli["config"] or "{}")}}
 
@@ -987,6 +1018,8 @@ class H(BaseHTTPRequestHandler):
                 for k in ("ev_de", "ev_ate"):
                     if re.fullmatch(r"\d{2}:\d{2}", str(q.get(k) or "")):
                         cf[k] = q[k]
+                if isinstance(q.get("ev_casas"), list):   # 30/12: casas do EV+ escolhidas pelo cliente
+                    cf["ev_casas"] = [str(x) for x in q["ev_casas"] if str(x) in CASA][:30]
                 with _trava, db() as c:
                     c.execute("update clientes set config=? where id=?", (json.dumps(cf), cid))
                 evento(cid, f"mudou os valores ({cf['modo'].upper()}, 1u = R$ {cf['unidade']:.0f})")

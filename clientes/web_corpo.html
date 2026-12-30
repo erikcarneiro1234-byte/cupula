@@ -68,12 +68,15 @@
 
   <section id="s-ev" hidden>
     <h2>⚡ Apostas EV+ automáticas</h2>
-    <p class="suave" style="margin-bottom:14px">O robô procura sozinho, o dia todo, apostas em que a odd da casa está acima da odd justa do mercado e aposta nas suas casas conectadas (Betou e 99play por enquanto). Segue o modo Teste/Real da aba Valores.</p>
+    <p class="suave" style="margin-bottom:14px">O robô procura sozinho, o dia todo, apostas em que a odd da casa está acima da odd justa do mercado e aposta nas suas casas conectadas que você marcar abaixo. Segue o modo Teste/Real da aba Valores.</p>
     <div class="card" id="evTrava" hidden><b>🔒 Exclusivo do plano Elite</b><p class="suave" style="font-size:14px;margin-top:6px">No Elite o robô também aposta sozinho em linhas com valor, o dia todo, com os seus filtros.</p>
       <button class="b b1" data-pagar="completo" style="margin-top:12px">Quero o Elite</button></div>
     <div class="card" id="evBox" hidden>
       <div class="linha"><div><b>Ligar as apostas EV+</b><p class="suave" style="font-size:14px">Desligado = o robô só segue os seus grupos de tips.</p></div>
         <label class="sw"><input type="checkbox" id="evOn"><span></span></label></div>
+      <h3 style="margin:18px 0 8px">🏠 Casas</h3>
+      <p class="suave" style="font-size:13px;margin-bottom:8px">Marque em quais casas o robô pega as apostas EV+. Casa apagada = ainda não conectada (conecte na aba Casas).</p>
+      <div id="evCasas" style="display:flex;flex-wrap:wrap;gap:8px"></div>
       <h3 style="margin:18px 0 8px">🕒 Horário</h3>
       <div class="form"><label class="campo">Das<input id="evDe" type="time"></label><label class="campo">Até<input id="evAte" type="time"></label></div>
       <h3 style="margin:18px 0 8px">🎯 Filtros</h3>

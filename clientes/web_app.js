@@ -73,10 +73,15 @@ function tudo() {
   tgDesenhar();
   for (const k of ["unidade", "teto", "lim_dia", "stop"]) if (document.activeElement !== $(k)) $(k).value = e.config[k];
   if ($("contasValor")) $("contasValor").value = e.config.contas_valor || "cheio";
+  if (!window._evcOuve) { window._evcOuve = 1; document.addEventListener("change", ev => { if (ev.target.dataset && ev.target.dataset.evc) $("evCasas").dataset.mexeu = 1; }); }
   $("evBox").hidden = !e.ev_pode; $("evTrava").hidden = !!e.ev_pode;
   if (e.ev_pode) { $("evOn").checked = !!e.config.ev;
     for (const [id, k] of [["evDe","ev_de"],["evAte","ev_ate"],["ev_min","ev_min"],["ev_odd_min","ev_odd_min"],["ev_odd_max","ev_odd_max"],["ev_horas","ev_horas"],["ev_u_max","ev_u_max"],["ev_u_jogo","ev_u_jogo"]])
-      if (document.activeElement !== $(id)) $(id).value = e.config[k]; }
+      if (document.activeElement !== $(id)) $(id).value = e.config[k];
+    // 30/12: casas do EV+ (sem escolha salva = todas marcadas)
+    const escolha = Array.isArray(e.config.ev_casas) ? e.config.ev_casas : null;
+    if (!$("evCasas").dataset.mexeu) $("evCasas").innerHTML = (e.ev_casas || []).map(c =>
+      `<label class="falso" style="gap:8px;cursor:pointer;opacity:${c.con ? 1 : .5}"><input type="checkbox" data-evc="${esc(c.k)}" ${(!escolha || escolha.includes(c.k)) ? "checked" : ""}> ${lg(c.n)} ${esc(c.n)}${c.con ? "" : " <small class='suave'>(não conectada)</small>"}</label>`).join(""); }
   document.querySelectorAll("#modos button").forEach(b => b.classList.toggle("on", b.dataset.m === modo));
 }
 
@@ -280,7 +285,8 @@ document.addEventListener("click", async e => {
     if (t.id === "evSalvar") {
       const q = {ev: $("evOn").checked, ev_de: $("evDe").value, ev_ate: $("evAte").value};
       for (const k of ["ev_min","ev_odd_min","ev_odd_max","ev_horas","ev_u_max","ev_u_jogo"]) q[k] = +$(k).value;
-      EU = await api("/config", q); tudo(); $("evSalvo").textContent = "Salvo.";
+      q.ev_casas = [...document.querySelectorAll("[data-evc]")].filter(x => x.checked).map(x => x.dataset.evc);
+      delete $("evCasas").dataset.mexeu; EU = await api("/config", q); tudo(); $("evSalvo").textContent = "Salvo.";
     }
     if (t.id === "salvar") {
       const q = {modo, contas_valor: $("contasValor").value}; for (const k of ["unidade", "teto", "lim_dia", "stop"]) q[k] = +$(k).value;

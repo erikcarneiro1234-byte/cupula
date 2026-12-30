@@ -30,10 +30,10 @@ CANAL_TIPSTER = {-1002455542600: "aguas", -1003939908146: "girino", -10036805478
 CASA_RX = [(r"coco\s*bet|my\s*stake", "cocobet"), (r"bota\s*ficha", "botaficha"), (r"bullsw", "bullsw"), (r"copa\s*win|wncopa", "copawin"),
            (r"\b1\s*win", "1win"), (r"betako", "betako"), (r"ivibet", "ivibet"), (r"betou", "betou"), (r"luck\s*volt", "luckvolt"),
            (r"cloudbet", "cloudbet"), (r"golazo|4casters", "golazo"), (r"kalshi", "kalshi"), (r"br\s*365", "br365"),
-           (r"velvet", "velvetspin"), (r"betaro", "betaro"), (r"trunfo", "trunfobet"), (r"99\s*play", "99play")]   # 30/12   # 28/12: BR365 (mercado normal)
+           (r"velvet", "velvetspin"), (r"betaro", "betaro"), (r"trunfo", "trunfobet"), (r"99\s*play", "99play"), (r"jogou", "jogou")]   # 30/12   # 28/12: BR365 (mercado normal)
 NOME = {"cocobet": "CocoBet", "botaficha": "Bota Ficha", "bullsw": "Bullsw", "copawin": "CopaWin", "1win": "1win", "betako": "Betako",
         "ivibet": "Ivibet", "betou": "Betou", "luckvolt": "LuckVolt", "cloudbet": "Cloudbet", "golazo": "Golazo", "kalshi": "Kalshi", "br365": "BR365",
-        "velvetspin": "Velvet", "betaro": "Betaro", "trunfobet": "Trunfo", "99play": "99play"}
+        "velvetspin": "Velvet", "betaro": "Betaro", "trunfobet": "Trunfo", "99play": "99play", "jogou": "Jogou"}
 
 
 def db():
@@ -438,6 +438,7 @@ async def volta_ev(est):
         itens = json.loads(EV_LISTA.read_text(encoding="utf-8")).get("itens") or []
     except Exception as e:
         print("ev lista:", repr(e)[:120], flush=True); return
+    itens = [dict(i, casa=A.EV_MAPA.get(i.get("casa"), i.get("casa"))) for i in itens]
     bons = [i for i in itens if i.get("casa") in A.EV_CASAS and i.get("url") and not i.get("ao_vivo")]
     if not bons:
         return
@@ -448,6 +449,9 @@ async def volta_ev(est):
         cf = cli["cfg"]
         for i in sorted(bons, key=lambda x: -(x.get("ev") or 0)):
             casa = i["casa"]
+            # 30/12 (dono: "um botão pra ele selecionar quais casas ele quer que puxe bets de EV+"); sem escolha = todas
+            if isinstance(cf.get("ev_casas"), list) and casa not in cf["ev_casas"]:
+                continue
             contas = contas_de(cli, casa)
             if not contas or not ev_passa(i, cf):
                 continue
