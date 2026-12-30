@@ -74,3 +74,7 @@ painel.py track_de() cruza tg_chat (@Cupulauto_bot) e telegram_ok com os usuári
 Quem já tem o Track (ex.: Bika) vê "✅ Você já tem o Cúpula Track" e não recebe outro; o acesso ao Track continua sendo ser membro do grupo da Cúpula.
 
 Teste grátis (dono, 30/12): os 2 dias grátis têm TUDO do Elite (sem limite de casas/grupos, EV+ automático). LIMITES sem 'teste'; ev_pode e robo_cli aceitam plano teste.
+
+Subir o painel (30/12): esperar SEM janela aberta (pgrep "x11vnc -display :1[0-9][0-9]" = 0) E sem /opt/clientes/.conferindo
+(existe enquanto o Terminei confere o login, ~20-60 s depois de a janela fechar; reiniciar no meio deu "erro 502" ao Soler).
+Robô dos clientes: esperar apostas status='fila' = 0.

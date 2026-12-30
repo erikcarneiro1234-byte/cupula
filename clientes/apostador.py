@@ -773,7 +773,7 @@ async def executar_so(cli, casa, d, brl, real):
 
 
 # 30/12 (dono: "precisa puxar bets em todas as casas que ele colocou"): Velvet, Betaro e Trunfo = o mesmo bilhete lateral
-EV_CASAS = ("betou", "99play", "velvetspin", "betaro", "trunfobet")
+EV_CASAS = ("betou", "99play", "velvetspin", "betaro", "trunfobet", "botaficha", "ivibet")   # 30/12: + Bota Ficha e Ivibet (como o robô do dono)
 EV_MAPA = {"betarobet": "betaro"}   # nome da casa na lista do AutoTracker -> nome aqui
 EV_CASAS_ANTES = ("betou", "99play")    # bilhete lateral da plataforma: o link do AutoTracker já põe a seleção (próximas: BR365, Bota Ficha, Betako, Ivibet)
 EV_MIN_BILHETE = 0.02                     # igual ao robô do dono: odd do bilhete >= justa +2%
@@ -803,13 +803,123 @@ async def executar_ev(cli, casa, i, cf, real):
             page = await pagina(cli, casa)
             NAV[k]["ocupado"] = True
             try:
-                return await asyncio.wait_for(_ev_plat(page, base(casa), i, cf, real), 300)
+                b = base(casa)
+                f = _ev_bf if b == "botaficha" else _ev_ivi if b == "ivibet" else _ev_plat
+                return await asyncio.wait_for(f(page, b, i, cf, real), 300)
             except asyncio.TimeoutError:
                 return False, "travou no bilhete por 5 min e parei" + (" — CONFIRA NA CASA (pode ter entrado)" if real else ""), None, 0
             finally:
                 if k in NAV:
                     NAV[k]["ocupado"] = False
                     NAV[k]["uso"] = time.time()
+
+
+def _ev_minimo(i, cf):
+    return max(float(cf.get("ev_odd_min", ODD_MIN)), float(i["justa"]) * (1 + float(cf.get("ev_min", 2)) / 100))
+
+
+def _ev_valor(odd, i, cf):
+    u = ev_unidades(odd, float(i["justa"]), cf.get("ev_u_max", EV_MAX_U))
+    return u, round(min(u * float(cf["unidade"]), float(cf["teto"])), 2)
+
+
+async def _ev_bf(page, casa, i, cf, real):
+    """30/12: EV+ na Bota Ficha do cliente = o apostar_botaficha do robô do dono (a seleção sai do id do item do AutoTracker),
+    com o valor, o mínimo e o modo TESTE/REAL do cliente."""
+    import ev_autotracker as EVA
+    pick, mot = EVA._bf_pick(i)
+    if not pick:
+        return False, mot, None, 0
+    await page.goto(i["url"], wait_until="domcontentloaded", timeout=40000)
+    await page.wait_for_timeout(3500)
+    if not await BF.logado(page):
+        return False, "a Bota Ficha não está logada (conecte de novo no painel) — não apostei", None, 0
+    b, mot = BF.casar(await page.evaluate(BF._JS_BOTOES), i.get("jogo"), pick)
+    if not b:
+        return False, mot, None, 0
+    minimo = _ev_minimo(i, cf)
+    if float(b.get("odd") or 0) + 1e-9 < minimo:
+        return False, f"odd na página @{b.get('odd')} abaixo do mínimo {minimo:.3f} — não peguei", float(b.get("odd") or 0) or None, 0
+    await BF.limpar(page)
+    ok, msg, odd = await BF.montar(page, [(str(b["ev"]), str(b["sid"]))])
+    if not ok:
+        await BF.limpar(page)
+        return False, msg, None, 0
+    if odd + 1e-9 < minimo:
+        await BF.limpar(page)
+        return False, f"odd no bilhete {odd} abaixo do mínimo {minimo:.3f} — não peguei", odd, 0
+    if odd > float(cf.get("ev_odd_max", 100)) + 1e-9:
+        await BF.limpar(page)
+        return False, f"odd no bilhete {odd} acima da sua odd máxima — não peguei", odd, 0
+    u, brl = _ev_valor(odd, i, cf)
+    if (mx := BF.maximo(msg)) and mx + 1e-9 < brl:
+        brl = round(mx, 2)
+    if brl <= 0:
+        await BF.limpar(page)
+        return False, "valor 0 com a odd do bilhete", odd, 0
+    saldo = await BF.saldo(page)
+    if real and saldo is None:
+        await BF.limpar(page)
+        return False, "não li o saldo — não apostei", odd, brl
+    if saldo is not None and saldo + 1e-9 < brl:
+        await BF.limpar(page)
+        return False, f"💸 saldo {_r(saldo)}, precisa de {_r(brl)}", odd, brl
+    if not await BF.por_valor(page, brl):
+        await BF.limpar(page)
+        return False, "não consegui escrever o valor no bilhete — não apostei", odd, brl
+    desc = f"{b['mercado']}: {b['rotulo']}"
+    if not real:
+        await BF.limpar(page)
+        return True, f"🧪 TESTE: bilhete montado ({desc}), {_r(brl)} ({u:g}u) @ {odd} — não apostei", odd, brl
+    ok, msg2 = await BF.apostar(page)
+    if not ok and "contei como feita" in msg2 and saldo is not None:   # como no robô do dono: confere pelo saldo
+        await page.wait_for_timeout(15000)
+        try:
+            await page.reload(wait_until="domcontentloaded", timeout=30000)
+            await page.wait_for_timeout(3000)
+        except Exception:
+            pass
+        s2 = await BF.saldo(page)
+        if s2 is not None and s2 <= saldo - brl * 0.5:
+            ok, msg2 = True, f"o saldo caiu para {_r(s2)} (entrou)"
+        elif s2 is not None:
+            return False, f"a Bota Ficha não confirmou e o saldo não caiu ({_r(s2)}) — não entrou", odd, brl
+    if not ok:
+        await BF.limpar(page)
+        return False, msg2, odd, brl
+    return True, f"✅ {_r(brl)} ({u:g}u) @ {odd} ({desc}) · {msg2}", odd, brl
+
+
+async def _ev_ivi(page, casa, i, cf, real):
+    """30/12: EV+ na Ivibet do cliente = o apostar_ivibet do robô do dono, com o valor/mínimo/modo do cliente."""
+    from casas import ivibet as IV
+    minimo = _ev_minimo(i, cf)
+    vu = {}
+
+    def stake_de(o):
+        vu["u"], v = _ev_valor(o, i, cf)
+        return v
+    ok, msg, brl, odd = await IV.montar(page, i, stake_de, minimo)
+    if not ok:
+        return False, str(msg).replace("da principal ", "").replace("não está logada", "não está logada (conecte de novo no painel)"), odd, 0
+    if odd and odd > float(cf.get("ev_odd_max", 100)) + 1e-9:
+        await IV.limpar(page)
+        return False, f"odd no bilhete {odd} acima da sua odd máxima — não peguei", odd, brl
+    if not real:
+        await page.wait_for_timeout(800)
+        await IV.limpar(page)
+        return True, f"🧪 TESTE: bilhete montado e conferido, {_r(brl)} ({vu.get('u', 0):g}u) @ {odd} — não apostei", odd, brl
+    linha = IV._linha_bilhete(await page.evaluate(IV.BILHETE))
+    if not linha:
+        await IV.limpar(page)
+        return False, "não li a seleção no bilhete da Ivibet — não apostei", odd, brl
+    if (ja := await IV.ja_apostei(page, linha)):
+        await IV.limpar(page)
+        return False, f"você já tem essa aposta hoje na Ivibet ({ja}) — não repeti", odd, brl
+    ok, msg = await IV.apostar(page, linha)
+    if not ok and "contei como feita" in msg:
+        return True, f"{_r(brl)} @ {odd} · ⚠️ {msg} — confira na casa", odd, brl
+    return ok, (f"✅ {_r(brl)} ({vu.get('u', 0):g}u) @ {odd} · {msg}" if ok else msg), odd, brl
 
 
 async def _ev_plat(page, casa, i, cf, real):

@@ -293,7 +293,8 @@ def perfil(cid, casa):
 LOOP = asyncio.new_event_loop()
 _pw = {}
 _CAD = {}                # 29/12: cadastros por IP (no máximo 5 por hora)
-JANELAS = {}            # (cid, casa) -> {"n", "token", "ctx", "procs", "abriu"}
+JANELAS = {}
+OCUPADO = PASTA / ".conferindo"   # 30/12: existe enquanto o Terminei confere o login (não reiniciar o painel)            # (cid, casa) -> {"n", "token", "ctx", "procs", "abriu"}
 
 
 def _rodar_loop():
@@ -672,7 +673,7 @@ def estado_cliente(cli):
             "plano_k": cli["plano"], "limites": limites(cli), "ev_pode": cli["plano"] in ("completo", "teste") or bool(cli["admin"]),
             # 30/12: casas que o EV+ sabe apostar (o cliente escolhe quais; as não conectadas aparecem apagadas)
             "ev_casas": [{"k": k, "n": CASA[k]["n"], "con": any(base(c["k"]) == k and c["estado"] == "ok" for c in casas)}
-                         for k in ("betou", "99play", "velvetspin", "betaro", "trunfobet") if k in CASA],
+                         for k in ("betou", "99play", "velvetspin", "betaro", "trunfobet", "botaficha", "ivibet") if k in CASA],
             "planos_pagos": [[k, PLANOS[k][0], PLANOS[k][1]] for k in ("basico", "pro", "completo")],
             "config": {**CONFIG_PADRAO, **json.loads(cli["config"] or "{}")}}
 
@@ -775,6 +776,19 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(b)))
         self.end_headers()
         self.wfile.write(b)
+
+    def _janela_fim(self, cid, casa):
+        # 30/12 (Soler: "Terminei" na 1win e na CopaWin sem ter logado): confere a sessão antes de dar como conectada
+        em_loop(fechar_janela(cid, casa, salvar=True))
+        ok, porque = em_loop(conferir_login(self._cli(), casa), 75)
+        if not ok:
+            set_casa(cid, casa, estado="", quando=time.time())
+            evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")
+            return self._json({"erro": f"Não conectou a {nome_conta(casa)}: {porque}. Toque em Conectar e entre na conta de novo; "
+                                       "toque em Terminei só quando aparecer o seu saldo."}, 400)
+        set_casa(cid, casa, estado="ok", quando=time.time())
+        evento(cid, f"conectou a {nome_conta(casa)}" + ("" if ok is True else " (não deu para conferir o login)"))
+        return self._json(estado_cliente(self._cli()))
 
     def _cli(self):
         ck = SimpleCookie(self.headers.get("Cookie") or "")
@@ -942,17 +956,11 @@ class H(BaseHTTPRequestHandler):
                     tok = em_loop(abrir_janela(cli, casa))
                     return self._json({"token": tok})
                 if rota == "/janela_fim":
-                    em_loop(fechar_janela(cid, casa, salvar=True))
-                    # 30/12 (Soler: "Terminei" na 1win e na CopaWin sem ter logado): confere a sessão antes de dar como conectada
-                    ok, porque = em_loop(conferir_login(cli, casa), 75)
-                    if not ok:
-                        set_casa(cid, casa, estado="", quando=time.time())
-                        evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")
-                        return self._json({"erro": f"Não conectou a {nome_conta(casa)}: {porque}. Toque em Conectar e entre na conta de novo; "
-                                                   "toque em Terminei só quando aparecer o seu saldo."}, 400)
-                    set_casa(cid, casa, estado="ok", quando=time.time())
-                    evento(cid, f"conectou a {nome_conta(casa)}" + ("" if ok is True else " (não deu para conferir o login)"))
-                    return self._json(estado_cliente(self._cli()))
+                    OCUPADO.write_text(str(time.time()))   # 30/12: quem sobe código espera este arquivo sumir (ver atualizar)
+                    try:
+                        return self._janela_fim(cid, casa)
+                    finally:
+                        OCUPADO.unlink(missing_ok=True)
                 em_loop(fechar_janela(cid, casa, salvar=False))
                 shutil.rmtree(perfil(cid, casa), ignore_errors=True)
                 (perfil(cid, casa).parent / f"cookies_{casa}.json").unlink(missing_ok=True)
