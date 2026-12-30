@@ -735,7 +735,7 @@ CASAS_AUTO = [("ivibet", "Ivibet"), ("betou", "Betou"), ("luckvolt", "LuckVolt")
 SALDO_PAGINA = {
     "betou": ("https://betou.fun/sports", None),
     "ivibet": ("https://ivibet.com/", r"\n([\d.]+)\n[\s\xa0]*R\$"),   # 26/12: "1407.13\n\xa0\nR$" (às vezes demora a aparecer)
-    "betako": ("https://betako.io/esportes", r"R\$\n([\d.]+,\d{2})\n"),
+    "betako": ("https://betako.space/esportes", r"R\$\n([\d.]+,\d{2})\n"),
     "futamina": ("https://futamina.com/esportes", r"R\$\n([\d.]+,\d{2})\n"),   # 28/12
     "cocobet": ("https://cocobet.win/br/sportsbook", r"R\$\s*([\d.,]+)"),
     "botaficha": ("https://botaficha.bet/esportes", r"SALDO\s*R\$\s*([\d.]+,\d{2})"),

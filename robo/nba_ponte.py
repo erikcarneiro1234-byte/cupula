@@ -155,7 +155,7 @@ def item(a):
     if _casa(a) != "ivibet" or a.get("jogo_ivi"):   # o nome da Ivibet vale para "nunca repetir" e "2 por lado" nas casas
         jogo = a.get("jogo_ivi") or _nome_ivi(a) or jogo
     url = (f"https://botaficha.bet/esportes/odds/jogo/{a['g']}?aba=jogadores" if bota else
-           f"https://betako.io/esportes?jogo={a['g'][1:]}&boletim={a.get('sel') or ''}" if _casa(a) == "betako" else
+           f"https://betako.space/esportes?jogo={a['g'][1:]}&boletim={a.get('sel') or ''}" if _casa(a) == "betako" else
            f"https://ivi-betwins.com/pt/{'live' if a.get('live') else 'prematch'}/basketball/{IVI_LIGA}/{a['g'][1:]}")
     return {"id": "nba:" + chave(a), "casa": _casa(a), "url": url,
             "jogo": jogo, "inicio": ini, "chave": ["prop", st_at, str(a["n"]), float(a["linha"])], "lado": lado,
@@ -242,7 +242,7 @@ def _sel_bk(g, a):
     """id da seleção da Betako para o link do cupom: lê a página pública do jogo (o modelo guarda só as odds)."""
     try:
         import urllib.request, re as _re
-        h = urllib.request.urlopen(urllib.request.Request(f"https://betako.io/esportes?jogo={g[1:]}", headers={"User-Agent": "Mozilla/5.0"}), timeout=25).read().decode("utf-8").replace('\\"', '"')
+        h = urllib.request.urlopen(urllib.request.Request(f"https://betako.space/esportes?jogo={g[1:]}", headers={"User-Agent": "Mozilla/5.0"}), timeout=25).read().decode("utf-8").replace('\\"', '"')
         nome = EV._sem(a["n"]).split()
         mk = {"PTS": "Pontos do jogador", "REB": "Rebotes do jogador", "AST": "Assistências do jogador", "3PT": "Cestas de 3 do jogador",
               "PRA": "Pontos + rebotes + assistências do jogador", "PR": "Pontos + rebotes do jogador",

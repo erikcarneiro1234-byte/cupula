@@ -1249,6 +1249,7 @@ def aviso_mp(q, qs):
 
 def main():
     JANELAS_ARQ.unlink(missing_ok=True)   # 30/12: reiniciou = nenhuma janela aberta
+    OCUPADO.unlink(missing_ok=True)       # (e nenhum login sendo conferido)
     criar_banco()
     liberar_casas_novas()
     threading.Thread(target=_rodar_loop, daemon=True).start()
