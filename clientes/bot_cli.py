@@ -1,0 +1,202 @@
+"""29/12/2026 (dono: "cada cliente precisa ter um menu desses aqui, pra ele ativar e desativar a casa que ele quiser"):
+bot da Cúpula Auto (@Cupulauto_bot; token em /opt/clientes/bot_cliente.json, 600). O cliente liga o bot pelo painel
+(link t.me/Cupulauto_bot?start=<código de uso único>) e a partir daí:
+- recebe cada aposta do robô dele (avisar(), chamado pelo robo_cli);
+- /menu: botões na mensagem com as casas conectadas (🟢 ligada / ⚪ desligada = a mesma chave do painel), pausar/voltar o
+  robô e o resumo de hoje.
+Serviço: cupula-clientes-bot (/opt/robo/venv/bin/python /opt/clientes/bot_cli.py)."""
+import json
+import sqlite3
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import requests
+
+PASTA = Path("/opt/clientes")
+DB = PASTA / "clientes.db"
+BRT = timezone(timedelta(hours=-3))
+ON, OFF = "🟢", "⚪"
+SUPORTE = ("💬 Dúvida, feedback ou viu algo diferente? Fale com o suporte no privado do Telegram: @Erikkkke "
+           "(https://t.me/Erikkkke). Atendemos pelo menos 15 horas por dia.")
+NOME = {"cocobet": "🥥 CocoBet", "botaficha": "🦅 Bota Ficha", "1win": "🟠 1win", "bullsw": "🐂 Bullsw", "copawin": "🏆 CopaWin",
+        "br365": "🟣 BR365", "99play": "🟣 99play", "betou": "🔵 Betou", "ivibet": "🟢 Ivibet", "betako": "🟡 Betako",
+        "luckvolt": "🍀 LuckVolt", "cloudbet": "☁️ Cloudbet", "golazo": "🟦 Golazo", "kalshi": "🎲 Kalshi"}
+
+
+def _token():
+    return json.loads((PASTA / "bot_cliente.json").read_text(encoding="utf-8"))["token"]
+
+
+def tg(metodo, **dados):
+    return requests.post(f"https://api.telegram.org/bot{_token()}/{metodo}", json=dados, timeout=40).json()
+
+
+def db():
+    c = sqlite3.connect(DB, timeout=20)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def criar():
+    with db() as c:
+        for col in ("tg_chat text", "bot_cod text"):
+            try:
+                c.execute(f"alter table clientes add column {col}")
+            except sqlite3.OperationalError:
+                pass
+
+
+def cliente_do_chat(chat):
+    with db() as c:
+        r = c.execute("select * from clientes where tg_chat=?", (str(chat),)).fetchone()
+    return dict(r) if r else None
+
+
+def avisar(cid, texto):
+    """manda no Telegram do cliente (se ele ligou o bot). Nunca levanta erro."""
+    try:
+        with db() as c:
+            r = c.execute("select tg_chat from clientes where id=?", (cid,)).fetchone()
+        if r and r["tg_chat"]:
+            tg("sendMessage", chat_id=int(r["tg_chat"]), text=texto[:4000], parse_mode="HTML", disable_web_page_preview=True)
+    except Exception as e:
+        print("bot avisar:", repr(e)[:150], flush=True)
+
+
+def _cfg(cli):
+    return json.loads(cli.get("config") or "{}")
+
+
+def _casas(cid, admin):
+    with db() as c:
+        rs = [dict(r) for r in c.execute("select * from casas where cliente=? and estado='ok'", (cid,))]
+    return [r for r in rs if r.get("liberada") or admin]
+
+
+def _hoje(cid):
+    d0 = datetime.now(BRT).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    with db() as c:
+        rs = [dict(r) for r in c.execute("select status, valor, resultado, lucro from apostas where cliente=? and quando>=?", (cid, d0))]
+    feitas = [r for r in rs if r["status"] in ("feita", "teste")]
+    luc = sum(r["lucro"] or 0 for r in feitas)
+    return f"{len(feitas)} apostas · R$ {sum(r['valor'] or 0 for r in feitas):.2f} · lucro R$ {luc:.2f}".replace(".", ",")
+
+
+def _texto(cli, aviso=""):
+    cf = _cfg(cli)
+    modo = "🟢 REAL (aposta de verdade)" if cf.get("modo") == "real" else "🧪 TESTE (monta o bilhete, não aposta)"
+    est = "⏸️ PAUSADO" if cf.get("pausado") else "▶️ rodando"
+    return ((aviso + "\n\n") if aviso else "") + (f"🤖 <b>Cúpula Auto · {cli['nome']}</b>\nRobô: {est} · {modo}\n"
+                                                   f"Hoje: {_hoje(cli['id'])}\n\n{ON} apostando nessa casa · {OFF} desligada\n"
+                                                   "Toque numa casa para ligar/desligar.")
+
+
+def _teclado(cli):
+    cs = _casas(cli["id"], cli["admin"])
+    bts = [{"text": f"{ON if r.get('ativa', 1) != 0 else OFF} {NOME.get(r['casa'], r['casa'])}", "callback_data": f"c:{r['casa']}"} for r in cs]
+    linhas = [bts[i:i + 2] for i in range(0, len(bts), 2)]
+    if not cs:
+        linhas = [[{"text": "Nenhuma casa conectada: conecte no painel", "callback_data": "x"}]]
+    pausado = _cfg(cli).get("pausado")
+    linhas.append([{"text": "▶️ Voltar a apostar" if pausado else "⏸️ Pausar o robô", "callback_data": "p"},
+                   {"text": "🔄 Atualizar", "callback_data": "x"}])
+    return {"inline_keyboard": linhas}
+
+
+def menu(cli, aviso=""):
+    tg("sendMessage", chat_id=int(cli["tg_chat"]), text=_texto(cli, aviso), parse_mode="HTML", reply_markup=_teclado(cli))
+
+
+def _evento(cid, texto):
+    try:
+        with db() as c:
+            c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cid, texto))
+    except Exception:
+        pass
+
+
+def toque(cq):
+    chat = (cq.get("message") or {}).get("chat", {}).get("id")
+    cli = cliente_do_chat(chat)
+    if not cli:
+        return tg("answerCallbackQuery", callback_query_id=cq["id"], text="Ligue o bot pelo seu painel primeiro", show_alert=True)
+    d, aviso = cq.get("data") or "", ""
+    if d.startswith("c:"):
+        casa = d[2:]
+        with db() as c:
+            r = c.execute("select ativa from casas where cliente=? and casa=?", (cli["id"], casa)).fetchone()
+            if r is not None:
+                nova = 0 if (r["ativa"] if r["ativa"] is not None else 1) else 1
+                c.execute("update casas set ativa=? where cliente=? and casa=?", (nova, cli["id"], casa))
+                aviso = f"{ON if nova else OFF} <b>{NOME.get(casa, casa)}</b> {'LIGADA' if nova else 'DESLIGADA'}"
+                _evento(cli["id"], f"{'ligou' if nova else 'desligou'} a {casa} pelo bot")
+    elif d == "p":
+        cf = _cfg(cli)
+        cf["pausado"] = not cf.get("pausado")
+        with db() as c:
+            c.execute("update clientes set config=? where id=?", (json.dumps(cf), cli["id"]))
+        aviso = "⏸️ Robô PAUSADO: não pega nenhuma aposta até você voltar." if cf["pausado"] else "▶️ Robô de volta: apostando."
+        _evento(cli["id"], "pausou o robô pelo bot" if cf["pausado"] else "voltou o robô pelo bot")
+    tg("answerCallbackQuery", callback_query_id=cq["id"])
+    cli = cliente_do_chat(chat)
+    r = tg("editMessageText", chat_id=chat, message_id=cq["message"]["message_id"], text=_texto(cli, aviso), parse_mode="HTML",
+           reply_markup=_teclado(cli))
+    if not r.get("ok") and "not modified" not in str(r.get("description")):
+        menu(cli, aviso)
+
+
+def mensagem(m):
+    chat = m.get("chat", {}).get("id")
+    if m.get("chat", {}).get("type") != "private":
+        return
+    t = (m.get("text") or "").strip()
+    if t.startswith("/start"):
+        cod = t.split(maxsplit=1)[1].strip() if len(t.split()) > 1 else ""
+        if cod:
+            with db() as c:
+                r = c.execute("select id from clientes where bot_cod=?", (cod,)).fetchone()
+                if r:
+                    c.execute("update clientes set tg_chat=null where tg_chat=?", (str(chat),))
+                    c.execute("update clientes set tg_chat=?, bot_cod=null where id=?", (str(chat), r["id"]))
+            if r:
+                _evento(r["id"], "ligou o bot do Telegram")
+                return menu(cliente_do_chat(chat), "✅ Bot ligado! Aqui chegam as suas apostas, e no /menu você liga e desliga as casas.")
+            return tg("sendMessage", chat_id=chat, text="Esse link já foi usado ou venceu. Abra o seu painel e toque em “Ligar o bot” de novo.")
+    cli = cliente_do_chat(chat)
+    if not cli:
+        return tg("sendMessage", chat_id=chat, text="Olá! Para usar o robô, abra o seu painel da Cúpula Auto e toque em “Ligar o bot do Telegram”."
+                  f"\n\n{SUPORTE}", disable_web_page_preview=True)
+    if t and not t.startswith("/"):   # 29/12 (dono): texto livre = cliente quer falar -> privado do dono
+        return menu(cli, SUPORTE)
+    menu(cli)
+
+
+def main():
+    criar()
+    tg("setMyCommands", commands=[{"command": "menu", "description": "Suas casas, pausar o robô e o resumo de hoje"}])
+    print("bot da Cúpula Auto ligado", flush=True)
+    offset = None
+    while True:
+        try:
+            r = tg("getUpdates", offset=offset, timeout=25, allowed_updates=["message", "callback_query"])
+            for u in r.get("result") or []:
+                offset = u["update_id"] + 1
+                try:
+                    if "callback_query" in u:
+                        threading.Thread(target=toque, args=(u["callback_query"],), daemon=True).start()
+                    elif "message" in u:
+                        mensagem(u["message"])
+                except Exception as e:
+                    print("bot:", repr(e)[:200], flush=True)
+            if not r.get("ok"):
+                print("getUpdates:", r.get("description"), flush=True)
+                time.sleep(15)
+        except Exception as e:
+            print("bot laço:", repr(e)[:200], flush=True)
+            time.sleep(15)
+
+
+if __name__ == "__main__":
+    main()

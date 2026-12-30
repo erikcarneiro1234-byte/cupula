@@ -43,23 +43,31 @@ Pedido do dono: as oportunidades EV+ do AutoTracker na Golazo (casa `golazo44` n
 - 16/12 (dono): também **Lemos, Padovan All Sports e Padovan NBANFL**, só as tips da **Golazo** (`TIPSTERS_GOLAZO`). Eles mandam print sem link: `_gz_achar` acha o jogo pelos 2 times na listagem da Golazo (golazo_ev._jogos_golazo, só jogo principal). "Min: @X" do Lemos = odd mínima. Aviso de aposta feita tem "📌 Ver a tip" e fica fixado no AUTOMAÇÃO.
 - PENDENTE (combinado 16/12): EV mínimo fica em 2% (`aposta_auto_at.EV_MIN`). Quando o `aposta_auto_at.json` tiver ~100 apostas "apostada", conferir o CLV (odd pega x justa/fechamento da Pinnacle no início do jogo) e o resultado por faixa de EV; se as de 2–3% baterem o fechamento com folga, propor ao dono baixar para 1,5%. Não mudar sem ele.
 
-## 16/12/2026 — regras novas do dono (robôs AutoTracker e Chimpa)
-- Só odd >= 1.60 (odd da casa; Golazo antes da comissão). Ontem o robô pegou Kris Murray @1.26 e o dono não queria.
-- Jogador Fora/Improvável/Dúvida = não aposta (`aposta_auto.duvida`, relatório de lesões NBA do AutoTracker:
-  GET api.autotracker.app.br/nba/injury-report?horas=36 com o token; cache 5 min; sem relatório não bloqueia).
-- Robô AutoTracker também na Cloudbet (`CASAS_FEED`), mesmo filtro; e "aposta em tudo que há valor": vencedor/1x2/empate,
-  vencedor de mapa (esports), handicap, total, total do time, ambas marcam, 1º tempo (basquete/futebol), todos os esportes
-  que o Track confere (`leitura` + `cb_selecao` genérico pelos mercados da Cloudbet). Fora: quartos, períodos do hóquei,
-  sets, handicap de mapas, escanteios, tênis de mesa/dardos.
-- Golazo: comissão faz o EV do feed cair ~1,2 ponto (ex. Troy 2,11% no feed = 0,9% líquido -> não pega).
-- 16/12 13h45 (dono escolheu A e C; stake NÃO muda: "já estou sendo conservador, banca é maior"):
-  A = EV pela `justa_esp` do feed (o AutoTracker desconta o valor que some até o jogo; props 6-12 h retêm ~78%). Na hora,
-  das 4 que passariam, 0 passaram -> volume cai muito.
-  C = CLV no fechamento: nos 10 min antes do jogo grava justa_fech/clv no aposta_auto_at.json (feed pelo `grupo`, senão
-  jogo+mercado, senão lado de lá, senão os 2 lados da Golazo); "autotracker status" mostra a média.
-  Medição manual 16/12 13h (45 abertas): odd pega vs odd de agora na Golazo -0,4% (16 de 39 melhores) = zero a zero.
-  Dono NÃO quis contar Novig/ProphetX/Kalshi/Polymarket como sharp (evita falso EV+).
-- 16/12 16h (dono): NÃO apostar em liga pequena na Cloudbet. Pula se o limite geral < US$40 (CB_MAX_MIN) ou se a liga está em cloudbet_ligas_pequenas.json (entra sozinha quando a Cloudbet aceita < 50% do pedido). Começou com LNA suíça e Eurocup. Avisos mostram "Pedi US$ X, só aceitou Y" quando aceita < 90%.
-- 16/12 20h ERRO CARO: script rodado com sudo (root) criou cloudbet_ligas_pequenas.json de root -> serviços (usuário ubuntu) sem permissão -> 72 props da Cloudbet ENTRARAM (US$40,54, parciais) mas ficaram "recusada/sem_saldo" no registro e fora do Track. Consertado (registro + Track). Scripts que gravam arquivos do /opt/cupula: rodar com `sudo -u ubuntu`, não `sudo`. Props na Cloudbet desligadas de vez (CB_SEM_PROPS, pedido do dono).
-- 17/12 (dono): robôs dos 2 dias deram -R$1.216 (-25%, 177 apostas). CLV do feed do AutoTracker era INFLADO (o feed só mostra o que ainda tem valor; pelo livro da Golazo deu +0,5%). Dono pôs o AutoTracker em SIMULAÇÃO e deixou só o Chimpa (histórico do Chimpa dez/26: +5,1% em 3.615 tips). CLV agora pela PINNACLE (_fair_pinnacle: mesma linha; props só se a Pinnacle tiver a linha), também nas simuladas; "autotracker status" mostra só o da Pinnacle. Critério para voltar ao real: 100 medidas, CLV > +1,5%, >55% positivas.
-- Golazo ANULA prop se o jogador não entrar (regras golazo44.com/rules); começar no banco não anula.
+## AutoTracker -> Cloudbet de volta (25/12/2026)
+Dono: "vamos começar a automatizar a cloudbet agora" (é parceiro da Cloudbet, chave API aprovada, conta única = a do
+perfil Débora no Multilogin; a chave do AutoTracker é a mesma do servidor). `aposta_auto_at.CASAS_FEED` voltou com
+"cloudbet", mas com modo PRÓPRIO `aposta_auto_at_cb_estado.json` (padrão simulação; comandos no AUTOMAÇÃO
+`cloudbet on/off/teste/status`; real só se `autotracker` também estiver real). Props seguem fora (CB_SEM_PROPS).
+Não automatizo o navegador do Multilogin (antidetect + proxy). Próximo passo pedido: links do **Pulse** (ferramenta da
+Cloudbet) de cada aposta para ele mandar aos seguidores — esperando ele mandar doc/exemplo do Pulse. Futuro: Peixe Esperto.
+- 26/12 00:50: chave da Cloudbet no servidor TROCADA (o dono colou) da "flatter-she" (8ce106ba, limitada em 30/10) para
+  **"brightest-award"** = conta de parceiro aprovada pela Cloudbet (dono confirmou; é a do perfil Débora). Backup do .env
+  antigo: /opt/cupula/.env.bak_flatter. Toda chamada à API sai pelo proxy do Multilogin (CLOUDBET_PROXY no .env, formato
+  host:porta:usuário:senha aceito por cloudbet.proxy()). Saldo na hora: US$0,01. Pulse ainda pendente.
+- 26/12 **Águas Profundas -> Cloudbet** (aposta_auto.aguas_cloudbet, chamado em cupula.tratar_aguas para todo post novo
+  de até 30 min): post com link do Pulse (`cloudbet.com/go/...pulse?post=<uuid>`) -> a página pública
+  cloudbet.com/pt-br/pulse/post/<uuid> traz `"legs":[{eventId, marketKey, params, outcome}]` -> acha a seleção em
+  cupula._detalhe -> aposta pela API. Modo = o cru de aposta_auto_at_cb_estado.json ("cloudbet on/off/teste"), SEM
+  depender do "autotracker on". **Unidade R$30** (dono: "1% = 30, 2% = 60"); stake = 🛑 x% do post. Regras: antes do
+  jogo, só simples, odd da casa >= odd do post, sem repetir seleção; props valem. Aviso no AUTOMAÇÃO no mesmo padrão
+  das outras casas; aposta feita vai ao Track (aguas_like._criar + valor/odd reais) e marca aguas_curtidas.json.
+  Registro em aposta_auto.json com chave "aguas:<post>". Pulse para gerar links: deixado de lado (dono, 26/12).
+  Posts "SOBRECARGA" (sem emojis; o Águas passa do teto de 10% na Cloudbet) TAMBÉM valem — nunca ignorar (dono 26/12); aguas_like.ler já lê.
+  - 26/12 BUG corrigido: o leitor de 👍 (aguas_like.curtidas) EXCLUÍA as apostas do robô (post sem 👍 do dono = "👍 tirado") e
+    um 👍 depois recriava com unidade 100. Agora aposta_auto marca aguas_curtidas[pid]="robo" e curtidas() nunca exclui "robo".
+    Track corrigido: 6 do robô (15391/98/402/405/414/416) voltaram, duplicadas 15400/15401 excluídas. A conta da API é só a do robô.
+- 26/12 (dono, bravo: "pegou SETE apostas do mesmo mercado, mesmo que seja linhas diferentes, não pode acontecer jamais. Um
+  problema e reda tudo"): UMA aposta por jogo + mercado (título com o tempo, ex. "Handicap asiático — 1º tempo"), qualquer
+  linha, lado ou casa — `mesmo_mercado()` no início de `teto_estoura` (ev_autotracker.py; vale EV+, NBA e Chasing). 1º tempo
+  e jogo todo são mercados diferentes. Depois o dono liberou: MÁXIMO 2 por jogo+mercado; outro lado pode ("É EV+ IGUAL!"); mesmo
+  lado só com linha MELHOR e as 2 juntas até 3u (prop 2u) — `_regra_mercado()`.

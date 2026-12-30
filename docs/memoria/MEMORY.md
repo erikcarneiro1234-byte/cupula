@@ -18,10 +18,28 @@
 - [Planilha Win To Nil automática](planilha-winnil.md) — servidor monta 21h, fair 25 min antes, Apps Script puxa; planilha 1QTwgyi0…
 - [Scanner EV+ Golazo](golazo-ev.md) — Golazo/4casters x fair Pinnacle, EV≥2,5%, ≥US$30, avisos no privado, CLV
 - [OddsCup](oddscup.md) — FOCO desde 30/11: painel EV+ de várias casas no estilo OddsRadar; props só com FanDuel
-- [AutoTracker / superodds 99play](autotracker.md) — JÁ FUNCIONA desde 02/12: servidor puxa as superodds da 99play pela API do AutoTracker (não da 99play direto), posta no Envios e planilha; token pelo favorito do Erik
-- [Melhorias 09-10/12](infra-melhorias-dez.md) — 2ª leitura pelo Claude, alarme de erro repetido, cartão único por tip, aba Hoje (tirada a pedido do dono em 10/12), Track em serviço próprio
-- [Contas por casa](contas-casas.md) — perfis do navegador (Erik/Bianca/Débora/Rafael); Track: 99play 5, Velvet 4, Betaro 5, Betou 2
-- [Aposta automática do Chimpa](aposta-auto-chimpa.md) — 15/12: Cloudbet/Golazo pela API, 1u=R$50, começa em simulação; dono liga com 'apostas on'
-- 20/12/2026: prints em dúvida do Track lidos pelo Codex CLI do PC (fila_codex.py no servidor + codex_leitor.py no PC, tarefa "Cupula - Leitor Codex" no logon, log codex_leitor.log). PC desligado: Sonnet só quando o Haiku fica em dúvida; conferência dupla pelo Sonnet desligada (custo da API).
-- [Visual novo do Track](design-track-pen.md) — no ar desde 21/12; editar track_modelo.html direto
+- [Nada na mão](feedback-nada-na-mao.md) — sem avisos pedindo correção manual; liquidar/ensinar sozinho e rápido; Golazo no privado desligado
+- [Valor do print vale](feedback-valor-do-print.md) — print com valor aparecendo planilha com esse valor (não 5 contas 99play)
+- [Inicialização do PC](inicializacao-pc.md) — programas/bot abrem por tarefas agendadas (C:\Users\PC\AutoInicio); trojan removido 09/12
+- [Aviso Ivibet](ivibet.md) — tip que a Ivibet paga igual/mais responde a tip no grupo (como a Cloudbet); qualquer mercado (ivibet.py)
+- [Likes nos canais do Peixe](likes-canais-peixe.md) — 👍 do dono no Águas/Caçador vira aposta no Track; só para ele
+- [Contas por casa](contas-casas.md) — perfis do navegador (Erik/Bianca/Débora/Rafael); Track: 99play 4, Velvet 4, Betaro 5, Betou 2, Trunfobet 5
+- [Aposta automática do Chimpa](aposta-auto-chimpa.md) — 15/12: Cloudbet/Golazo pela API, 1u=R$50, simulação; dono liga com 'apostas on'
+- [Status marcado à mão vale](feedback-status-manual-vale.md) — aposta com status manual no Track está certa; não corrigir pela fonte
+- [Sombra CLV](sombra-clv.md) — 17/12: CLV das linhas Golazo que o robô não pega; avisar com ~100 medidas; reiniciar cupula-oddscup após mexer
+- [Custo da API do Claude](custo-api-claude.md) — US$3-4/dia era demais; dupla dos prints desligada 20/12; evitar Sonnet em laço
+- [Visual novo do Track](design-track-pen.md) — no ar desde 21/12; editar track_modelo.html direto; mostrar teste antes de mudança visual
 - [Modelo NBA](modelo-nba.md) — props por desfalque + site /track/nba/ (21/12); Bota Ficha bloqueou o servidor (403): não contornar, ler leve
+- [Bot de superodds no PC](bot-superodds-pc.md) — C:\bot_superodds_amigo, modo TESTE desde 21/12; divide entre as contas do Track arredondando PARA CIMA (desde 22/12); o dono é quem liga o real
+- [Investigar erros sozinho](feedback-investigar-erros.md) — todo ❌ do robô: reproduzir, corrigir e avisar, sem o dono pedir
+- [Viagem do dono em 30/12](viagem-30-12.md) — modelo NBA/robô tem que estar redondo até 29/12; lista das 5 melhorias e o que já foi feito
+- [Relatório fixado](feedback-relatorio-fixado.md) — relatório do dia vai pelo AUTOMAÇÃO e FIXADO; só modelo e alternativas à parte
+- [Painel do amigo NBA](painel-amigo-nba.md) — PENDENTE: site das apostas do amigo no Track abaixo do Ao vivo, com apito
+- [1win, Bullsw e CopaWin](casas-1win-bullsw.md) — 26/12: 1win e CopaWin pelo proxy do dono (autorizadas), cookies; Bullsw/CopaWin mesma plataforma; /copa em TESTE
+- [Baixar antes de subir no robô](feedback-robo-baixar-antes.md) — outra sessão mexe em /opt/robo; 26/12 apaguei a unidade R$100 subindo arquivo velho
+- [Venda da automação](venda-automacao-clientes.md) — 26/12: assinatura estilo Evobo, painel no servidor; casas/tipsters autorizados pelo dono; IP por cliente
+- [Jogada7](jogada7.md) — 29/12 dono autorizado pelo admin; automatizar em TESTE (superodds + EV+)
+- [Liquidez Pinnacle](liquidez-pinnacle.md) — 29/12: EV+ com MAX da Pinnacle < US$250 (~R$1.500) ou sem Pinnacle = nunca pegar
+- [Unidade R$50 em tudo](unidade-50.md) — 29/12 dono padronizou: EV+, 1win, superodds e Track em 1u=R$50
+- [Casas autorizadas](casas-autorizadas.md) — 29/12: todas as casas têm autorização dos donos; Stake depois, como a Betako
+- [Várias contas por casa (cliente)](multi-contas-cliente.md) — 29/12: cliente conecta N contas na mesma casa; permitido pelas casas

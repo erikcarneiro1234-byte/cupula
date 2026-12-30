@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cúpula Auto</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Manrope:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f1f4f0,#101413);--painel:light-dark(#fff,#141a17);--card:light-dark(#fff,#19201d);--card2:light-dark(#e6ece6,#25302b);
+--borda:light-dark(#d5ddd6,#2a3530);--texto:light-dark(#14201a,#f2f6f3);--suave:light-dark(#56655d,#a1afa8);
+--verde:light-dark(#0b7a45,#35d07f);--vermelho:light-dark(#c22436,#ff7480);--amarelo:light-dark(#8a5a00,#f5b942);--azul:light-dark(#1c6fc0,#6bb5ff);
+--fverde:light-dark(#ddf1e5,#1b3a2a);--fverm:light-dark(#fbe0e3,#40242a);--famar:light-dark(#f7ecd2,#3b3119);--fazul:light-dark(#dceaf8,#1e3348)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--texto);font:16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Bricolage Grotesque",Manrope,sans-serif;line-height:1.1;margin:0}
+h1{font-size:clamp(26px,4vw,38px);font-weight:800}
+h2{font-size:21px;font-weight:700;margin-bottom:12px}
+h3{font-size:16px;font-weight:700}
+p{margin:0}
+.suave{color:var(--suave)}
+header{display:flex;align-items:center;gap:12px;padding:14px max(4vw,16px);background:var(--painel);border-bottom:1px solid var(--borda);position:sticky;top:0;z-index:5}
+.logo{width:34px;height:34px;border-radius:9px;background:var(--verde);color:var(--bg);display:grid;place-items:center;font:800 17px "Bricolage Grotesque"}
+.marca{font:800 18px "Bricolage Grotesque"}
+.quem{margin-left:auto;display:flex;gap:8px;align-items:center;font-size:14px}
+.visao{display:flex;border:1px solid var(--borda);border-radius:10px;overflow:hidden}
+.visao button{border:0;background:none;color:var(--suave);padding:8px 12px;font:600 14px Manrope;min-height:38px;cursor:pointer}
+.visao button.on{background:var(--card2);color:var(--texto)}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px max(4vw,16px);background:var(--painel);border-bottom:1px solid var(--borda)}
+nav a{flex:none;padding:9px 14px;border-radius:999px;color:var(--suave);text-decoration:none;font-weight:600;font-size:15px}
+nav a.on{background:var(--fverde);color:var(--verde)}
+main{max-width:1100px;margin:0 auto;padding:22px max(4vw,16px) 60px}
+.amostra{font-size:13px;color:var(--suave);margin:4px 0 18px}
+.topo{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;margin-bottom:18px}
+@media(max-width:760px){.topo{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--borda);border-radius:14px;padding:16px}
+.grande{font:800 34px/1 "Bricolage Grotesque"}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.kpis .card{padding:12px}
+.kpis small{display:block;color:var(--suave);font-size:13px}
+.kpis b{font:800 22px "Bricolage Grotesque"}
+.pos{color:var(--verde)}.neg{color:var(--vermelho)}
+.passos{display:flex;flex-direction:column;gap:8px}
+.passo{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--card2)}
+.passo i{font-style:normal;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--borda);flex:none}
+.passo.ok i{background:var(--verde);color:var(--bg)}
+.passo span{flex:1}
+.grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.casa{display:flex;flex-direction:column;gap:10px}
+.casa .lin{display:flex;align-items:center;gap:10px}
+.lg{width:40px;height:40px;border-radius:10px;object-fit:cover;flex:none;background:var(--card2)}
+.ini{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font:800 15px "Bricolage Grotesque";color:#fff;flex:none}
+.tag{font-size:13px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.t-ok{background:var(--fverde);color:var(--verde)}.t-no{background:var(--card2);color:var(--suave)}.t-av{background:var(--famar);color:var(--amarelo)}.t-er{background:var(--fverm);color:var(--vermelho)}.t-az{background:var(--fazul);color:var(--azul)}
+button.b{border:0;border-radius:10px;padding:11px 16px;font:700 15px Manrope;cursor:pointer;min-height:44px}
+.b1{background:var(--verde);color:var(--bg)}.b2{background:var(--card2);color:var(--texto)}.b3{background:none;color:var(--vermelho);border:1px solid var(--borda)!important}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--azul);outline-offset:2px}
+.grupo{display:flex;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--borda)}
+.grupo:last-child{border:0}
+.grupo div{flex:1}
+.sw{position:relative;width:52px;height:30px;flex:none}
+.sw input{opacity:0;width:100%;height:100%;margin:0;cursor:pointer;position:absolute;z-index:1}
+.sw span{position:absolute;inset:0;border-radius:999px;background:var(--card2);transition:.15s}
+.sw span::after{content:"";position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:50%;background:var(--suave);transition:.15s}
+.sw input:checked+span{background:var(--verde)}
+.sw input:checked+span::after{left:26px;background:var(--bg)}
+@media(prefers-reduced-motion:reduce){.sw span,.sw span::after{transition:none}}
+label.campo{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:15px}
+input[type=number],select{font:16px Manrope;padding:11px 12px;border-radius:10px;border:1px solid var(--borda);background:var(--painel);color:var(--texto);min-height:44px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.modo{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.modo button{border:2px solid var(--borda);background:var(--card);color:var(--texto);border-radius:12px;padding:14px;text-align:left;cursor:pointer;font:15px Manrope}
+.modo button.on{border-color:var(--verde);background:var(--fverde)}
+.modo b{display:block;font-size:17px;margin-bottom:2px}
+.feed{display:flex;flex-direction:column;gap:10px}
+.ap{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center}
+.ap .r{text-align:right;font-weight:700;white-space:nowrap}
+.ap small{display:block;color:var(--suave);font-size:13px}
+.planos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.plano{display:flex;flex-direction:column;gap:10px}
+.plano.dest{border:2px solid var(--verde)}
+.plano ul{margin:0;padding-left:18px;color:var(--suave);font-size:15px;flex:1}
+.preco{font:800 30px "Bricolage Grotesque"}.preco small{font:500 14px Manrope;color:var(--suave)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--borda);white-space:nowrap}
+th{color:var(--suave);font-weight:600;font-size:13px}
+.chips{display:flex;gap:4px;flex-wrap:wrap}
+.chip{font-size:12px;font-weight:700;padding:3px 7px;border-radius:6px;cursor:pointer;border:0;font-family:Manrope}
+.chip.on{background:var(--fverde);color:var(--verde)}.chip.off{background:var(--card2);color:var(--suave);text-decoration:line-through}
+.fundo{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;place-items:center;padding:16px;z-index:20}
+.fundo.ab{display:grid}
+.janela{background:var(--painel);border-radius:16px;width:min(560px,100%);overflow:hidden;border:1px solid var(--borda)}
+.barra{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--card2);font-size:14px}
+.barra .url{flex:1;background:var(--bg);border-radius:8px;padding:6px 10px;color:var(--suave);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.site{padding:26px 22px;display:flex;flex-direction:column;gap:12px}
+.site .falso{height:44px;border-radius:10px;background:var(--card2);display:flex;align-items:center;padding:0 12px;color:var(--suave)}
+.aviso{font-size:14px;color:var(--suave);padding:12px 22px;border-top:1px solid var(--borda);background:var(--card)}
+.sec{margin-top:22px}
+.linha{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:12px}
+.linha h2{margin:0}
+[hidden]{display:none!important}
+.falso{min-height:44px;border-radius:10px;background:var(--card2);display:flex;align-items:center;padding:0 12px;color:var(--texto)}
+input[type=text],input[type=password],input[type=date],input[type=tel]{font:16px Manrope;padding:11px 12px;border-radius:10px;border:1px solid var(--borda);background:var(--painel);color:var(--texto);min-height:44px}
+button[disabled]{opacity:.6;cursor:default}
+/* 29/12 (dono: "precisa seguir todos o mesmo modelo do painel de venda"): visual da página de venda (assinar.html)
+   por cima do CSS do protótipo. Azul-noite + cobalto, Bricolage Grotesque / Manrope / Geist Mono. Verde só para status. */
+:root{color-scheme:light dark;
+--bg:light-dark(#F3F5F9,#070F2B);--painel:light-dark(#fff,#0B1638);--card:light-dark(#fff,#0F1C45);--card2:light-dark(#EEF1F7,#16265A);
+--borda:light-dark(#E1E6EF,#1F3170);--texto:light-dark(#0B1220,#EEF2FF);--suave:light-dark(#5A6478,#9FB0E0);
+--co:light-dark(#2D5BFF,#5B82FF);--fco:light-dark(#E5ECFF,#1B2C6B);--noite:#08133A;
+--verde:light-dark(#12A35A,#3DDC84);--fverde:light-dark(#E3F6EC,#103A2A);--vermelho:light-dark(#D93A45,#FF7480);--fverm:light-dark(#FCE8EA,#40242A);
+--azul:var(--co);--fazul:var(--fco);
+--fh:"Bricolage Grotesque",system-ui,sans-serif;--fb:Manrope,system-ui,sans-serif;--fm:"Geist Mono",ui-monospace,monospace;
+--sh:0 1px 3px #00000010,0 10px 28px #0000000d}
+body{font-family:var(--fb);-webkit-font-smoothing:antialiased}
+h1,h2,h3,.grande,.kpis b,.preco,.marca,.ini{font-family:var(--fh)!important;letter-spacing:-.02em}
+h1{font-weight:700}
+header{background:var(--noite);border-bottom:0;color:#fff}
+header .suave,header .quem{color:#C9D3F2}
+.marca{font-weight:700!important;font-size:20px!important;color:#fff}
+.logo{background:var(--co)!important;color:#fff!important;border-radius:10px}
+.logo svg{width:15px;height:19px}
+nav{background:var(--noite);border-bottom:0;padding-top:0}
+nav a{color:#9FB0E0}
+nav a.on{background:#1B2C6B;color:#fff}
+.card{border-radius:18px;box-shadow:var(--sh);border-color:transparent}
+.kpis .card,.card .card{box-shadow:none;background:var(--card2);border-radius:12px}
+.kpis small,th,.ap small{font-family:var(--fm);font-size:12px;letter-spacing:.02em}
+.kpis b{font-weight:700}
+button.b{border-radius:999px;font-family:var(--fb);font-weight:700;padding:11px 20px}
+.b1{background:var(--co)!important;color:#fff!important}
+.b1:hover{filter:brightness(1.08)}
+.b2{background:var(--card2)}
+.passo{border-radius:12px}
+.passo.ok i{background:var(--co);color:#fff}
+.sw input:checked+span{background:var(--co)}
+.sw input:checked+span::after{background:#fff}
+.modo button{border-radius:14px;font-family:var(--fb)}
+.modo button.on{border-color:var(--co);background:var(--fco)}
+.plano.dest{border-color:var(--co)}
+.chip{font-family:var(--fm)}
+.chip.on{background:var(--fco);color:var(--co)}
+.t-az{background:var(--fco);color:var(--co)}
+input[type=text],input[type=password],input[type=date],input[type=tel],input[type=number],select,textarea{font-family:var(--fb)!important;border-radius:12px!important}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline-color:var(--co)}
+.janela{border-radius:20px}
+.fundo{background:#08133Acc}
+.casa button.b{padding:10px 12px;white-space:nowrap;font-size:14px}
+.casa div[style*="display:flex;gap:8px"]{flex-wrap:wrap}
+.casa div[style*="display:flex;gap:8px"] button{flex:1 1 auto;min-width:max-content}
+/* 29/12: cartões das apostas (Início) */
+#feedAp{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.apc{background:var(--card2);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px;border-left:4px solid var(--borda)}
+.apc.st-ok{border-left-color:var(--verde)}.apc.st-az{border-left-color:var(--co)}.apc.st-er{border-left-color:var(--vermelho)}.apc.st-av{border-left-color:#E0A100}
+.apc-t{display:flex;align-items:center;gap:8px;font-size:14px}
+.apc-t .lg,.apc-t .ini{width:28px;height:28px;border-radius:8px;font-size:11px}
+.apc-t time{margin-left:auto;font:12px var(--fm);color:var(--suave);white-space:nowrap}
+.apc h4{margin:0;font:700 16px/1.25 var(--fh);letter-spacing:-.01em}
+.apc .pk{font-size:14px;font-weight:600}
+.perna{display:flex;gap:8px;align-items:flex-start;font-size:14px;font-weight:600}
+.perna>b{flex:none;width:20px;height:20px;border-radius:6px;background:var(--fco);color:var(--co);display:grid;place-items:center;font:600 11px var(--fm)}
+.perna small{display:block;font-weight:500;color:var(--suave);font-size:13px}
+.apc-n{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:13px;color:var(--suave)}
+.apc-n b{color:var(--texto);font-family:var(--fm)}
+.apc-m{font-size:13px;color:var(--suave);border-top:1px dashed var(--borda);padding-top:8px}
+.t-er{background:var(--fverm);color:var(--vermelho)}.t-av{background:light-dark(#FFF2DC,#3B3119);color:light-dark(#9A6100,#F5B942)}
+/* 29/12 (dono: "o Terminei lá em cima quase fica escondido"): janela cabe na tela, barra sempre visível, botão grande verde */
+.janela{max-height:calc(100dvh - 24px);display:flex;flex-direction:column}
+.janela #jTela{aspect-ratio:auto!important;height:min(calc((min(1100px,100vw) - 2px) * .625),calc(100dvh - 230px));flex:none}
+.jbar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px!important}
+.jdica{flex:1;text-align:right;font-size:14px;color:var(--suave)}
+#jFim{background:#16A34A!important;color:#fff!important;font:700 17px var(--fh)!important;min-height:48px;padding:10px 24px!important;box-shadow:0 0 0 0 #16A34A88;animation:jpulso 1.8s infinite}
+#jFim:hover{background:#15803D!important}
+@keyframes jpulso{0%{box-shadow:0 0 0 0 #16A34A99}70%{box-shadow:0 0 0 12px #16A34A00}100%{box-shadow:0 0 0 0 #16A34A00}}
+@media(max-width:600px){.jdica{display:none}#jTit{flex:1}}
+.evbox{margin-top:16px;padding:14px;border-radius:14px;background:var(--fco);border:1px solid var(--borda)}
+.evbox .linha{align-items:flex-start;gap:12px}
+input[type=time],input[type=number]{font:16px var(--fb)!important;padding:11px 12px;border-radius:12px!important;border:1px solid var(--borda);background:var(--painel);color:var(--texto);min-height:44px;width:100%}
+
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><svg viewBox="0 0 16 20"><path d="M9 0 0 11h7l-2 9L16 8H9z" fill="#fff"/></svg></div><div class="marca">Cúpula Auto</div>
+  <div class="quem"><span class="suave" id="quem"></span></div>
+</header>
+<nav id="nav"></nav>
+<main>
+  <section id="s-entrar" hidden>
+    <h1>Painel da Cúpula Auto</h1>
+    <p class="suave" style="margin-top:10px" id="msgEntrar">Para entrar, abra o link pessoal que você recebeu no Telegram.</p>
+  </section>
+
+  <section id="s-inicio" hidden>
+    <h1 id="ola">Olá</h1>
+    <p class="amostra" id="modoLinha"></p>
+    <div class="card" id="botBox" style="margin-bottom:14px"></div>
+    <div class="topo">
+      <div class="card">
+        <div class="linha"><h3>Hoje</h3><span class="tag" id="modoTag"></span></div>
+        <div class="kpis">
+          <div class="card"><small>Apostas hoje</small><b id="kAp">0</b></div>
+          <div class="card"><small>Valor hoje</small><b id="kVal">R$ 0</b></div>
+          <div class="card"><small>Lucro do mês</small><b id="kMes">R$ 0</b></div>
+        </div>
+        <div class="card" id="amostra" style="margin-top:14px"></div>
+        <div class="feed" id="feedAp" style="margin-top:14px"><p class="suave" style="font-size:15px">As apostas do robô aparecem aqui assim que chegar uma tip dos seus grupos.</p></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-bottom:12px">Para começar</h3>
+        <div class="passos" id="passos"></div>
+        <p class="suave" style="font-size:14px;margin-top:12px" id="planoLinha"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="s-casas" hidden>
+    <div class="linha"><h2>Suas casas</h2><span class="suave" id="contaCasas"></span></div>
+    <p class="suave" style="margin-bottom:16px">Toque em <b>Conectar</b> e entre na sua conta na janela do robô. A gente guarda só a sessão — nunca a sua senha.</p>
+    <div class="grade" id="gradeCasas"></div>
+  </section>
+
+  <section id="s-grupos" hidden>
+    <h2>Seu Telegram</h2>
+    <p class="suave" style="margin-bottom:12px">Ligue o seu Telegram e escolha de quais grupos seus o robô copia as tips. O robô só lê os grupos que você escolher — nunca manda mensagem pela sua conta.</p>
+    <div class="card" id="tgBox" style="margin-bottom:18px"></div>
+    <h2>Sinais da Cúpula</h2>
+    <p class="suave" style="margin-bottom:8px">Do próprio robô da Cúpula (não precisam de grupo).</p>
+    <div class="card" id="listaGrupos"></div>
+  </section>
+
+  <section id="s-valores" hidden>
+    <h2>Valores e segurança</h2>
+    <div class="card">
+      <div class="form">
+        <label class="campo">Unidade (1u) em R$<input id="unidade" type="number" min="5" step="5"></label>
+        <label class="campo">Máximo por aposta<input id="teto" type="number" min="5" step="5"></label>
+        <label class="campo">Limite por dia<input id="lim_dia" type="number" min="10" step="10"></label>
+        <label class="campo">Parar se perder no dia<input id="stop" type="number" min="10" step="10"></label>
+      </div>
+      <div class="modo" id="modos">
+        <button data-m="teste"><b>Teste</b><span class="suave">Monta o bilhete e confere, não aposta</span></button>
+        <button data-m="real"><b>Real</b><span class="suave">Aposta sozinho nas suas casas</span></button>
+      </div>
+      <div class="linha" style="margin:16px 0 0"><span class="suave" id="salvo"></span><button class="b b1" id="salvar">Salvar</button></div>
+    </div>
+  </section>
+
+  <section id="s-ev" hidden>
+    <h2>⚡ Apostas EV+ automáticas</h2>
+    <p class="suave" style="margin-bottom:14px">O robô procura sozinho, o dia todo, apostas em que a odd da casa está acima da odd justa do mercado e aposta nas suas casas conectadas (Betou e 99play por enquanto). Segue o modo Teste/Real da aba Valores.</p>
+    <div class="card" id="evTrava" hidden><b>🔒 Exclusivo do plano Elite</b><p class="suave" style="font-size:14px;margin-top:6px">No Elite o robô também aposta sozinho em linhas com valor, o dia todo, com os seus filtros.</p>
+      <button class="b b1" data-pagar="completo" style="margin-top:12px">Quero o Elite</button></div>
+    <div class="card" id="evBox" hidden>
+      <div class="linha"><div><b>Ligar as apostas EV+</b><p class="suave" style="font-size:14px">Desligado = o robô só segue os seus grupos de tips.</p></div>
+        <label class="sw"><input type="checkbox" id="evOn"><span></span></label></div>
+      <h3 style="margin:18px 0 8px">🕒 Horário</h3>
+      <div class="form"><label class="campo">Das<input id="evDe" type="time"></label><label class="campo">Até<input id="evAte" type="time"></label></div>
+      <h3 style="margin:18px 0 8px">🎯 Filtros</h3>
+      <div class="form">
+        <label class="campo">EV mínimo (%)<input id="ev_min" type="number" min="0.5" max="50" step="0.5"></label>
+        <label class="campo">Odd mínima<input id="ev_odd_min" type="number" min="1.01" max="20" step="0.05"></label>
+        <label class="campo">Odd máxima<input id="ev_odd_max" type="number" min="1.1" max="100" step="0.5"></label>
+        <label class="campo">Jogos até quantas horas à frente<input id="ev_horas" type="number" min="1" max="168" step="1"></label>
+      </div>
+      <h3 style="margin:18px 0 8px">💰 Valor</h3>
+      <div class="form">
+        <label class="campo">Teto por aposta (u)<input id="ev_u_max" type="number" min="0.25" max="20" step="0.25"></label>
+        <label class="campo">Teto no mesmo jogo (u)<input id="ev_u_jogo" type="number" min="0.25" max="50" step="0.25"></label>
+      </div>
+      <p class="suave" style="font-size:13px;margin-top:12px">O valor de cada aposta é calculado sozinho (¼ de Kelly, pelo tamanho da vantagem) na sua unidade da aba Valores. Por segurança, o robô só pega linhas com boa liquidez no mercado de referência.</p>
+      <div class="linha" style="margin:16px 0 0"><span class="suave" id="evSalvo"></span><button class="b b1" id="evSalvar">Salvar</button></div>
+    </div>
+  </section>
+
+  <section id="s-clientes" hidden>
+    <div class="linha"><h2>Clientes</h2><button class="b b1" id="novoBt">Novo cliente</button></div>
+    <div class="card" id="novoForm" hidden style="margin-bottom:14px">
+      <div class="form">
+        <label class="campo">Nome<input id="nNome" type="text" maxlength="40"></label>
+        <label class="campo">Telegram<input id="nTg" type="text" maxlength="40" placeholder="@usuario"></label>
+        <label class="campo">Plano<select id="nPlano"><option value="teste">Teste grátis</option><option value="basico">Básico</option><option value="pro">Pro</option><option value="completo">Completo</option></select></label>
+      </div>
+      <div class="linha" style="margin:14px 0 0"><span></span><button class="b b1" id="criar">Criar e gerar link</button></div>
+    </div>
+    <div class="card" id="linkBox" hidden style="margin-bottom:14px">
+      <h3>Link do cliente</h3><p class="suave" style="font-size:14px;margin:6px 0 10px">Mande pelo Telegram. Quem tiver o link entra no painel dele; gerar outro invalida este.</p>
+      <div class="falso" id="linkTxt" style="word-break:break-all;height:auto;padding:10px 12px"></div>
+      <div class="linha" style="margin:10px 0 0"><span class="suave" id="copiado"></span><button class="b b2" id="copiar">Copiar</button></div>
+    </div>
+    <div class="card" style="margin-bottom:14px">
+      <h3>Chaves do painel <span id="chStatus" class="suave" style="font-size:14px"></span></h3>
+      <p class="suave" style="font-size:14px;margin:6px 0 10px">Telegram: crie o app em my.telegram.org → API development tools (api_id e api_hash). Mercado Pago: Seu negócio → Credenciais de produção → Access Token. Depois de salvas, não aparecem mais aqui.</p>
+      <div class="form">
+        <label class="campo">Telegram api_id<input id="chId" type="text" inputmode="numeric" autocomplete="off"></label>
+        <label class="campo">Telegram api_hash<input id="chHash" type="password" autocomplete="off"></label>
+        <label class="campo">Mercado Pago Access Token<input id="chMp" type="password" autocomplete="off" placeholder="APP_USR-..."></label>
+      </div>
+      <div class="linha" style="margin:12px 0 0"><span class="suave" id="chMsg"></span><button class="b b1" id="chSalvar">Salvar chaves</button></div>
+    </div>
+    <div class="card" style="margin-bottom:14px">
+      <h3>Estoque de proxies <span id="pxStatus" class="suave" style="font-size:14px"></span></h3>
+      <p class="suave" style="font-size:14px;margin:6px 0 10px">Cole um proxy por linha (host:porta:usuário:senha). Cada cliente novo (teste grátis ou pagamento confirmado) pega um livre sozinho; quem fica 3 dias vencido devolve. Aviso no AUTOMAÇÃO quando sobrarem 2.</p>
+      <textarea id="pxLista" rows="4" style="width:100%;font:14px monospace;padding:10px;border-radius:10px" placeholder="1.2.3.4:8000:usuario:senha" autocomplete="off"></textarea>
+      <div class="linha" style="margin:12px 0 0"><span class="suave" id="pxMsg"></span><button class="b b1" id="pxSalvar">Pôr no estoque</button></div>
+    </div>
+    <div id="listaCli" class="feed"></div>
+  </section>
+
+  <section id="s-eventos" hidden>
+    <h2>Atividade</h2>
+    <div class="card"><div class="feed" id="eventos"></div></div>
+  </section>
+</main>
+
+<div class="fundo" id="fundo" role="dialog" aria-modal="true">
+  <div class="janela" style="width:min(1100px,100%)">
+    <div class="barra jbar"><span id="jTit" style="font-weight:700"></span><span class="jdica">Entrou na conta e viu o saldo? Toque aqui →</span><button class="b b1" id="jFim">✅ Terminei, salvar</button></div>
+    <iframe id="jTela" title="Janela da casa" style="width:100%;aspect-ratio:16/10;border:0;display:block;background:#000"></iframe>
+    <div class="aviso" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <span style="flex-basis:100%">Toque no campo da casa (e-mail, senha…) e escreva aqui embaixo — maiúsculas, colar e teclado numérico funcionam. Ctrl+V dentro da janela também cola.</span>
+      <input id="dTxt" type="password" autocomplete="off" placeholder="Digitar na janela" style="flex:1;min-width:180px">
+      <button class="b b2" id="dVer" type="button" aria-label="Mostrar o texto">Mostrar</button>
+      <button class="b b2" id="dEnv" type="button">Enviar</button>
+      <button class="b b1" id="dEnter" type="button">Enviar + Enter</button>
+      <span id="dMsg" class="suave" style="flex-basis:100%;font-size:13px"></span>
+      <span style="flex-basis:100%">Quando aparecer o seu saldo, toque em <b>Terminei</b>.</span>
+    </div>
+  </div>
+</div>
+
+<script>const LOGOS={"Betou": "UklGRqYDAABXRUJQVlA4WAoAAAAQAAAAOwAAOwAAQUxQSM0AAAABgNvatqvo8NIfQjuICFEKRLYMVxgiQ0SQ/Qbw9v17D56Zd6TJRooIgkmaYj+0F/A0AFl1sHDnr3VfDKoZEPBuCZX2JF9FJjGu8km7gtIbAfUZac5EupGzOsLbmgcer0U6iuuRhybCy1p2OhuTaueTtRAQ0Dgfr0zu9XhuPFae24kCTzYvA30eXIEf2Ec29UiJ0adZLbdCQ2F5bbx202C+Hi8jZcYlpbp2/0L9m5tB20jaNtM2obZFtQ0sbW9x80u/hvTjSL+V/NNJvyQAAFZQOCCyAgAAEBEAnQEqPAA8AD5hLpJHpCIhoaQJuIAMCWwAwrnRXF6I/T+Sn4lkkO4OUP8B6Dv7B4s2+x8wH8K/mH+j9ub0AegB/buor59D2Rv3M/Wv2mc1AfQOzkMCVmd259P/ayc88RKhgSsy0q/48noqqyiJG+e1fwlwdLkUxaemOEaJQvLheL4nEP2NPiSJWv0lKGgBwAD++VQpgUfuLkKnp1BUGz+EUZv5Z+F79ui+ttVHwkhnu7IjM0Mo8ULsA+f/3V7q/0uWnFEHp1ZZwNy47od8Plh8Fn4AuQ+pVZlXQaNpUh0evuxpzIQmF6oGzZk9gqFCKMQgnT/OaoIt8H5DZAYzyxykUJgBg8tkvS9t6WJid+vasXtOo6qBI8Bw4rfIRo0QzPag12Ja03DdLfz6X9Y97KnzdA8ZpsPx/7K/6Uvhpl2BUC//JOxdSGBvvG48Ll0Cp3/3UR4HtHo8WNEOjYUHRP49IDBqwQ3WQHxxacuWOZVXUX0GFe3Gi7VWp7Ui/Oiep/HI+0sVH3rLAPuA6bO+APK/G666W8Ze4ByC32qseQt5W8xD4CzXAW+lF2c2BksExk/4X9Ru+5TFboroAYexT99N4gOnljC/4TVp7TyUq3EhfJ9jwyLw+BETwrYq5jBbsEZwiJmj6pCUjPaY0gVZ8zgUqgdlxE//ELcIU5k9J5/zFLzAEh5yku3TVAqtck88HBCErop1/D4YtBhoQ8mfs37GA1uxORdAFfmwcWLjj5qhn0jHvwq5XHeYsSt2KWROaUkJa+J/bKbKe9sntZBxN69qxlb/+kJUECojdli9hkKOtYx1wWG5eaj47VOBRuXvWmuDntakd2Wwpx67thiSSj8O57Ox4+N6lLM6R8e/xdeumTWMIsrf4es/H7bdM0s8TIbb4o+UTC0rZ/S+JIn0FQAA", "Ivibet": "UklGRmYDAABXRUJQVlA4IFoDAADQEQCdASo8ADwAPmEqkEWkIqGUCgdUQAYEoAv8vgEGS+gB0n/7Rekzd+v2DoOvFZ9J+fzl/9t3gjIn+T4wNMxjS/0vpd/8PmM+e/+f7g36tf8bgZP2jQ9EoH8Ni6HHU1vT9zD08mjXWWvYrngJvN2vCXzBzcp705eroxhz5kSLf4m2VyIw78556RN+kDzwy8JGeAR8omAAAP7+/0zP57E7za40Q+3uHu+U1+6AcqXIHDBdzaNtPZmlLej1nEYA7N8/kfpNBY17k/qFFe2RqRO53Mqshf4bx6d/O4tH+DpJzF2f/Mj9f69vojIe0ab4o8T+xsDzUQw3qcHScqws/ZYLHLzmOdH4gcMIEEUNhlTqn5Z4DVqMp4yPEuXuxycBmP74Xf+b5qJ2dDxt+3bsQhZxRFLbD2q6P6/c3WBM8dwVdzWIyjWM181K0FOyTbUgPn9NMl2fqmSEfpY7atSZYEIzLVmX50LYq+rmui2E0ApYeTn9IiB2+J89V/z8DSkkGpSnGnre2PTbxh6NL1ebQN8EHiQgjT4W3V6lhvP6Bi/3UBNu+X+yd/kqs/X1ybj/j9V0v43rU+fjMudvfj3n+kU/1l1V9VD3LyOV1IGlE0HA73dDdCeSo9NitP0DEEZ0phLS4WYr5UoZwtawC+bf+c/8+WajqXJkZdem0mX2z77Z+Wl79a7enZPX/KllY8+OsoapAl/6hj2Uay6K9Mh3MO0omPn7NqElWAY1UhwPnawpIqHVJYiNaBzVhzG1MnVG316K8Mlx69qHjATpSzsDkST3PgtmZZRJssdNvwthGCw5H+tFn7k7jAQZPhtH98ZHxJ6XPv9uXPZeeRYvsL54EM5YdEucqa16Yr6eMUvignc+LCzGQ2F0nckcnxCPWj0aTzZnfGFF3sNTv3DDNJd73gBhxnJybyCTu+JTixKnv6729jr9N5tk1udFmN9gwL+qjPHcb9Viwae5pkDkbFp/blRyWyOKBM4fB+sO0LRFStqqPthX/MZ+ayei9XX1Dp6FaAMiREL/RQGcPsa/JQU4X+sVCQIGk9DmrynembnZMI0FuVplywS/bqkfgp4LuQmjVwRXbblYYlmbBPb2Z5BJGHRuTH6Napvzl5cAXEGQeCzXoLtsnwxMV0AAAAA=", "Betako": "UklGRngEAABXRUJQVlA4WAoAAAAQAAAAOwAAOwAAQUxQSLUAAAABcBxJkqP0xdpwAhySNvAFV4QdyiIwQAsTlptptNj+ExFBMEmz2A/1Au4EoDmYriKTEFezQRMIAJ6fj49MynGUI7y8tybNPNXcjFz3EJ7eN16cSfELrY+AgJabMTlm3kLIih0FJ427IsOENSXUnKBxdtfM/dwY0ijCOFx4rVrtiyVdNecyUkjk3w2i9Fo30zqh1kW1Dqx1b63za1tD2jjqtgIC8lHqphs/N92blpyla8npa0sCAFZQOCCcAwAAsBMAnQEqPAA8AD5ZJI9FI6Ihmf2dVDgFhLYAZgy2f4D8QO3Yjh0z8h+X64NMvK0XqQ8SXpKeYD9kf2A7BnoAfsB1i/oAfsB6XH7h/An+5H7T/AH+uP//vOOiXj/5XbJQfonEBpg5k/jZ+kv+z7gm6unYBA1qYbTzLFLThykgYZs+y4EqC88kuukuB09PTgFl+CNqf7tvnuAlxCYxw23KOWJo4ILxyAD+ukExpDSZQ/+AyT946niBiBQRVaL8+LdZB6Jn0TPl1k8OXFvOe+HyWn5LT/JOPhSI5txeX7O3gOkMM99jUnDhxbxIsLLBqup16RSqL/ENkm7/sEC/9rp/yQC5zFDkbe6jHl8+3IRvt+ySKq/Pl6A7Od/QzNOtJysN/aXYTfk7/RlmIhkPHtVnX0hoAaI3nPHeDt99bDjfGKJfSltLLRXTPL/B2jpX3/o1IBzHDkdRwcPC7Ws8OcEYxs1u3NZi8XO8R7CFKUXlwkDDNid/4jntPROyORNOg7hloxnjKZ58p6emF+a23F04P5JxkZenIP8uD6tPzm95tBbcUZniaM97TvF4PxaJU/sXNHgAxHGuwUyW7rmwPdN844XN9Fj+BqWCDTvuxm4uCn9zDGlDhZ1YqhnDDZv/v0+zJkOKAeXg2WMuaj24Iy9EyoksDXsuYHdUtOy/2pzexf6xNcP9fLSz23Wcl8t1cOyKGa7Do33yRi8Sw5X/v6w3G9zvS8z+sDnwo8OnrdMpQVgcEf/thElFwT5d82krL+ZkD/58agkDZxINu1DeF+bfzvuraMA+CUa1C3Gn3vVb1+tYEAgNt3Cjrr7bbwgEEHEbhEvqRxgQMqT5PL7KhqFpxGGj0nevF938ps8NnnWPKrOtz5xxWcWsSwmFn1G4yV143vR4mZJ5NmTkXmlVeFJQp5N3HPRFcTlxCDblHRc+oRus+4JnUUYHRceLMdRe06t41j++be5hX2N1WZUatMFeonwk8XBRsxytfDSf2N7WCdzmcTHx0Dqr9wwTTV7ex+sWxiv11DXaqtTtNdv9+uhjc730W6cEp8W9OQUtzny/qrQ/IjsT2t4jQfNVL2p2pF5jWZ86pDj4NiKxonQ7fw+llkTeNBH83Jaw9fKvnVbdRJJgW/zyRe0oTV9K3kgO7t//zcE5DYEs6ogFib0O5n77hnvNEk84ZXqaSNZezSc09cTfJYURhlLbbzDws7pMS8D/2v/LfzIeXdrRf9wA", "CocoBet": "UklGRmQDAABXRUJQVlA4IFgDAAAwEgCdASo8ADwAPmEokEWkIqGUBqhABgS2AGVZCb8z1f1+yNnyFzgPEs6QH7GeoD9jd8A/nXUe+gB5a/sWfuR+s3s3XNWtAcKutLvAwwUxX/veSn8r/yPsC/rD1jvQX/bdv4QIJxIqPiNW9eFSk2t4Xoijao9BX3kSdVpw+eATvSaUAP4kE82lxFsEMcI3yiBZZjDNP7msLJQAAP7+pTaLUHlvICfEWkdPhab8rDGhKJ1fDvF9TEHfcWPR509hs5F9G1UY7DCgBsGN8jE+U3NKeukCfrVtKUcgLjqhuCA0ty84R1V/9to0+/NpnWNQ8AE1Qshe17nZ3c04+JeJ8EdJULBquF5V7DZnjjyQv/6EBP3VFfD53++eBuH+/ZciAPCPAvwJCSNB81++i9r9Tx9dlFdF2fo2kdLUq+THlUcdeDG2xbij/48eavdJS20mXKSNbrPu5/R6HStJUa9bVMormomsmTF//zyx5k64Rz0EU23riSLyBFQjkrE7CxQdrzK8TGPNqNwbYiGeeWjhEZ81c0t5/s9KqOL+zSZmJaqY/2Sxdzvu/nRNDzeC1pV2pQh1QkhPuDnf+wMHXDF6w4pV47zFPHn1RTcRx448xvLiLH/i4BOR8J2FNskTdyJe8dNbG3ztDR3KCO3IvAQncvo1l309eVyOiYDkhtwxzF/FSFAVbS08DDncSfOt09o775ai0Ttqn3U2EVaHNkJnB7jf/9UKT+3/td8xHksVIue71yCU2EajhQh24/kR982eLQ23o6C7UtM4/D/0z7/c7yfNafjjHBy0XrkQB6qwsbA+H+5o0bA2iZNB6OnKG2wS0s4ojdgBBNz/9HvzYigU5rH2xyOOD9ddPLRfKQTyAerA8K4QeE509jdgtu1Jxes5odmQoMJ9NG299iq8sv+ti3kq6nU8+XaZdpUxqIw6lynFDfU+psDzQu23Yrrt+zfaYQd5GchodTL2lVykNSdvWZdlmWJYiVpmB4v07io7SoVxYscaNI7i7CLYSY11sadj5wWwsbBl4TNbyPhKivUj9ydyjc9O+p3YPrWhubpcMMmApNnfo1LH5IMixK/EPa8Zyh1QXKbzZhHsUJ12JWTh3VV2uCDBJzRvOqbB+4lvgcINAzcMxSEZ8AAA", "Bota Ficha": "UklGRjIDAABXRUJQVlA4ICYDAABQDgCdASo8ADwAPmEokEUkIqGUBvxABgSyAJED+AYTqVdB+2w57Pz475onx3GhEC693wZQPAnSBTL/Gn9GewJ+tvpVdSr+26cZGC1m81Mnt5N1YXAExtZqcIueHXz1hPBXZzixgGnlGiGK+jfQ8SHR1yPdgQtbkBH0EUAA/vzzZxW3/J/8qw5uc52g8Z9P8C7VdORDHn7SYiEUcR3Bum1OYBFuD/+mk8pBsD/y477Ec9EYg/qMLvuuViVUJaVC7tpbVnJ0CgNdMUDawFYr+GgSFn0pf269m5HxpgZeOUasnHJt3a+3vKH68b2B0X3bv57MZKIsz62C2/e00E7utFqnoZgcA678UmJ1euu4l0hOCqPNCc0R5JLFRyFpM2x33CO15jC8k6Oh5H3eoXQj2HLAR9+FbrT81/e76e1PFDeRr74HUNR5i4zTE5/k723KyuBqncosqUKlwoFLYjeyb1bfG52ndtoGxAgGTIOeKG0Fh8MEInPXa+20tJdDvlD1V03oxWOmfo5alkVwmqinA9qK90K7fMQ1b2zt9pWVwkUK+0i5vVhlmkARrabGb00+s8vThNbkBTKiv9s0cXBAoUdndmpOjJZaXLpOUtZWeNv6xI+HgYbo4Ix8oAxzgsTGPTBQgSmaKirXSPGIIiC5iYzmuypgmU7EAR/u6b9EWwykBksHmQ0askYNOfURaHxlysJlLC9oZo97qCP6Cd7tmoSPsN3pKA3HU703ryAQVSyZyQjAS6V26CG/UIbq9zTKhZMU9+ChgA+yKfT5o4+P21Pzr0F/GJS/E914qbvIE5fNh/tbLoOl4TSVVx7S+lo8RWEL2UhjPNO5dNG4K2ETB5TrtcCsbBjvjM54+h9bcYd71ZahpU/A2lfj6Gz+IyOIXX6dzNzlVHkGzA2uVACpZ3D/YShfsRni2r9bbVlg+jq4Q3sFkNzamvL3fnGsU0D8LazkMEHzzCse1QByvuTCoGFtcvPQIf01syWW7nbQcw8+i/S/4o36+TYhsxgSET6PX/5iKLL56MlHXuNvspAS/d84KcCj3oMdvpqfMbqhfKMg+jBZNAAAAA==", "LuckVolt": "UklGRiIDAABXRUJQVlA4WAoAAAAQAAAAOwAAOwAAQUxQSLMAAAABcBxJkqP0Ci/udeca2h1iPQCXzgk0/E5No8X2m4iIUNC2DdOnjUFLAQ9GoBit6oYZ2NSrUQFEvNA5lMsNM3KzLOHcq+d7chgsD2wYyP38SXDeJbIzZqR1ZHLeAQHp5cp8JAQELNhRwI4LBFddBlPAhkvlkNhTwp4Jxd5MA7N9MabIpHG8fvyqd10ro24oZMO/fTZSazuStptpO6G2i2o7sLZ7azu/dGtoN450W6k3nXRLAgBWUDggSAIAAPANAJ0BKjwAPAA+YSyRRiQioaEqGZowgAwJYgDR5Rj6b93MkD4IbQnSGfoAeVj+2PwXeTsUzPyK0QBZNpg6IvEtDNhu5iVsjw926IQYXNEb426nneWYqtQ2+/pw+cZ9GhEQt6E+Lv7aKr3CC3SkxbhWdwtfheHHAAD+/nS8wum/Iw5znxfX/v2ksjZxGmfM+bfsyVf/Uxmn9yFNogARNHCvcSUlJ8R2MzpZlzY0zfH5u94836BTptbBW2hiZPOBxlz/Vb7PAPQ0Hzv64H5Fo7mjX+QSzzJ2HoSf2qF+P8Ttm4luOIrffuEj1kO1bvnD7XQaNZASJq4o1LznvSWZAd2Q+ThFnnVEAiTHWEQBjEuYbS+st/6gd6pU2hq/ZIAyUaH2jgheV1XVrXX2hmzv4tBE1yBnGqeZxgPwB5fUtdRYrpXPhex8HU357kawM2J+2B/2nYU7ajNznj8acmycArdtYFeMDAfBSiigxFIL5O7w62gUx915L+124at7PRyf/iAxqPF/9czj7DJPHvmKHRQGh/05BwshWck1WogJtMPh405aH3pB9x4JVTjoRiD1b5pztiTozWfpRJJzlRmc2toIsJW8wVTgEuGGrG7FX8HpZWMPi7/DeS3P5uRJZqTRbuFA9oqSV3R06a1DCFlGRmOIkPgVeq0B7DBD3SyE4zskATyc4vFlZWihhaYNH4cP55PrBxrZ+ER2VNWJD7I6HvQfggJdRCfm827GbzDgMConJgWpvO6d1VrTh37ejyDcvGhtSjO/IhAA", "1win": "UklGRtoEAABXRUJQVlA4WAoAAAAQAAAAOwAAOwAAQUxQSJYBAAABkFtt2/I2z/99I1heARegMI7BQ6hSpWgEQxf+6zBPYBhAVcgMf6h84THD97YpImICcHhKQGu8M11/nP+23PAUm+X+0udn0+2pQaBKOH4GLtfrygJ1++FNIB8rY+w1SaqombufhrubqRhJvhhBOqrKuPOHJs4iXYzNfeTDqowuKSxYyR5ydSDjAdVZtAm7yAAy7lKcpStvISNh6Lc6izf7N1KlhNdUBhS+Q8J1GkMazwMPXWIIa7R2aDGcGwPnnGFtsk2LouzMUaII555RoyjrL7Qoxk9Lkeb79CjOr8uRlptIDf/b2NCjOJvlSMvfIvXnaVGMSx8jfampUZTP5ihRhHMdahRje9IY1s8NbNBjGHdaqCkxxB8C52kxjNeR8I4SQfm6Sqka+WdWnuvvISRk3KIW58K7yAAyuhQry5U9ZACoMnqkliRkF7k6AGTcb2jiZbgY/9xBrnBkwshLkjRRM3c/DXc3U1GSfD2GjONm4ObDbWWBul5fBjKOnypgcKo9/ezLUn+5OY1m+dv8x3q6M94CUsLhVlA4IB4DAACwEQCdASo8ADwAPmEokUYkIiGhKBQNUIAMCWUAxrYQQKiQG27u3KN588X5G9acpT9a/HT8ldRP/gN4Ixj/nuMzuOP8/x4caH+6+2b42f9b+6egP6R9gj+Rf0j/n/2jhOTln9eHJ4xyXslr/Jw5ZA1upABOg36lMxAONDoa+/vxVL1KMmPnlv6VuL893jAZ2I5xfl/5fwAA/vnts9ypDczoxaeyA8MV9J3hHSF3AUfjFBaoO30myJJxeOefhd/my/KhrbADM6Hc6NeW9p8Cvq18Box6ZVIwMaYLbFevjxTOiRUF3EHGP/De/99is5lK4VpXAPZo+SNjFIEmaZnAIQl3A3jPmmKV/GrVmxmemXfIRwQxosF2ZyFGvhAWX0dlY5+Hd41azBshjPMy6G/SxWYWPBJ2ZuveUiV24PNdYzY1fY85w/kYYzYkzsL/uBbK5YwVdCG/oWT/69+23phncOHaTO+X/xcGkFMStE1uVNCx4qb+oStLTF8svbIKqKW1RF0U3nSIO/2bPXsO9b6f7iAUPvm/y6s0RGLVXoaLC1B0sUFv1EyN9RhF/lu7EyTPqv2iUwH8g+5C5rA+Qb452+t6weYZeIAxDC57Mgov/a2o/466vK7m2BsR29dWwHUOjHnQzDkYI0OrMd9tpUEqADsD8FwP7RHbfBTV+MHCm2A2rVnOgaUs/LqBLZR2tX+aAGReZupWvu4V3Z+T2SvHYGTJ4FMLLvqm0e0hwX+kpObsGePi6gcyc+ou6GeLo7fFq0nOZixHkzOIL4VV2zqfWW/uDr/AFQ8sJ1UAGKDDqnoiZT2H6GdDqNR//4t6I5BP3lWfE1In+iZb2r15bhKqLk7IHkNSVHgkcb9lIcLu6V5B9OCTQ4DYzOT3GZLYAkOvio67XfIJWynS7EXmyGky8LyMgClhNu7TcTF+br3Ov/QkZzNJ7VRlShNYAt4epJCqe6XvYidLCpguwvGzufcWLyw42Fkq3RTJ/Ih4sOJvhFjBrpdgr4mUOLA4IugnCen32EvlOCDp2hd+H9FuFSmgW90RGvTO6hDQd+TwSGgAAAA=", "Bullsw": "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", "CopaWin": "UklGRl4EAABXRUJQVlA4IFIEAAAQFACdASo8ADwAPmEkjkWkIiEYDAYAQAYEtQBniny984aU0kIDbGc9H6K94p3jz+817jiU5B/Nvrt5lerrfM+TV0D8l/63jJ7jj/AcYNQA8LL/Q8svzz/y/cI/Vn/k+tz1NiYWt0u/NxvJ0HegZElbBtwy9C9PfaoVZACNv1IBAbl8YVxDYFW2ShiuZBtdSs1TsMYtRAKnoz4B6JlfGCDzfd/pW9rhyKIAAP7/Y4isiSUnRSK3GQ5XH8NSz6d8PpRbWau/S60mn35Qyp2TLggvAS0wVW0a9XQU+FmqXvtMBlI+REOhr6D5xN/1hbU9kn+Rh0LcVfC6VLK+B6MWxOnbzhBkIwvqCHYLR/zMM5gGXT5zHebH6YJgd2I/8HnbtkPHEt9H83BL43206xfaghHPp/Ni3bWJ+HqkFNK7dEV3kiWNXuFx5gMXRCeox5UylHo6Uf93Nqsj4s3GWYHO8b4LKRFfqJ5nQNX++tamVqV9lYrWI0i61Z12oE17erv+HHYivgOw2miVYlumbC5lG5VnDMSR/NwaghGR5JOaN6zWr46vKpexJdysaxYRlG1iq3JzQHnW5rfZHomzHO2WVP6Wwu7+u6T7JNXzu8mnXm+wH4Oe6Dhqv/Jcy+3cuOUu4hVV1ZrKSuLPjXrBEO4Rt6cqLjeUOdZ+ckr2hs+rbW0y+sl/scb+6U0aIY3UBlOjM8IQIpqwo2D9RWhqAtB29PXGeFrbAIkrrSc9uBvt5EpRQH3DqLBkAmnm2nn11Salq5iHT1honr+pUV9l0MQGdNz0QWuMbTfexRiG4bKT/1ROKcyLHH6q5Ehv57EULRLlIIheTCZ7bdIP+UTQDWe72f9G16Sdui/fqXCUm8zzY99p+r65MMFmqkDNIfBBh37//dzGrHX5n3V4QoFGN0bX0nW8hhoQX/gz8rzVUKqaaU841XMQsn+qHT0xnUop2BhOTLXa/fG+OjeHAKRYScqPhMupUdtPRhv+3Wqr/6Qeltfdp/9+tyCR51ByB8Fkhf7zUGmmeHzTfyoflxaiePJ5IaPxOWsOGfzwamTKepX4z20lOreBZqS5aUHYFg6lWWJ3t6UM5Y0Ik7u5pQbUECT/hiV+8O8Ja25sfpU4yzTqiKjsITsUx0n4wcFHZGIzKAb/vCPpRV3Gq5TghAyjSG9hq4W2/fPD+7/HqPYueTH36L8JTPCQolgEkHeKVLm1O2j4wg9/VsGxIJi3OW1VfWUFaPgAX5Oi3Lke+/C74RUGEcAN+5lPy8AjlScKlAub2/amm/QUmWG6Sv+Y94SXMVdX/uc9L0tp46gHPnSC7whtliYG5K7/QigJnb1/MucANmfEJg/mvdmdJveQB+V2wKR5HLvTGy7m/TpSURb3oOSrvxhjAw1Qak7GzqDXVV4mCdFTdH10/7oiNx4rWbBe9nk50MQJv0VnUcATEHBXXK/W2OWdxXoDUaN+vp6e738qz9c/WdyQAA==", "Cloudbet": "UklGRuYCAABXRUJQVlA4INoCAABQEQCdASo8ADwAPmEqj0UkIqEhMBn5AIAMCWwAzjXAuo/qXFC7VdDeUdcj/7npAeJF0gPMB/AP47+2Hs4/rd7m/0r9EnrAPQJ/ZnrSvK9eSINEsjO4eYGmzmj+UL6XNrPg/8qeC0fRlvxEeLda/h5tp9cbR8ulhS+9IM1MO8+jr9JhXdqwhrqTbOXu1CikRR7EzuAA/vz5VZ8OHMU+iErx1Adg6MAHNlOFnwFlzchOBDE0LE9MKktonENMfFrw+ed+i9PpA9eO+AUlnLFpm3Se0Y7oS/w30D2BO3qxE+ohOyRXSWwcPjH/5wNAgFwkfRpvxmek/YXOkC5kJ2vYG8+dUqX16ZWA3tsFnFS8G0wr/jjUn4F9tnjPs88+4Uau4JwF42MPeOEsryOj2TvHYPiv70Zdl7G2IdT6f2xx3NDRkHRkkfbdLoP/NjTHtqYXR+voQd9qXTD6iXpobI6dPENTNPIGXLQ/l5Okqvbpg3SNkfvnioI3dUnekNNwYAU+pGgF31KeQbIeGB1qP9aRDo2P+hO9gN4q4Vfc4E//VkBQkUNppASyva3VFokN8ik9SLAEPw2SqUJQqQBSr362EghtrpnJt2lTiN+LqOyiyr16S+xuqvLZK3mA1yeIwsNpxER/9VQnqe5oU2e/jG/WrX2DM8UpCypVtKt7QLjmTzAWFm+dUTUbYLuK+0SFvRWnXEWSMN9AIv1yPflX7feh1QMbVIRjiNz/Uy1UmUCkMURm3IHFSmGw4S5gqEKJrLkEAZaekliQHREyRd760Gj+dk9cNNv4IU/fijTd8IVpIDOvDXyfPHYNNeMpbxlI2StrpEMbtXFjGWEl3brK1S7dn1Vnd9kTPWf99fjKX51h2qJeKUqK3K6QOQ0GcbLNkcDyT6pIqVXhFyLnTgo75/FZuX2fS6hleoRNzzqY+lHIpJe0qrdvt0dMm3RMYQ2xqHf+fcGjG8iyyt8NCUAA", "Golazo": "UklGRj4DAABXRUJQVlA4IDIDAADwEQCdASo8ADwAPmEskEWkIqGUDAb8QAYEtgBig9d+U4wfc6JvoA7XfxL1APEn6QHmA/XP9o/Yd/SD3Aebp/gOsA9AD9Ves4/dj0maPxj974O0VvLcANMYzJ+0BowBaQB8nhmig94j6wku9NlHlMwZ10G3QzV8seSrpuvC7tbMg26/TKwbX28QDTdjl2XCDRkWOax50LukAAD+/P84CH9hb3jF3wVH4+voSa5Vsob4TdPPTXFa//IMcFeBwqnOlNAJYqLE2TjS/xHkI2m0577wLenLiGePyckkECvM5Nt2d4+8HVOM9N4buozM8AjrbXLL9+jm+IuGMA9G+miD22gJ9xiV6C2sIgmsMqaumEIgOXtO5GorrVyReA0ZUb23RUPjoTuMBdOih9SAIO6kHFlWL5js7cv7jzQxcHO7zbIAARgGSAOWDwnT8yQ1KkkYYFEh3Iq0Z29XMzfVDGs2YrFubyQi/RxHBedZCSgfvjF9F1E43TdQYGfxtO2kp4ZHKwYqzvrSOmoSwBdtPnX9tgjqAbz+oH7NaSHJbTaOLOHVOqf21K5Prr9BhPThUjZvd9O9bIDIXpkqg1ArhAJBUQXP7cNXbD/xFa3/yEA9PA1vYra4Awal2Lpbmvh6TsuBU8pA2QYaef0t1mTodeIHCPxT8iV/mMfSQKItAybb6kkhVj+BWaB19X3pmf4uGyJxKFzS/Spe/bX3/49TCjRiaaj4JLEUmDf4avaO285kvBgiXP0Mk+2KsoosuVEVp1/h54W9QTxFQVkSF///H8Z3C3Kq7T4J65WbFGqabqcdVVUbQJ2c/OUCc5EjGuVtNFJxmRsvvrt3NH7N+axFBzcpglPp8bIKKhm+FbhapTM3ZjPtsR4WJP86I0nYM45kdxwPn1sbKdFdADFIbVojFr//NYDxpM0T28ZzFV91ej6TWtgYK2HDzWBvSyn80gx/QuhpNSvwMjOVq146u7SwnuwUm26be7SVfQLYzxh1oih/nNSlsIFigGPOEceSpIhGwJ10WjcWsQbE1C3ZRaUxejfkX9SzUf8O4B9lchQszR98yC808Mrp7a+13fXf4JvlXZwnAAAAAA==", "Kalshi": "UklGRvIBAABXRUJQVlA4IOYBAAAQCwCdASo8ADwAPmEmkEUkIiGUDAeoQAYEtQBlWIAaCXe1pIDvQN8l6wD0AOkx+24nCv6xeeOV/b9Z3taPEsvrQjHiHgPNui9ClAT4IoSoWoMDr8B7tI1t1e1HiPh+9kwAAPxRvZzz4p8qF+OUP0oIraOz/yn7/zAD/5gB/Hi3AQw8KdJrZHBWng+XZ1bQ3RcPR5/S5bUz9LTTlJud+YknPx/8bL7WmZciUGZ2vk32ltKCRceM/9d2pF/F12tZFPHf2aG9DH/NVrD2L3y8tIZbnuU4PA+iOPRC/f4w6yd5F43alvcVB3WwfpKTc4MjRPf/im3j/wA3KTVn71x3VFuprypqrU149154KAGnyBFcx6hteTNn42yQ60FlaGx6/P374Zx/50JfpNX+v620r6u/yvlTvb+3Geq2RWSwXyucpbAl1kIdQZhnxzXgbz/fwqlMrfQAolrtjiFyOhN8NXxSUlRD/PULqrbIkMTAMrzF6kHtt6cGqOvi6nq/LLfv0p5fD8WSXwhihxJfchYPJDqd/oNL1/b1FwOPTIP3iWLCI5jcFKN6loH+m6DqJmCiWQTA6MWAY8FJO3hU5EZ7He5lqkKaw5/bS0Vnl1zVNgIhZTLHV/feZhaS8i1sC4pD3prajQ8AAAA=", "BR365": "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", "99play": "UklGRpgEAABXRUJQVlA4IIwEAABQGgCdASpgAGAAPlEmj0WjoiETKkzUOAUEoA0Aq3cb5wyZW9SuKDwgPUP3AH64/sB2APQA/mX9u6zz9gPYA/TP0vvYn/a79mfgD/jf9c/791J8H/Gb5w9esn+964W/TX5Ef7Rku/zL/RcYGk++Fc+b/s/4Pzp/Pn/c9wX9Tv+P2Df2x9mP9gCX4BUMJdbdQywC1RbI39UPu+4z8wJfR2zpkmJhDEEaayhJ2ixjYme0jh/P+YPc50M6Y1DHO+BoqY0ul9hQwV+EPsI2w6IP9HGhOxBHWumGuIZRJAAA/v1w2UWlQa8/LpsAhx0SZLGX/FAWcA6G8V51tKc3CCffZQfcPGtqP3F7cQ1OW3oVneaPTpR8SsLIbTRfcK6NsxiflAUzPmBRBZJc6O4t0ng4xrNAaL/xI11+gSzomGTmQ/X8tD9hg3l69QZGswObf7Yn37WHGoO2qnpd5/RIP/4lRhh/Wv+if6fFMceFWoSTOifx2/5dyoejePYJmr/ydj44YTxm8oj+VUmj9qufC885RaxLcrn9iVlIHQLWNI5TMov+a1UEtKklLe5O2sqLlGPwtbYKFWUdFgYwrwW8nvZ8i6eTlRriATVZDtP+E0ykTQpEbSXwQgbnhtg4RqPfdGnxpLBryu+5KHRVlvBnyPH86wmFF6QtOjfpWVQ8fs/wX/E7N9/DXLZL44//yXjlpTHeTrww6lqgSEM0eu3Zqy8LKQJhXiptfq30A11md8+VTjmSsLMT5ZrddOgE+eyHcZQJ03xZD5xEVrFj50VAw6nVR1i4wq9A26FaKjx8ijPhdHscnIbZENpZH2QpBtVXJbmaHhSt9f677k0w5kuq80S6JJRv6V1cfg4qCqmAr+B6IuIusMSh+KhJ6E5mIuvOMtD+41I6UocnFjB39ctDkyD0gcqR86/7/JOaB5KP+3Czk91qUXE98FIAeAngf9XHANfiFj7GE/HYvAZhkeaw10fYsGgJgKp9Z6hRoUV+Mhhk85TY19f87+RhpP3jZgSakACZMBpXheQBeQ+xnUgMb/R+yitg4m11ZwweJe6mALvQ5EXmnFVJB/ZJp8p2ha98qkPE6zy+Qiun2vLQeYQX9LO1H5TU2jbkNsc5N9S8h5hdd590ZgtSD4uBDFzNyU0y+hXcY3RKIfDa1YEtCduFaK4rEBzHfYPD50sVM+SLR/JvPWS75AvAnyfwBGsQNg60krvNeZ9F82wYFEiUU2xcbbszYZ+W+7UJE82JJ4OGPG1vTf4JXAmpDYVICVJWFxnc6ClTa3F9XH4lWAkhtfm234EEErTXwSBTN6xSlzYZjIST1Hde4VZqQ+ARRA1AdqPnvZnt5uBIPVWuZ59/sSoZ1fD/ucd1XMDTzX71l4R0iJ/QSZidSZXIlf2VtXBog0uRwn3U/gjRCYG+jDEgRcHtOK3uA7dUMDplZmS3j+P4H/yJDiSB4T+gSp+lO4Amcs1Lz3njeQM+N85AhcUGw095+yGVpNJhphc0vMoGS8JBzn+YuXX2aVH5leO9AsxI7D3ycvgxLzQi0wePscjPAAAAAAA="};</script>
+<script>
+const reais = v => Number(v).toFixed(2).replace(".", ",").replace(",00", "");
+{
+const API = "/cliente/api";
+const $ = i => document.getElementById(i);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ini = n => n.replace(/[^A-Za-z0-9 ]/g, "").split(" ").map(x => x[0]).join("").slice(0, 2).toUpperCase();
+const lg = n => LOGOS[n] ? `<img class="lg" src="data:image/webp;base64,${LOGOS[n]}" alt="">` : `<div class="ini" style="background:#3a4a42">${ini(n)}</div>`;
+let EU = null, ADM = null, modo = "teste", janelaCasa = null, TGL = null, tgPasso = "tel";
+
+async function api(rota, corpo) {
+  const r = await fetch(API + rota, corpo === undefined ? {credentials: "same-origin"} :
+    {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo)});
+  let j = {};
+  try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw Object.assign(new Error(j.erro || ("erro " + r.status)), {cod: r.status});
+  return j;
+}
+
+function abas() {
+  const a = [["inicio","Início"],["casas","Casas"],["grupos","Grupos"],["ev","⚡ EV+"],["valores","Valores"]];
+  if (EU && EU.admin) a.push(["clientes","Clientes"],["eventos","Atividade"]);
+  return a;
+}
+function nav() {
+  if (!EU) { document.querySelectorAll("main>section").forEach(s => s.hidden = s.id !== "s-entrar"); $("nav").innerHTML = ""; return; }
+  const a = abas(), cur = (location.hash || "").slice(1), atual = a.some(x => x[0] === cur) ? cur : "inicio";
+  $("nav").innerHTML = a.map(([k, t]) => `<a href="#${k}" class="${k === atual ? "on" : ""}">${t}</a>`).join("");
+  document.querySelectorAll("main>section").forEach(s => s.hidden = s.id !== "s-" + atual);
+  if (atual === "clientes" || atual === "eventos") carregarAdm();
+}
+
+function tudo() {
+  const e = EU, nc = e.casas.filter(c => c.estado === "ok").length, ng = e.tg_grupos.length + e.grupos.filter(g => g.on).length;
+  $("quem").textContent = e.nome + (e.admin ? " · dono" : "");
+  $("ola").textContent = "Olá, " + e.nome.split(" ")[0] + ".";
+  $("botBox").innerHTML = e.bot ? `<div class="lin" style="gap:12px"><div style="flex:1"><h3>🤖 Bot do Telegram ligado</h3><p class="suave" style="font-size:14px">As suas apostas chegam no @Cupulauto_bot. Mande /menu lá para ligar/desligar casas ou pausar o robô.</p></div><a class="b b2" href="https://t.me/Cupulauto_bot" target="_blank" rel="noopener">Abrir</a></div>`
+    : `<div class="lin" style="gap:12px"><div style="flex:1"><h3>🤖 Ligue o bot do Telegram</h3><p class="suave" style="font-size:14px">Receba cada aposta no celular e ligue/desligue as casas por um menu.</p></div><button class="b b1" id="botLigar">Ligar o bot</button></div>`;
+  modo = e.config.modo;
+  $("modoTag").textContent = modo === "real" ? "● REAL" : "● TESTE";
+  $("modoTag").className = "tag " + (modo === "real" ? "t-ok" : "t-av");
+  $("modoLinha").textContent = modo === "real" ? "O robô aposta de verdade nas suas casas." : "Modo teste: o robô monta os bilhetes e confere, mas não aposta.";
+  if ($("kCasas")) $("kCasas").textContent = nc;
+  $("planoLinha").innerHTML = esc("Plano " + e.plano + (e.pago_ate ? " · pago até " + e.pago_ate.split("-").reverse().join("/") : "")) +
+    (!e.admin && e.preco > 0 ? ` <button class="b b1" id="pagar" style="margin-left:8px;min-height:34px;padding:4px 14px">${e.ativo ? "Pagar o próximo mês" : "Pagar agora"} · R$ ${reais(e.preco)}</button>` : "") +
+    (!e.admin && e.plano_k === "teste" && e.pago_ate ? `<br>${e.ativo ? "Gostou? Escolha o seu plano:" : "<b style='color:#e07a5f'>O teste grátis acabou: o robô está parado.</b> Escolha o seu plano:"}<br>` +
+      (e.planos_pagos || []).map(([k, n, p]) => `<button class="b ${k === "pro" ? "b1" : "b2"}" data-pagar="${k}" style="margin:6px 6px 0 0;min-height:34px;padding:4px 14px">${esc(n)} · R$ ${reais(p)}/mês</button>`).join("") : "") +
+    (e.limites && (e.limites[0] || e.limites[1]) ? `<br><span class="suave" style="font-size:13px">Seu plano: ${e.limites[0] ? "até " + e.limites[0] + " grupos" : "grupos sem limite"} · ${e.limites[1] ? "até " + e.limites[1] + " casas" : "casas sem limite"}</span>` : "") +
+    (!e.ativo && e.plano_k !== "teste" ? `<br><b style="color:#e07a5f">Assinatura vencida: o robô está parado.</b>` : "");
+  const p = [["Assinatura" + (e.ativo ? "" : " (vencida)"), e.ativo], ["Ligar o Telegram", !!e.telegram], [`Conectar casas (${nc} conectadas)`, nc > 0], [`Escolher grupos (${ng} ligados)`, ng > 0]];
+  $("passos").innerHTML = p.map(([t, ok], i) => `<div class="passo ${ok ? "ok" : ""}"><i>${ok ? "✓" : i + 1}</i><span>${esc(t)}</span></div>`).join("");
+  $("contaCasas").textContent = nc + " de " + e.casas.length + " conectadas";
+  $("gradeCasas").innerHTML = e.casas.length ? e.casas.map(c => {
+    const s = c.estado;
+    const tag = s === "ok" ? `<span class="tag t-ok">conectada</span>` : s === "janela" ? `<span class="tag t-az">janela aberta</span>` :
+      c.api ? `<span class="tag t-no">em breve</span>` : `<span class="tag t-no">não conectada</span>`;
+    const bt = c.api ? `<button class="b b2" disabled>Conexão por chave em breve</button>` :
+      s === "ok" ? `<div style="display:flex;gap:8px"><button class="b b2" data-con="${c.k}" style="flex:1">Entrar de novo</button><button class="b b3" data-des="${c.k}">Desconectar</button></div>` :
+      `<button class="b b1" data-con="${c.k}">${s === "janela" ? "Voltar à janela" : "Conectar"}</button>`;
+    const sw = s === "ok" ? `<label class="sw" title="Apostar nessa casa"><input type="checkbox" data-ativa="${c.k}" ${c.ativa ? "checked" : ""} aria-label="Apostar na ${esc(c.n)}"><span></span></label>` : "";
+    return `<div class="card casa"><div class="lin">${lg(c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}</div>${sw}</div><div>${tag}</div>${bt}</div>`;
+  }).join("") : `<p class="suave">Nenhuma casa liberada ainda — fale com a Cúpula.</p>`;
+  $("listaGrupos").innerHTML = e.grupos.map(g => `<div class="grupo"><div><h3>${esc(g.n)}</h3><p class="suave" style="font-size:14px">${esc(g.d)}</p></div>
+    ${g.breve ? `<span class="tag t-no">em breve</span>` : `<label class="sw"><input type="checkbox" data-g="${g.k}" ${g.on ? "checked" : ""} aria-label="${esc(g.n)}"><span></span></label>`}</div>`).join("");
+  tgDesenhar();
+  for (const k of ["unidade", "teto", "lim_dia", "stop"]) if (document.activeElement !== $(k)) $(k).value = e.config[k];
+  $("evBox").hidden = !e.ev_pode; $("evTrava").hidden = !!e.ev_pode;
+  if (e.ev_pode) { $("evOn").checked = !!e.config.ev;
+    for (const [id, k] of [["evDe","ev_de"],["evAte","ev_ate"],["ev_min","ev_min"],["ev_odd_min","ev_odd_min"],["ev_odd_max","ev_odd_max"],["ev_horas","ev_horas"],["ev_u_max","ev_u_max"],["ev_u_jogo","ev_u_jogo"]])
+      if (document.activeElement !== $(id)) $(id).value = e.config[k]; }
+  document.querySelectorAll("#modos button").forEach(b => b.classList.toggle("on", b.dataset.m === modo));
+}
+
+// ---------------- Telegram do cliente
+function tgDesenhar() {
+  const e = EU, b = $("tgBox");
+  if (!e.tg_pronto) { b.innerHTML = `<p class="suave">A ligação com o Telegram está sendo preparada pela Cúpula. Volte em breve.</p>`; return; }
+  if (!e.telegram) {
+    b.innerHTML = tgPasso === "tel" ? `<div class="form"><label class="campo">Seu número do Telegram<input id="tgTel" type="tel" autocomplete="tel" placeholder="11 91234-5678"></label></div>
+        <div class="linha" style="margin:12px 0 0"><span class="suave" id="tgMsg"></span><button class="b b1" id="tgCod">Receber código</button></div>`
+      : tgPasso === "cod" ? `<p class="suave" style="margin-bottom:8px">O Telegram mandou um código no seu app (conversa "Telegram").</p>
+        <div class="form"><label class="campo">Código<input id="tgCodigo" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label></div>
+        <div class="linha" style="margin:12px 0 0"><button class="b b3" id="tgVolta">Trocar número</button><span class="suave" id="tgMsg"></span><button class="b b1" id="tgEntrar">Entrar</button></div>`
+      : `<p class="suave" style="margin-bottom:8px">Sua conta tem verificação em duas etapas. Digite a sua senha do Telegram.</p>
+        <div class="form"><label class="campo">Senha do Telegram<input id="tgSenha" type="password" autocomplete="current-password"></label></div>
+        <div class="linha" style="margin:12px 0 0"><span class="suave" id="tgMsg"></span><button class="b b1" id="tgEntrarS">Entrar</button></div>`;
+    return;
+  }
+  const esc_ = new Set(e.tg_grupos.map(g => g.id));
+  const lista = TGL ? TGL.map(g => `<div class="grupo"><div><h3>${esc(g.titulo)}</h3><p class="suave" style="font-size:14px">${g.tipster ? "✅ o robô já aposta nesse (" + esc(g.tn) + ")" : "o robô ainda não lê esse grupo"}</p></div>
+      <label class="sw"><input type="checkbox" data-tg="${g.id}" ${esc_.has(g.id) ? "checked" : ""} ${g.tipster ? "" : "disabled"} aria-label="${esc(g.titulo)}"><span></span></label></div>`).join("")
+    : e.tg_grupos.length ? e.tg_grupos.map(g => `<div class="grupo"><div><h3>${esc(g.titulo)}</h3></div><span class="tag t-ok">ligado</span></div>`).join("")
+    : `<p class="suave">Nenhum grupo escolhido ainda.</p>`;
+  b.innerHTML = `<div class="linha" style="margin-bottom:10px"><h3>✓ ${esc(e.telegram.nome)}${e.telegram.user ? " · @" + esc(e.telegram.user) : ""}</h3><button class="b b3" id="tgSair">Desligar</button></div>
+    ${lista}
+    <div class="linha" style="margin:12px 0 0"><span class="suave" id="tgMsg"></span>${TGL ? `<button class="b b1" id="tgSalvar">Salvar grupos</button>` : `<button class="b b2" id="tgVer">Escolher grupos</button>`}</div>`;
+}
+const tgMsg = t => { if ($("tgMsg")) $("tgMsg").textContent = t; };
+
+async function apostas() {
+  try {
+    const R = await api("/apostas"), L = R.apostas;
+    const brl = v => (v < 0 ? "-" : v > 0 ? "+" : "") + "R$ " + Math.abs(v).toLocaleString("pt-BR", {maximumFractionDigits: 0});
+    const cor = v => v > 0 ? "color:#3ddc84" : v < 0 ? "color:#e07a5f" : "";
+    $("kAp").textContent = R.hoje.n; $("kVal").textContent = "R$ " + R.hoje.valor.toFixed(0);
+    $("kMes").textContent = brl(R.mes.lucro); $("kMes").style.cssText = cor(R.mes.lucro);
+    const m = R.mes, tp = R.tipster[0];
+    $("amostra").innerHTML = `<div class="linha" style="margin-bottom:10px"><h3>Seu mês</h3><span class="tag t-az">amostra do Cúpula Track</span></div>
+      <div class="kpis">
+        <div class="card"><small>Apostas</small><b>${m.n}</b></div>
+        <div class="card"><small>Acerto</small><b>${m.acerto == null ? "—" : m.acerto + "%"}</b></div>
+        <div class="card"><small>ROI</small><b style="${cor(m.roi || 0)}">${m.roi == null ? "—" : (m.roi > 0 ? "+" : "") + String(m.roi).replace(".", ",") + "%"}</b></div>
+      </div>
+      ${tp ? `<p class="suave" style="font-size:14px;margin:12px 0 6px">Por grupo</p>
+      <div class="grupo"><div><h3>${esc(tp.t)}</h3><p class="suave" style="font-size:14px">${tp.n} apostas · ${tp.acerto == null ? "sem resultado ainda" : tp.acerto + "% de acerto"}</p></div><b style="${cor(tp.lucro)}">${brl(tp.lucro)}</b></div>` : ""}
+      <div style="position:relative;margin-top:8px">
+        <div style="filter:blur(6px);pointer-events:none;user-select:none" aria-hidden="true">
+          <div class="grupo"><div><h3>Lucro por casa</h3><p class="suave">CocoBet · Bota Ficha · Bullsw</p></div><b>+R$ 000</b></div>
+          <div class="grupo"><div><h3>Gráfico da banca</h3><p class="suave">dia a dia, por grupo e por mercado</p></div><b>+00%</b></div>
+          ${R.mais ? `<div class="grupo"><div><h3>Mais ${R.mais} grupo(s)</h3><p class="suave">acerto e lucro de cada um</p></div><b>R$ 000</b></div>` : ""}
+        </div>
+        <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;text-align:center">
+          <b>🔒 Relatório completo no Cúpula Track</b>
+          <span class="suave" style="font-size:14px">lucro por casa, por grupo e por mercado, gráfico da banca e muito mais</span>
+          <button class="b b1" id="assTrack" style="min-height:36px;padding:6px 16px">Quero o Cúpula Track</button>
+        </div>
+      </div>
+      <p class="suave" style="font-size:13px;margin-top:10px">${m.fechadas} de ${m.n} apostas com resultado (o resultado sai quando o jogo termina).</p>`;
+    // 29/12 (dono: "isso aq ta mto feio. Deixa em quadrinhos, bota emojis"): cada aposta num cartão
+    const ST = {feita: ["✅", "Apostada", "ok"], teste: ["🧪", "Teste", "az"], fila: ["⏳", "Na fila", "av"], erro: ["❌", "Não entrou", "er"],
+                sem_casa: ["🏠", "Sem casa", "no"], parado: ["⏸️", "Parado", "no"], repetida: ["🔁", "Repetida", "no"], limite: ["🛑", "Limite do dia", "av"]};
+    const RES = {green: ["🟢", "Green", "ok"], red: ["🔴", "Red", "er"], devolvida: ["↩️", "Devolvida", "no"], void: ["↩️", "Devolvida", "no"]};
+    const NC = Object.fromEntries((EU.casas || []).map(c => [c.k, c.n]));
+    const quando = q => new Date(q * 1000).toLocaleString("pt-BR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}).replace(",", " ·");
+    const real = v => v ? "R$ " + Number(v).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) : "";
+    if (L.length) $("feedAp").innerHTML = L.slice(0, 25).map(a => {
+      const st = ST[a.status] || ["•", a.status || "", "no"], rs = RES[(a.resultado || "").toLowerCase()];
+      const mc = a.status === "sem_casa" && /^([^:]{2,30}): o robô ainda não aposta/.exec(a.msg || "");   // a casa da tip é outra (Stake etc.)
+      const cn = mc ? mc[1] : NC[a.casa] || (a.casa ? a.casa[0].toUpperCase() + a.casa.slice(1) : "");
+      const lg = LOGOS[cn] ? `<img class="lg" src="data:image/webp;base64,${LOGOS[cn]}" alt="">` : `<span class="ini" style="background:#1B2C6B">${esc((cn || "?").slice(0, 2).toUpperCase())}</span>`;
+      const jogos = String(a.jogo || "").split(" / "), picks = String(a.pick || "").split(" / ");
+      const pernas = jogos.length > 1 ? jogos.map((g, n) => `<div class="perna"><b>${n + 1}</b><span>${esc(g)}<small>📌 ${esc(picks[n] || picks[0] || "")}</small></span></div>`).join("")
+        : `<h4>🆚 ${esc(a.jogo)}</h4><p class="pk">📌 ${esc(a.pick)}</p>`;
+      return `<div class="apc st-${st[2]}">
+        <div class="apc-t">${lg}<b>${esc(cn || "—")}</b><span class="tag t-${st[2]}">${st[0]} ${st[1]}</span><time>${quando(a.quando)}</time></div>
+        ${a.tipster === "ev" ? `<span class="tag t-az" style="align-self:flex-start">⚡ EV+ automático</span>` : ""}${jogos.length > 1 ? `<h4>🎟️ Múltipla · ${jogos.length} jogos</h4>` : ""}${pernas}
+        <div class="apc-n"><span>🏷️ <b>@${esc(a.odd ?? "?")}</b></span><span>💰 <b>${esc(a.u ?? "?")}u</b>${a.valor ? " · " + real(a.valor) : ""}</span>
+          ${rs ? `<span class="tag t-${rs[2]}" style="margin-left:auto">${rs[0]} ${rs[1]}${a.lucro ? " " + brl(a.lucro) : ""}</span>` : ""}</div>
+        ${a.msg ? `<p class="apc-m">💬 ${esc(a.msg)}</p>` : ""}
+      </div>`;
+    }).join("");
+  } catch (e) {}
+}
+
+async function carregar() {
+  try { EU = await api("/eu"); tudo(); apostas(); }
+  catch (e) { EU = null; if (e.cod !== 401) $("msgEntrar").textContent = "Não consegui abrir o painel: " + e.message; }
+  nav();
+}
+
+async function entrarComLink() {
+  const k = new URLSearchParams(location.search).get("k");
+  if (!k) return;
+  try { await api("/entrar", {k}); }
+  catch (e) { $("msgEntrar").textContent = e.message; }
+  history.replaceState(null, "", location.pathname + location.hash);
+}
+
+async function abrirJanela(casa) {
+  const c = EU.casas.find(x => x.k === casa);
+  $("jTit").textContent = "Abrindo a " + c.n + "…";
+  $("jTela").src = "about:blank";
+  $("fundo").classList.add("ab");
+  try {
+    const r = await api("/janela", {casa});
+    janelaCasa = casa;
+    $("jTit").textContent = c.n;
+    $("jTela").src = "/cliente/vnc/vnc.html?autoconnect=1&resize=scale&reconnect=1&show_dot=1&quality=6&compression=2&path=" +
+      encodeURIComponent("cliente/vnc/websockify?token=" + r.token);
+  } catch (e) { $("jTit").textContent = "Não abriu: " + e.message; janelaCasa = null; }
+}
+
+async function digitarNaJanela(texto, enter) {
+  if (!janelaCasa) return;
+  try { await api("/digitar", {casa: janelaCasa, texto, enter}); $("dMsg").textContent = enter ? "Enviado com Enter." : "Enviado."; }
+  catch (e) { $("dMsg").textContent = e.message; }
+}
+// Ctrl+V dentro da janela (o noVNC é do mesmo endereço): pega o texto colado e escreve pela casa
+$("jTela").addEventListener("load", () => {
+  try {
+    const d = $("jTela").contentDocument;
+    if (!d || d.location.href === "about:blank") return;
+    d.addEventListener("paste", e => {
+      const t = (e.clipboardData || window.clipboardData).getData("text");
+      if (t) { e.preventDefault(); digitarNaJanela(t, false); }
+    }, true);
+    d.addEventListener("keydown", e => {           // o noVNC engole o Ctrl+V: lê a área de transferência direto
+      if ((e.ctrlKey || e.metaKey) && (e.key === "v" || e.key === "V") && navigator.clipboard && navigator.clipboard.readText) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        navigator.clipboard.readText().then(t => t && digitarNaJanela(t, false)).catch(() => { $("dMsg").textContent = "Cole no campo \"Digitar na janela\" aqui embaixo."; });
+      }
+    }, true);
+  } catch (e) {}
+});
+
+async function terminei() {
+  const casa = janelaCasa;
+  $("jTela").src = "about:blank";
+  $("fundo").classList.remove("ab");
+  janelaCasa = null;
+  if (!casa) return;
+  try { EU = await api("/janela_fim", {casa}); tudo(); } catch (e) { alertar(e.message); }
+}
+
+function alertar(t) { $("salvo").textContent = t; }
+
+// ---------------- admin
+async function carregarAdm() {
+  try { ADM = await api("/adm"); } catch (e) { return; }
+  const pl = ADM.planos;
+  $("chStatus").textContent = "· Telegram " + (ADM.tg_pronto ? "✓" : "falta") + " · Mercado Pago " + (ADM.mp_pronto ? "✓" : "falta");
+  if (ADM.proxies) $("pxStatus").textContent = `· ${ADM.proxies.livres} livre(s) · ${ADM.proxies.em_uso} em uso`;
+  $("listaCli").innerHTML = ADM.clientes.map(c => `<div class="card">
+    <div class="linha" style="margin-bottom:8px"><h3>${esc(c.nome)} ${c.admin ? '<span class="tag t-az">dono</span>' : ""}</h3>
+      <span class="suave" style="font-size:14px">${esc(c.telegram || "")}</span></div>
+    <div class="form" style="margin-bottom:10px">
+      <label class="campo">Plano<select data-ed="plano" data-id="${c.id}">${Object.entries(pl).map(([k, v]) => `<option value="${k}" ${k === c.plano ? "selected" : ""}>${esc(v[0])}</option>`).join("")}</select></label>
+      <label class="campo">Pago até<input type="date" data-ed="pago_ate" data-id="${c.id}" value="${esc(c.pago_ate || "")}"></label>
+      <label class="campo">Proxy do cliente ${c.proxy ? '<span class="tag t-ok">cadastrado</span>' : '<span class="tag t-av">sem proxy</span>'}
+        <input type="password" autocomplete="off" data-ed="proxy" data-id="${c.id}" placeholder="host:porta:usuário:senha"></label>
+    </div>
+    <p class="suave" style="font-size:13px;margin-bottom:6px">Casas liberadas (toque para trocar)</p>
+    <div class="chips">${ADM.casas.map(k => { const x = (c.casas || {})[k.k] || {};
+      return `<button class="chip ${x.lib ? "on" : "off"}" data-cli="${c.id}" data-casa="${k.k}" data-lib="${x.lib ? 0 : 1}">${esc(k.n)}${x.estado === "ok" ? " ✓" : ""}</button>`; }).join("")}</div>
+    <div class="linha" style="margin:12px 0 0"><span></span><button class="b b2" data-link="${c.id}">Gerar novo link</button></div>
+  </div>`).join("");
+  const nome = id => (ADM.clientes.find(c => c.id === id) || {}).nome || "?";
+  $("eventos").innerHTML = ADM.eventos.map(e => `<div class="ap"><span class="suave" style="font-size:13px">${new Date(e.quando * 1000).toLocaleString("pt-BR", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"})}</span>
+    <div><b>${esc(nome(e.cliente))}</b><small>${esc(e.texto)}</small></div><div></div></div>`).join("") || `<p class="suave">Nada ainda.</p>`;
+}
+function mostrarLink(k) {
+  $("linkTxt").textContent = location.origin + "/cliente/?k=" + k;
+  $("linkBox").hidden = false; $("copiado").textContent = "";
+  $("linkBox").scrollIntoView({behavior: "smooth", block: "center"});
+}
+
+addEventListener("hashchange", nav);
+document.addEventListener("click", async e => {
+  const t = e.target.closest("button"); if (!t) return;
+  try {
+    if (t.id === "botLigar") { const r = await api("/bot_link", {}); window.open(r.url, "_blank"); return; }
+    if (t.dataset.con) abrirJanela(t.dataset.con);
+    if (t.dataset.des) { EU = await api("/desconectar", {casa: t.dataset.des}); tudo(); }
+    if (t.id === "jFim") terminei();
+    if (t.id === "dEnv" || t.id === "dEnter") { const v = $("dTxt").value; $("dTxt").value = ""; digitarNaJanela(v, t.id === "dEnter"); }
+    if (t.id === "dVer") { const p = $("dTxt").type === "password"; $("dTxt").type = p ? "text" : "password"; t.textContent = p ? "Esconder" : "Mostrar"; }
+    if (t.dataset.m) { modo = t.dataset.m; document.querySelectorAll("#modos button").forEach(b => b.classList.toggle("on", b.dataset.m === modo)); }
+    if (t.id === "evSalvar") {
+      const q = {ev: $("evOn").checked, ev_de: $("evDe").value, ev_ate: $("evAte").value};
+      for (const k of ["ev_min","ev_odd_min","ev_odd_max","ev_horas","ev_u_max","ev_u_jogo"]) q[k] = +$(k).value;
+      EU = await api("/config", q); tudo(); $("evSalvo").textContent = "Salvo.";
+    }
+    if (t.id === "salvar") {
+      const q = {modo}; for (const k of ["unidade", "teto", "lim_dia", "stop"]) q[k] = +$(k).value;
+      EU = await api("/config", q); tudo(); $("salvo").textContent = "Salvo.";
+    }
+    if (t.id === "assTrack") { await api("/quero_track", {}); t.textContent = "Pedido enviado — a Cúpula vai te chamar"; t.disabled = true; }
+    if (t.id === "pagar") { t.disabled = true; const r = await api("/pagar", {}); location.href = r.link; }
+    if (t.dataset.pagar) { t.disabled = true; const r = await api("/pagar", {plano: t.dataset.pagar}); location.href = r.link; }
+    if (t.id === "tgCod") { tgMsg("Pedindo o código…"); await api("/tg/codigo", {tel: $("tgTel").value}); tgPasso = "cod"; tgDesenhar(); }
+    if (t.id === "tgVolta") { tgPasso = "tel"; tgDesenhar(); }
+    if (t.id === "tgEntrar" || t.id === "tgEntrarS") {
+      tgMsg("Entrando…");
+      const r = await api("/tg/entrar", t.id === "tgEntrar" ? {codigo: $("tgCodigo").value} : {senha: $("tgSenha").value});
+      if (r.senha) { tgPasso = "senha"; tgDesenhar(); } else { tgPasso = "tel"; await carregar(); location.hash = "grupos"; }
+    }
+    if (t.id === "tgVer") { tgMsg("Lendo os seus grupos…"); TGL = (await api("/tg/grupos", {})).grupos; tgDesenhar(); }
+    if (t.id === "tgSalvar") {
+      const ids = [...document.querySelectorAll("[data-tg]:checked")].map(x => +x.dataset.tg);
+      EU = await api("/tg/escolher", {ids}); TGL = null; tudo();
+    }
+    if (t.id === "tgSair" && confirm("Desligar o seu Telegram do robô?")) { EU = await api("/tg/sair", {}); TGL = null; tudo(); }
+    if (t.id === "chSalvar") {
+      ADM = await api("/adm/chaves", {api_id: $("chId").value, api_hash: $("chHash").value, mp_token: $("chMp").value});
+      $("chId").value = $("chHash").value = $("chMp").value = ""; $("chMsg").textContent = "Salvo."; carregarAdm(); carregar();
+    }
+    if (t.id === "pxSalvar") {
+      t.disabled = true;
+      try { const n = $("pxLista").value.trim().split("\n").filter(Boolean).length; ADM = await api("/adm/proxies", {lista: $("pxLista").value}); $("pxLista").value = ""; $("pxMsg").textContent = n + " linha(s) enviada(s)."; carregarAdm(); }
+      catch (x) { $("pxMsg").textContent = x.message; } finally { t.disabled = false; }
+    }
+    if (t.id === "novoBt") $("novoForm").hidden = !$("novoForm").hidden;
+    if (t.id === "criar") {
+      const r = await api("/adm/novo", {nome: $("nNome").value.trim() || "Cliente", telegram: $("nTg").value.trim(), plano: $("nPlano").value});
+      $("novoForm").hidden = true; $("nNome").value = ""; $("nTg").value = "";
+      await carregarAdm(); mostrarLink(r.chave);
+    }
+    if (t.dataset.link) { const r = await api("/adm/link", {id: +t.dataset.link}); mostrarLink(r.chave); }
+    if (t.dataset.cli) { ADM = await api("/adm/casa", {id: +t.dataset.cli, casa: t.dataset.casa, lib: +t.dataset.lib}); carregarAdm(); if (+t.dataset.cli) carregar(); }
+    if (t.id === "copiar") { try { await navigator.clipboard.writeText($("linkTxt").textContent); $("copiado").textContent = "Copiado."; } catch (x) { $("copiado").textContent = "Selecione e copie à mão."; } }
+  } catch (x) { alertar(x.message); if (t.id && t.id.startsWith("tg")) tgMsg(x.message); if (t.id === "pagar" || t.dataset.pagar) { t.disabled = false; alert(x.message); } if (t.dataset.cli || t.dataset.link) alert(x.message); }
+});
+document.addEventListener("change", async e => {
+  const t = e.target;
+  try {
+    if (t.dataset.ativa) { EU = await api("/casa_ativa", {casa: t.dataset.ativa, on: t.checked}); tudo(); return; }
+    if (t.dataset.g) { const g = {}; document.querySelectorAll("[data-g]").forEach(x => g[x.dataset.g] = x.checked); EU = await api("/grupos", {grupos: g}); tudo(); }
+    if (t.dataset.ed) {
+      if (t.dataset.ed === "proxy" && !t.value.trim()) return;
+      await api("/adm/editar", {id: +t.dataset.id, [t.dataset.ed]: t.value.trim()});
+      if (t.dataset.ed === "proxy") t.value = "";
+      carregarAdm();
+    }
+  } catch (x) { alertar(x.message); }
+});
+addEventListener("keydown", e => {
+  if (e.key === "Escape" && $("fundo").classList.contains("ab")) terminei();
+  if (e.key === "Enter" && e.target.id === "dTxt") { e.preventDefault(); const v = $("dTxt").value; $("dTxt").value = ""; digitarNaJanela(v, true); }
+});
+entrarComLink().then(carregar);
+setInterval(() => { if (EU && !document.hidden) apostas(); }, 30000);
+}
+
+</script>
+</body>
+</html>

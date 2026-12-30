@@ -1,0 +1,27 @@
+---
+name: casas-1win-bullsw
+description: 1win e Bullsw automatizadas no robô (26/12) — parceria 1win liberada, proxy do dono, cookies, USDC, modo teste
+metadata:
+  type: project
+---
+26/12/2026: o dono pediu 1win e Bullsw automáticas para tips do Águas Profundas e do Caçador Futebol. Ele disse que tem
+parceria direta com a 1win ("a direção liberou essa automação"), assim como com a Cloudbet.
+- **1win**: conta ID 394733487 (IdleVeritate7538), só pelo proxy do Multilogin dele (CLOUDBET_PROXY no .env da Cúpula,
+  formato host:porta:usuário:senha). Navegador próprio "1win" no robô (perfis/1win, bot.proxy_1win); login = cookies
+  exportados do perfil (cookies_1win.json). Link do post traz `?sharebet=CODIGO` -> abre o cupom pronto
+  (casas/onewin.py; espelhos r1weurp.com etc. viram 1win.com/pt). A carteira é USDC (o R$ do topo é a mesma carteira em
+  reais): aposta em US$ = R$ do grupo / dólar do dia (dono: "pode apostar em dólar ... pela cotação do dia"). Ponte em
+  onewin_ponte.py; modo onewin_modo.txt, começa TESTE; `/1win real|teste`. Mesmas regras da CocoBet (justa, 1,60, APORTE).
+  Para abrir o ABRIR TIP do Caçador das tips da 1win, ivibet_peixe.abrir_tip aceita 1win (repo).
+- **Bullsw** (bullsw.com): login por cookie bulls_session (cookies_bullsw.json, navegador "bullsw"). Automatizada 26/12
+  em bullsw_ponte.py + casas/bullsw.py (modo bullsw_modo.txt, começa TESTE; `/bulls real|teste`). Link do post
+  `?peixe=w.<base64 [{"c":"5538"}]>`: c = cartão `.combined-card[data-selection="custom_<c>"]` (data-odds); a seção das
+  turbinadas vem `inert` (clicar no título "ODDS TURBINADAS"); "Apostar" (.tcard-cta) põe no bilhete (#stakeInput,
+  #placeBetBtn, #clearSlipBtn com clique forçado). Conta em R$. Leitura da tip = onewin_ponte.ler(texto, casa_re, B.cartao).
+- **CopaWin** (wncopa.com): dá 403 para o IP do servidor; o dono disse (26/12) que tem contato direto com o diretor e foi
+  AUTORIZADO -> vai pelo proxy dele (bot.proxy_1win, como a 1win). Mesma plataforma da Bullsw: casas/copawin.py (cópia do
+  bullsw.py; o cartão não tem .tcard-cta, clica no próprio .combined-card; "Confirmar Entrada" = #placeBetBtn), ponte
+  copawin_ponte.py, navegador "copawin", cookies_copawin.json (copawin_session), modo copawin_modo.txt TESTE; `/copa real|teste`.
+  Gancho sem apostar: coco_checar.json {"copa_teste": {url, valor}} (abre, põe valor e limpa). Ref dedup "copa:".
+- Aviso de saldos (bot._saldos) agora inclui Golazo e Cloudbet (pela API da Cúpula), 1win e Bullsw. Bet25 não (Cloudflare). CopaWin também.
+Ligado a [[aposta-auto-chimpa]] e [[bot-superodds-pc]].

@@ -78,3 +78,22 @@ Pedido do dono em 21/12/2026: apostar em props de jogadores que ganham minutos c
 - 22/12 (dono: "faz a conferência de resultado dos avisos do live"): nba_live.conferir(BOX) no balanço do fim da noite (site_nba.balanco): cada linha green/red/nao_jogou, robo (EV>=10%), tipo (faltas/lavada/lesão), quarto, min previstos x jogados -> live_res.json; resumo() com u de 1u em cada, só robô, por gatilho/quarto. Hipótese do dono: live melhor no 4º quarto (lavada); faltas valem mais no 1º/2º.
 
 - 22/12 PENDENTE (esperando o dono): **Overtime Markets** (overtimemarkets.xyz) mantém props de jogador AO VIVO mesmo em lavada (Ivibet suspende). API pede chave (401); dá para ler pelo site no PC. É cripto (carteira/USDC): robô NÃO aposta lá, só avisos. Proposta feita: Overtime como 2ª casa nos avisos do live, com projeção/justa/EV.
+
+- 22/12 (dono): aviso pré-jogo da NBA (nba_vivo) também só com odd >= 1,60 (ODD_MIN), não só o robô.
+- **23/12 01h50 (dono: "sim, faz isso"): Bota Ficha de volta, JUNTO com a Ivibet** (não substitui). nba_vivo: BOTA_JUNTO, thread coletor_bota (lista 10 min, jogo 5 min, 2 min com notícia; 403 = Bloqueio para sozinha); eventos por (time, jogo); AVISADOS com a casa. Robô: nba_ponte aposta também nos avisos de jogo numérico (Bota) via casas/botaficha.py (JS_PROP acha o botão por data-combo-chave + rotulo); se a casa gêmea paga mais na mesma linha (fotos.json < 5 min), aposta na outra. Nome no Track "Bota ficha". Backups /tmp/s/nba_vivo.bak_bota, /opt/robo/nba_ponte.py.bak_bota.
+
+## Calibração 26/12/2026 (dono: "faz os 5 itens")
+- Termômetro: `modelo_nba/termometro.py` (CLV das apostas FEITAS no Track por casa/mercado + calibração) vai no balanço do fim do dia.
+  Em 26/12: 79 apostas, CLV +2,4% (justa) / +2,9% (casa); Betako +6% CLV/+18% ROI; Ivibet CLV ~0 e -28%. Justa prevê 57-64% e
+  os avisos acertam 52-57% (overs abaixo do previsto: acompanhar).
+- EV mínimo 5% (era 3%); 8% em AST/PA/RA/PRA/3PT (`mercado.EV_STAT`). EV<5% tinha CLV de só +1,2%.
+- Contexto testado na temporada: titular NÃO perde minutos em lavada nem em 2 dias seguidos; reserva (<28 min) ganha +9,5% no
+  2º jogo seguido e +3,7% em jogo desequilibrado -> `contexto()`/`do_metodo` em nba_vivo. Aviso guarda `p_modelo`, `b2b`, `dif`.
+- Pausados: Ivibet no robô (`IVI_PAUSADA` em /opt/robo/nba_ponte.py, só aviso) e Kalshi combo (`dd/combo_modo.txt` = teste; 12 de 12 red).
+- Betako tem "Double-double do jogador" e "Triple-double do jogador" (Sim/Não) na página do jogo: dono quer DD lá/BotaFicha quando pagar mais.
+
+## Corte 28/12/2026 (dono: "inclui o que você achar importante")
+- Fechamento de 7 dias (450 avisos): odd >= 2,20 acertou 15% para 22% esperados (-22,6u em 61); EV > 20% deu -5,2u em 73. Sem os dois: 319, +17,6u (+5,5%).
+  `ODD_MAX, EV_MAX = 2.20, 0.20` + `corte()` em nba_vivo (pré-jogo e notícia; "só modelo" também até 2,20). Cortados em `descartados.jsonl` (medir depois).
+- Testado e NÃO feito: limite de 2 props por jogador (pegando as 2 primeiras) piorou para -5,3% — os avisos seguintes do mesmo jogador ganharam.
+  Encolher a chance do modelo não muda nada: o EV vem da justa (Pinnacle/FanDuel/DK), e a justa está calibrada em 50-70%. O CLV do balanço já é contra a justa.

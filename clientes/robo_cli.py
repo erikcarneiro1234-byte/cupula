@@ -1,0 +1,452 @@
+"""26/12/2026 (dono: "vai!"): robô de cada cliente da Cúpula Auto. 29/12: APOSTA com a sessão do cliente (apostador.py); teste/real = o modo do painel.
+
+A cada 20 s lê as tips novas dos grupos que a Cúpula já lê (/opt/cupula/peixe_posts.json, gravado pela Cúpula) e, para cada
+cliente ativo (assinatura em dia) com o Telegram ligado e aquele grupo escolhido no painel:
+- monta a aposta com os valores DELE (💰 da tip x unidade dele, máximo por aposta, limite do dia);
+- confere se a casa da tip está conectada no painel dele;
+- anota em clientes.db (tabela apostas) o que faria — aparece no Início do painel. NÃO aposta (nem no modo "real" ainda:
+  a aposta de verdade pela sessão do cliente é a próxima etapa).
+Serviço: cupula-clientes-robo (/opt/robo/venv/bin/python /opt/clientes/robo_cli.py)."""
+import json
+import re
+import sqlite3
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pagamento as MP
+import telegram_cli as TG
+import apostador as A          # 29/12: aposta de verdade com a sessão do cliente
+from apostador import CP
+import asyncio
+
+PASTA = Path("/opt/clientes")
+DB = PASTA / "clientes.db"
+POSTS = Path("/opt/cupula/peixe_posts.json")
+ESTADO = PASTA / "robo_estado.json"
+BRT = timezone(timedelta(hours=-3))
+CANAL_TIPSTER = {-1002455542600: "aguas", -1003939908146: "girino", -1003680547854: "cacador", -1003859161625: "cacador_ad"}
+CASA_RX = [(r"coco\s*bet|my\s*stake", "cocobet"), (r"bota\s*ficha", "botaficha"), (r"bullsw", "bullsw"), (r"copa\s*win|wncopa", "copawin"),
+           (r"\b1\s*win", "1win"), (r"betako", "betako"), (r"ivibet", "ivibet"), (r"betou", "betou"), (r"luck\s*volt", "luckvolt"),
+           (r"cloudbet", "cloudbet"), (r"golazo|4casters", "golazo"), (r"kalshi", "kalshi"), (r"br\s*365", "br365")]   # 28/12: BR365 (mercado normal)
+NOME = {"cocobet": "CocoBet", "botaficha": "Bota Ficha", "bullsw": "Bullsw", "copawin": "CopaWin", "1win": "1win", "betako": "Betako",
+        "ivibet": "Ivibet", "betou": "Betou", "luckvolt": "LuckVolt", "cloudbet": "Cloudbet", "golazo": "Golazo", "kalshi": "Kalshi", "br365": "BR365"}
+
+
+def db():
+    c = sqlite3.connect(DB, timeout=20)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def criar():
+    with db() as c:
+        c.execute("""create table if not exists apostas(id integer primary key, cliente integer, quando real, post text, tipster text,
+                     casa text, jogo text, pick text, odd real, u real, valor real, modo text, status text, msg text,
+                     unique(cliente, post))""")
+        for col in ("resultado text", "lucro real"):
+            try:
+                c.execute(f"alter table apostas add column {col}")
+            except sqlite3.OperationalError:
+                pass
+        try:   # 29/12: o cliente liga/desliga cada casa (menu)
+            c.execute("alter table casas add column ativa integer default 1")
+        except sqlite3.OperationalError:
+            pass
+
+
+TRACK = "/opt/cupula/cupula_track.db"
+
+
+def _indice_track():
+    """post ("canal:msg") -> status no Track do dono (green/red/void/meio...). Só leitura."""
+    c = sqlite3.connect(f"file:{TRACK}?mode=ro", uri=True, timeout=20); ix = {}
+    corte = time.time() - 40 * 86400
+    for _, d in c.execute("select chave, dados from linhas"):
+        if '"ev_id"' not in d and "link_post" not in d and "aguas_post" not in d:
+            continue
+        try:
+            b = json.loads(d)
+        except Exception:
+            continue
+        if b.get("excluida") or b.get("status") in (None, "pendente"):
+            continue
+        st = b.get("status"); ks = []
+        e = str(b.get("ev_id") or "")
+        m = re.match(r"(?:coco|bota|bulls|1win|copa):(-?\d+:\d+)$", e)
+        if m:
+            ks.append(m.group(1))
+        lp = re.search(r"t\.me/c/(\d+)/(\d+)", str(b.get("link_post") or ""))
+        if lp:
+            ks.append(f"-100{lp.group(1)}:{lp.group(2)}")
+        if b.get("aguas_post"):
+            ks.append(f"-1002455542600:{b['aguas_post']}")
+        for k in ks:
+            ix[k] = (st, b.get("odd"))
+    return ix
+
+
+def resultados():
+    """26/12 (dono: "amostra do Cúpula Track" no Início): resultado de cada aposta do cliente = o da mesma tip no Track do dono."""
+    with db() as c:
+        abertas = [dict(r) for r in c.execute("select id, post, valor, odd from apostas where status in ('teste','feita') and resultado is null"
+                                              " and quando > ?", (time.time() - 10 * 86400,))]
+    if not abertas:
+        return
+    ix = _indice_track(); n = 0
+    with db() as c:
+        for a in abertas:
+            r = ix.get(a["post"])
+            if not r:
+                continue
+            st, odd = r[0], a["odd"] or r[1] or 0
+            luc = (a["valor"] * (odd - 1) if st == "green" else -a["valor"] if st == "red" else
+                   a["valor"] * (odd - 1) / 2 if st in ("meio_green", "half_green") else -a["valor"] / 2 if st in ("meio_red", "half_red") else 0)
+            c.execute("update apostas set resultado=?, lucro=? where id=?", (st, round(luc, 2), a["id"])); n += 1
+    if n:
+        print("resultados:", n, flush=True)
+
+
+def ler_tip(texto):
+    """Tip -> {casa, jogo, pick, odd, u} (None se não for tip ou se a casa não for uma que o robô aposta)."""
+    t = texto or ""
+    casa_txt = re.search(r"(?m)^\W*🏠\ufe0f?\s*(.+)$", t)
+    pick = re.search(r"(?m)^\W*📌\ufe0f?\s*(.+)$", t)
+    if not casa_txt or not pick:
+        return None
+    alts = re.search(r"(?mi)^\W*ALTS?:\s*(.+)$", t)
+    casa = None
+    for rx, k in CASA_RX:
+        if re.search(rx, casa_txt.group(1), re.I):
+            casa = k
+            break
+    alt = alt_odd = alt_u = None
+    if alts:
+        for rx, k in CASA_RX:
+            if re.search(rx, alts.group(1), re.I):
+                alt = k
+                break
+        # Peixe: "ALT: CocoBet @2.55 · 0,19%" -> odd e % da própria ALT
+        mo = re.search(r"@\s*([\d.,]+)", alts.group(1)); mp = re.search(r"([\d.,]+)\s*%", alts.group(1))
+        alt_odd = float(mo.group(1).replace(",", ".")) if mo else None
+        alt_u = float(mp.group(1).replace(",", ".")) if mp else None
+    if not casa and not alt:
+        return None
+    jogo = re.search(r"(?m)^\W*🆚\ufe0f?\s*(.+)$", t)
+    odd = re.search(r"(?m)^\W*🏷\ufe0f?\s*([\d.,]+)", t)
+    u = re.findall(r"(?m)^\W*💰\ufe0f?\s*([\d.,]+)\s*u", t)
+    if not u:   # canais do Peixe: "🛑 0,88%" = 0,88u (u = % da banca, como no Track)
+        u = re.findall(r"(?m)^\W*🛑\ufe0f?\s*([\d.,]+)\s*%", t)
+    return {"casa": casa, "alt": alt, "alt_odd": alt_odd, "alt_u": alt_u, "casa_txt": casa_txt.group(1).strip()[:30], "jogo": (jogo.group(1).strip() if jogo else "")[:120],
+            "pick": pick.group(1).strip()[:160], "odd": float(odd.group(1).replace(",", ".")) if odd else None,
+            "u": float(u[-1].replace(",", ".")) if u else None}
+
+
+def clientes_ligados(todos=False):
+    with db() as c:
+        cl = [dict(r) for r in c.execute("select * from clientes")]
+        cs = {}
+        for r in c.execute("select * from casas"):
+            cs.setdefault(r["cliente"], {})[r["casa"]] = dict(r)
+    out = []
+    for x in cl:
+        g = json.loads(x["grupos"] or "{}").get("tg") or []
+        if not todos and (not g or not TG.ligado(x["id"])):   # (todos=True: EV+ automático não precisa de grupo)
+            continue
+        x["canais"] = {int(gr["id"]) for gr in g}
+        x["tipsters"] = {gr.get("tipster") for gr in g if gr.get("tipster")}
+        x["cfg"] = {"unidade": 50, "teto": 200, "lim_dia": 1000, "stop": 300, "modo": "teste", **EV_PADRAO, **json.loads(x["config"] or "{}")}
+        # 29/12 (dono: menu para o cliente ativar/desativar cada casa): ativa=0 = o cliente desligou a casa
+        x["casas_ok"] = {k for k, v in cs.get(x["id"], {}).items()
+                         if v.get("estado") == "ok" and (v.get("liberada") or x["admin"]) and v.get("ativa", 1) != 0}
+        x["casas_off"] = {k for k, v in cs.get(x["id"], {}).items() if v.get("estado") == "ok" and v.get("ativa", 1) == 0}
+        out.append(x)
+    return out
+
+
+def ja_hoje(cid):
+    ini = datetime.now(BRT).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    with db() as c:
+        r = c.execute("select coalesce(sum(valor),0) from apostas where cliente=? and quando>=? and status in ('teste','feita','fila')", (cid, ini)).fetchone()
+    return float(r[0] or 0)
+
+
+def _chave_linha(jogo, pick):
+    n = lambda s: re.sub(r"[^a-z0-9]", "", (s or "").lower())
+    return n(jogo)[:40] + "|" + n(pick)[:60]
+
+
+def ja_tem(cid, jogo, pick=None, dias=3):
+    """o cliente já tem essa linha (ou esse jogo, com pick=None) feita/testada nos últimos dias?"""
+    with db() as c:
+        rs = c.execute("select jogo, pick from apostas where cliente=? and quando>? and status in ('teste','feita','fila')",
+                       (cid, time.time() - dias * 86400)).fetchall()
+    if pick is None:
+        return any(_chave_linha(r["jogo"], "")[:40] == _chave_linha(jogo, "")[:40] for r in rs)
+    return any(_chave_linha(r["jogo"], r["pick"]) == _chave_linha(jogo, pick) for r in rs)
+
+
+def decidir(cli, cands, tip):
+    """-> (status, valor, casa, msg, t). status 'fila' = vai para o bilhete (teste ou real)."""
+    casa0 = (cands[0][0] if cands else None) or (tip or {}).get("casa") or (tip or {}).get("alt")
+    if not MP.ativo(cli):
+        return "parado", 0, casa0, "assinatura vencida — o robô está parado", None
+    cf = cli["cfg"]
+    if cf.get("pausado"):   # 29/12: o cliente pausou pelo bot (/menu)
+        return "parado", 0, casa0, "robô pausado por você (no bot: /menu → Voltar a apostar)", None
+    esc = next(((c, t) for c, t in cands if c in cli["casas_ok"]), None)
+    if not esc:
+        quais = " / ".join(dict.fromkeys(A.NOME.get(c, c) for c, _ in cands)) or (tip or {}).get("casa_txt") or "?"
+        if any(c in cli["casas_off"] for c, _ in cands):
+            return "sem_casa", 0, casa0, f"{quais}: você desligou essa casa", None
+        if not cands:
+            return "sem_casa", 0, casa0, f"{quais}: o robô ainda não aposta nessa casa", None
+        return "sem_casa", 0, casa0, f"{quais} não está conectada no seu painel", None
+    casa, t = esc
+    u = t.get("u")
+    if not u or u <= 0:
+        return "erro", 0, casa, "não li o valor (💰/🛑) da tip", None
+    if t.get("aporte"):   # APORTE = só a diferença; quem não pegou a original vai no valor cheio
+        total = CP._total_aporte(t.get("_texto") or "")
+        if total and total > u and not ja_tem(cli["id"], t["jogo"]):
+            u = total
+            t = dict(t, aporte=False, nota="era APORTE, mas você não tinha a original: fui no valor cheio")
+    if ja_tem(cli["id"], t["jogo"], t["pick"], dias=2):
+        return "repetida", 0, casa, "você já tem essa aposta (veio de novo em outro grupo) — não repeti", None
+    valor = round(min(u * float(cf["unidade"]), float(cf["teto"])), 2)
+    if ja_hoje(cli["id"]) + valor > float(cf["lim_dia"]):
+        return "limite", 0, casa, f"passaria do seu limite do dia (R$ {float(cf['lim_dia']):.0f})", None
+    t = dict(t, u=u)
+    alt = " (ALT)" if t.get("alt") or casa != cands[0][0] else ""
+    return "fila", valor, casa, f"⏳ indo na {A.NOME.get(casa, casa)}{alt}: R$ {valor:.2f} ({u:g}u) @ {t.get('odd') or '?'}", t
+
+
+async def _rodar(cli, aid, casa, t, valor):
+    real = cli["cfg"]["modo"] == "real"
+    try:
+        ok, res, odd, _ = await A.executar(cli, casa, t, valor, real)
+    except Exception as e:
+        ok, res, odd = False, f"erro abrindo a casa: {e!r}"[:200], None
+    st = ("feita" if real else "teste") if ok else "erro"
+    if t.get("nota"):
+        res = f"ℹ️ {t['nota']} · " + res
+    with db() as c:
+        c.execute("update apostas set status=?, msg=?, odd=coalesce(?, odd) where id=?", (st, res[:400], odd, aid))
+    print(f"cliente {cli['id']} {A.NOME.get(casa, casa)}: {res[:160]}", flush=True)
+    if ok and real and t.get("_post"):   # 29/12 (dono): 👍 automático pela conta do cliente no post da tip, igual ao do dono
+        try:
+            canal, mid = str(t["_post"]).rsplit(":", 1)
+            await TG.curtir(cli["id"], canal, mid)
+        except Exception as e:
+            print(f"cliente {cli['id']} 👍:", repr(e)[:150], flush=True)
+            with db() as c:
+                c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cli["id"], f"não consegui dar o 👍 no post da tip ({e!r})"[:200]))
+    try:   # 29/12: aviso no @Cupulauto_bot do cliente
+        import bot_cli
+        import html as H
+        f2 = lambda v: f"{float(v):.2f}".replace(".", ",") if v else "—"
+        cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{A.NOME.get(casa, casa)}</b> · {TG.TIPSTER.get(t.get('_tipster'), t.get('_tipster') or '')}"
+        await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join([cab, f"🆚 {H.escape(t.get('jogo') or '')}", f"📌 {H.escape(t.get('pick') or '')}",
+                                f"🏷️ {f2(odd or t.get('odd'))} · 💰 R$ {f2(valor)}",
+                                H.escape(res)]))
+    except Exception as e:
+        print("aviso bot:", repr(e)[:120], flush=True)
+
+
+ESPERA_LINK = 600     # o link (ABRIR TIP) às vezes chega depois do post
+
+
+async def volta(est):
+    try:
+        P = json.loads(POSTS.read_text(encoding="utf-8"))
+    except Exception as e:
+        print("posts:", repr(e)); return
+    novos = [(k, p) for k, p in P.items() if k not in est["vistos"] and int(p.get("canal") or 0) in CANAL_TIPSTER]
+    if not novos:
+        return
+    CL = clientes_ligados()
+    CL.sort(key=lambda x: 0 if x.get("admin") or x.get("plano") == "completo" else 1)   # (todos saem juntos: ver apostador.LIMITE)
+    for k, p in sorted(novos, key=lambda q: q[1].get("data") or ""):
+        try:
+            quando = datetime.fromisoformat(str(p.get("data")).replace("Z", "+00:00")).timestamp()
+        except Exception:
+            quando = time.time()
+        if time.time() - quando > 1800:          # tip velha (ao ligar o serviço): não conta
+            est["vistos"][k] = time.time()
+            continue
+        texto = p.get("texto") or ""
+        cands, esperar = A.candidatos(texto)
+        if esperar and time.time() - quando < ESPERA_LINK:
+            continue                              # volta no próximo giro (o link ainda não chegou)
+        est["vistos"][k] = time.time()
+        tip = ler_tip(texto)
+        if not cands and not tip:
+            continue
+        for _, t in cands:
+            t["_texto"] = texto
+        canal = int(p["canal"])
+        for cli in CL:
+            if canal not in cli["canais"] and CANAL_TIPSTER[canal] not in cli["tipsters"]:
+                continue
+            st, valor, casa, msg, t = decidir(cli, cands, tip)
+            if esperar and st == "sem_casa" and not cands:
+                msg = "o link da tip não chegou em 10 min — não apostei"
+            base = t or (cands[0][1] if cands else {}) or tip or {}
+            with db() as c:
+                cur = c.execute("insert or ignore into apostas(cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg)"
+                                " values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                (cli["id"], time.time(), k, CANAL_TIPSTER[canal], casa, base.get("jogo") or "", base.get("pick") or "",
+                                 base.get("odd"), base.get("u"), valor, cli["cfg"]["modo"], st, msg))
+                aid = cur.lastrowid if cur.rowcount else None
+            print(f"cliente {cli['id']} {k}: {msg}", flush=True)
+            if st == "fila" and aid:
+                asyncio.create_task(_rodar(cli, aid, casa, dict(t, _tipster=CANAL_TIPSTER[canal],
+                                                                _post=k if canal in cli["canais"] else None), valor))
+
+
+# ------------------------------------------------------------------ 29/12 (dono): EV+ automático do Elite
+# Lê a mesma lista que o robô do dono já baixa do AutoTracker (/opt/robo/ev_ultima_lista.json, a cada 45 s) — nenhuma
+# leitura a mais. Mesmas regras do dono: EV >= 2%, 2+ sharps, Pinnacle com MAX >= US$250, odd >= 1,60 e >= justa,
+# jogo nas próximas 4 h (pré-jogo), sem linha suspeita; ¼ Kelly até 3u; no máximo 4u no mesmo jogo.
+EV_LISTA = Path("/opt/robo/ev_ultima_lista.json")
+EV_LIQ_PIN = 250   # fixo (dono): liquidez da Pinnacle — o cliente não muda
+# 29/12 (dono): o resto o cliente configura na aba ⚡ EV+ (padrão = as regras do robô do dono)
+EV_PADRAO = {"ev": False, "ev_de": "00:00", "ev_ate": "23:59", "ev_min": 2.0, "ev_odd_min": 1.6, "ev_odd_max": 10.0,
+             "ev_horas": 4, "ev_u_max": 3.0, "ev_u_jogo": 4.0}
+
+
+def ev_passa(i, cf=EV_PADRAO):
+    try:
+        ini = datetime.fromisoformat(str(i["inicio"]).replace("Z", "+00:00"))
+    except Exception:
+        return False
+    agora = datetime.now(timezone.utc)
+    if i.get("ao_vivo") or ini <= agora or ini - agora > timedelta(hours=float(cf["ev_horas"])):
+        return False
+    if (i.get("ev") or 0) < float(cf["ev_min"]) / 100 or (i.get("n_sharps") or 0) < 2 or (i.get("confianca") or 0) < 1 or i.get("suspeito"):
+        return False
+    pin = [s.get("limite") for s in i.get("sharps") or [] if s.get("nome") == "pinnacle"]
+    if not pin or not isinstance(pin[0], (int, float)) or pin[0] < EV_LIQ_PIN:
+        return False
+    odd, justa = i.get("odd") or 0, i.get("justa") or 0
+    return bool(i.get("url")) and justa > 0 and odd >= max(float(cf["ev_odd_min"]), justa) and odd <= float(cf["ev_odd_max"])
+
+
+def ev_na_hora(cf):
+    h = datetime.now(BRT).strftime("%H:%M")
+    de, ate = cf.get("ev_de") or "00:00", cf.get("ev_ate") or "23:59"
+    return de <= h <= ate if de <= ate else (h >= de or h <= ate)   # ex.: 20:00 até 02:00
+
+
+def ev_u_jogo(cid, jogo):
+    with db() as c:
+        rs = c.execute("select jogo, u from apostas where cliente=? and tipster='ev' and quando>? and status in ('teste','feita','fila')",
+                       (cid, time.time() - 86400)).fetchall()
+    k = _chave_linha(jogo, "")[:40]
+    return sum(float(r["u"] or 0) for r in rs if _chave_linha(r["jogo"], "")[:40] == k)
+
+
+async def volta_ev(est):
+    try:
+        if time.time() - EV_LISTA.stat().st_mtime > 300:
+            return                                   # lista velha (robô do dono parado): não usa
+        itens = json.loads(EV_LISTA.read_text(encoding="utf-8")).get("itens") or []
+    except Exception as e:
+        print("ev lista:", repr(e)[:120], flush=True); return
+    bons = [i for i in itens if i.get("casa") in A.EV_CASAS and i.get("url") and not i.get("ao_vivo")]
+    if not bons:
+        return
+    CL = [x for x in clientes_ligados(todos=True) if x["cfg"].get("ev") and (x.get("admin") or x.get("plano") == "completo")
+          and MP.ativo(x) and not x["cfg"].get("pausado") and ev_na_hora(x["cfg"])]
+    vistos = est.setdefault("ev_vistos", {})
+    for cli in CL:
+        cf = cli["cfg"]
+        for i in sorted(bons, key=lambda x: -(x.get("ev") or 0)):
+            casa = i["casa"]
+            if casa not in cli["casas_ok"] or not ev_passa(i, cf):
+                continue
+            k = f"{cli['id']}|{i.get('id')}"
+            if k in vistos:
+                continue
+            vistos[k] = time.time()
+            jogo, pick = i.get("jogo") or "", i.get("mercado") or ""
+            if ja_tem(cli["id"], jogo, pick, dias=2):
+                continue
+            u0 = A.ev_unidades(i.get("odd"), i.get("justa"), cf["ev_u_max"])
+            if ev_u_jogo(cli["id"], jogo) + u0 > float(cf["ev_u_jogo"]):
+                continue
+            valor0 = round(min(u0 * float(cf["unidade"]), float(cf["teto"])), 2)
+            if ja_hoje(cli["id"]) + valor0 > float(cf["lim_dia"]):
+                continue
+            with db() as c:
+                cur = c.execute("insert or ignore into apostas(cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg)"
+                                " values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                (cli["id"], time.time(), "ev:" + str(i.get("id")), "ev", casa, jogo, pick, i.get("odd"), u0, valor0,
+                                 cf["modo"], "fila", f"⏳ EV+ {i.get('ev', 0) * 100:.1f}% indo na {A.NOME.get(casa, casa)}: @ {i.get('odd')} (justa {i.get('justa')})"))
+                aid = cur.lastrowid if cur.rowcount else None
+            if not aid:
+                continue
+            print(f"cliente {cli['id']} EV+ {casa} {jogo} | {pick}", flush=True)
+            asyncio.create_task(_rodar_ev(cli, aid, casa, i))
+    corte = time.time() - 2 * 86400
+    est["ev_vistos"] = {k: v for k, v in vistos.items() if v > corte}
+
+
+async def _rodar_ev(cli, aid, casa, i):
+    cf, real = cli["cfg"], cli["cfg"]["modo"] == "real"
+    try:
+        ok, res, odd, valor = await A.executar_ev(cli, casa, i, cf, real)
+    except Exception as e:
+        ok, res, odd, valor = False, f"erro abrindo a casa: {e!r}"[:200], None, 0
+    st = ("feita" if real else "teste") if ok else "erro"
+    with db() as c:
+        c.execute("update apostas set status=?, msg=?, odd=coalesce(?, odd), valor=case when ? > 0 then ? else valor end where id=?",
+                  (st, res[:400], odd, valor or 0, valor or 0, aid))
+    print(f"cliente {cli['id']} EV+ {A.NOME.get(casa, casa)}: {res[:160]}", flush=True)
+    if not ok and not real:
+        return                                        # no teste, só avisa o que montou
+    try:
+        import bot_cli
+        import html as H
+        f2 = lambda v: f"{float(v):.2f}".replace(".", ",") if v else "—"
+        cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{A.NOME.get(casa, casa)}</b> · ⚡ EV+ automático"
+        await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join([cab, f"🆚 {H.escape(i.get('jogo') or '')}", f"📌 {H.escape(i.get('mercado') or '')}",
+                                f"🏷️ {f2(odd or i.get('odd'))} · justa {f2(i.get('justa'))} · 💰 R$ {f2(valor)}", H.escape(res)]))
+    except Exception as e:
+        print("aviso bot ev:", repr(e)[:120], flush=True)
+
+
+async def main():
+    criar()
+    try:
+        est = json.loads(ESTADO.read_text(encoding="utf-8"))
+    except Exception:
+        est = {"vistos": {}}
+    if not est["vistos"]:          # 1ª vez: tudo o que já existe conta como visto
+        try:
+            est["vistos"] = {k: time.time() for k in json.loads(POSTS.read_text(encoding="utf-8"))}
+        except Exception:
+            pass
+    with db() as c:   # o que ficou na fila quando o serviço caiu: não sei se entrou
+        c.execute("update apostas set status='erro', msg='o robô reiniciou no meio — confira na casa' where status='fila'")
+    asyncio.create_task(A.faxina())
+    print("robô dos clientes ligado (aposta com a sessão de cada cliente; teste/real pelo painel)", flush=True)
+    while True:
+        try:
+            await volta(est)
+            if time.time() - est.get("aq_t", 0) > 300:
+                est["aq_t"] = time.time(); asyncio.create_task(A.aquecer(clientes_ligados(todos=True)))
+            if time.time() - est.get("ev_t", 0) > 45:
+                est["ev_t"] = time.time(); await volta_ev(est)
+            if time.time() - est.get("res_t", 0) > 300:
+                est["res_t"] = time.time(); await asyncio.to_thread(resultados)
+            corte = time.time() - 4 * 86400
+            est["vistos"] = {k: v for k, v in est["vistos"].items() if v > corte}
+            ESTADO.write_text(json.dumps(est), encoding="utf-8")
+        except Exception as e:
+            print("volta:", repr(e), flush=True)
+        await asyncio.sleep(10)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

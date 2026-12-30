@@ -27,3 +27,7 @@ conta no painel segue a lista. Substitui o protótipo local despachante/ (painel
 21/12/2026: bot de superodds no PC do dono (C:\bot_superodds_amigo, fora do git) divide a superodd entre as contas do Track
 ("Vale X%" x R$100, contas cheias de R$50, nunca acima) e marca as contas em que pegou pela fila robo_fila/ (track_robo.py,
 roda dentro do cupula-track). Aposta marcada pelo bot tem b["robo"] = contas que ele marcou.
+- 26/12: dono PAROU de usar a LuckVolt na conta dele -> /opt/robo/luck_modo.txt = "desligado" (regras_do_dono recusa). Para
+  os clientes ela continua no painel (clientes/painel.py CASAS) e no robô deles.
+- 27/12: dono PAROU de usar a Bet25 -> fora de todos os avisos: autotracker.CASAS_PARADAS {"bet25","luckvolt"} (outras casas),
+  ivibet.py sem fila "pegue na mão" do Chasing na Bet25 (a tip segue o caminho normal), robô CASAS.pop("bet25").

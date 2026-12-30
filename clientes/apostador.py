@@ -1,0 +1,673 @@
+"""29/12/2026 (dono: "vou vender o 1° produto hoje"; "todas as casas precisam ficar PERFEITAS rodando"): aposta das tips para
+cada cliente da Cúpula Auto, com a SESSÃO DELE (perfil que ele conectou no painel, /opt/clientes/c<ID>/perfis/<casa>) e o
+PROXY DELE, usando os mesmos módulos de casa do robô do dono (/opt/robo/casas) — nada do dono é tocado (nem Track, nem conta).
+
+- candidatos(texto): lê a tip com os mesmos leitores do robô do dono (coco_ponte, onewin_ponte, bullsw_ponte, copawin_ponte,
+  br365_ponte) + 99play e Betou (mesma plataforma da BR365) -> lista [(casa, t)] na ordem: casa da tip, depois a ALT.
+- executar(cli, casa, t, brl, real): abre a casa na sessão do cliente, monta o bilhete, confere odd (>= justa ou odd -2%,
+  simples >= 1,60), saldo e valor; TESTE = limpa sem apostar; REAL = aposta e confere pelo saldo se entrou.
+Um Chrome por (cliente, casa), aberto só quando precisa; fecha com 10 min parado ou quando o painel pede a casa
+(arquivo .fechar no perfil)."""
+import asyncio
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROBO = Path("/opt/robo")
+sys.path.insert(0, str(ROBO))
+_cwd = os.getcwd()
+os.chdir(ROBO)
+import coco_ponte as CP          # noqa: E402
+import onewin_ponte as OP        # noqa: E402
+import bullsw_ponte as BP        # noqa: E402
+import copawin_ponte as WP       # noqa: E402
+import br365_ponte as RP         # noqa: E402
+from casas import cocobet as CB, botaficha as BF, onewin as W, bullsw as BU, copawin as CW, plataforma as P   # noqa: E402
+os.chdir(_cwd)
+
+PASTA = Path(os.environ.get("CLIENTES_PASTA", "/opt/clientes"))
+DISPLAY = ":120"
+PARADO_MIN = 10
+MAX_CHROME = int(os.environ.get("CLIENTES_MAX_CHROME", "12"))   # 29/12 (dono: a odd tem que pegar para TODOS; demora do robô nunca): era 4
+ODD_MIN = 1.6
+NOME = {"cocobet": "CocoBet", "botaficha": "Bota Ficha", "1win": "1win", "bullsw": "Bullsw", "copawin": "CopaWin",
+        "br365": "BR365", "99play": "99play", "betou": "Betou"}
+
+
+# ------------------------------------------------------------------ 99play e Betou = plataforma da BR365 (mesmos jogos e ids)
+def _plat(nome, base, host):
+    spec = importlib.util.spec_from_file_location(f"casas._plat_{nome}", str(ROBO / "casas" / "br365.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    m.BASE = base
+
+    async def _api(page, caminho):
+        if host not in page.url:
+            await page.goto(m.BASE + "/sports", wait_until="domcontentloaded", timeout=40000)
+            await page.wait_for_timeout(3000)
+        return await page.evaluate(m.JS_GET, m.API + caminho)
+    m._api = _api
+    return m
+
+
+PLAT = {"br365": _plat("br365", "https://br365.xyz", "br365"), "99play": _plat("99play", "https://99play.io", "99play"),
+        "betou": _plat("betou", "https://bettou.com", "bettou")}
+
+
+def _ler_plat(casa_re, link_re):
+    def chave(u):
+        m = re.search(link_re, u or "")
+        return ("p" + m.group(1)) if m else None
+
+    def ler(texto):
+        t = OP.ler(texto, casa_re, chave)
+        if t and not t.get("esperar") and " / " in (t.get("pick") or ""):
+            return None   # múltipla: ainda não
+        return t
+    return ler
+
+
+LEITORES = [   # (casa, leitor). coco_ponte.ler devolve cocobet (também MyStake) ou botaficha (também ALT Bota Ficha)
+    (None, CP.ler), ("1win", OP.ler), ("bullsw", BP.ler), ("copawin", WP.ler), ("br365", RP.ler),
+    ("99play", _ler_plat(r"99\s*play(?:\.\w+)?", r"99play\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
+    ("betou", _ler_plat(r"bett?ou(?:\.fun|\.com)?", r"bett?ou\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
+]
+
+
+def candidatos(texto):
+    """-> (lista [(casa, t)], esperar). esperar=True: é tip de casa que sabemos, mas o link ainda não chegou (ABRIR TIP)."""
+    out, esperar = [], False
+    for casa, ler in LEITORES:
+        try:
+            t = ler(texto or "")
+        except Exception:
+            t = None
+        if not t:
+            continue
+        if t.get("esperar"):
+            esperar = True
+            continue
+        cs = casa or t.get("casa")
+        if casa is None and t.get("alt"):
+            a_odd, a_u = t.get("alt_odd_u") or (None, None)
+            t = dict(t, odd=a_odd or t.get("odd"), u=a_u or t.get("u"), justa=None if a_odd else t.get("justa"))
+            out.append((cs, t))        # ALT vai por último
+        else:
+            out.insert(len([1 for c, x in out if not x.get("alt")]), (cs, t))
+    return out, (esperar and not out)
+
+
+# ------------------------------------------------------------------ navegadores dos clientes
+_pw = {"p": None, "x": None}
+NAV = {}          # (cid, casa) -> {"ctx", "page", "uso", "ocupado"}
+TRAVAS = {}
+LIMITE = asyncio.Semaphore(int(os.environ.get("CLIENTES_PARALELO", "8")))   # 29/12 (dono): todos os clientes ao mesmo tempo (era 2 = fila)
+
+
+def perfil(cid, casa):
+    return PASTA / f"c{cid}" / "perfis" / casa
+
+
+def proxy_pw(v):
+    from urllib.parse import unquote, urlparse
+    v = (v or "").strip()
+    if not v:
+        return None
+    pt = v.split(":")
+    if "://" not in v and len(pt) == 4 and pt[1].isdigit():
+        return {"server": f"http://{pt[0]}:{pt[1]}", "username": pt[2], "password": pt[3]}
+    u = urlparse(v if "://" in v else "http://" + v)
+    return {"server": f"{u.scheme}://{u.hostname}:{u.port}", "username": unquote(u.username or ""), "password": unquote(u.password or "")}
+
+
+def _chrome_vivo(pasta):
+    """a janela de conexão do painel está com esse perfil aberto? (trava do Chrome = link 'maquina-pid')"""
+    try:
+        alvo = os.readlink(pasta / "SingletonLock")
+        os.kill(int(alvo.rsplit("-", 1)[1]), 0)
+        return True
+    except Exception:
+        return False
+
+
+async def _playwright():
+    if _pw["x"] is None or _pw["x"].poll() is not None:
+        _pw["x"] = subprocess.Popen(["Xvfb", DISPLAY, "-screen", "0", "1920x1080x24", "-nolisten", "tcp"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        await asyncio.sleep(1.5)
+    if _pw["p"] is None:
+        from playwright.async_api import async_playwright
+        _pw["p"] = await async_playwright().start()
+    return _pw["p"]
+
+
+async def _guardar_cookies(cid, casa, ctx):
+    try:
+        cs = await ctx.cookies()
+        if cs:
+            arq = perfil(cid, casa).parent / f"cookies_{casa}.json"
+            tmp = arq.with_suffix(".tmp")
+            tmp.write_text(json.dumps(cs), encoding="utf-8")
+            os.chmod(tmp, 0o600)
+            tmp.replace(arq)
+    except Exception:
+        pass
+
+
+async def fechar(k):
+    n = NAV.pop(k, None)
+    if not n:
+        return
+    await _guardar_cookies(k[0], k[1], n["ctx"])
+    try:
+        await n["ctx"].close()
+    except Exception:
+        pass
+    (perfil(*k) / ".robo").unlink(missing_ok=True)
+
+
+async def pagina(cli, casa):
+    k = (cli["id"], casa)
+    n = NAV.get(k)
+    if n and not n["page"].is_closed():
+        n["uso"] = time.time()
+        return n["page"]
+    if n:
+        await fechar(k)
+    pasta = perfil(*k)
+    if not pasta.exists():
+        raise RuntimeError(f"a {NOME.get(casa, casa)} não está conectada no painel")
+    for _ in range(12):   # a janela de conexão do painel está aberta nessa casa: espera até 1 min
+        if not _chrome_vivo(pasta):
+            break
+        await asyncio.sleep(5)
+    else:
+        raise RuntimeError("a janela de conexão dessa casa está aberta no painel")
+    while len(NAV) >= MAX_CHROME:   # fecha o mais parado
+        velho = min((x for x in NAV.items() if not x[1].get("ocupado")), key=lambda x: x[1]["uso"], default=None)
+        if not velho:
+            break
+        await fechar(velho[0])
+    for f in ("SingletonLock", "SingletonSocket", "SingletonCookie", ".fechar"):
+        (pasta / f).unlink(missing_ok=True)
+    extra = {}
+    if px := proxy_pw(cli.get("proxy")):
+        extra["proxy"] = px
+    p = await _playwright()
+    ctx = await p.chromium.launch_persistent_context(
+        str(pasta), headless=False, viewport={"width": 1920, "height": 1080}, locale="pt-BR",
+        env={**os.environ, "DISPLAY": DISPLAY}, args=["--no-first-run", "--disable-infobars", "--window-position=0,0"], **extra)
+    try:   # cookies de sessão (CocoBet/Bota Ficha) que o Chrome apaga ao fechar
+        arq = pasta.parent / f"cookies_{casa}.json"
+        if arq.exists():
+            salvos = json.loads(arq.read_text(encoding="utf-8"))
+            atuais = {(c["name"], c["domain"], c["path"]) for c in await ctx.cookies()}
+            faltam = [c for c in salvos if (c["name"], c["domain"], c["path"]) not in atuais]
+            if faltam:
+                await ctx.add_cookies(faltam)
+    except Exception as e:
+        print("cookies (restaurar):", repr(e)[:120], flush=True)
+    page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+    for g in ctx.pages[1:]:
+        try:
+            await g.close()
+        except Exception:
+            pass
+    (pasta / ".robo").write_text(str(os.getpid()))
+    NAV[k] = {"ctx": ctx, "page": page, "uso": time.time()}
+    return page
+
+
+async def faxina():
+    """fecha o Chrome parado há 10 min ou que o painel pediu (o cliente quer abrir a janela de conexão)."""
+    while True:
+        await asyncio.sleep(5)
+        for k, n in list(NAV.items()):
+            if n.get("ocupado"):
+                continue
+            if (time.time() - n["uso"] > PARADO_MIN * 60 and not n.get("quente")) or (perfil(*k) / ".fechar").exists():
+                await fechar(k)
+                (perfil(*k) / ".fechar").unlink(missing_ok=True)
+            elif time.time() - n.get("ck", 0) > 120:
+                n["ck"] = time.time()
+                await _guardar_cookies(k[0], k[1], n["ctx"])
+
+
+# ------------------------------------------------------------------ aposta
+def _r(v):
+    return f"R$ {v:.2f}".replace(".", ",")
+
+
+async def executar(cli, casa, t, brl, real):
+    """-> (ok, texto, odd, valor_txt). ok=True em TESTE = bilhete montado e conferido (e limpo)."""
+    k = (cli["id"], casa)
+    async with LIMITE:
+        async with TRAVAS.setdefault(k, asyncio.Lock()):
+            page = await pagina(cli, casa)
+            NAV[k]["ocupado"] = True
+            try:
+                return await asyncio.wait_for(_executar(page, casa, t, brl, real), 420)
+            except asyncio.TimeoutError:
+                return False, "travou no bilhete por 7 min e parei" + (" — CONFIRA NA CASA (pode ter entrado)" if real else ""), None, _r(brl)
+            finally:
+                if k in NAV:
+                    NAV[k]["ocupado"] = False
+                    NAV[k]["uso"] = time.time()
+
+
+async def _executar(page, casa, t, brl, real):
+    minimo = t.get("justa") or (t["odd"] * 0.98 if t.get("odd") else None)
+    if not minimo:
+        return False, "não li a odd da tip — não apostei", None, _r(brl)
+    if casa in ("cocobet", "botaficha"):
+        return await _coco(page, casa, t, brl, real, minimo)
+    if casa == "1win":
+        return await _1win(page, t, brl, real, minimo)
+    if casa in ("bullsw", "copawin"):
+        return await _bullsw(page, BU if casa == "bullsw" else CW, casa, t, brl, real, minimo)
+    if casa in ("99play", "betou"):   # bilhete do lado da página (a BR365 é a barra de baixo)
+        return await _plat_lateral(page, PLAT[casa], casa, t, brl, real, minimo)
+    if casa in PLAT:
+        return await _plat_apostar(page, PLAT[casa], casa, t, brl, real, minimo)
+    return False, f"a {casa} ainda não aposta pelo robô", None, _r(brl)
+
+
+def _odd_ok(odd, minimo, t):
+    if odd is None:
+        return "não li a odd do bilhete"
+    if odd + 1e-9 < minimo:
+        return f"odd no bilhete {odd} abaixo da {'justa' if t.get('justa') else 'odd da tip -2%'} {round(minimo, 3)} — não peguei"
+    if (t.get("n_sel") or len(t.get("sels") or [1])) == 1 and odd < ODD_MIN:
+        return f"odd {odd} abaixo de 1,60 — não peguei"
+    return None
+
+
+async def _coco(page, cs, t, brl, real, minimo):
+    M = BF if cs == "botaficha" else CB
+    sels, nota = t["sels"], ""
+    if sels == [("alt", "alt")]:
+        sel, info = await BF.achar(page, t["jogo"], t["pick"])
+        if not sel:
+            return False, f"ALT na Bota Ficha: {info} — não apostei", None, _r(brl)
+        sels, nota = [sel], f"ALT da {t.get('casa_tip')} na Bota Ficha · "
+    ok, msg, odd = await M.montar(page, sels)
+    if ok and (e := _odd_ok(odd, minimo, dict(t, sels=sels))):
+        ok, msg = False, e
+    try:
+        topo = await page.evaluate("document.body.innerText.slice(0,300)")
+    except Exception:
+        topo = ""
+    em_usd = ok and cs == "cocobet" and bool(re.search(r"\bUSD\b|US\$", msg)) and "R$" not in topo
+    valor, txt = brl, _r(brl)
+    if ok and em_usd:
+        cot = await asyncio.to_thread(CP.dolar)
+        if not cot:
+            ok, msg = False, "bilhete em dólar e sem cotação do dólar — não apostei"
+        else:
+            valor = round(brl / cot, 2); txt = f"US$ {valor:.2f} ({_r(brl)})"
+    if ok and cs == "botaficha" and (mx := BF.maximo(msg)) and mx + 1e-9 < valor:
+        valor = brl = round(mx, 2); txt = f"{_r(brl)} (máximo da casa)"
+    saldo = None
+    if ok:
+        saldo = await M.saldo(page)
+        if saldo is None and real:
+            ok, msg = False, "não li o saldo (a conta pode ter desconectado: conecte de novo no painel) — não apostei"
+        elif saldo is not None and saldo + 1e-9 < valor:
+            ok, msg = False, f"💸 saldo {saldo:.2f}, precisa de {txt}"
+    if ok and not await M.por_valor(page, valor):
+        ok, msg = False, "não consegui escrever o valor no bilhete — não apostei"
+    if ok and cs == "cocobet":   # o "Ganhos Possíveis" tem que bater com valor x odd, na moeda certa
+        try:
+            tg = await M.texto_slip(page)
+        except Exception:
+            tg = ""
+        mg = re.search(r"Ganhos Poss[íi]veis\s*\n?\s*([\d.,]+)\s*(BRL|USD|R\$|US\$)?", tg or "", re.I)
+        if not mg:
+            ok, msg = False, "não consegui ler o 'Ganhos Possíveis' — não apostei"
+        else:
+            gp = float(mg.group(1).replace(",", ""))
+            md = (mg.group(2) or "").upper().replace("R$", "BRL").replace("US$", "USD")
+            esp = valor * odd
+            if (md and md != ("USD" if em_usd else "BRL")) or abs(gp - esp) > max(0.5, esp * 0.02):
+                ok, msg = False, f"o bilhete mostra ganho de {gp:.2f} {md or '?'} e eu esperava {esp:.2f} — não apostei"
+    if not ok:
+        await M.limpar(page)
+        return False, nota + msg.replace("BotaFicha da principal", "a Bota Ficha").replace("da principal ", "").replace("não está logada", "não está logada (conecte de novo no painel)"), odd, txt
+    if not real:
+        await M.limpar(page)
+        return True, nota + f"🧪 TESTE: bilhete montado e conferido, {txt} @ {odd} — não apostei", odd, txt
+    ok, msg2 = await (M.apostar(page, minimo) if cs == "cocobet" else M.apostar(page))
+    if ok and cs == "cocobet" and getattr(M, "ULT_ODD", [None])[0]:
+        odd = M.ULT_ODD[0]
+    if saldo is not None and (not ok or "contei como feita" in msg2):   # sem confirmação: o saldo diz se entrou
+        for _ in range(6):
+            await page.wait_for_timeout(8000)
+            try:
+                await page.reload(wait_until="domcontentloaded", timeout=30000)
+                await page.wait_for_timeout(3000)
+            except Exception:
+                pass
+            s2 = await M.saldo(page)
+            if s2 is not None:
+                ok = s2 <= saldo - valor * 0.5
+                msg2 = (f"a casa aceitou (saldo {s2:.2f})" if ok else f"a casa NÃO aceitou (saldo {s2:.2f}) — {msg2}")
+                break
+    if not ok:
+        await M.limpar(page)
+    return ok, nota + (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg2, odd, txt
+
+
+async def _1win(page, t, brl, real, minimo):
+    cot = await asyncio.to_thread(CP.dolar)
+    if not cot:
+        return False, "sem a cotação do dólar (a 1win é em USDC) — não apostei", None, _r(brl)
+    usd = round(brl / cot, 2)
+    txt = f"US$ {usd:.2f} ({_r(brl)})"
+    ok, msg, odd, info = await W.abrir(page, t["link"], pick=t["pick"], jogo=t["jogo"], odd_tip=t.get("odd"), n_sel=t.get("n_sel") or 1)
+    if ok and (e := _odd_ok(odd, minimo, t)):
+        ok, msg = False, e
+    saldo = None
+    if ok:
+        saldo = W.saldo_usd(info)
+        if saldo is None:
+            ok, msg = False, "não li o saldo da carteira (a conta pode ter desconectado) — não apostei"
+        elif saldo + 1e-9 < usd:
+            ok, msg = False, f"💸 saldo US$ {saldo:.2f}, precisa de {txt}"
+    if ok and not await W.por_valor(page, usd):
+        ok, msg = False, "não consegui escrever o valor no cupom — não apostei"
+    if ok:
+        gp = W.ganho(await W.ler(page))
+        if gp is None or abs(gp - usd * odd) > max(0.05, usd * odd * 0.02):
+            ok, msg = False, f"o cupom mostra ganho de {gp} e eu esperava {usd * odd:.2f} — não apostei"
+    if not ok:
+        await W.limpar(page)
+        return False, msg, odd, txt
+    if not real:
+        await W.limpar(page)
+        return True, f"🧪 TESTE: cupom montado e conferido, {txt} @ {odd} — não apostei", odd, txt
+    ok, msg2 = await W.apostar(page)
+    if not ok or "contei como feita" in msg2:
+        for _ in range(4):
+            await page.wait_for_timeout(4000)
+            try:
+                await page.goto(W.BASE + "/betting", wait_until="domcontentloaded", timeout=40000)
+                await page.wait_for_timeout(5000)
+                s2 = W.saldo_usd(await W.ler(page))
+            except Exception:
+                s2 = None
+            if s2 is not None:
+                ok = s2 <= saldo - usd * 0.5
+                msg2 = f"a 1win aceitou (saldo US$ {s2:.2f})" if ok else f"a 1win NÃO aceitou (saldo US$ {s2:.2f}) — {msg2}"
+                break
+    if not ok:
+        await W.limpar(page)
+    return ok, (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg2, odd, txt
+
+
+async def _bullsw(page, B, casa, t, brl, real, minimo):
+    txt = _r(brl)
+    ok, msg, odd, info, _ = await B.abrir(page, t["link"])
+    if ok and (e := _odd_ok(odd, minimo, t)):
+        ok, msg = False, e
+    saldo = None
+    if ok:
+        saldo = B.saldo(info)
+        if saldo is None:
+            ok, msg = False, "não li o saldo (a conta pode ter desconectado) — não apostei"
+        elif saldo + 1e-9 < brl:
+            ok, msg = False, f"💸 saldo {_r(saldo)}, precisa de {txt}"
+    if ok and not await B.por_valor(page, brl):
+        ok, msg = False, "não consegui escrever o valor no bilhete — não apostei"
+    if ok:
+        r = B.retorno(await B.ler(page))
+        if r is None or abs(r - brl * odd) > max(0.1, brl * odd * 0.02):
+            ok, msg = False, f"o bilhete mostra retorno de {r} e eu esperava {brl * odd:.2f} — não apostei"
+    if not ok:
+        await B.limpar(page)
+        return False, msg, odd, txt
+    if not real:
+        await B.limpar(page)
+        return True, f"🧪 TESTE: bilhete montado e conferido, {txt} @ {odd} — não apostei", odd, txt
+    ok, msg2 = await B.apostar(page)
+    if not ok or "contei como feita" in msg2:
+        for _ in range(4):
+            await page.wait_for_timeout(4000)
+            try:
+                await page.goto(B.URL, wait_until="domcontentloaded", timeout=40000)
+                await page.wait_for_timeout(5000)
+                s2 = B.saldo(await B.ler(page))
+            except Exception:
+                s2 = None
+            if s2 is not None:
+                ok = s2 <= saldo - brl * 0.5
+                msg2 = f"a casa aceitou (saldo {_r(s2)})" if ok else f"a casa NÃO aceitou (saldo {_r(s2)}) — {msg2}"
+                break
+    if not ok:
+        await B.limpar(page)
+    return ok, (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg2, odd, txt
+
+
+async def _plat_apostar(page, M, casa, t, brl, real, minimo):
+    txt = _r(brl)
+    ok, msg, odd = await M.abrir(page, t["jogo"], t["pick"])
+    info = msg
+    if ok and (e := _odd_ok(odd, minimo, t)):
+        ok, msg = False, e
+    if ok:
+        saldo, logada = await P.ler_saldo(page)
+        if not logada and real:
+            ok, msg = False, f"a {NOME[casa]} não está logada (conecte de novo no painel) — não apostei"
+        elif saldo is None and real:
+            ok, msg = False, "não li o saldo — não apostei"
+        elif saldo is not None and saldo + 1e-9 < brl:
+            ok, msg = False, f"💸 saldo {_r(saldo)}, precisa de {txt}"
+    if ok and not await M.por_valor(page, brl):
+        ok, msg = False, "não consegui escrever o valor no bilhete — não apostei"
+    if not ok:
+        await M.limpar(page)
+        return False, msg.replace("BR365", NOME[casa]), odd, txt
+    if not real:
+        await M.limpar(page)
+        return True, f"🧪 TESTE: bilhete montado e conferido, {txt} @ {odd} — não apostei", odd, txt
+    r = await M.apostar(page, brl, odd)
+    ok, msg2 = r.ok, (r.msg + (f" · ID {r.aposta_id}" if getattr(r, "aposta_id", None) else ""))
+    if not ok:
+        await M.limpar(page)
+    return ok, (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg2, odd, txt
+
+
+async def _plat_lateral(page, M, casa, t, brl, real, minimo):
+    """99play/Betou: acha a seleção como na BR365 (API da plataforma) e usa o bilhete lateral (o mesmo das superodds)."""
+    txt = _r(brl)
+    ev, mk, o, info = await M.achar(page, t["jogo"], t["pick"])
+    if not ev:
+        return False, info.replace("BR365", NOME[casa]), None, txt
+    await P._limpar_bilhete(page)
+    ok, msg = await M.por_no_bilhete(page, ev, mk, o)
+    if not ok:
+        return False, msg, None, txt
+    await page.wait_for_timeout(1500)
+    await P._abrir_bilhete(page)
+    for _ in range(20):
+        if await P._qtd_selecoes(page) >= 1:
+            break
+        await page.wait_for_timeout(500)
+    q = await P._qtd_selecoes(page)
+    if q != 1:
+        await P._limpar_bilhete(page)
+        return False, f"o bilhete ficou com {q} seleções — limpei", None, txt
+    odd = P._odd_txt(await page.locator(P.SEL["slip_odd"]).first.inner_text())
+    area = M.chave(await P._txt(page, P.SLIP))
+    msg = None
+    if not (M.chave(o["label"]).split("-")[-1][:25] in area or M.chave(o["label"])[:25] in area):
+        msg = f"o bilhete não mostra '{o['label']}' — limpei"
+    elif (e := _odd_ok(odd, minimo, t)):
+        msg = e
+    saldo = None
+    if not msg:
+        saldo, logada = await P.ler_saldo(page)
+        if not logada and real:
+            msg = f"a {NOME[casa]} não está logada (conecte de novo no painel) — não apostei"
+        elif saldo is None and real:
+            msg = "não li o saldo — não apostei"
+        elif saldo is not None and saldo + 1e-9 < brl:
+            msg = f"💸 saldo {_r(saldo)}, precisa de {txt}"
+    if not msg:
+        campo = page.locator(P.SEL["slip_stake"]).first
+        await P.clicar(page, campo)
+        await campo.fill("")
+        await campo.type(P._fmt_valor(brl), delay=40)
+        await page.wait_for_timeout(600)
+        total = P._odd_txt(await P._txt(page, P.SEL["slip_total"]))
+        if total is None or abs(total - brl) > 0.01:
+            msg = f"o bilhete mostra valor {total} e eu pus {brl:.2f} — não apostei"
+    if msg:
+        await P._limpar_bilhete(page)
+        return False, msg, odd, txt
+    if not real:
+        await P._limpar_bilhete(page)
+        return True, f"🧪 TESTE: bilhete montado e conferido ({info}), {txt} @ {odd} — não apostei", odd, txt
+    so = type("SO", (), {"casa": casa, "odd": odd})()
+    await P.clicar(page, page.locator(P.SEL["botao_apostar"]).first)
+    r = await P._esperar_resultado(page, so, brl, odd, P.SLIP, P._limpar_bilhete)
+    ok = r.ok
+    if not ok:
+        await P._limpar_bilhete(page)
+    return ok, (f"✅ {txt} @ {odd} · " if ok else "❌ ") + r.msg + (f" · ID {r.aposta_id}" if getattr(r, "aposta_id", None) else ""), odd, txt
+
+
+# ------------------------------------------------------------------ 29/12 (dono): EV+ automático do Elite
+EV_CASAS = ("betou", "99play")    # bilhete lateral da plataforma: o link do AutoTracker já põe a seleção (próximas: BR365, Bota Ficha, Betako, Ivibet)
+EV_MIN_BILHETE = 0.02                     # igual ao robô do dono: odd do bilhete >= justa +2%
+EV_MAX_U = 3.0
+
+
+def ev_unidades(odd, justa, u_max=EV_MAX_U):
+    """¼ Kelly em unidades, de 0,25 em 0,25 (mínimo 0,25u se passa da justa), teto 3u — igual ao robô do dono."""
+    import math
+    if not odd or not justa or odd <= 1 or odd < justa:
+        return 0.0
+    u = math.floor((odd / justa - 1) / (odd - 1) / 4 * 100 * 4 + 1e-9) / 4
+    return min(float(u_max), max(u, 0.25))
+
+
+def _sem(s):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", str(s or "").lower()) if not unicodedata.combining(c))
+
+
+async def executar_ev(cli, casa, i, cf, real):
+    """-> (ok, texto, odd, valor). Abre o link do bilhete da linha na casa do cliente, confere seleção/odd/valor e aposta
+    (TESTE: só monta e limpa). Mesma conferência do robô do dono (apostar_betou)."""
+    k = (cli["id"], casa)
+    async with LIMITE:
+        async with TRAVAS.setdefault(k, asyncio.Lock()):
+            page = await pagina(cli, casa)
+            NAV[k]["ocupado"] = True
+            try:
+                return await asyncio.wait_for(_ev_plat(page, casa, i, cf, real), 300)
+            except asyncio.TimeoutError:
+                return False, "travou no bilhete por 5 min e parei" + (" — CONFIRA NA CASA (pode ter entrado)" if real else ""), None, 0
+            finally:
+                if k in NAV:
+                    NAV[k]["ocupado"] = False
+                    NAV[k]["uso"] = time.time()
+
+
+async def _ev_plat(page, casa, i, cf, real):
+    unidade, teto = cf["unidade"], cf["teto"]
+    n = NOME.get(casa, casa)
+    if not await P._limpar_bilhete(page):
+        return False, "o bilhete tinha seleções antigas e não consegui limpar", None, 0
+    await page.goto(i["url"], wait_until="domcontentloaded", timeout=40000)
+    await page.wait_for_timeout(5000)
+    await P.fechar_popups(page)
+    saldo, logada = await P.ler_saldo(page)
+    if not logada:
+        return False, f"a {n} não está logada (conecte de novo no painel) — não apostei", None, 0
+    await P._abrir_bilhete(page)
+    try:
+        await page.wait_for_selector(P.SEL["slip_odd"], timeout=8000)
+    except Exception:
+        return False, f"🚫 a linha saiu da {n} — pulei", None, 0
+    caixas = page.locator(P.SLIP + ' [class*="BetSlipSelectionBox"] [class*="OddValue-sc-"]:visible')
+    if await caixas.count() != 1:
+        await P._limpar_bilhete(page)
+        return False, f"o bilhete ficou com {await caixas.count()} seleções — limpei", None, 0
+    txt = _sem(await P._txt(page, P.SLIP + ' [class*="BetSlipSelectionBox"]'))
+    sel = _sem(i.get("aposta_sel"))
+    nums = re.findall(r"\d+(?:\.\d+)?", sel.replace(",", "."))
+    pal = [w for w in re.findall(r"[a-z]{4,}", sel) if w not in ("mais", "menos", "over", "under")]
+    if any(x not in txt.replace(",", ".") for x in nums) or (pal and not any(w in txt for w in pal)):
+        await P._limpar_bilhete(page)
+        return False, f"a seleção no bilhete não confere com a aposta — limpei", None, 0
+    odd = P._odd_txt(await page.locator(P.SEL["slip_odd"]).first.inner_text())
+    ev_min = float(cf.get("ev_min", 2)) / 100   # o EV mínimo do cliente vale também para a odd do bilhete
+    minimo = max(float(cf.get("ev_odd_min", ODD_MIN)), float(i["justa"]) * (1 + ev_min))
+    if odd is None or odd + 1e-9 < minimo:
+        await P._limpar_bilhete(page)
+        return False, f"odd no bilhete {odd} abaixo do mínimo {minimo:.3f} (justa +{ev_min * 100:g}%) — não peguei", odd, 0
+    if odd > float(cf.get("ev_odd_max", 100)) + 1e-9:
+        await P._limpar_bilhete(page)
+        return False, f"odd no bilhete {odd} acima da sua odd máxima — não peguei", odd, 0
+    u = ev_unidades(odd, float(i["justa"]), cf.get("ev_u_max", EV_MAX_U))
+    brl = round(min(u * float(unidade), float(teto)), 2)
+    if brl <= 0:
+        await P._limpar_bilhete(page)
+        return False, "valor 0 com a odd do bilhete", odd, 0
+    if real and saldo is None:
+        await P._limpar_bilhete(page)
+        return False, "não li o saldo — não apostei", odd, brl
+    if saldo is not None and saldo + 1e-9 < brl:
+        await P._limpar_bilhete(page)
+        return False, f"💸 saldo {_r(saldo)}, precisa de {_r(brl)}", odd, brl
+    campo = page.locator(P.SEL["slip_stake"]).first
+    await P.clicar(page, campo)
+    await campo.fill("")
+    await campo.type(P._fmt_valor(brl), delay=40)
+    await page.wait_for_timeout(600)
+    total = None
+    for _ in range(4):
+        total = P._odd_txt(await P._txt(page, P.SEL["slip_total"]))
+        if total is not None:
+            break
+        await page.wait_for_timeout(800)
+    if total is None or abs(total - brl) > 0.01:
+        await P._limpar_bilhete(page)
+        if total is not None and total < brl:
+            return False, f"🚫 a {n} limitou esse jogo a {_r(total)} (pedi {_r(brl)}) — pulei", odd, brl
+        return False, f"o bilhete mostra valor {total} e eu pus {brl:.2f} — não apostei", odd, brl
+    if not real:
+        await page.wait_for_timeout(800)
+        await P._limpar_bilhete(page)
+        return True, f"🧪 TESTE: bilhete montado e conferido, {_r(brl)} ({u:g}u) @ {odd} — não apostei", odd, brl
+    await P.clicar(page, page.locator(P.SEL["botao_apostar"]).first)
+    so = type("SO", (), {"casa": casa, "odd": odd})()
+    r = await P._esperar_resultado(page, so, brl, odd, P.SLIP, P._limpar_bilhete)
+    if not r.ok:
+        await P._limpar_bilhete(page)
+    return r.ok, (f"✅ {_r(brl)} ({u:g}u) @ {odd}" + (f" · ID {r.aposta_id}" if getattr(r, "aposta_id", None) else "")) if r.ok else "❌ " + r.msg, odd, brl
+
+
+async def aquecer(clis):
+    """29/12 (dono: "por DEMORA do nosso bot, não pode acontecer nunca"): deixa aberto (logado, já na casa) o navegador de
+    cada casa dos clientes em modo REAL — quando a tip chega, o bilhete começa na hora, sem esperar o Chrome abrir."""
+    quer = [(c, casa) for c in clis if c["cfg"].get("modo") == "real" for casa in c["casas_ok"] if casa in NOME]
+    alvo = {(c["id"], casa) for c, casa in quer}
+    for k, n in NAV.items():
+        n["quente"] = k in alvo
+    for c, casa in quer:
+        k = (c["id"], casa)
+        if k in NAV or len(NAV) >= MAX_CHROME:
+            continue
+        try:
+            async with TRAVAS.setdefault(k, asyncio.Lock()):
+                await pagina(c, casa)
+                NAV[k]["quente"] = True
+        except Exception as e:
+            print(f"aquecer {k}:", repr(e)[:120], flush=True)

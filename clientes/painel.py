@@ -1,0 +1,848 @@
+"""26/12/2026 (dono: vender a automação por assinatura, painel estilo Evobo, "quanto menos coisa o cliente precisar fazer
+é melhor"): painel do cliente da Cúpula Auto — https://150-230-229-46.sslip.io/cliente/
+
+- Entrada por link pessoal (/cliente/?k=CHAVE) que o dono manda pelo Telegram; o painel guarda um cookie (só o sha256 da
+  chave fica no banco). Depois entra o login por código no Telegram (precisa de um bot próprio).
+- Conectar casa: abre uma tela virtual só daquele cliente (Xvfb + x11vnc, vista pelo noVNC do serviço clientes-vnc com
+  token) com o Chrome do robô na casa, saindo pelo proxy DO CLIENTE. O cliente entra normalmente; ao tocar em "Terminei",
+  guardamos só a sessão (perfil + cookies), nunca a senha.
+- O dono (admin) cria clientes, libera casas por cliente, cadastra o proxy e marca o pagamento.
+Banco: /opt/clientes/clientes.db (sqlite). Perfis: /opt/clientes/c<ID>/perfis/<casa>.
+Roda com o Python do robô (playwright): /opt/robo/venv/bin/python /opt/clientes/painel.py (serviço cupula-clientes)."""
+import asyncio
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import subprocess
+import threading
+import time
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse, unquote, parse_qs
+
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pagamento as MP          # 26/12 (dono): Mercado Pago
+import telegram_cli as TG       # 26/12 (dono): Telegram do próprio cliente -> grupos dele
+
+PASTA = Path(os.environ.get("CLIENTES_PASTA", "/opt/clientes"))
+DB = PASTA / "clientes.db"
+TOKENS = PASTA / "vnc_tokens"          # websockify --token-source (um arquivo por janela aberta)
+PORTA = 8390
+MAX_JANELAS = 3                        # memória: cada janela é um Chrome (~350 MB)
+JANELA_MIN = 15                        # fecha sozinha depois de 15 min
+COOKIE = "cli"
+# 26/12 (dono: "não é possível usar o teclado numérico"): o Xvfb fica com o NumLock desligado -> o x11vnc troca as teclas
+# do teclado numérico pelas normais
+TECLADO_NUM = ("KP_0-0,KP_1-1,KP_2-2,KP_3-3,KP_4-4,KP_5-5,KP_6-6,KP_7-7,KP_8-8,KP_9-9,KP_Decimal-period,KP_Separator-comma,"
+               "KP_Add-plus,KP_Subtract-minus,KP_Multiply-asterisk,KP_Divide-slash,KP_Enter-Return")
+
+# casas que o painel conhece (o dono libera por cliente). api=1: conecta com chave, não com janela (próxima etapa)
+CASAS = [
+    {"k": "betou", "n": "Betou", "url": "https://betou.fun/sports"},
+    {"k": "ivibet", "n": "Ivibet", "url": "https://ivibet.com/"},
+    {"k": "betako", "n": "Betako", "url": "https://betako.io/esportes"},
+    {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook"},
+    {"k": "botaficha", "n": "Bota Ficha", "url": "https://botaficha.bet/esportes"},
+    {"k": "luckvolt", "n": "LuckVolt", "url": "https://luckvolt-b3.com"},
+    {"k": "1win", "n": "1win", "url": "https://1win.com/pt"},
+    {"k": "bullsw", "n": "Bullsw", "url": "https://bullsw.com/"},
+    {"k": "copawin", "n": "CopaWin", "url": "https://wncopa.com/"},
+    {"k": "br365", "n": "BR365", "url": "https://br365.xyz/sports"},
+    {"k": "99play", "n": "99play", "url": "https://99play.io/sports"},   # 29/12: mesma plataforma da BR365   # 28/12: mercado normal das tips do Peixe
+    {"k": "cloudbet", "n": "Cloudbet", "api": 1},
+    {"k": "golazo", "n": "Golazo", "api": 1},
+    {"k": "kalshi", "n": "Kalshi", "api": 1},
+]
+CASA = {c["k"]: c for c in CASAS}
+
+# 28/12 (dono: "varredura das casas que os grupos do cliente utilizam ... quais já tem automação, quais não dá e por quê"):
+# situação de cada casa que aparece nas tips (🏠 da 1ª linha). ok = o robô já aposta (conectar); breve = conecta por chave;
+# fazer = abre normal no robô, falta ensinar; nao = não dá (motivo). Testado do servidor em 28/12.
+SITUACAO = {
+    "cocobet": ("ok", "cocobet"), "botaficha": ("ok", "botaficha"), "bullsw": ("ok", "bullsw"), "betou": ("ok", "betou"),
+    "copawin": ("ok", "copawin"), "1win": ("ok", "1win"), "ivibet": ("ok", "ivibet"), "betako": ("ok", "betako"),
+    "luckvolt": ("ok", "luckvolt"),
+    "cloudbet": ("breve", "conecta pela chave da API (em breve)"), "4casters": ("breve", "Golazo: conecta pela chave (em breve)"),
+    "golazo": ("breve", "conecta pela chave (em breve)"), "kalshi": ("breve", "conecta pela chave (em breve)"),
+    # 28/12 (dono: "99, velvet, betaro, br365 e trunfo o robo já sabe. Foi as primeiras que fizemos"): o robô já entra e
+    # aposta as SUPERODDS delas; tip de mercado normal: mesma plataforma da Betou (que já aposta), falta ligar
+    "99play": ("ok", "99play"),
+    "velvetspin": ("quase", "o robô já aposta as superodds; tips normais: mesma plataforma da Betou, falta ligar"),
+    "velvet": ("quase", "o robô já aposta as superodds; tips normais: mesma plataforma da Betou, falta ligar"),
+    "betaro": ("quase", "o robô já aposta as superodds; tips normais: mesma plataforma da Betou, falta ligar"),
+    "br365": ("ok", "br365"),
+    "trunfobet": ("nao", "desativada pelo dono"), "trunfo": ("nao", "desativada pelo dono"),
+    "jogou": ("fazer", "abre normal no robô: falta ensinar"), 
+    "bingoemcasa": ("fazer", "abre normal no robô: falta ensinar"), "oddsturbo": ("fazer", "abre normal no robô: falta ensinar"),
+    "finta": ("fazer", "abre normal no robô: falta ensinar"), "betazo": ("fazer", "abre normal no robô: falta ensinar"),
+    "legendz": ("fazer", "abre normal no robô: falta ensinar"), "magicmarkets": ("fazer", "abre normal no robô: falta ensinar"),
+    "apexium": ("fazer", "abre normal no robô: falta ensinar"),
+    "stake": ("nao", "a casa bloqueia robôs"),
+    "mystake": ("nao", "verificação anti-robô na entrada"), "betonline": ("nao", "verificação anti-robô na entrada"),
+    "captainsbet": ("nao", "verificação anti-robô na entrada"), "thunderpick": ("nao", "captcha no login"),
+    "bet25": ("nao", "verificação anti-robô na entrada"),
+    "overtimesportsbook": ("nao", "aposta por carteira cripto"), "polymarket": ("nao", "aposta por carteira cripto"),
+}
+_CG = {"t": 0, "d": {}}
+
+
+def _nome_casa(n):
+    n = re.sub(r"\.(com|fun|io|bet|win|me|ag)$", "", n.strip().lower())
+    return re.sub(r"[^a-z0-9]", "", n)
+
+
+def casas_dos_grupos(canais):
+    """{canal: [(casa, n_tips)]} das tips dos últimos 14 dias (peixe_posts.json da Cúpula), cache de 5 min."""
+    if time.time() - _CG["t"] > 300:
+        d = {}
+        try:
+            P = json.loads(Path("/opt/cupula/peixe_posts.json").read_text(encoding="utf-8"))
+        except Exception:
+            P = {}
+        lim = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 14 * 86400))
+        for v in P.values():
+            m = re.match(r"\s*🏠\s*([^\n]+)", v.get("texto") or "")
+            if not m or (v.get("data") or "")[:10] < lim:
+                continue
+            for c in re.split(r"\s*/\s*", m.group(1).strip()):
+                if c:
+                    x = d.setdefault(str(v.get("canal")), {})
+                    x[c] = x.get(c, 0) + 1
+        _CG.update(t=time.time(), d=d)
+    return {str(c): sorted(_CG["d"].get(str(c), {}).items(), key=lambda t: -t[1]) for c in canais}
+
+
+def varredura(cli, casas):
+    lib = {c["k"]: c["estado"] for c in casas}
+    out = []
+    tg = json.loads(cli["grupos"] or "{}").get("tg") or []
+    cg = casas_dos_grupos([g["id"] for g in tg])
+    for g in tg:
+        itens = []
+        for nome, n in cg.get(str(g["id"]), []):
+            sit, info = SITUACAO.get(_nome_casa(nome), ("?", "ainda não testada"))
+            it = {"n": nome, "q": n, "s": sit}
+            if sit == "ok":
+                k = info
+                it["k"] = k
+                it["info"] = ("conectada" if lib.get(k) == "ok" else "pronta: é só conectar") if k in lib else "pronta: peça para liberar"
+                it["con"] = lib.get(k) == "ok"
+            else:
+                it["info"] = info
+            itens.append(it)
+        out.append({"titulo": g.get("titulo"), "casas": itens})
+    return out
+# 26/12 (dono: "linkar cada cliente com o telegram dele, e aí sim ele escolhe qual grupo (do telegram dele)"): os grupos de
+# tipster vêm do Telegram DO CLIENTE (telegram_cli.grupos); aqui ficam só os sinais da própria Cúpula, que não são grupo dele
+GRUPOS = [
+    # 29/12 (dono): "retire o EV golazo e o Modelo NBA deixa como em breve. Não vamos deixar os clientes ativar isso ainda"
+    {"k": "nba", "n": "Modelo NBA", "d": "Props de jogador por desfalque", "breve": 1},
+]
+# 29/12 (dono): planos novos. Chaves antigas mantidas (basico=Start, completo=Elite) para não mexer nos clientes.
+PLANOS = {"basico": ("Start", 49.90), "pro": ("Pro", 97), "completo": ("Elite", 197), "teste": ("Teste grátis", 0)}
+LIMITES = {"basico": (3, 7), "pro": (7, None), "teste": (7, 3)}   # (grupos, casas); None/ausente = sem limite (admin nunca tem limite)
+DIAS_TESTE = 2
+
+
+def limites(cli):
+    if cli.get("admin") or (cli.get("plano") == "teste" and not cli.get("pago_ate")):   # teste sem data = liberado pelo dono
+        return (None, None)
+    return LIMITES.get(cli.get("plano"), (None, None))
+
+
+def reais(v):
+    return f"{float(v):.2f}".replace(".", ",").replace(",00", "")
+CONFIG_PADRAO = {"unidade": 50, "teto": 200, "lim_dia": 1000, "stop": 300, "modo": "teste", "ev": False, "ev_de": "00:00", "ev_ate": "23:59",
+                 "ev_min": 2.0, "ev_odd_min": 1.6, "ev_odd_max": 10.0, "ev_horas": 4, "ev_u_max": 3.0, "ev_u_jogo": 4.0}
+
+
+# ---------------------------------------------------------------- banco
+_trava = threading.Lock()
+
+
+def db():
+    c = sqlite3.connect(DB, timeout=20)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def criar_banco():
+    PASTA.mkdir(parents=True, exist_ok=True)
+    TOKENS.mkdir(parents=True, exist_ok=True)
+    with db() as c:
+        c.executescript("""
+        create table if not exists clientes(id integer primary key, nome text, telegram text, plano text default 'teste',
+            pago_ate text, proxy text default '', chave text, admin integer default 0, criado real,
+            config text default '{}', grupos text default '{}');
+        create table if not exists casas(cliente integer, casa text, liberada integer default 0, estado text default '',
+            quando real, primary key(cliente, casa));
+        create table if not exists eventos(quando real, cliente integer, texto text);
+        create table if not exists pagamentos(id text primary key, cliente integer, plano text, valor real, quando real, vence text);
+        """)
+
+
+def _h(k):
+    return hashlib.sha256(k.encode()).hexdigest()
+
+
+def novo_cliente(nome, telegram="", plano="teste", admin=0):
+    k = secrets.token_urlsafe(24)
+    with _trava, db() as c:
+        cur = c.execute("insert into clientes(nome, telegram, plano, chave, admin, criado, config) values(?,?,?,?,?,?,?)",
+                        (nome, telegram, plano, _h(k), admin, time.time(), json.dumps(CONFIG_PADRAO)))
+        return cur.lastrowid, k
+
+
+def novo_link(cid):
+    k = secrets.token_urlsafe(24)
+    with _trava, db() as c:
+        c.execute("update clientes set chave=? where id=?", (_h(k), cid))
+    return k
+
+
+def cliente_da_chave(k):
+    if not k:
+        return None
+    with db() as c:
+        r = c.execute("select * from clientes where chave=?", (_h(k),)).fetchone()
+    return dict(r) if r else None
+
+
+def evento(cid, texto):
+    with _trava, db() as c:
+        c.execute("insert into eventos values(?,?,?)", (time.time(), cid, texto))
+
+
+def casas_do(cid):
+    with db() as c:
+        rs = {r["casa"]: dict(r) for r in c.execute("select * from casas where cliente=?", (cid,))}
+    return rs
+
+
+def set_casa(cid, casa, **kw):
+    with _trava, db() as c:
+        c.execute("insert or ignore into casas(cliente, casa) values(?,?)", (cid, casa))
+        for k, v in kw.items():
+            c.execute(f"update casas set {k}=? where cliente=? and casa=?", (v, cid, casa))
+
+
+def proxy_pw(v):
+    """host:porta:usuário:senha ou http://usuário:senha@host:porta -> proxy do Playwright (None = sem proxy)."""
+    v = (v or "").strip()
+    if not v:
+        return None
+    pt = v.split(":")
+    if "://" not in v and len(pt) == 4 and pt[1].isdigit():
+        return {"server": f"http://{pt[0]}:{pt[1]}", "username": pt[2], "password": pt[3]}
+    u = urlparse(v if "://" in v else "http://" + v)
+    try:
+        porta = u.port
+    except ValueError:
+        porta = None
+    if not u.hostname or not porta:   # 29/12 (Betou do dono: ERR_PROXY_CONNECTION_FAILED): proxy escrito errado -> abre sem proxy
+        print("painel: proxy em formato inválido, abrindo sem proxy")
+        return None
+    return {"server": f"{u.scheme}://{u.hostname}:{u.port}", "username": unquote(u.username or ""),
+            "password": unquote(u.password or "")}
+
+
+def perfil(cid, casa):
+    return PASTA / f"c{cid}" / "perfis" / casa
+
+
+# ---------------------------------------------------------------- janelas (tela virtual + Chrome)
+LOOP = asyncio.new_event_loop()
+_pw = {}
+_CAD = {}                # 29/12: cadastros por IP (no máximo 5 por hora)
+JANELAS = {}            # (cid, casa) -> {"n", "token", "ctx", "procs", "abriu"}
+
+
+def _rodar_loop():
+    asyncio.set_event_loop(LOOP)
+    LOOP.run_forever()
+
+
+def em_loop(coro, espera=90):
+    return asyncio.run_coroutine_threadsafe(coro, LOOP).result(espera)
+
+
+async def _playwright():
+    if "p" not in _pw:
+        from playwright.async_api import async_playwright
+        _pw["p"] = await async_playwright().start()
+    return _pw["p"]
+
+
+def _display_livre():
+    usados = {j["n"] for j in JANELAS.values()}
+    for n in range(101, 101 + MAX_JANELAS):
+        if n not in usados:
+            return n
+    return None
+
+
+async def abrir_janela(cli, casa):
+    cid = cli["id"]
+    if (cid, casa) in JANELAS:
+        return JANELAS[(cid, casa)]["token"]
+    n = _display_livre()
+    if n is None:
+        raise RuntimeError("todas as janelas estão ocupadas agora; tente de novo em alguns minutos")
+    # 26/12 (1ª janela do dono: "Target page ... has been closed"): a trava de uma tela antiga ficou para trás e o Xvfb
+    # novo não subia -> apaga trava/socket velhos antes e confere que a tela subiu
+    for f in (Path(f"/tmp/.X{n}-lock"), Path(f"/tmp/.X11-unix/X{n}")):
+        f.unlink(missing_ok=True)
+    procs = [subprocess.Popen(["Xvfb", f":{n}", "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)]
+    await asyncio.sleep(1.5)
+    if procs[0].poll() is not None:
+        raise RuntimeError("a tela virtual não abriu; tente de novo")
+    procs.append(subprocess.Popen(["x11vnc", "-display", f":{n}", "-rfbport", str(5900 + n), "-localhost", "-nopw",
+                                   "-forever", "-shared", "-quiet", "-noxdamage",
+                                   # 29/12 (dono: "precisa funcionar todas as teclas... as maiúsculas"): -xkb + -skip_lockkeys = o
+                                   # x11vnc usa a letra que o navegador do cliente mandou (Caps Lock e Shift já vêm aplicados);
+                                   # antes o Caps Lock virava minúscula. -defer/-wait 10 = tela atualiza mais rápido
+                                   "-xkb", "-skip_lockkeys", "-defer", "10", "-wait", "10", "-remap", TECLADO_NUM],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+    pasta = perfil(cid, casa)
+    pasta.mkdir(parents=True, exist_ok=True)
+    if (pasta / ".robo").exists():   # 29/12: o robô do cliente está com essa casa aberta -> pede para ele soltar
+        (pasta / ".fechar").write_text("1")
+        for _ in range(40):
+            await asyncio.sleep(1)
+            if not (pasta / ".robo").exists():
+                break
+        else:
+            _parar(procs, n)
+            raise RuntimeError("o robô está apostando nessa casa agora; tente de novo em 1 minuto")
+    for f in ("SingletonLock", "SingletonSocket", "SingletonCookie"):   # trava do Chrome de uma janela que caiu
+        (pasta / f).unlink(missing_ok=True)
+    extra = {}
+    if px := proxy_pw(cli.get("proxy")):
+        extra["proxy"] = px
+    p = await _playwright()
+    try:
+        ctx = await p.chromium.launch_persistent_context(
+            str(pasta), headless=False, no_viewport=True, locale="pt-BR", env={**os.environ, "DISPLAY": f":{n}"},
+            args=["--kiosk", "--no-first-run", "--disable-infobars", "--lang=pt-BR", "--disable-features=Translate", "--window-size=1280,800", "--window-position=0,0"], **extra)
+    except Exception as e:
+        _parar(procs, n)
+        print("painel: o Chrome não abriu", casa, repr(e)[:600])
+        raise RuntimeError("o navegador não abriu; tente de novo em 1 minuto")
+    pg = ctx.pages[0] if ctx.pages else await ctx.new_page()
+    try:
+        await pg.goto(CASA[casa]["url"], wait_until="domcontentloaded", timeout=60000)
+    except Exception as e:
+        print("painel: a casa demorou para abrir", casa, repr(e)[:120])
+    token = secrets.token_urlsafe(18)
+    (TOKENS / f"{token}.cfg").write_text(f"{token}: 127.0.0.1:{5900 + n}\n")
+    JANELAS[(cid, casa)] = {"n": n, "token": token, "ctx": ctx, "procs": procs, "abriu": time.time()}
+    evento(cid, f"abriu a janela da {CASA[casa]['n']}")
+    return token
+
+
+def _parar(procs, n):
+    for pr in reversed(procs):          # x11vnc antes, Xvfb por último; terminate deixa o Xvfb apagar a própria trava
+        pr.terminate()
+    for pr in procs:
+        try:
+            pr.wait(5)
+        except Exception:
+            pr.kill()
+    for f in (Path(f"/tmp/.X{n}-lock"), Path(f"/tmp/.X11-unix/X{n}")):
+        f.unlink(missing_ok=True)
+
+
+async def digitar(cid, casa, texto, enter=False):
+    """26/12 (dono: "não dá para escrever em maiúsculo nem dar CTRL+V"): escreve no campo que está selecionado na casa,
+    pelo Playwright (o texto vem do campo do painel ou do Ctrl+V; não fica guardado em lugar nenhum)."""
+    j = JANELAS.get((cid, casa))
+    if not j:
+        raise RuntimeError("a janela já fechou; toque em Conectar de novo")
+    pg = j["ctx"].pages[-1]
+    if texto:
+        await pg.keyboard.insert_text(texto)
+    if enter:
+        await pg.keyboard.press("Enter")
+    j["abriu"] = max(j["abriu"], time.time() - (JANELA_MIN - 5) * 60)   # mexeu: ganha mais uns minutos
+    return True
+
+
+async def fechar_janela(cid, casa, salvar=True):
+    j = JANELAS.pop((cid, casa), None)
+    if not j:
+        return False
+    try:
+        if salvar:
+            cs = await j["ctx"].cookies()
+            arq = perfil(cid, casa).parent / f"cookies_{casa}.json"
+            arq.write_text(json.dumps(cs), encoding="utf-8")
+            os.chmod(arq, 0o600)
+    finally:
+        try:
+            await j["ctx"].close()
+        except Exception:
+            pass
+        _parar(j["procs"], j["n"])
+        (TOKENS / f"{j['token']}.cfg").unlink(missing_ok=True)
+    return True
+
+
+async def _vigia():
+    while True:
+        await asyncio.sleep(30)
+        for (cid, casa), j in list(JANELAS.items()):
+            if time.time() - j["abriu"] > JANELA_MIN * 60:
+                print("painel: fechando janela esquecida", cid, casa)
+                await fechar_janela(cid, casa, salvar=True)
+
+
+# ---------------------------------------------------------------- respostas
+def estado_cliente(cli):
+    cs = casas_do(cli["id"])
+    casas = []
+    for c in CASAS:
+        r = cs.get(c["k"], {})
+        if not (r.get("liberada") or cli["admin"]):
+            continue
+        est = r.get("estado") or ""
+        if (cli["id"], c["k"]) in JANELAS:
+            est = "janela"
+        casas.append({"k": c["k"], "n": c["n"], "api": c.get("api", 0), "estado": est, "quando": r.get("quando"),
+                      "ativa": r.get("ativa", 1) != 0})
+    return {"nome": cli["nome"], "admin": cli["admin"], "plano": PLANOS.get(cli["plano"], (cli["plano"], 0))[0],
+            "pago_ate": cli["pago_ate"], "proxy": bool(cli["proxy"]), "casas": casas, "bot": bool(cli.get("tg_chat")),
+            "grupos": [{**g, "on": bool(json.loads(cli["grupos"] or "{}").get(g["k"])) and not g.get("breve")} for g in GRUPOS],
+            "telegram": TG.quem(cli["id"]) if TG.ligado(cli["id"]) else None, "tg_pronto": bool(TG.app()),
+            "tg_grupos": json.loads(cli["grupos"] or "{}").get("tg") or [],
+            "varredura": varredura(cli, casas),
+            "ativo": MP.ativo(cli), "preco": PLANOS.get(cli["plano"], ("", 0))[1], "mp_pronto": bool(MP.token()),
+            "plano_k": cli["plano"], "limites": limites(cli), "ev_pode": cli["plano"] == "completo" or bool(cli["admin"]),
+            "planos_pagos": [[k, PLANOS[k][0], PLANOS[k][1]] for k in ("basico", "pro", "completo")],
+            "config": {**CONFIG_PADRAO, **json.loads(cli["config"] or "{}")}}
+
+
+# 29/12 (dono: "os proxys nós que vamos fornecer pro cliente"): estoque de proxies. O dono cola a lista no painel (aba
+# Clientes); cada cliente novo (teste grátis ou pagamento confirmado) pega um livre sozinho; quem fica 3 dias vencido devolve.
+SOLTAR_DIAS = 3
+
+
+def aviso_dono(texto):
+    try:
+        (Path("/opt/cupula/fila_robo") / f"{time.time():.6f}_cli.json").write_text(json.dumps({"texto": texto, "t": time.time()}), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _px_tabela(c):
+    c.execute("create table if not exists proxies(px text primary key, cliente integer, desde real)")
+
+
+def px_contagem():
+    with db() as c:
+        _px_tabela(c)
+        r = c.execute("select count(*), sum(cliente is not null) from proxies").fetchone()
+    return {"total": r[0] or 0, "em_uso": r[1] or 0, "livres": (r[0] or 0) - (r[1] or 0)}
+
+
+def dar_proxy(cid):
+    """Põe um proxy livre do estoque no cliente (se ele ainda não tem). -> True se ficou com proxy."""
+    with _trava, db() as c:
+        _px_tabela(c)
+        cl = c.execute("select nome, proxy from clientes where id=?", (cid,)).fetchone()
+        if not cl or (cl["proxy"] or "").strip():
+            return bool(cl)
+        r = c.execute("select px from proxies where cliente is null order by rowid limit 1").fetchone()
+        if r:
+            c.execute("update proxies set cliente=?, desde=? where px=?", (cid, time.time(), r["px"]))
+            c.execute("update clientes set proxy=? where id=?", (r["px"], cid))
+        livres = c.execute("select count(*) from proxies where cliente is null").fetchone()[0]
+    if not r:
+        aviso_dono(f"⚠️ Cúpula Auto: acabaram os proxies! {cl['nome']} ficou SEM proxy. Compre mais e cole na aba Clientes do painel.")
+        return False
+    evento(cid, "recebeu um proxy do estoque")
+    if livres <= 2:
+        aviso_dono(f"⚠️ Cúpula Auto: só {livres} proxy(s) livre(s) no estoque. Compre mais e cole na aba Clientes do painel.")
+    return True
+
+
+def soltar_proxies():
+    """Cliente (não admin) vencido há SOLTAR_DIAS dias devolve o proxy do estoque (o perfil das casas fica)."""
+    from datetime import date, timedelta
+    lim = (date.today() - timedelta(days=SOLTAR_DIAS)).isoformat()
+    with _trava, db() as c:
+        _px_tabela(c)
+        rs = c.execute("select p.px, k.id, k.nome from proxies p join clientes k on k.id=p.cliente where k.admin=0 and "
+                       "k.pago_ate is not null and k.pago_ate<>'' and substr(k.pago_ate,1,10)<?", (lim,)).fetchall()
+        for r in rs:
+            c.execute("update proxies set cliente=null, desde=null where px=?", (r["px"],))
+            c.execute("update clientes set proxy='' where id=? and proxy=?", (r["id"], r["px"]))
+    for r in rs:
+        evento(r["id"], f"devolveu o proxy ao estoque (vencido há {SOLTAR_DIAS}+ dias)")
+
+
+def _px_vigia():
+    while True:
+        try:
+            soltar_proxies()
+        except Exception as e:
+            print("proxies:", repr(e)[:150], flush=True)
+        time.sleep(3600)
+
+
+def lista_admin():
+    with db() as c:
+        cl = [dict(r) for r in c.execute("select id, nome, telegram, plano, pago_ate, proxy, admin, criado from clientes order by id")]
+        cs = [dict(r) for r in c.execute("select * from casas")]
+        ev = [dict(r) for r in c.execute("select * from eventos order by quando desc limit 30")]
+    for x in cl:
+        x["proxy"] = bool(x["proxy"])          # o proxy (com senha) nunca volta para a página
+        x["casas"] = {r["casa"]: {"lib": r["liberada"], "estado": r["estado"]} for r in cs if r["cliente"] == x["id"]}
+    return {"clientes": cl, "casas": [{"k": c["k"], "n": c["n"]} for c in CASAS], "planos": PLANOS, "eventos": ev,
+            "tg_pronto": bool(TG.app()), "mp_pronto": bool(MP.token()), "proxies": px_contagem(),
+            "janelas": [{"cliente": k[0], "casa": k[1], "desde": v["abriu"]} for k, v in JANELAS.items()]}
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, obj, cod=200, cookie=None):
+        b = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(cod)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        if cookie is not None:
+            self.send_header("Set-Cookie", f"{COOKIE}={cookie}; Path=/cliente/; Max-Age={86400 * 90}; HttpOnly; Secure; SameSite=Lax")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _cli(self):
+        ck = SimpleCookie(self.headers.get("Cookie") or "")
+        return cliente_da_chave(ck[COOKIE].value if COOKIE in ck else "")
+
+    def _corpo(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 20000:
+            return {}
+        try:
+            return json.loads(self.rfile.read(n) or b"{}")
+        except Exception:
+            return {}
+
+    def do_GET(self):
+        rota = urlparse(self.path).path.replace("/cliente/api", "", 1)
+        cli = self._cli()
+        if not cli:
+            return self._json({"erro": "entrar"}, 401)
+        if rota == "/eu":
+            return self._json(estado_cliente(cli))
+        if rota == "/apostas":   # 26/12: o que o robô do cliente fez/faria (robo_cli.py)
+            with db() as c:
+                try:
+                    rs = [dict(r) for r in c.execute("select quando, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg, resultado, lucro"
+                                                     " from apostas where cliente=? order by quando desc limit 60", (cli["id"],))]
+                    import datetime as _dt
+                    ag = _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=-3)))
+                    d0 = ag.replace(hour=0, minute=0, second=0, microsecond=0).timestamp(); m0 = ag.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+                    mes = [dict(r) for r in c.execute("select quando, tipster, casa, valor, resultado, lucro from apostas where cliente=? and status in ('teste','feita')"
+                                                      " and quando>=?", (cli["id"], m0))]
+                except sqlite3.OperationalError:
+                    rs, mes, d0 = [], [], 0
+            def res(L):   # 26/12 (dono): "amostra" do Cúpula Track — o resto é no Track
+                f = [x for x in L if x["resultado"]]
+                inv = sum(x["valor"] for x in f); luc = sum(x["lucro"] or 0 for x in f)
+                return {"n": len(L), "valor": round(sum(x["valor"] for x in L), 2), "fechadas": len(f), "lucro": round(luc, 2),
+                        "roi": round(luc / inv * 100, 1) if inv else None,
+                        "acerto": round(sum(x["resultado"] == "green" for x in f) / len(f) * 100) if f else None}
+            por = {}
+            for x in mes:
+                por.setdefault(x["tipster"], []).append(x)
+            tips = sorted(({"t": TG.TIPSTER.get(k, k), **res(v)} for k, v in por.items()), key=lambda q: -q["n"])
+            return self._json({"apostas": rs, "hoje": res([x for x in mes if x["quando"] >= d0]), "mes": res(mes),
+                               "tipster": tips[:1], "mais": max(0, len(tips) - 1)})
+        if rota == "/adm" and cli["admin"]:
+            return self._json(lista_admin())
+        self._json({"erro": "não achei"}, 404)
+
+    def do_POST(self):
+        rota = urlparse(self.path).path.replace("/cliente/api", "", 1)
+        q = self._corpo()
+        if rota == "/mp/aviso":          # Mercado Pago (sem cookie): o pagamento é conferido na API, nunca pelo aviso
+            return self._json(aviso_mp(q, parse_qs(urlparse(self.path).query)))
+        if rota == "/cadastro":   # 29/12 (dono): página de venda (assinar.html) -> conta nova + pagamento no Mercado Pago
+            ip = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+            agora = time.time()
+            _CAD[ip] = [x for x in _CAD.get(ip, []) if agora - x < 3600]
+            if len(_CAD[ip]) >= 5:
+                return self._json({"erro": "muitas contas criadas daqui; tente mais tarde ou fale com a Cúpula"}, 429)
+            nome = re.sub(r"\s+", " ", str(q.get("nome") or "")).strip()[:40]
+            plano = q.get("plano")
+            tg_txt = str(q.get("telegram") or "").strip()[:40]
+            if len(nome) < 2 or plano not in ("basico", "pro", "completo", "teste"):
+                return self._json({"erro": "preencha o seu nome e escolha um plano"}, 400)
+            if plano == "teste":   # 29/12 (dono): teste grátis de 2 dias, um por pessoa (pelo Telegram/celular)
+                chave_tg = re.sub(r"[^a-z0-9]", "", tg_txt.lower().lstrip("@"))
+                if len(chave_tg) < 4:
+                    return self._json({"erro": "para o teste grátis, informe o seu @ do Telegram ou celular"}, 400)
+                with db() as c:
+                    usados = [re.sub(r"[^a-z0-9]", "", (r[0] or "").lower().lstrip("@")) for r in c.execute("select telegram from clientes")]
+                if chave_tg in usados:
+                    return self._json({"erro": "esse Telegram/celular já usou o teste grátis — escolha um plano"}, 400)
+            _CAD[ip].append(agora)
+            nid, k = novo_cliente(nome, tg_txt, plano)
+            nplano, preco = PLANOS[plano]
+            if plano == "teste":
+                from datetime import date, timedelta
+                with _trava, db() as c:
+                    c.execute("update clientes set pago_ate=? where id=?", ((date.today() + timedelta(days=DIAS_TESTE)).isoformat(), nid))
+            for kc, (sit, _) in SITUACAO.items():   # 29/12: quem vem pelo site já tem as casas prontas liberadas
+                if sit == "ok" and kc in CASA and not CASA[kc].get("api"):
+                    set_casa(nid, kc, liberada=1)
+            evento(nid, f"se cadastrou pelo site (plano {nplano})")
+            try:   # aviso no AUTOMAÇÃO do dono (fila do robô -> avisos_robo da Cúpula)
+                fila = Path("/opt/cupula/fila_robo")
+                (fila / f"{agora:.6f}_cad.json").write_text(json.dumps({"texto": f"🆕 Cúpula Auto: {nome} ({q.get('telegram') or 'sem Telegram'}) "
+                                                                                 + (f"começou o teste grátis de {DIAS_TESTE} dias." if plano == "teste" else f"se cadastrou no plano {nplano} (R$ {reais(preco)}) e foi para o pagamento."), "t": agora}), encoding="utf-8")
+            except Exception:
+                pass
+            if plano == "teste":
+                dar_proxy(nid)
+                return self._json({"link": "./"}, cookie=k)
+            try:
+                link = MP.criar_link(nid, plano, nplano, preco)
+            except Exception as e:
+                print("cadastro: pagamento", repr(e)[:150])
+                link = None
+            return self._json({"link": link}, cookie=k)
+        if rota == "/entrar":
+            cli = cliente_da_chave(str(q.get("k") or ""))
+            if not cli:
+                time.sleep(1)
+                return self._json({"erro": "link inválido ou trocado — peça um novo"}, 403)
+            evento(cli["id"], "entrou no painel")
+            return self._json({"ok": True}, cookie=q["k"])
+        cli = self._cli()
+        if not cli:
+            return self._json({"erro": "entrar"}, 401)
+        cid = cli["id"]
+        try:
+            if rota == "/sair":
+                return self._json({"ok": True}, cookie="")
+            if rota == "/digitar":
+                em_loop(digitar(cid, str(q.get("casa") or ""), str(q.get("texto") or "")[:500], bool(q.get("enter"))))
+                return self._json({"ok": True})
+            if rota == "/bot_link":   # 29/12: liga o @Cupulauto_bot (código de uso único)
+                cod = secrets.token_urlsafe(12)
+                with _trava, db() as c:
+                    c.execute("update clientes set bot_cod=? where id=?", (cod, cid))
+                return self._json({"url": f"https://t.me/Cupulauto_bot?start={cod}"})
+            if rota == "/casa_ativa":   # 29/12 (dono): o cliente liga/desliga cada casa conectada
+                casa = str(q.get("casa") or "")
+                if casa not in CASA:
+                    return self._json({"erro": "casa?"}, 400)
+                set_casa(cid, casa, ativa=1 if q.get("on") else 0)
+                evento(cid, f"{'ligou' if q.get('on') else 'desligou'} a {CASA[casa]['n']}")
+                return self._json(estado_cliente(self._cli()))
+            if rota in ("/janela", "/janela_fim", "/desconectar"):
+                casa = str(q.get("casa") or "")
+                lib = casas_do(cid).get(casa, {}).get("liberada") or cli["admin"]
+                if casa not in CASA or not lib or CASA[casa].get("api"):
+                    return self._json({"erro": "casa não liberada"}, 403)
+                if rota == "/janela":
+                    lc = limites(cli)[1]
+                    if lc and casa not in [k for k, v in casas_do(cid).items() if v.get("estado") == "ok"] and \
+                            sum(1 for v in casas_do(cid).values() if v.get("estado") == "ok") >= lc:
+                        return self._json({"erro": f"o seu plano conecta até {lc} casas — desconecte uma ou mude para o Pro"}, 403)
+                    tok = em_loop(abrir_janela(cli, casa))
+                    return self._json({"token": tok})
+                if rota == "/janela_fim":
+                    em_loop(fechar_janela(cid, casa, salvar=True))
+                    set_casa(cid, casa, estado="ok", quando=time.time())
+                    evento(cid, f"conectou a {CASA[casa]['n']}")
+                    return self._json(estado_cliente(self._cli()))
+                em_loop(fechar_janela(cid, casa, salvar=False))
+                shutil.rmtree(perfil(cid, casa), ignore_errors=True)
+                (perfil(cid, casa).parent / f"cookies_{casa}.json").unlink(missing_ok=True)
+                set_casa(cid, casa, estado="", quando=time.time())
+                evento(cid, f"desconectou a {CASA[casa]['n']}")
+                return self._json(estado_cliente(self._cli()))
+            if rota == "/grupos":
+                g = {**json.loads(cli["grupos"] or "{}"),
+                     **{k: bool(v) for k, v in (q.get("grupos") or {}).items() if k in {x["k"] for x in GRUPOS if not x.get("breve")}}}
+                with _trava, db() as c:
+                    c.execute("update clientes set grupos=? where id=?", (json.dumps(g), cid))
+                return self._json(estado_cliente(self._cli()))
+            if rota == "/tg/codigo":
+                return self._json(em_loop(TG.pedir_codigo(cid, q.get("tel")), 60))
+            if rota == "/tg/entrar":
+                r = em_loop(TG.entrar(cid, q.get("codigo"), q.get("senha")), 60)
+                if r.get("ok"):
+                    evento(cid, f"ligou o Telegram ({r['nome']})")
+                return self._json(r)
+            if rota == "/tg/grupos":
+                return self._json({"grupos": em_loop(TG.grupos(cid), 90)})
+            if rota == "/tg/escolher":
+                ok = {g["id"]: g for g in em_loop(TG.grupos(cid), 90)}
+                esc = [{"id": i, "titulo": ok[i]["titulo"], "tipster": ok[i]["tipster"]} for i in (q.get("ids") or []) if i in ok][:30]
+                lg = limites(cli)[0]
+                if lg and len(esc) > lg:
+                    return self._json({"erro": f"o seu plano segue até {lg} grupos — escolha {lg} ou mude para o Pro"}, 400)
+                g = {**json.loads(cli["grupos"] or "{}"), "tg": esc}
+                with _trava, db() as c:
+                    c.execute("update clientes set grupos=? where id=?", (json.dumps(g, ensure_ascii=False), cid))
+                evento(cid, f"escolheu {len(esc)} grupo(s) do Telegram")
+                return self._json(estado_cliente(self._cli()))
+            if rota == "/tg/sair":
+                em_loop(TG.sair(cid), 60)
+                evento(cid, "desligou o Telegram")
+                return self._json(estado_cliente(self._cli()))
+            if rota == "/quero_track":   # 26/12 (dono): interesse no Cúpula Track (aparece na Atividade do dono)
+                evento(cid, "⭐ quer assinar o Cúpula Track")
+                return self._json({"ok": True})
+            if rota == "/pagar":   # 29/12: o cliente pode escolher o plano (sai do teste grátis ou troca de plano)
+                pl = q.get("plano") if q.get("plano") in ("basico", "pro", "completo") else cli["plano"]
+                nome, preco = PLANOS.get(pl, (pl, 0))
+                if pl != cli["plano"]:
+                    evento(cid, f"foi pagar o plano {nome}")
+                return self._json({"link": MP.criar_link(cid, pl, nome, preco)})
+            if rota == "/config":
+                cf = {**CONFIG_PADRAO, **json.loads(cli["config"] or "{}")}
+                for k in ("unidade", "teto", "lim_dia", "stop"):
+                    if k in q:
+                        cf[k] = max(0.0, min(100000.0, float(q[k])))
+                if q.get("modo") in ("teste", "real"):
+                    cf["modo"] = q["modo"]
+                # 29/12 (dono): apostas EV+ automáticas, só no Elite — liga/desliga e horário (Brasília)
+                if "ev" in q and (cli["plano"] == "completo" or cli["admin"]):
+                    cf["ev"] = bool(q["ev"])
+                # 29/12 (dono: "esses filtros tem que deixar para o cliente configurar, com exceção da liquidez da pina")
+                for k, lo, hi in (("ev_min", 0.5, 50), ("ev_odd_min", 1.01, 20), ("ev_odd_max", 1.1, 100), ("ev_horas", 1, 168),
+                                  ("ev_u_max", 0.25, 20), ("ev_u_jogo", 0.25, 50)):
+                    if k in q:
+                        cf[k] = max(lo, min(hi, float(q[k])))
+                for k in ("ev_de", "ev_ate"):
+                    if re.fullmatch(r"\d{2}:\d{2}", str(q.get(k) or "")):
+                        cf[k] = q[k]
+                with _trava, db() as c:
+                    c.execute("update clientes set config=? where id=?", (json.dumps(cf), cid))
+                evento(cid, f"mudou os valores ({cf['modo'].upper()}, 1u = R$ {cf['unidade']:.0f})")
+                return self._json(estado_cliente(self._cli()))
+            if not cli["admin"]:
+                return self._json({"erro": "só o dono"}, 403)
+            # ---- admin
+            alvo = int(q.get("id") or 0)
+            if rota == "/adm/novo":
+                nid, k = novo_cliente(str(q.get("nome") or "Cliente")[:40], str(q.get("telegram") or "")[:40],
+                                      q.get("plano") if q.get("plano") in PLANOS else "teste")
+                return self._json({"id": nid, "chave": k})
+            if rota == "/adm/chaves":   # 26/12: o dono cola as chaves aqui (Telegram app e Mercado Pago); nunca voltam para a página
+                if str(q.get("api_id") or "").strip() and str(q.get("api_hash") or "").strip():
+                    aid = int(str(q["api_id"]).strip())
+                    TG.APP.write_text(json.dumps({"api_id": aid, "api_hash": str(q["api_hash"]).strip()}), encoding="utf-8"); TG.APP.chmod(0o600)
+                if str(q.get("mp_token") or "").strip():
+                    MP.ARQ.write_text(json.dumps({"access_token": str(q["mp_token"]).strip()}), encoding="utf-8"); MP.ARQ.chmod(0o600)
+                evento(cid, "atualizou as chaves do painel")
+                return self._json(lista_admin())
+            if rota == "/adm/proxies":   # 29/12: um proxy por linha (host:porta:usuário:senha ou http://usuário:senha@host:porta)
+                novos = [l.strip() for l in str(q.get("lista") or "").splitlines() if l.strip()]
+                def px_ok(l):
+                    try:
+                        p = proxy_pw(l)
+                        return bool(p and re.match(r"^\w+://[^:/]+:\d+$", p["server"]))
+                    except Exception:
+                        return False
+                ruins = [l for l in novos if not px_ok(l)]
+                if ruins:
+                    return self._json({"erro": f"{len(ruins)} linha(s) fora do formato host:porta:usuário:senha"}, 400)
+                with _trava, db() as c:
+                    _px_tabela(c)
+                    usados = {r[0] for r in c.execute("select proxy from clientes where proxy<>''")}
+                    n = 0
+                    for l in novos:
+                        if l not in usados:
+                            n += c.execute("insert or ignore into proxies(px) values(?)", (l,)).rowcount
+                evento(cid, f"colocou {n} proxy(s) no estoque")
+                with db() as c:   # quem já está ativo e ficou sem proxy pega agora
+                    sem = [r[0] for r in c.execute("select id from clientes where admin=0 and (proxy is null or proxy='')")]
+                for i in sem:
+                    with db() as c:
+                        cl = dict(c.execute("select * from clientes where id=?", (i,)).fetchone())
+                    if MP.ativo(cl) and cl.get("pago_ate"):
+                        dar_proxy(i)
+                return self._json(lista_admin())
+            if rota == "/adm/link":
+                return self._json({"chave": novo_link(alvo)})
+            if rota == "/adm/casa":
+                set_casa(alvo, str(q.get("casa")), liberada=1 if q.get("lib") else 0)
+                return self._json(lista_admin())
+            if rota == "/adm/editar":
+                with _trava, db() as c:
+                    if str(q.get("proxy") or "").strip() and not proxy_pw(str(q["proxy"])):
+                        return self._json({"erro": "proxy inválido: use host:porta:usuário:senha"}, 400)
+                    for k in ("nome", "telegram", "plano", "pago_ate", "proxy"):
+                        if k in q:
+                            c.execute(f"update clientes set {k}=? where id=?", (str(q[k])[:300], alvo))
+                return self._json(lista_admin())
+            return self._json({"erro": "não achei"}, 404)
+        except Exception as e:
+            print("painel:", rota, repr(e))
+            return self._json({"erro": str(e)[:200]}, 500)
+
+
+def aviso_mp(q, qs):
+    """Aviso do Mercado Pago: confere o pagamento na API e, aprovado, soma 30 dias (cada pagamento uma vez só)."""
+    pid = str((q.get("data") or {}).get("id") or (qs.get("data.id") or qs.get("id") or [""])[0])
+    tipo = q.get("type") or (qs.get("type") or qs.get("topic") or [""])[0]
+    if tipo != "payment" or not pid.isdigit() or not MP.token():
+        return {"ok": True}
+    try:
+        r = MP.conferir(pid)
+    except Exception as e:
+        print("mp:", repr(e)); return {"ok": False}
+    if not r or r[3] != "approved":
+        return {"ok": True}
+    cid, plano, valor, _, _ = r
+    with _trava, db() as c:
+        if c.execute("select 1 from pagamentos where id=?", (pid,)).fetchone():
+            return {"ok": True}
+        cl = c.execute("select * from clientes where id=?", (cid,)).fetchone()
+        if not cl:
+            return {"ok": True}
+        preco = PLANOS.get(plano, ("", 0))[1]
+        if valor + 0.01 < preco:
+            print("mp: valor menor que o plano", pid, valor, preco); return {"ok": True}
+        vence = MP.novo_vencimento(cl["pago_ate"])
+        c.execute("insert into pagamentos values(?,?,?,?,?,?)", (pid, cid, plano, valor, time.time(), vence))
+        c.execute("update clientes set pago_ate=?, plano=? where id=?", (vence, plano, cid))
+        c.execute("insert into eventos values(?,?,?)", (time.time(), cid, f"pagou R$ {valor:.2f} (Mercado Pago) — ativo até {vence}"))
+    dar_proxy(cid)
+    return {"ok": True}
+
+
+def main():
+    criar_banco()
+    threading.Thread(target=_rodar_loop, daemon=True).start()
+    threading.Thread(target=_px_vigia, daemon=True).start()
+    asyncio.run_coroutine_threadsafe(_vigia(), LOOP)
+    for f in TOKENS.glob("*.cfg"):
+        f.unlink()
+    print(f"painel dos clientes em 127.0.0.1:{PORTA}")
+    ThreadingHTTPServer(("127.0.0.1", PORTA), H).serve_forever()
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 2 and sys.argv[1] == "novo-admin":      # cria o dono: python painel.py novo-admin "Erik"
+        criar_banco()
+        cid, k = novo_cliente(sys.argv[2], admin=1, plano="completo")
+        print(f"id {cid} · link: https://150-230-229-46.sslip.io/cliente/?k={k}")
+    else:
+        main()

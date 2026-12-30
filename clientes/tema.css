@@ -1,0 +1,74 @@
+/* 29/12 (dono: "precisa seguir todos o mesmo modelo do painel de venda"): visual da página de venda (assinar.html)
+   por cima do CSS do protótipo. Azul-noite + cobalto, Bricolage Grotesque / Manrope / Geist Mono. Verde só para status. */
+:root{color-scheme:light dark;
+--bg:light-dark(#F3F5F9,#070F2B);--painel:light-dark(#fff,#0B1638);--card:light-dark(#fff,#0F1C45);--card2:light-dark(#EEF1F7,#16265A);
+--borda:light-dark(#E1E6EF,#1F3170);--texto:light-dark(#0B1220,#EEF2FF);--suave:light-dark(#5A6478,#9FB0E0);
+--co:light-dark(#2D5BFF,#5B82FF);--fco:light-dark(#E5ECFF,#1B2C6B);--noite:#08133A;
+--verde:light-dark(#12A35A,#3DDC84);--fverde:light-dark(#E3F6EC,#103A2A);--vermelho:light-dark(#D93A45,#FF7480);--fverm:light-dark(#FCE8EA,#40242A);
+--azul:var(--co);--fazul:var(--fco);
+--fh:"Bricolage Grotesque",system-ui,sans-serif;--fb:Manrope,system-ui,sans-serif;--fm:"Geist Mono",ui-monospace,monospace;
+--sh:0 1px 3px #00000010,0 10px 28px #0000000d}
+body{font-family:var(--fb);-webkit-font-smoothing:antialiased}
+h1,h2,h3,.grande,.kpis b,.preco,.marca,.ini{font-family:var(--fh)!important;letter-spacing:-.02em}
+h1{font-weight:700}
+header{background:var(--noite);border-bottom:0;color:#fff}
+header .suave,header .quem{color:#C9D3F2}
+.marca{font-weight:700!important;font-size:20px!important;color:#fff}
+.logo{background:var(--co)!important;color:#fff!important;border-radius:10px}
+.logo svg{width:15px;height:19px}
+nav{background:var(--noite);border-bottom:0;padding-top:0}
+nav a{color:#9FB0E0}
+nav a.on{background:#1B2C6B;color:#fff}
+.card{border-radius:18px;box-shadow:var(--sh);border-color:transparent}
+.kpis .card,.card .card{box-shadow:none;background:var(--card2);border-radius:12px}
+.kpis small,th,.ap small{font-family:var(--fm);font-size:12px;letter-spacing:.02em}
+.kpis b{font-weight:700}
+button.b{border-radius:999px;font-family:var(--fb);font-weight:700;padding:11px 20px}
+.b1{background:var(--co)!important;color:#fff!important}
+.b1:hover{filter:brightness(1.08)}
+.b2{background:var(--card2)}
+.passo{border-radius:12px}
+.passo.ok i{background:var(--co);color:#fff}
+.sw input:checked+span{background:var(--co)}
+.sw input:checked+span::after{background:#fff}
+.modo button{border-radius:14px;font-family:var(--fb)}
+.modo button.on{border-color:var(--co);background:var(--fco)}
+.plano.dest{border-color:var(--co)}
+.chip{font-family:var(--fm)}
+.chip.on{background:var(--fco);color:var(--co)}
+.t-az{background:var(--fco);color:var(--co)}
+input[type=text],input[type=password],input[type=date],input[type=tel],input[type=number],select,textarea{font-family:var(--fb)!important;border-radius:12px!important}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline-color:var(--co)}
+.janela{border-radius:20px}
+.fundo{background:#08133Acc}
+.casa button.b{padding:10px 12px;white-space:nowrap;font-size:14px}
+.casa div[style*="display:flex;gap:8px"]{flex-wrap:wrap}
+.casa div[style*="display:flex;gap:8px"] button{flex:1 1 auto;min-width:max-content}
+/* 29/12: cartões das apostas (Início) */
+#feedAp{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.apc{background:var(--card2);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px;border-left:4px solid var(--borda)}
+.apc.st-ok{border-left-color:var(--verde)}.apc.st-az{border-left-color:var(--co)}.apc.st-er{border-left-color:var(--vermelho)}.apc.st-av{border-left-color:#E0A100}
+.apc-t{display:flex;align-items:center;gap:8px;font-size:14px}
+.apc-t .lg,.apc-t .ini{width:28px;height:28px;border-radius:8px;font-size:11px}
+.apc-t time{margin-left:auto;font:12px var(--fm);color:var(--suave);white-space:nowrap}
+.apc h4{margin:0;font:700 16px/1.25 var(--fh);letter-spacing:-.01em}
+.apc .pk{font-size:14px;font-weight:600}
+.perna{display:flex;gap:8px;align-items:flex-start;font-size:14px;font-weight:600}
+.perna>b{flex:none;width:20px;height:20px;border-radius:6px;background:var(--fco);color:var(--co);display:grid;place-items:center;font:600 11px var(--fm)}
+.perna small{display:block;font-weight:500;color:var(--suave);font-size:13px}
+.apc-n{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:13px;color:var(--suave)}
+.apc-n b{color:var(--texto);font-family:var(--fm)}
+.apc-m{font-size:13px;color:var(--suave);border-top:1px dashed var(--borda);padding-top:8px}
+.t-er{background:var(--fverm);color:var(--vermelho)}.t-av{background:light-dark(#FFF2DC,#3B3119);color:light-dark(#9A6100,#F5B942)}
+/* 29/12 (dono: "o Terminei lá em cima quase fica escondido"): janela cabe na tela, barra sempre visível, botão grande verde */
+.janela{max-height:calc(100dvh - 24px);display:flex;flex-direction:column}
+.janela #jTela{aspect-ratio:auto!important;height:min(calc((min(1100px,100vw) - 2px) * .625),calc(100dvh - 230px));flex:none}
+.jbar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px!important}
+.jdica{flex:1;text-align:right;font-size:14px;color:var(--suave)}
+#jFim{background:#16A34A!important;color:#fff!important;font:700 17px var(--fh)!important;min-height:48px;padding:10px 24px!important;box-shadow:0 0 0 0 #16A34A88;animation:jpulso 1.8s infinite}
+#jFim:hover{background:#15803D!important}
+@keyframes jpulso{0%{box-shadow:0 0 0 0 #16A34A99}70%{box-shadow:0 0 0 12px #16A34A00}100%{box-shadow:0 0 0 0 #16A34A00}}
+@media(max-width:600px){.jdica{display:none}#jTit{flex:1}}
+.evbox{margin-top:16px;padding:14px;border-radius:14px;background:var(--fco);border:1px solid var(--borda)}
+.evbox .linha{align-items:flex-start;gap:12px}
+input[type=time],input[type=number]{font:16px var(--fb)!important;padding:11px 12px;border-radius:12px!important;border:1px solid var(--borda);background:var(--painel);color:var(--texto);min-height:44px;width:100%}
