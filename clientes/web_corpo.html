@@ -63,11 +63,12 @@
     <div class="card">
       <div class="form">
         <label class="campo">Unidade (1u) em R$<input id="unidade" type="number" min="5" step="5"></label>
-        <label class="campo">Máximo por aposta <small class="suave">(0 = sem máximo)</small><input id="teto" type="number" min="0" step="5"></label>
+        <label class="campo">Máximo por aposta <small class="suave">(somando as contas; 0 = sem máximo)</small><input id="teto" type="number" min="0" step="5"></label>
         <label class="campo">Limite por dia <small class="suave">(0 = sem limite)</small><input id="lim_dia" type="number" min="0" step="10"></label>
         <label class="campo">Parar se perder no dia <small class="suave">(0 = não parar)</small><input id="stop" type="number" min="0" step="10"></label>
         <label class="campo">Com mais de uma conta na mesma casa<select id="contasValor">
-          <option value="cheio">Valor cheio em cada conta</option><option value="dividir">Dividir o valor entre as contas</option></select></label>
+          <option value="partes">Usar uma conta; só passa para a próxima se faltar valor (padrão)</option><option value="cheio">Repetir o valor cheio em TODAS as contas</option></select></label>
+        <p class="suave" id="contasAviso" style="margin:0;font-size:13px"></p>
       </div>
       <div id="uniTip" style="margin:6px 0 14px"></div>
       <label class="campo">Tips da CocoBet e da MyStake<select id="cocoCasa">

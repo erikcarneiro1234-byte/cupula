@@ -101,7 +101,7 @@ async def main():
             caso(b, "1º clique entrou e o bilhete ficou: não aposta 2x", MS, "entrou_fica", False, False, "não cliquei de novo", 1),
             caso(b, "botão sumiu depois de aceitar", MS, "muda_some", False, False, "CONFIRA NA CASA", 1),
             caso_coco(b, "saldo caiu = entrou", [220.0, 170.0], True, "aceitou (saldo 170.00)", None),
-            caso_coco(b, "saldo igual = não entrou", [220.0, 220.0], False, "NÃO aceitou", "pode ter entrado"),
+            caso_coco(b, "saldo igual = não entrou", [220.0] * 4, False, "NÃO aceitou", "pode ter entrado"),
             caso_coco(b, "saldo não lido = CONFIRA", [220.0], False, "CONFIRA NA CASA (pode ter entrado)", "NÃO apostei")))
         await b.close()
     print(f"{sum(rs)} de {len(rs)}")

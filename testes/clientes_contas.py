@@ -1,0 +1,213 @@
+"""30/12 (Bika: 0,65% entrou cheio em 10 contas da BR365 = 6,5%): o valor da tip é o TOTAL. Sem casa, sem Telegram, banco de mentira.
+Uso: python testes/clientes_contas.py"""
+import ast
+import asyncio
+import math
+import re
+import sqlite3
+import sys
+import tempfile
+import time
+import types
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+BD = Path(tempfile.mkdtemp()) / "c.db"
+
+
+def db():
+    c = sqlite3.connect(BD)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+with db() as c:
+    c.execute("create table apostas(id integer primary key, cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg, unique(cliente, post))")
+
+A = types.SimpleNamespace(base=lambda k: str(k or "").split("~")[0], n_conta=lambda k: int(str(k).split("~")[1]) if "~" in str(k) else 1,
+                          nome=str, NOME={}, saldo_de=lambda *a: None)
+ns = {"re": re, "math": math, "time": time, "db": db, "A": A, "asyncio": asyncio, "sem_limite_dia": lambda c: False, "ja_hoje": lambda cid: ns["_ja"], "_ja": 0,
+      "unidade_de": lambda cf, tk: float(cf["unidade"]), "no_stop": lambda c: False, "Path": Path,
+      "track_planilhar": lambda *a: TRACK.append((a[2], a[7])), "_top_sel": lambda *a: ("", ""),
+      "TG": types.SimpleNamespace(TIPSTER={}, curtir=None), "saldo_depois": None, "_tarefa": lambda co: FILA.append(co)}
+arv = ast.parse((RAIZ / "clientes/robo_cli.py").read_text(encoding="utf-8"))
+quer = {"texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "_so_clone", "SO_CLONE", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
+arv.body = [n for n in arv.body if getattr(n, "name", None) in quer or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in quer)]
+exec(compile(arv, "robo_cli", "exec"), ns)
+R = types.SimpleNamespace(**ns)
+TRACK, FILA, AVISOS = [], [], []
+sys.modules["bot_cli"] = types.SimpleNamespace(avisar=lambda cid, txt: AVISOS.append(txt))
+
+
+async def _sd(*a):
+    return ""
+ns["saldo_depois"] = _sd
+n = 0
+
+
+def ok(nome, cond, extra=""):
+    global n
+    n += 1
+    print("ok " if cond else "FALHOU", nome, extra)
+    assert cond, nome
+
+
+def cli(k=10, casa="br365", **cf):
+    return {"id": 5, "casas_ok": {casa} | {f"{casa}~{i}" for i in range(2, k + 1)}, "cfg": dict(unidade=100, teto=1000, lim_dia=99999, modo="real", **cf)}
+
+
+v = R.valores_contas(cli(), "br365", 61)
+ok("Bika: R$ 61 em 10 contas vai em UMA", list(v.values()) == [61], v)
+ok("120 com limite 50 = 50 + 50 + 20", list(R.valores_contas(cli(), "br365", 120, 50).values()) == [50, 50, 20])
+ok("150 com limite 50 = 3 contas", list(R.valores_contas(cli(), "br365", 150, 50).values()) == [50, 50, 50])
+ok("900 com limite 50 e 10 contas = 500 (nunca passa do limite)", sum(R.valores_contas(cli(), "br365", 900, 50).values()) == 500)
+ok("sobra de R$ 2 fica de fora", list(R.valores_contas(cli(), "br365", 102, 50).values()) == [50, 50])
+ok("config antiga 'cheio' de fábrica não conta como escolha", len(R.valores_contas(cli(contas_valor="cheio"), "br365", 61)) == 1)
+ok("config antiga 'dividir' também não pica", len(R.valores_contas(cli(contas_valor="dividir"), "br365", 61)) == 1)
+v = R.valores_contas(cli(contas_modo="cheio"), "br365", 61)
+ok("quem escolhe cheio: todas", len(v) == 10 and set(v.values()) == {61})
+v = R.valores_contas(cli(contas_modo="cheio", ), "br365", 500)
+ok("cheio: a soma respeita o máximo por aposta", sum(v.values()) <= 1000, v["br365"])
+for tot in (5, 33.33, 61, 99.99, 250, 777):
+    for lim in (None, 20, 50, 61):
+        for q in (1, 2, 7, 10):
+            x = R.valores_contas(cli(q), "br365", tot, lim)
+            assert sum(x.values()) <= tot + 1e-6 and all(y <= (lim or 1e9) for y in x.values())
+ok("nunca passa do total nem do limite (72 combinações)", True)
+
+
+def por(casa, post, valor=61, status="feita", quando=None):
+    with db() as c:
+        return c.execute("insert into apostas(cliente, quando, post, casa, u, valor, status) values(5,?,?,?,?,?,?)", (quando or time.time(), post, casa, 1.2, valor, status)).lastrowid
+
+
+por("br365", "p1", quando=100)
+por("br365~2", "p2", quando=200)
+ok("rodízio: a próxima tip vai na conta parada há mais tempo", list(R.valores_contas(cli(3), "br365", 61)) == ["br365~3"])
+por("br365~3", "p3", quando=300)
+ok("rodízio dá a volta", list(R.valores_contas(cli(3), "br365", 61)) == ["br365"])
+
+c1 = cli(2, "trunfobet")
+c1["casas_ok"] |= {"velvetspin"}
+clone = next((k for k in R.SO_CLONE), None)
+if clone:
+    cc = cli(2, clone)
+    cc["casas_ok"] |= {R.SO_CLONE[clone]}
+    vals = R.valores_contas(cc, clone, 120, 50)
+    m = R._so_clone(cc, clone, vals, 1.2, 50)
+    ok("superodd: a casa clone só completa os R$ 20 que faltam", sum(vals.values()) == 100 and list(m.values()) == [20], m)
+    ok("superodd fechada na própria casa não vai na clone", R._so_clone(cc, clone, R.valores_contas(cc, clone, 100, 50), 1.0, 50) == {})
+
+
+def rodar(respostas, valor=120, contas=3, modo="real", **mais):
+    """executa a tip até acabar a fila; respostas = [(ok, texto, valor_feito ou None)]"""
+    TRACK.clear(); AVISOS.clear(); FILA.clear()
+    cc, feitos, seq = cli(contas), [], iter(respostas)
+    cc["cfg"]["modo"] = modo
+
+    async def executar(cl, casa, t, val, real):
+        o, m, vf = next(seq)
+        if vf:
+            t["_valor_feito"] = vf
+        feitos.append((casa, val))
+        return o, m, 2.0, val
+    A.executar = executar
+    ks = sorted(cc["casas_ok"], key=A.n_conta)
+    post = f"t{time.time()}"
+    aid = por(ks[0], post, valor, "fila")
+    t = dict(jogo="A x B", pick="Over", odd=2.0, u=1.2, _tipster="x", _prox=ks[1:], **mais)
+
+    async def tudo():
+        await R._rodar(cc, aid, ks[0], t, valor)
+        while FILA:
+            await FILA.pop(0)
+    asyncio.run(tudo())
+    with db() as c:
+        linhas = [(r["casa"], r["valor"], r["status"]) for r in c.execute("select * from apostas where post like ? order by id", (post + "%",))]
+    return feitos, linhas
+
+
+f, l = rodar([(True, "aceita", 50), (True, "aceita", 50), (True, "aceita", None)])
+ok("a casa só aceita 50: 120 vira 50 + 50 + 20", [x[1] for x in l] == [50, 50, 20] and sum(x[1] for x in TRACK) == 120, l)
+f, l = rodar([(True, "aceita", None)])
+ok("coube tudo: uma conta só", len(f) == 1)
+f, l = rodar([(False, "💸 SALDO INSUFICIENTE — NÃO entrou", None), (True, "aceita", None)])
+ok("conta sem saldo: vai inteira na próxima", f == [("br365", 120), ("br365~2", 120)] and [x[2] for x in l] == ["erro", "feita"], l)
+f, l = rodar([(False, "cliquei e não confirmou. CONFIRA NA CASA (contei como feita)", None)])
+ok("dúvida se entrou: NÃO tenta em outra conta", len(f) == 1)
+f, l = rodar([(False, "a odd mudou para 1.5 — NÃO apostei", None)])
+ok("odd caiu: não sai tentando nas outras", len(f) == 1)
+f, l = rodar([(True, "🧪 TESTE", 50), (True, "🧪 TESTE", 50), (True, "🧪 TESTE", None)], modo="teste")
+ok("modo teste segue a mesma conta e não planilha", len(f) == 3 and not TRACK)
+
+T = R.texto_claro
+ok("texto: caiu", T("❌ odd no bilhete 6.21 abaixo da odd da tip -2% 6.301 — não peguei", 6.43) == "❌ A odd caiu (era 6,43, agora 6,21). Não apostei.")
+ok("texto: não leu a odd não vira 'caiu'", T("não li a odd total no bilhete (seleção encerrada?)", 2) == "❌ Não consegui confirmar a odd. Não apostei.")
+ok("texto: mesma odd não vira 'caiu'", "caiu" not in T("❌ a casa NÃO aceitou (saldo 1.00) — a odd mudou para 6.43 e não consegui aceitar (TimeoutError) — NÃO apostei", 6.43))
+ok("texto: nome de erro some", "Error" not in T("erro abrindo a casa: TimeoutError('x')"))
+ok("texto: CONFIRA NA CASA continua", "CONFIRA NA CASA" in T("a odd mudou para 6.43, aceitei e o botão sumiu (RuntimeError). CONFIRA NA CASA (contei como feita).", 6.43))
+
+# aviso de odd nova com o bilhete na odd velha: monta de novo 1 vez, só com o saldo provando que não entrou
+at = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
+at.body = [x for x in at.body if getattr(x, "name", None) in {"_coco", "_odd_ok", "_porque_sem_odd"}]
+
+
+def coco(odds, apostas, saldos, corpo="R$ 10", slip=""):
+    cont = {"m": 0, "a": 0, "s": 0}
+
+    class Pg:
+        url = "x"
+        async def evaluate(self, *a): return corpo
+        async def wait_for_timeout(self, *a): pass
+        async def reload(self, **k): pass
+        async def goto(self, *a, **k): pass
+
+    class M:
+        ULT_ODD, BASE = [None], "x/prematch"
+        async def montar(p, s):
+            o = odds[cont["m"]]; cont["m"] += 1; M.odd = o
+            return (True, "", o) if o else (False, "não li a odd total no bilhete (seleção encerrada?)", None)
+        async def saldo(p):
+            v = saldos[min(cont["s"], len(saldos) - 1)]; cont["s"] += 1
+            return v
+        async def por_valor(p, v): return True
+        async def texto_slip(p): return slip or f"Ganhos Possíveis\n{25 * M.odd:.2f} BRL"
+        async def limpar(p): pass
+        async def apostar(p, m):
+            r = apostas[cont["a"]]; cont["a"] += 1
+            return r
+    g = {"re": re, "asyncio": asyncio, "BF": M, "MS": M, "CB": M, "NOME": {}, "_gs": lambda *a: None, "_r": lambda v: f"R$ {v}", "ODD_ACIMA": 1.4, "ODD_MIN": 1.6, "CP": None}
+    exec(compile(at, "apostador", "exec"), g)
+    return asyncio.run(g["_coco"](Pg(), "cocobet", {"sels": [1, 2], "odd": 6.43, "jogo": "", "pick": ""}, 25, True, 6.43 * .98)), cont
+
+
+NAO = (False, "a odd mudou para 6.43 e não consegui aceitar (TimeoutError) — NÃO apostei")
+r, c = coco([6.43, 6.40], [NAO, (True, "aposta aceita")], [100])
+ok("6,43 parada: monta de novo e entra", r[0] and c["a"] == 2, r[1])
+r, c = coco([6.43, 6.21], [NAO], [100])
+ok("6,43 -> 6,21: não aposta e diz que caiu", not r[0] and c["a"] == 1 and "caiu (era 6,43, agora 6,21)" in T(r[1], 6.43), r[1])
+r, c = coco([6.43, 6.43], [NAO, NAO], [100])
+ok("recusou de novo: para (2 idas no máximo)", not r[0] and c["a"] == 2 and c["m"] == 2)
+r, c = coco([6.43], [NAO], [100, 75])
+ok("o saldo caiu na 1ª: conta como feita, não repete", r[0] and c["a"] == 1, r[1])
+r, c = coco([6.43, 6.43], [NAO], [100, 100, 75])
+ok("o saldo caiu entre as duas: não repete e pede para conferir", not r[0] and c["a"] == 1 and "CONFIRA NA CASA" in r[1], r[1])
+r, c = coco([6.43], [NAO], [100, None])
+ok("não leu o saldo depois do clique: não repete", c["a"] == 1 and "CONFIRA NA CASA" in r[1])
+r, c = coco([None, 6.43], [(True, "aposta aceita")], [100])
+ok("não leu a odd (antes do clique): tenta de novo e entra", r[0] and c["m"] == 2)
+r, c = coco([None, None], [], [100])
+ok("site não abriu: diz isso", "não carregou" in r[1] and c["a"] == 0, r[1])
+r, c = coco([None, None], [], [100], corpo="x" * 500, slip="Seleção suspensa")
+ok("aposta fechada: diz isso", "fechada" in r[1], r[1])
+r, c = coco([None, None], [], [100], corpo="x" * 500, slip="1\nA - B")
+ok("não deu para saber: 'não consegui confirmar a odd'", "Não consegui confirmar a odd" in T(r[1], 2), r[1])
+
+sys.path.insert(0, str(RAIZ / "clientes"))
+import filtros as FI   # noqa: E402
+ok("limite do post em reais", FI.limite_do_post("🚦 Limite da aposta: US$5,28 (R$30,00)") == 30 and FI.limite_do_post("🚦 Limite da aposta: R$ 1.200,00") == 1200)
+ok("limite só em dólar, ilegível ou ausente = não sei", all(FI.limite_do_post(x) is None for x in ("🚦 Limite da aposta: US$ 5,28", "🚦 Limite da aposta: US$??,00", "💰 R$ 50,00")))
+cf = {"filtros": FI.mudar({}, {"casa": "br365", "esp": {}, "lim": "50"}, ["br365"])}
+av = lambda lim: FI.avaliar(cf, "br365", 2, [None], limite=lim)[0]
+ok("filtro 50: pega 50, pula 999 e sem limite, não mexe no EV+", av(50) is None and "999" in av(999) and "não diz" in av(None) and av(0) is None, av(999))
+print(f"{n} ok")

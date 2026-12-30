@@ -14,3 +14,11 @@ próprio que o CLIENTE paga e manda; a gente cadastra o proxy naquela conta (con
 FEITO 30/12: conta a mais = chave "casa~N" (ex. betou~2) na tabela casas, com coluna proxy própria. Cliente toca "➕ Outra conta"
 na aba Casas; fica "aguardando proxy" até o dono salvar o proxy dela (Admin, no cartão do cliente). Robô aposta a tip em todas as
 contas ligadas da casa; Valores → "Valor cheio em cada conta" (padrão) ou "Dividir" (arredonda para cima, R$1). Limite do plano conta casas, não contas.
+
+**MUDOU 30/12 à noite (Victor, depois de a tip de 0,65% do Bika entrar cheia em 10 contas da BR365 = R$ 610):** o valor da tip é o TOTAL.
+O robô usa UMA conta até o limite da aposta (🚦 do post, ou o máximo que a casa aceitar no bilhete) e só passa para a próxima se faltar valor
+("vale 1,20% = 120: uma conta 50, outra 50 e a outra 20"; "não faz sentido passar em todas nem picado"). Nunca passa do total; sobra < R$ 5 fica
+de fora. Rodízio: começa pela conta há mais tempo parada. Conta sem saldo/deslogada = tenta a próxima com o mesmo valor; dúvida se entrou = para.
+`contas_modo` = "partes" (padrão) ou "cheio" (só quem escolhe; a soma respeita o máximo por aposta). `contas_valor` antigo é ignorado, porque o
+painel gravava "cheio" sozinho. Código: robo_cli.py repartir/valores_contas/rodizio/_proxima_conta; teste: testes/clientes_contas.py.
+Filtro por limite (aba Filtros, `lim`): tip acima do limite ou sem limite escrito não é apostada. Motivos na tela: `texto_claro`.

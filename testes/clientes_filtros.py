@@ -88,7 +88,7 @@ f1 = lambda lo, hi: falha({"casa": "betou", "esp": {"futebol": {"min": lo, "max"
 ver("recusa o que não faz sentido", falha({"casa": "zz"}) and falha({"casa": "betou", "esp": {}}) and "Futebol" in f1(2, 1.5) and f1("abc", "") and f1("", "nan") and not f1("", ""))
 # ---- dentro do decidir de verdade
 A = types.SimpleNamespace(base=lambda k: k.split("~")[0], NOME={}, n_conta=lambda k: 1)
-R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "unidade_de", "contas_de", "sem_limite_dia"},
+R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "valores_contas", "unidade_de", "contas_de", "sem_limite_dia"},
           {"no_stop": lambda c: False, "re": re, "json": json, "A": A, "FI": FI, "CP": None, "MP": types.SimpleNamespace(ativo=lambda c: True), "math": __import__("math"),
            "ja_tem": lambda *a, **k: False, "ja_tem_boost": lambda *a: False, "ja_hoje": lambda c: 0})
 cli = lambda **cf: {"id": 5, "admin": 0, "plano": "pro", "casas_ok": ["99play", "cocobet"], "casas_off": [], "casas": {}, "cfg": {"unidade": 50, "teto": 200, "lim_dia": 1000, "modo": "real", **cf}}
@@ -233,6 +233,11 @@ if len(sys.argv) > 1:
         pg.click("#fSalvar"); diz("pelo menos um esporte")
         pg.check("[data-esp=futebol]"); pg.fill("[data-emin=futebol]", "1,40"); pg.check("[data-esp=volei]"); pg.fill("[data-emax=volei]", "2"); pg.click("#fSalvar"); diz("salvo")
         ver("filtro da segunda casa não mexe no da primeira", st["cf"]["filtros"]["betou"] == {"esp": {"futebol": {"min": 1.4, "max": None}, "volei": {"min": None, "max": 2.0}}, "alerta": False} and st["cf"]["filtros"]["99play"] == F99["filtros"]["99play"])
+        pg.click("[data-feditar='99play']")
+        ver("editar abre o filtro salvo preenchido", pg.input_value("#fCasa") == "99play" and pg.input_value("[data-emax=nba]") == "1,70" and pg.is_checked("#fAlerta") and not pg.is_checked("[data-esp=volei]"))
+        pg.fill("[data-emax=nba]", "5"); pg.fill("#fLim", "50"); pg.click("#fSalvar"); diz("salvo")
+        ver("editar muda só o que mexi, sem apagar", st["cf"]["filtros"]["99play"]["esp"]["nba"] == {"min": 1.5, "max": 5.0} and st["cf"]["filtros"]["99play"]["lim"] == 50 and "betou" in st["cf"]["filtros"] and "limite da aposta até R$ 50" in pg.inner_text("#filtroLista"), st["cf"]["filtros"])
+        FOTOS and pg.screenshot(path=str(FOTOS / "editar.png"), full_page=True)
         pg.click("[data-ftirar='99play']"); diz("tirado")
         ver("tirar o filtro", list(st["cf"]["filtros"]) == ["betou"])
         ver("cabe no celular", pg.evaluate("document.documentElement.scrollWidth <= innerWidth"))

@@ -83,16 +83,35 @@ def _com_nba(esps, jogo, liga):
     return ["nba" if e == "basquete" and e_nba(jogo, liga) else e for e in (esps or [None])]
 
 
+def limite_do_post(texto):
+    """🚦 "Limite da aposta: R$ 100,00" / "US$5,28 (R$30,00)" -> em reais; "US$??,00", só dólar ou sem a linha = None (não sei).
+    Mais de um bloco na múltipla: o menor (é o que segura a aposta)."""
+    ls = re.findall(r"(?mi)^[^\n]*(?:🚦|limite da aposta)[^\n]*$", str(texto or ""))
+    vs = [re.search(r"(?<!US)R\$\s*(\d[\d.]*(?:,\d{1,2})?)", l) for l in ls]
+    if not vs or not all(vs):
+        return None
+    return min(float(v.group(1).replace(".", "").replace(",", ".")) for v in vs) or None
+
+
 def regra(cf, casa):
     fs = cf.get("filtros") or {}
     return fs.get(casa) or fs.get("*")
 
 
-def avaliar(cf, casa, odd, esps, jogo="", liga=""):
+def avaliar(cf, casa, odd, esps, jogo="", liga="", limite=0):
     """-> (motivo, acima). motivo None = pode; acima = só não pode porque a odd passou da máxima do esporte (dá para alertar).
-    esps = esportes da aposta (um por jogo da múltipla; None = não sei): na múltipla, a odd total tem de caber em todos."""
+    esps = esportes da aposta (um por jogo da múltipla; None = não sei): na múltipla, a odd total tem de caber em todos.
+    limite = o "Limite da aposta" da tip em R$ (None = não veio; 0 = não se aplica, como no EV+)."""
     r = regra(cf, casa)
     if not r:
+        return None, False
+    if r.get("lim") and limite != 0:   # 30/12 (Victor): "quer pegar a que passa 50, que é menos limitante, não as que passam 999"
+        rs = lambda v: f"R$ {float(v):.2f}".replace(".", ",").replace(",00", "")
+        if limite is None:
+            return f"🎯 a tip não diz o limite da aposta e você só pega até {rs(r['lim'])} nessa casa — não apostei (aba Filtros)", False
+        if float(limite) > float(r["lim"]) + 0.01:
+            return f"🎯 fora do seu filtro nessa casa: limite da aposta {rs(limite)}, você pega até {rs(r['lim'])} (aba Filtros)", False
+    if not r.get("esp"):   # só o limite, sem escolher esporte = todos os esportes
         return None, False
     ok, esps = r.get("esp") or {}, _com_nba(esps, jogo, liga)
     fora = [e for e in esps if e and e not in ok]
@@ -157,7 +176,15 @@ def mudar(cf, q, casas):
         if lo and hi and lo > hi:
             raise ValueError(f"{NOME_ESP[k]}: a odd mínima está maior que a máxima")
         esp[k] = {"min": lo, "max": hi}
-    if not esp:
+    lim = str(q.get("lim") if q.get("lim") is not None else "").replace("R$", "").strip()
+    if lim:
+        try:
+            lim = round(float(lim.replace(".", "").replace(",", ".") if "," in lim else lim), 2)
+        except ValueError:
+            lim = -1
+        if not 1 <= lim <= 1000000:
+            raise ValueError("confira o limite da aposta: escreva só o número, ex.: 50")
+    if not esp and not lim:
         raise ValueError("marque pelo menos um esporte (para não apostar nessa casa, desligue ela na aba Casas)")
-    fs[casa] = {"esp": esp, "alerta": bool(q.get("alerta"))}
+    fs[casa] = {"esp": esp, "alerta": bool(q.get("alerta")), **({"lim": lim} if lim else {})}
     return fs

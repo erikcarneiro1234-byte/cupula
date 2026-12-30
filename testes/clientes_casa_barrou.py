@@ -19,7 +19,7 @@ def pegar(arq, nomes, ns):
 
 
 A = types.SimpleNamespace(NOME={"99play": "99play", "betou": "Betou"}, base=lambda k: k.split("~")[0], nome=lambda k: k)
-ns = pegar("robo_cli.py", {"decidir", "_filtrar", "_na_mao", "unidade_de", "CASA_SITE"},
+ns = pegar("robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "_na_mao", "unidade_de", "CASA_SITE"},
            {"FI": __import__("filtros"), "A": A, "MP": types.SimpleNamespace(ativo=lambda c: True), "TG": types.SimpleNamespace(TIPSTER={"aguas": "Peixe"}), "asyncio": asyncio, "re": re})
 enviados = []
 sys.modules["bot_cli"] = types.SimpleNamespace(avisar=lambda cid, txt: enviados.append((cid, txt)))

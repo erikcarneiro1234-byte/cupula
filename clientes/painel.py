@@ -173,7 +173,7 @@ def limites(cli):
 
 def reais(v):
     return f"{float(v):.2f}".replace(".", ",").replace(",00", "")
-CONFIG_PADRAO = {"unidade": 50, "teto": 200, "lim_dia": 1000, "stop": 300, "modo": "teste", "contas_valor": "cheio", "ev": False, "ev_de": "00:00", "ev_ate": "23:59",
+CONFIG_PADRAO = {"unidade": 50, "teto": 200, "lim_dia": 1000, "stop": 300, "modo": "teste", "contas_modo": "partes", "ev": False, "ev_de": "00:00", "ev_ate": "23:59",
                  "ev_min": 2.0, "ev_odd_min": 1.6, "ev_odd_max": 10.0, "ev_horas": 4, "ev_u_max": 3.0, "ev_u_jogo": 4.0}
 
 
@@ -1298,8 +1298,9 @@ class H(BaseHTTPRequestHandler):
                     cf["stake_ivi"] = bool(q["stake_ivi"])
                 if "alt_fora" in q:   # 30/12 (Victor): tip de casa que o robô não faz -> ALT da tip (o cliente liga; padrão desligado)
                     cf["alt_fora"] = bool(q["alt_fora"])
-                if q.get("contas_valor") in ("cheio", "dividir"):   # 30/12: várias contas na mesma casa
-                    cf["contas_valor"] = q["contas_valor"]
+                if q.get("contas_modo") in ("partes", "cheio"):   # 30/12 (Victor): o total da tip repartido entre as contas (padrão)
+                    cf["contas_modo"] = q["contas_modo"]
+                    cf.pop("contas_valor", None)
                 # 29/12 (dono): apostas EV+ automáticas, só no Elite — liga/desliga e horário (Brasília)
                 if "ev" in q and (cli["plano"] in ("completo", "teste") or cli["admin"]):
                     cf["ev"] = bool(q["ev"])

@@ -753,6 +753,20 @@ def _odd_ok(odd, minimo, t):
     return None
 
 
+async def _porque_sem_odd(page, M, cs):
+    """30/12 (Bika: "podia melhorar a justificativa"): o bilhete ficou sem a odd total 2 vezes -> o motivo pelo que a casa mostra."""
+    try:
+        corpo, slip = str(await page.evaluate("document.body.innerText") or ""), str(await M.texto_slip(page) or "")
+    except Exception:
+        corpo, slip = "", ""
+    print(f"{cs} bilhete sem a odd total: {page.url[:90]} página {corpo[:200]!r} bilhete {slip[-400:]!r}", flush=True)
+    if len(corpo.strip()) < 200 or re.search(r"manuten[çc][ãa]o|maintenance|\b50[234]\b|bad gateway|service unavailable|fora do ar|temporarily unavailable", corpo[:1500], re.I):
+        return f"o site da {NOME.get(cs, cs)} não carregou (fora do ar?) — não apostei"
+    if re.search(r"suspens|suspended|encerrad|fechad|closed|indispon[íi]ve|unavailable|expirad", slip, re.I):
+        return "essa aposta está fechada na casa agora — não apostei"
+    return "não li a odd total no bilhete"
+
+
 async def _coco(page, cs, t, brl, real, minimo):
     M = BF if cs == "botaficha" else MS if cs == "mystake" else CB
     sels, nota = t["sels"], ""
@@ -762,6 +776,11 @@ async def _coco(page, cs, t, brl, real, minimo):
             return False, f"ALT na Bota Ficha: {info} — não apostei", None, _r(brl)
         sels, nota = [sel], f"ALT da {t.get('casa_tip')} na Bota Ficha · "
     ok, msg, odd = await M.montar(page, sels)
+    if not ok and "não li a odd total" in str(msg):   # 30/12 (Bika, MyStake 19:41): ainda não cliquei em nada -> monta de novo 1 vez
+        await page.wait_for_timeout(3000)
+        ok, msg, odd = await M.montar(page, sels)
+        if not ok and "não li a odd total" in str(msg):
+            msg = await _porque_sem_odd(page, M, cs)
     if not ok:   # 30/12 (Bika, MyStake): a casa mostrou a verificação de segurança (Cloudflare) ao robô -> diz isso (nunca tenta passar)
         try:
             if re.search(r"verificação de segurança|Verifying you are human|Just a moment", await page.evaluate("document.body.innerText.slice(0,400)"), re.I):
@@ -792,6 +811,9 @@ async def _coco(page, cs, t, brl, real, minimo):
         _gs(page, saldo)
         if saldo is None and real:
             ok, msg = False, "não li o saldo (a conta pode ter desconectado: conecte de novo no painel) — não apostei"
+        elif t.get("_saldo0") and (saldo is None or saldo <= t["_saldo0"] - valor * 0.5):   # 2ª ida: a 1ª pode ter entrado atrasada
+            await M.limpar(page)
+            return False, nota + "a casa falou em odd nova e o saldo caiu depois: não apostei de novo. CONFIRA NA CASA (pode ter entrado)", odd, txt
         elif saldo is not None and saldo + 1e-9 < valor:
             ok, msg = False, f"💸 saldo {saldo:.2f}, precisa de {txt}"
     if ok and not await M.por_valor(page, valor):
@@ -817,6 +839,7 @@ async def _coco(page, cs, t, brl, real, minimo):
         await M.limpar(page)
         return True, nota + f"🧪 TESTE: bilhete montado e conferido, {txt} @ {odd} — não apostei", odd, txt
     ok, msg2 = await (M.apostar(page, minimo) if cs in ("cocobet", "mystake") else M.apostar(page))
+    velho = "não consegui aceitar" in msg2   # aviso de odd nova com o bilhete ainda na odd velha
     if ok and cs in ("cocobet", "mystake") and getattr(M, "ULT_ODD", [None])[0]:
         odd = M.ULT_ODD[0]
     if saldo is not None and (not ok or "contei como feita" in msg2):   # sem confirmação: o saldo diz se entrou
@@ -844,6 +867,11 @@ async def _coco(page, cs, t, brl, real, minimo):
             if not ok and "não entrou" not in msg2.lower():
                 msg2 = (re.sub(r"\s*—?\s*NÃO apostei", "", msg2).replace(" (contei como feita)", "").replace("CONFIRA NA CASA", "").rstrip(" .")
                         + " — cliquei em apostar e não consegui conferir pelo saldo. CONFIRA NA CASA (pode ter entrado)")
+    # 30/12 (Bika/Soler, CocoBet 20:00, 6,43: "Odds Changed" com o bilhete parado na odd velha, sem botão para aceitar): o saldo
+    # provou que NÃO entrou -> monta de novo (vem a odd de agora, que passa pelo mesmo mínimo) e tenta mais 1 vez só
+    if not ok and velho and saldo is not None and "a casa NÃO aceitou" in msg2 and not t.get("_saldo0"):
+        print(f"{cs}: odd velha no bilhete ({odd}), não entrou -> monto de novo com a odd de agora", flush=True)
+        return await _coco(page, cs, dict(t, _saldo0=saldo), brl, real, minimo)
     if not ok:
         await M.limpar(page)
     return ok, nota + (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg2, odd, txt
@@ -1192,7 +1220,7 @@ def _ev_valor(odd, i, cf):
     u = ev_unidades(odd, float(i["justa"]), cf.get("ev_u_max", EV_MAX_U))
     if i.get("_u_max") is not None:   # 30/12: teto do jogador/prop (regras do robô do dono)
         u = min(u, float(i["_u_max"]))
-    return u, round(min(u * float(cf["unidade"]), float(cf["teto"])), 2)
+    return u, round(min(u * float(cf["unidade"]), float(cf["teto"]), float(i.get("_valor_max") or 1e9)), 2)   # _valor_max: parte desta conta
 
 
 def _ev_destino(url):

@@ -36,6 +36,12 @@ function nav() {
   if (atual === "problemas") carregarProblemas();
 }
 
+function contasAviso(e) {   // 30/12 (Bika: 0,65% entrou em 10 contas): mostra quanto sai de verdade
+  const n = Math.max(0, ...(e.casas || []).map(k => +k.contas || 1)), cheio = $("contasValor").value === "cheio", u = +e.config.unidade || 100;
+  $("contasAviso").textContent = n < 2 ? "" : cheio
+    ? `⚠️ Cada tip sai repetida: com ${n} contas, uma tip de R$ ${u} vira R$ ${u * n} no total (até o seu máximo por aposta, somando as contas).`
+    : `O valor da tip é o total. Exemplo: tip de R$ 120 com limite de R$ 50 por conta vai em 3 contas (50 + 50 + 20).`;
+}
 function tudo() {
   const e = EU, nc = new Set(e.casas.filter(c => c.estado === "ok").map(c => c.k.split("~")[0])).size, ng = e.tg_grupos.length + e.grupos.filter(g => g.on).length;
   $("quem").textContent = e.nome + (e.admin ? " · dono" : "");
@@ -89,7 +95,7 @@ function tudo() {
     ${g.breve ? `<span class="tag t-no">em breve</span>` : `<label class="sw"><input type="checkbox" data-g="${g.k}" ${g.on ? "checked" : ""} aria-label="${esc(g.n)}"><span></span></label>`}</div>`).join("");
   tgDesenhar();
   for (const k of ["unidade", "teto", "lim_dia", "stop"]) if (document.activeElement !== $(k)) $(k).value = e.config[k];
-  if ($("contasValor")) $("contasValor").value = e.config.contas_valor || "cheio";
+  if ($("contasValor")) { $("contasValor").value = e.config.contas_modo === "cheio" ? "cheio" : "partes"; contasAviso(e); $("contasValor").onchange = () => contasAviso(e); }
   if ($("cocoCasa")) $("cocoCasa").value = e.config.coco_casa || "cada";
   if ($("altFora")) $("altFora").value = e.config.alt_fora ? "1" : "0";
   filtroDesenhar(e); filtroLista(e);
@@ -245,7 +251,7 @@ let fCasa = "";
 const fOdd = v => v ? Number(v).toFixed(2).replace(".", ",") : "";
 const fNome = (e, k) => k === "*" ? "Todas as casas" : (e.casas.find(c => c.k === k) || {n: k}).n;
 const fFaixa = r => r.min && r.max ? `${fOdd(r.min)} a ${fOdd(r.max)}` : r.min ? `a partir de ${fOdd(r.min)}` : r.max ? `até ${fOdd(r.max)}` : "qualquer odd";
-const filtroResumo = (e, r) => e.filtro.esportes.filter(([k]) => r.esp[k]).map(([k, t]) => `${t}: ${fFaixa(r.esp[k])}`).join(" · ") + (r.alerta ? " · 🔔 alerta ligado" : "");
+const filtroResumo = (e, r) => e.filtro.esportes.filter(([k]) => r.esp[k]).map(([k, t]) => `${t}: ${fFaixa(r.esp[k])}`).join(" · ") + (r.lim ? `${Object.keys(r.esp).length ? " · " : "Todos os esportes · "}🚦 limite da aposta até R$ ${fOdd(r.lim)}` : "") + (r.alerta ? " · 🔔 alerta ligado" : "");
 function filtroDesenhar(e, forcar) {
   const b = $("filtroBox"); if (!b || !e.filtro || (!forcar && b.dataset.casa !== undefined)) return;   // (não apaga o que o cliente está mexendo)
   const fs = e.config.filtros || {}, r = fs[fCasa] || {esp: {}}, at = e.filtro.atalho;
@@ -263,6 +269,9 @@ function filtroDesenhar(e, forcar) {
     <h3 style="margin:18px 0 4px;font-size:16px">2. Esportes e odds</h3>
     <p class="suave" style="font-size:14px;margin-bottom:6px">Marque o esporte e diga a odd dele. O que ficar desmarcado o robô não pega nessa casa.</p>
     ${e.filtro.esportes.map(lin).join("")}
+    <h3 style="margin:18px 0 4px;font-size:16px">3. Limite da aposta <small class="suave">(opcional)</small></h3>
+    <label class="campo">Pegar só tips com limite de até R$<input id="fLim" type="text" inputmode="decimal" placeholder="sem filtro de limite" value="${fOdd(r.lim)}"></label>
+    <p class="suave" style="font-size:14px;margin-top:6px">É o "🚦 Limite da aposta" que vem na tip. Ex.: 50 pega as de limite R$ 50 e pula as de R$ 999. Com isso preenchido, tip que não diz o limite também fica de fora. Não vale para o EV+.</p>
     <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin-top:18px"><input type="checkbox" id="fAlerta" ${r.alerta ? "checked" : ""} style="margin-top:4px;flex:none">
       <span><b>🔔 Me avisar quando a odd passar da máxima</b><br><span class="suave" style="font-size:14px">O robô não aposta, só manda um alerta no Telegram. Só em tips e superodds que valem mais de 1% (1 unidade).${e.bot ? "" : " Precisa ligar o bot do Telegram na aba Início."}</span></span></label>
     <button class="b b1" id="fSalvar" type="button" style="margin-top:16px;width:100%">Salvar o filtro</button>`) + `<p class="suave" id="fMsg" role="status" style="margin-top:10px"></p>`;
@@ -271,7 +280,7 @@ const filtroFaixas = () => document.querySelectorAll("[data-esp]").forEach(x => 
 function filtroLista(e) {
   const fs = e.config.filtros || {}, ks = Object.keys(fs);
   if ($("filtroLista")) $("filtroLista").innerHTML = ks.length ? ks.map(k => `<div class="grupo"><div><h3>${esc(fNome(e, k))}</h3><p class="suave" style="font-size:14px">${esc(filtroResumo(e, fs[k]))}</p></div>
-    <button class="b b3" type="button" data-ftirar="${esc(k)}">Tirar</button></div>`).join("") : `<p class="suave">Nenhum filtro: o robô pega tudo o que os seus grupos mandam.</p>`;
+    <div style="display:flex;gap:8px;flex:none"><button class="b b2" type="button" data-feditar="${esc(k)}">✏️ Editar</button><button class="b b3" type="button" data-ftirar="${esc(k)}">Tirar</button></div></div>`).join("") : `<p class="suave">Nenhum filtro: o robô pega tudo o que os seus grupos mandam.</p>`;
 }
 async function filtroSalvar(q) {
   $("fMsg").textContent = "Salvando…";
@@ -477,8 +486,9 @@ document.addEventListener("click", async e => {
     if (t.id === "fAtalho") { const a = EU.filtro.atalho; document.querySelectorAll("[data-esp]").forEach(x => { const k = x.dataset.esp; x.checked = a.esportes.includes(k);
       if (x.checked) { document.querySelector(`[data-emin="${k}"]`).value = fOdd(a.min); document.querySelector(`[data-emax="${k}"]`).value = fOdd(a.max); } });
       filtroFaixas(); $("fMsg").textContent = "Confira e toque em Salvar o filtro."; }
-    if (t.id === "fSalvar") await filtroSalvar({casa: fCasa, alerta: $("fAlerta").checked, esp: Object.fromEntries([...document.querySelectorAll("[data-esp]")].filter(x => x.checked)
+    if (t.id === "fSalvar") await filtroSalvar({casa: fCasa, alerta: $("fAlerta").checked, lim: $("fLim").value, esp: Object.fromEntries([...document.querySelectorAll("[data-esp]")].filter(x => x.checked)
       .map(x => [x.dataset.esp, {min: document.querySelector(`[data-emin="${x.dataset.esp}"]`).value, max: document.querySelector(`[data-emax="${x.dataset.esp}"]`).value}]))});
+    if (t.dataset.feditar) { fCasa = t.dataset.feditar; filtroDesenhar(EU, true); $("fMsg").textContent = `Mude o que quiser em ${fNome(EU, fCasa)} e toque em Salvar o filtro.`; $("filtroBox").scrollIntoView({behavior: "smooth", block: "start"}); }
     if (t.dataset.ftirar) await filtroSalvar({casa: t.dataset.ftirar, tirar: 1});
     if (t.id === "jFim") terminei();
     if (t.id === "jBarrou") barrou();
@@ -494,7 +504,7 @@ document.addEventListener("click", async e => {
       delete $("evCasas").dataset.mexeu; EU = await api("/config", q); tudo(); $("evSalvo").textContent = "Salvo.";
     }
     if (t.id === "salvar") {
-      const q = {modo, contas_valor: $("contasValor").value, stake_ivi: $("stakeIvi").value === "1", coco_casa: $("cocoCasa").value, alt_fora: $("altFora").value === "1",
+      const q = {modo, contas_modo: $("contasValor").value, stake_ivi: $("stakeIvi").value === "1", coco_casa: $("cocoCasa").value, alt_fora: $("altFora").value === "1",
                  unidade_tip: Object.fromEntries([...document.querySelectorAll("[data-ut]")].map(x => [x.dataset.ut, +x.value || 0]))}; for (const k of ["unidade", "teto", "lim_dia", "stop"]) q[k] = +$(k).value;
       EU = await api("/config", q); tudo(); $("salvo").textContent = "Salvo.";
     }

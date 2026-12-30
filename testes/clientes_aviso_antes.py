@@ -47,7 +47,7 @@ def db():
 sys.modules["bot_cli"] = types.SimpleNamespace(avisar=lambda cid, txt: fez.append("aviso " + txt.split("\n")[0]) or 1)
 R = pegar("clientes/robo_cli.py", {"_TAREFAS", "_tarefa", "_rodar"},
           {"asyncio": asyncio, "re": re, "time": time, "json": json, "db": db, "_INCERTO": re.compile("CONFIRA"), "saldo_depois": saldo_depois,
-           "A": types.SimpleNamespace(executar=executar, nome=lambda c: "CocoBet"), "_plano_alt": lambda *a: None, "_top_sel": lambda *a: ("", ""),
+           "A": types.SimpleNamespace(executar=executar, nome=lambda c: "CocoBet"), "_plano_alt": lambda *a: None, "_proxima_conta": lambda *a: None, "_lim_tip": lambda t: None, "texto_claro": lambda r, o=None: r, "_top_sel": lambda *a: ("", ""),
            "TG": types.SimpleNamespace(curtir=curtir_preso, TIPSTER={}), "track_planilhar": lambda *a: fez.append("track")})
 erros = 0
 
