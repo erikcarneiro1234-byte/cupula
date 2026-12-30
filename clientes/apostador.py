@@ -1738,11 +1738,18 @@ async def _tp_entrou(page, t, valor):
                 corpo = await page.evaluate("document.body.innerText")
             except Exception:
                 return False
-            if vtxt in corpo and chave and all(k in corpo.lower() for k in chave[:2]):
-                i = corpo.find(vtxt)
-                perto = corpo[max(0, i - 600): i + 200].lower()
-                if all(k in perto for k in chave[:2]):
-                    return True
+            # 30/12 (Bika, Durant 54,50 -> a casa mostrou 54.53 BRL): valor perto (±2%), não exato
+            low = corpo.lower()
+            if chave and all(k in low for k in chave[:2]):
+                for mm in re.finditer(r"(\d{1,6}[.,]\d{2})\s*(?:brl|r\$)?", low):
+                    try:
+                        n = float(mm.group(1).replace(",", "."))
+                    except ValueError:
+                        continue
+                    if abs(n - valor) <= max(0.30, 0.02 * valor):
+                        perto = low[max(0, mm.start() - 700): mm.end() + 200]
+                        if all(k in perto for k in chave[:2]):
+                            return True
             try:
                 await page.get_by_text(nome, exact=True).first.click(timeout=2000)
                 await page.wait_for_timeout(2500)
