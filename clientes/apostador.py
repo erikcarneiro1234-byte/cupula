@@ -36,7 +36,7 @@ PARADO_MIN = 10
 MAX_CHROME = int(os.environ.get("CLIENTES_MAX_CHROME", "12"))   # 29/12 (dono: a odd tem que pegar para TODOS; demora do robô nunca): era 4
 ODD_MIN = 1.6
 NOME = {"cocobet": "CocoBet", "botaficha": "Bota Ficha", "1win": "1win", "bullsw": "Bullsw", "copawin": "CopaWin",
-        "br365": "BR365", "99play": "99play", "betou": "Betou"}
+        "br365": "BR365", "99play": "99play", "betou": "Betou", "thunderpick": "Thunderpick"}
 
 
 # ------------------------------------------------------------------ 99play e Betou = plataforma da BR365 (mesmos jogos e ids)
@@ -72,10 +72,40 @@ def _ler_plat(casa_re, link_re):
     return ler
 
 
+def _tp_chave(u):
+    """29/12: link da tip da Thunderpick (go.thunder.partners/...landingPage=thunderpick.io/match/ID?peixe=h.BASE64)."""
+    from urllib.parse import unquote
+    m = re.search(r"thunderpick\.io/match/(\d+)\?peixe=(h\.[\w\-]+)", unquote(unquote(u or "")))
+    return m.group(0) if m else None
+
+
+def _tp_sels(chave):
+    import base64
+    m = re.search(r"match/(\d+)\?peixe=h\.([\w\-]+)", chave or "")
+    if not m:
+        return None, []
+    b = m.group(2)
+    try:
+        return m.group(1), json.loads(base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)))
+    except Exception:
+        return m.group(1), []
+
+
+def _ler_tp(texto):
+    t = OP.ler(texto or "", r"thunder\s*pick(?:\.io)?", _tp_chave)
+    if not t or t.get("esperar"):
+        return t
+    ev, sels = _tp_sels(t.get("sb"))
+    if len(sels) != 1:
+        return None   # múltipla ou link sem a seleção: ainda não
+    return dict(t, tp=dict(sels[0], e=ev))
+
+
 LEITORES = [   # (casa, leitor). coco_ponte.ler devolve cocobet (também MyStake) ou botaficha (também ALT Bota Ficha)
     (None, CP.ler), ("1win", OP.ler), ("bullsw", BP.ler), ("copawin", WP.ler), ("br365", RP.ler),
     ("99play", _ler_plat(r"99\s*play(?:\.\w+)?", r"99play\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
     ("betou", _ler_plat(r"bett?ou(?:\.fun|\.com)?", r"bett?ou\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
+    ("thunderpick", _ler_tp),   # 29/12 (dono: autorizada)
 ]
 
 
@@ -270,6 +300,8 @@ async def _executar(page, casa, t, brl, real):
         return await _1win(page, t, brl, real, minimo)
     if casa in ("bullsw", "copawin"):
         return await _bullsw(page, BU if casa == "bullsw" else CW, casa, t, brl, real, minimo)
+    if casa == "thunderpick":
+        return await _thunderpick(page, t, brl, real, minimo)
     if casa in ("99play", "betou"):   # bilhete do lado da página (a BR365 é a barra de baixo)
         return await _plat_lateral(page, PLAT[casa], casa, t, brl, real, minimo)
     if casa in PLAT:
@@ -671,3 +703,177 @@ async def aquecer(clis):
                 NAV[k]["quente"] = True
         except Exception as e:
             print(f"aquecer {k}:", repr(e)[:120], flush=True)
+
+
+# ------------------------------------------------------------------ 29/12 (dono: "subir a Thunderpick... autorizada")
+# O link da tip traz a seleção exata (mercado, linha, lado, odd). A casa tem a lista interna /api/markets/<jogo> com o id de
+# cada seleção, e o botão da odd na página tem data-testid="selection-<id>". O cliente entra na conta pela janela do painel
+# (passa o captcha/Cloudflare uma vez) e o robô reusa a sessão.
+TP = "https://thunderpick.io"
+_cambio = {}
+
+
+def _brl_por(moeda):
+    """quantos R$ vale 1 unidade da moeda da conta (cache de 30 min)."""
+    moeda = (moeda or "BRL").upper()
+    if moeda in ("BRL", "R$"):
+        return 1.0
+    v = _cambio.get(moeda)
+    if v and time.time() - v[1] < 1800:
+        return v[0]
+    import urllib.request
+    par = {"USD": "USD-BRL", "EUR": "EUR-BRL", "USDT": "USD-BRL", "USDC": "USD-BRL"}.get(moeda)
+    if not par:
+        raise RuntimeError(f"moeda da conta {moeda} sem câmbio")
+    try:
+        with urllib.request.urlopen(f"https://economia.awesomeapi.com.br/json/last/{par}", timeout=15) as r:
+            x = float(list(json.loads(r.read()).values())[0]["bid"])
+    except Exception:   # a awesomeapi dá 429 (cota) -> a mesma cotação que a Cloudbet usa (como no robô do dono)
+        q = urllib.request.Request("https://www.cloudbet.com/sports-data/currency-service/v2/exchange-rate.json",
+                                   headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(q, timeout=15) as r:
+            rt = json.loads(r.read())["rates"]
+        x = float(rt["BRL"]["value"]) / float(rt[{"USD": "USDT", "USDC": "USDC", "USDT": "USDT"}.get(moeda, moeda)]["value"])
+    _cambio[moeda] = (x, time.time())
+    return x
+
+
+def _tp_achar(mercados, sel):
+    """seleção da tip -> (mercado, seleção) na lista da casa (nome do mercado + lado + linha iguais)."""
+    try:
+        linha = float(sel.get("b")) if sel.get("b") not in (None, "") else None
+    except ValueError:
+        linha = None
+    for m in mercados:
+        if m.get("name") != sel.get("m"):
+            continue
+        for s in m.get("selections") or []:
+            if s.get("name") != sel.get("s"):
+                continue
+            v = s.get("total") if s.get("total") is not None else s.get("handicap")
+            if linha is None or (v is not None and abs(float(v) - linha) < 1e-6):
+                return m, s
+    return None, None
+
+
+async def _tp_txt(page, sel):
+    try:
+        return (await page.locator(sel).first.inner_text(timeout=3000)).strip()
+    except Exception:
+        return ""
+
+
+async def _tp_limpar(page):
+    try:
+        b = page.locator('[data-testid="remove-all-button"]')
+        if await b.count():
+            await b.first.click(timeout=3000)
+            await page.wait_for_timeout(800)
+    except Exception:
+        pass
+    return await page.locator('[data-testid^="delete-button-"]').count() == 0
+
+
+async def _thunderpick(page, t, brl, real, minimo):
+    txt = _r(brl)
+    sel = t.get("tp") or {}
+    ev = str(sel.get("e") or "")
+    if not ev:
+        return False, "a tip não trouxe a seleção da Thunderpick", None, txt
+    if "thunderpick.io" not in page.url:
+        await page.goto(TP + "/sports", wait_until="domcontentloaded", timeout=60000)
+        await page.wait_for_timeout(4000)
+    try:
+        r = await page.evaluate("async u => (await fetch(u, {credentials: 'include'})).json()", f"/api/markets/{ev}")
+        mercados = r.get("data") or []
+    except Exception as e:
+        return False, f"não consegui ler os mercados da Thunderpick ({e!r})"[:160], None, txt
+    m, s = _tp_achar(mercados, sel)
+    if not s:
+        return False, f"🚫 a linha '{sel.get('m')} {sel.get('s')} {sel.get('b')}' não está mais na Thunderpick — pulei", None, txt
+    if m.get("status") != 1 or s.get("status") != 1:
+        return False, "linha suspensa na Thunderpick — não apostei", s.get("odds"), txt
+    odd = float(s["odds"])
+    if (e := _odd_ok(odd, minimo, t)):
+        return False, e, odd, txt
+    await page.goto(f"{TP}/match/{ev}", wait_until="domcontentloaded", timeout=60000)
+    await page.wait_for_timeout(6000)
+    for txt_bt in ("Decline all", "Recusar tudo"):
+        try:
+            await page.get_by_text(txt_bt, exact=True).click(timeout=1500)
+        except Exception:
+            pass
+    if not await _tp_limpar(page):
+        return False, "o bilhete tinha seleções antigas e não consegui limpar", odd, txt
+    bt = page.locator(f'button.odds-button[data-testid="selection-{s["id"]}"]')
+    if not await bt.count():   # o mercado está em outra aba (Totals, Corners, Players...)
+        # abas da página (os nomes vêm de /api/market-groups); a do mercado costuma bater com uma palavra do nome dele
+        nm = (sel.get("m") or "").lower()
+        abas = ["All", "Corners" if "corner" in nm else "", "Players" if nm.startswith("player") else "", "Player Props" if nm.startswith("player") else "",
+                "Totals" if "total" in nm else "", "Handicaps" if "handicap" in nm else "", "Half 1" if "1st half" in nm else "",
+                "Half 2" if "2nd half" in nm else "", "Cards" if "card" in nm else "", "Main", "Match", "Combined"]
+        for nome in [a for a in dict.fromkeys(abas) if a]:
+            try:
+                await page.get_by_text(nome, exact=True).first.click(timeout=2000)
+                await page.wait_for_timeout(1800)
+            except Exception:
+                continue
+            for _ in range(3):   # a lista é longa: rola até o botão aparecer
+                if await bt.count():
+                    break
+                await page.mouse.wheel(0, 2500)
+                await page.wait_for_timeout(700)
+            if await bt.count():
+                break
+    if not await bt.count():
+        return False, "não achei o botão dessa linha na página da Thunderpick — não apostei", odd, txt
+    await bt.first.scroll_into_view_if_needed()
+    await bt.first.click()
+    await page.wait_for_timeout(2500)
+    item = page.locator(f'[data-testid="selection-{s["id"]}"]:not(button)').first
+    if await page.locator('[data-testid^="delete-button-"]').count() != 1 or not await item.count():
+        await _tp_limpar(page)
+        return False, f"o bilhete ficou com {await page.locator('[data-testid^=delete-button-]').count()} seleções — limpei", odd, txt
+    odd_bil = P._odd_txt(await _tp_txt(page, f'[data-testid="selection-odds-{s["id"]}"]'))
+    if (e := _odd_ok(odd_bil, minimo, t)):
+        await _tp_limpar(page)
+        return False, e, odd_bil, txt
+    odd = odd_bil
+    ic = await item.locator('[data-testid^="currency-icon-"]').first.get_attribute("data-testid") if await item.locator('[data-testid^="currency-icon-"]').count() else ""
+    moeda = (ic or "currency-icon-BRL").rsplit("-", 1)[-1]
+    try:
+        valor = round(brl / _brl_por(moeda), 2)
+    except Exception as e:
+        await _tp_limpar(page)
+        return False, f"não converti R$ para {moeda} ({e})"[:150], odd, txt
+    campo = item.locator('input[data-testid="amount-input"]').first
+    await campo.click()
+    await campo.fill("")
+    await campo.type(f"{valor:.2f}", delay=40)
+    await page.wait_for_timeout(1200)
+    resumo = await _tp_txt(page, '[data-testid="bet-slip-summary"]')
+    nums = [float(x.replace(",", "")) for x in re.findall(r"(\d[\d,]*\.\d{2})\s*" + moeda, resumo)]
+    if not nums or abs(nums[0] - valor) > 0.011:
+        await _tp_limpar(page)
+        return False, f"o bilhete mostra {resumo[:80]!r} e eu pus {valor:.2f} {moeda} — não apostei", odd, txt
+    info = f"{sel.get('m')} · {sel.get('s')} {sel.get('b') or ''}".strip()
+    botao = page.locator('[data-testid="bet-slip-submit-button"]').first
+    rot = (await _tp_txt(page, '[data-testid="bet-slip-submit-button"]')).lower()
+    if "log in" in rot or "entrar" in rot:
+        await _tp_limpar(page)
+        if real:
+            return False, "a Thunderpick não está logada (conecte de novo no painel) — não apostei", odd, txt
+        return True, f"🧪 TESTE: bilhete montado e conferido ({info}), {valor:.2f} {moeda} ≈ {txt} @ {odd} — não apostei (a conta não está logada)", odd, txt
+    if not real:
+        await _tp_limpar(page)
+        return True, f"🧪 TESTE: bilhete montado e conferido ({info}), {valor:.2f} {moeda} ≈ {txt} @ {odd} — não apostei", odd, txt
+    await botao.click()
+    for _ in range(20):
+        await page.wait_for_timeout(1000)
+        msg = (await _tp_txt(page, '[data-testid="bet-slip-summary-message"]') + " " + await _tp_txt(page, "aside")).lower()
+        if re.search(r"bet (was )?(placed|accepted)|aposta (feita|aceita|realizada)|success", msg):
+            return True, f"✅ {valor:.2f} {moeda} ≈ {txt} @ {odd_bil or odd} · {info}", odd_bil or odd, txt
+        if re.search(r"odds (have )?changed|insufficient|rejected|error|not enough|limit", msg):
+            await _tp_limpar(page)
+            return False, f"❌ a Thunderpick recusou: {msg[:140]}", odd, txt
+    return False, "a Thunderpick não confirmou em 20 s — CONFIRA NA CASA (pode ter entrado)", odd, txt

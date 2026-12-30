@@ -55,6 +55,7 @@ CASAS = [
     {"k": "copawin", "n": "CopaWin", "url": "https://wncopa.com/"},
     {"k": "br365", "n": "BR365", "url": "https://br365.xyz/sports"},
     {"k": "99play", "n": "99play", "url": "https://99play.io/sports"},   # 29/12: mesma plataforma da BR365   # 28/12: mercado normal das tips do Peixe
+    {"k": "thunderpick", "n": "Thunderpick", "url": "https://thunderpick.io/"},   # 29/12 (dono: autorizada): o cliente passa o Cloudflare/captcha na janela
     {"k": "cloudbet", "n": "Cloudbet", "api": 1},
     {"k": "golazo", "n": "Golazo", "api": 1},
     {"k": "kalshi", "n": "Kalshi", "api": 1},
@@ -85,7 +86,8 @@ SITUACAO = {
     "apexium": ("fazer", "abre normal no robô: falta ensinar"),
     "stake": ("nao", "a casa bloqueia robôs"),
     "mystake": ("nao", "verificação anti-robô na entrada"), "betonline": ("nao", "verificação anti-robô na entrada"),
-    "captainsbet": ("nao", "verificação anti-robô na entrada"), "thunderpick": ("nao", "captcha no login"),
+    "captainsbet": ("nao", "verificação anti-robô na entrada"),
+    "thunderpick": ("ok", "thunderpick"),   # 29/12 (dono: autorizada): o cliente passa o captcha na janela uma vez
     "bet25": ("nao", "verificação anti-robô na entrada"),
     "overtimesportsbook": ("nao", "aposta por carteira cripto"), "polymarket": ("nao", "aposta por carteira cripto"),
 }
