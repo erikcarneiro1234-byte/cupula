@@ -51,7 +51,7 @@ CASAS = [
     {"k": "ivibet", "n": "Ivibet", "url": "https://ivibet.com/"},
     {"k": "betako", "n": "Betako", "url": "https://betako.space/"},   # 30/12: /esportes dá 403 (Cloudflare) para quem chega de fora; a página inicial abre   # 30/12: betako.io saiu do ar (Bika: DNS_PROBE_FINISHED_NXDOMAIN)
     {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook", "sessao": 1},
-    {"k": "mystake", "n": "MyStake", "url": "https://mystake.win/br/sportsbook", "sessao": 1, "proxy": 1},   # 30/12 (dono): clone da CocoBet; recusa o servidor (403)   # 30/12 (Soler: INVALID_V3_CODE no login): Chrome comum
+    {"k": "mystake", "n": "MyStake", "url": "https://mystake.win/br/sportsbook", "sessao": 1},   # 30/12 (dono): clone da CocoBet; mystake.win abre pelo servidor (o .com dava 403; o proxy do Soler recusa o .win: 572)   # 30/12 (Soler: INVALID_V3_CODE no login): Chrome comum
     {"k": "botaficha", "n": "Bota Ficha", "url": "https://botaficha.bet/esportes", "sessao": 1},
     {"k": "luckvolt", "n": "LuckVolt", "url": "https://luckvolt-b3.com"},
     {"k": "1win", "n": "1win", "url": "https://1win.com/pt"},   # 30/12 (Soler: erro no captcha do login): Chrome comum
