@@ -87,9 +87,9 @@ function tudo() {
   if ($("cocoCasa")) $("cocoCasa").value = e.config.coco_casa || "cada";
   if ($("stakeIvi")) $("stakeIvi").value = e.config.stake_ivi === false ? "0" : "1";
   if (!window._evcOuve) { window._evcOuve = 1; document.addEventListener("change", async ev => { if (ev.target.dataset && ev.target.dataset.cupt) {
-    $("cupTop").dataset.mexeu = 1; $("cupMsg").textContent = "Salvando…";
+    window.CUP_MEXEU = 1; $("cupMsg").textContent = "Salvando…";
     try { EU = await api("/config", {cupula_topicos: [...document.querySelectorAll("[data-cupt]")].filter(x => x.checked).map(x => x.dataset.cupt)});
-      delete $("cupTop").dataset.mexeu; $("cupMsg").textContent = "Tópicos salvos ✓"; } catch (e) { $("cupMsg").textContent = "Não salvou — tente de novo"; } return; }
+      window.CUP_MEXEU = 0; $("cupMsg").textContent = "Tópicos salvos ✓"; } catch (e) { $("cupMsg").textContent = "Não salvou — tente de novo"; } return; }
   if (ev.target.dataset && ev.target.dataset.evc) {
     // 30/12 (Soler: "desmarco e aparece que não salva"): cada casa marcada/desmarcada já salva sozinha
     $("evCasas").dataset.mexeu = 1; $("evSalvo").textContent = "Salvando…"; evResumo();
@@ -115,10 +115,13 @@ function cupDesenhar() {
   const e = EU; if (!e || !$("cupTop")) return;
   const cup = g => String(g.id) === "-1004331145790";
   const membro = (e.tg_grupos || []).some(cup) || (TGL || []).some(cup);
-  $("cupTop").hidden = !membro;
-  if (!membro || $("cupTop").dataset.mexeu) return;
+  // 30/12 (dono: "logo abaixo aonde? precisa ficar bem visível"): a escolha fica DENTRO da linha da Cúpula, destacada
+  const alvo = $("cupIn") || $("cupTop");
+  $("cupTop").hidden = !membro || alvo !== $("cupTop");
+  if (!membro || window.CUP_MEXEU) return;
+  if (alvo !== $("cupTop")) alvo.style.cssText = "border:2px solid #4f7cff;border-radius:14px;padding:14px;margin:4px 0 14px;background:rgba(79,124,255,.10)";
   const ct = e.config.cupula_topicos || ["Superodds"];
-  $("cupTop").innerHTML = `<h3>🏛️ Tópicos da Cúpula</h3><p class="suave" style="font-size:13px;margin:4px 0 10px">Escolha de quais tópicos da Cúpula o robô pega as tips
+  alvo.innerHTML = `<h3>🏛️ Tópicos da Cúpula — escolha aqui</h3><p class="suave" style="font-size:13px;margin:4px 0 10px">Escolha de quais tópicos da Cúpula o robô pega as tips
       (cada um liga e desliga na hora). Ele aposta só nas casas ligadas na aba Casas.<br>• <b>Superodds</b>: as superodds do grupo, com o "Vale X%" na sua unidade.
       <br>• <b>Lemos, Padovan, Envios e Lucxs</b>: nas casas BR365, 99play, Velvet, Betaro, Trunfo e Betou.<br>• <b>Chimpa Chasing e Cobaias</b>: como no robô da Cúpula,
       na Ivibet, quando ela paga mais que a casa da tip.${(e.tg_grupos || []).some(cup) ? "" : "<br><b>Ligue a Cúpula na lista acima e salve os grupos</b> para os tópicos valerem."}</p>
@@ -143,9 +146,9 @@ function tgDesenhar() {
     return;
   }
   const esc_ = new Set(e.tg_grupos.map(g => g.id));
-  const lista = TGL ? TGL.map(g => `<div class="grupo"><div><h3>${esc(g.titulo)}</h3><p class="suave" style="font-size:14px">${String(g.id) === "-1004331145790" ? "✅ o robô já aposta nesse — escolha os tópicos logo abaixo" : g.tipster ? "✅ o robô já aposta nesse (" + esc(g.tn) + ")" : "o robô ainda não lê esse grupo"}</p></div>
-      <label class="sw"><input type="checkbox" data-tg="${g.id}" ${esc_.has(g.id) ? "checked" : ""} ${g.tipster ? "" : "disabled"} aria-label="${esc(g.titulo)}"><span></span></label></div>`).join("")
-    : e.tg_grupos.length ? e.tg_grupos.map(g => `<div class="grupo"><div><h3>${esc(g.titulo)}</h3></div><span class="tag t-ok">ligado</span></div>`).join("")
+  const lista = TGL ? TGL.map(g => `<div class="grupo"><div><h3>${esc(g.titulo)}</h3><p class="suave" style="font-size:14px">${String(g.id) === "-1004331145790" ? "✅ o robô já aposta nesse — escolha os tópicos aqui embaixo 👇" : g.tipster ? "✅ o robô já aposta nesse (" + esc(g.tn) + ")" : "o robô ainda não lê esse grupo"}</p></div>
+      <label class="sw"><input type="checkbox" data-tg="${g.id}" ${esc_.has(g.id) ? "checked" : ""} ${g.tipster ? "" : "disabled"} aria-label="${esc(g.titulo)}"><span></span></label></div>${String(g.id) === "-1004331145790" ? `<div id="cupIn"></div>` : ""}`).join("")
+    : e.tg_grupos.length ? e.tg_grupos.map(g => `<div class="grupo"><div><h3>${esc(g.titulo)}</h3></div><span class="tag t-ok">ligado</span></div>${String(g.id) === "-1004331145790" ? `<div id="cupIn"></div>` : ""}`).join("")
     : `<p class="suave">Nenhum grupo escolhido ainda.</p>`;
   b.innerHTML = `<div class="linha" style="margin-bottom:10px"><h3>✓ ${esc(e.telegram.nome)}${e.telegram.user ? " · @" + esc(e.telegram.user) : ""}</h3><button class="b b3" id="tgSair">Desligar</button></div>
     ${lista}
