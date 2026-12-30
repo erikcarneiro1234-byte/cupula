@@ -54,13 +54,14 @@ def cliente_do_chat(chat):
     return dict(r) if r else None
 
 
-def avisar(cid, texto):
+def avisar(cid, texto, silencioso=False):
     """manda no Telegram do cliente (se ele ligou o bot). Nunca levanta erro."""
     try:
         with db() as c:
             r = c.execute("select tg_chat from clientes where id=?", (cid,)).fetchone()
         if r and r["tg_chat"]:
-            tg("sendMessage", chat_id=int(r["tg_chat"]), text=texto[:4000], parse_mode="HTML", disable_web_page_preview=True)
+            tg("sendMessage", chat_id=int(r["tg_chat"]), text=texto[:4000], parse_mode="HTML", disable_web_page_preview=True,
+               disable_notification=bool(silencioso))
     except Exception as e:
         print("bot avisar:", repr(e)[:150], flush=True)
 

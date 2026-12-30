@@ -195,6 +195,15 @@ def criar_banco():
         """)
         try:   # 30/12: proxy próprio de cada conta a mais (casa~2, casa~3...)
             c.execute("alter table casas add column proxy text")
+        except Exception:
+            pass
+        for col in ("ativa integer default 1", "saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real"):   # 30/12: saldo
+            try:
+                c.execute(f"alter table casas add column {col}")
+            except Exception:
+                pass
+        try:
+            pass
         except sqlite3.OperationalError:
             pass
 
@@ -671,6 +680,8 @@ def estado_cliente(cli):
                 est = "janela"
             casas.append({"k": k, "n": nome_conta(k), "logo": c["n"], "conta": n_conta(k), "api": c.get("api", 0), "estado": est,
                           "quando": r.get("quando"), "ativa": r.get("ativa", 1) != 0,
+                          "saldo": r.get("saldo"), "saldo_moeda": r.get("saldo_moeda") or "R$", "saldo_t": r.get("saldo_t"),
+                          "sem_saldo": time.time() - float(r.get("sem_saldo") or 0) < 2 * 3600,
                           "px": True if n_conta(k) == 1 else bool(proxy_pw(r.get("proxy"))), "contas": 1 + len(extras),
                           "precisa_px": bool(c.get("proxy")) and not proxy_pw(cli.get("proxy") if n_conta(k) == 1 else r.get("proxy"))})
     return {"nome": cli["nome"], "admin": cli["admin"], "plano": PLANOS.get(cli["plano"], (cli["plano"], 0))[0],
@@ -683,7 +694,7 @@ def estado_cliente(cli):
             "plano_k": cli["plano"], "limites": limites(cli), "ev_pode": cli["plano"] in ("completo", "teste") or bool(cli["admin"]),
             # 30/12: casas que o EV+ sabe apostar (o cliente escolhe quais; as não conectadas aparecem apagadas)
             "ev_casas": [{"k": k, "n": CASA[k]["n"], "con": any(base(c["k"]) == k and c["estado"] == "ok" for c in casas)}
-                         for k in ("betou", "99play", "velvetspin", "betaro", "trunfobet", "botaficha", "ivibet") if k in CASA],
+                         for k in ("betou", "99play", "velvetspin", "betaro", "trunfobet", "botaficha", "ivibet", "br365", "1win", "betako", "jogou") if k in CASA],
             "planos_pagos": [[k, PLANOS[k][0], PLANOS[k][1]] for k in ("basico", "pro", "completo")],
             "config": {**CONFIG_PADRAO, **json.loads(cli["config"] or "{}")}}
 
@@ -942,6 +953,13 @@ class H(BaseHTTPRequestHandler):
                     c.execute("delete from casas where cliente=? and casa=?", (cid, k))
                 evento(cid, f"tirou a {nome_conta(k)}")
                 return self._json(estado_cliente(self._cli()))
+            if rota == "/casa_saldo_ok":   # 30/12: "Já depositei" -> a casa pausada por saldo volta na hora
+                casa = str(q.get("casa") or "")
+                if not chave_ok(casa):
+                    return self._json({"erro": "casa?"}, 400)
+                set_casa(cid, casa, sem_saldo=0)
+                evento(cid, f"depositou na {nome_conta(casa)} (casa liberada)")
+                return self._json(estado_cliente(self._cli()))
             if rota == "/casa_ativa":   # 29/12 (dono): o cliente liga/desliga cada casa conectada
                 casa = str(q.get("casa") or "")
                 if not chave_ok(casa):
@@ -1023,6 +1041,8 @@ class H(BaseHTTPRequestHandler):
                         cf[k] = max(0.0, min(100000.0, float(q[k])))
                 if q.get("modo") in ("teste", "real"):
                     cf["modo"] = q["modo"]
+                if "stake_ivi" in q:   # 30/12 (dono): tip da Stake -> Ivibet quando paga igual ou mais (padrão) ou direto na Stake
+                    cf["stake_ivi"] = bool(q["stake_ivi"])
                 if q.get("contas_valor") in ("cheio", "dividir"):   # 30/12: várias contas na mesma casa
                     cf["contas_valor"] = q["contas_valor"]
                 # 29/12 (dono): apostas EV+ automáticas, só no Elite — liga/desliga e horário (Brasília)

@@ -58,6 +58,12 @@
         <label class="campo">Com mais de uma conta na mesma casa<select id="contasValor">
           <option value="cheio">Valor cheio em cada conta</option><option value="dividir">Dividir o valor entre as contas</option></select></label>
       </div>
+      <label class="campo">Tip da Stake<select id="stakeIvi">
+        <option value="1">Pegar na Ivibet quando ela pagar igual ou mais</option><option value="0">Pegar direto na Stake</option></select></label>
+      <p class="suave" style="margin:6px 0 0;font-size:13px">ℹ️ <b>Stake → Ivibet:</b> quando chega uma tip da Stake num grupo que você segue,
+        o robô procura a mesma aposta na Ivibet. Se a Ivibet paga a <b>mesma odd ou mais</b>, ele aposta lá (na sua conta Ivibet,
+        com o mesmo valor da tip). Se a Ivibet paga menos ou não tem a linha, nada muda. Precisa da Ivibet conectada na aba Casas.
+        Em "Pegar direto na Stake" o robô deixa a Ivibet de lado (a Stake ainda está chegando no robô: por enquanto a tip fica só registrada).</p>
       <div class="modo" id="modos">
         <button data-m="teste"><b>Teste</b><span class="suave">Monta o bilhete e confere, não aposta</span></button>
         <button data-m="real"><b>Real</b><span class="suave">Aposta sozinho nas suas casas</span></button>

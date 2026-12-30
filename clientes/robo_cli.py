@@ -56,6 +56,11 @@ def criar():
             c.execute("alter table casas add column ativa integer default 1")
         except sqlite3.OperationalError:
             pass
+        for col in ("saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real"):   # 30/12: aviso de saldo
+            try:
+                c.execute(f"alter table casas add column {col}")
+            except Exception:
+                pass
 
 
 TRACK = "/opt/cupula/cupula_track.db"
@@ -167,6 +172,10 @@ def clientes_ligados(todos=False):
         x["casas_ok"] = {k for k, v in meu.items()
                          if v.get("estado") == "ok" and lib(k) and v.get("ativa", 1) != 0 and ("~" not in k or A.proxy_pw(v.get("proxy")))}
         x["casas_off"] = {k for k, v in cs.get(x["id"], {}).items() if v.get("estado") == "ok" and v.get("ativa", 1) == 0}
+        # 30/12 (dono: aviso de saldo igual ao robô dele): casa que ficou sem saldo pausa até o cliente depositar ("Já depositei")
+        # ou por SEM_SALDO_H horas (aí o robô tenta de novo e, se ainda faltar, pausa e avisa outra vez)
+        x["casas_sem_saldo"] = {k for k in x["casas_ok"] if time.time() - float(meu.get(k, {}).get("sem_saldo") or 0) < SEM_SALDO_H * 3600}
+        x["casas_ok"] -= x["casas_sem_saldo"]
         out.append(x)
     return out
 
@@ -193,6 +202,35 @@ def ja_tem(cid, jogo, pick=None, dias=3):
     return any(_chave_linha(r["jogo"], r["pick"]) == _chave_linha(jogo, pick) for r in rs)
 
 
+SEM_SALDO_H = 2
+
+
+async def saldo_depois(cli, casa, ok, real, valor, res):
+    """30/12: depois de cada bilhete -> guarda o último saldo lido da conta (painel), põe a linha 🏦 no aviso e, se faltou
+    saldo (💸), pausa a casa e avisa o cliente (uma vez por pausa). -> texto extra para o aviso ('' se nada)."""
+    sd = A.saldo_de(cli["id"], casa)
+    extra = ""
+    if sd:
+        v, moeda, quando = sd
+        if ok and real and valor and moeda == "R$" and not re.search(r"saldo caiu|saldo R\$", res or ""):
+            v = round(v - float(valor), 2)   # o saldo foi lido antes de apostar
+        with db() as c:
+            c.execute("update casas set saldo=?, saldo_moeda=?, saldo_t=? where cliente=? and casa=?", (v, moeda, time.time(), cli["id"], casa))
+        extra = f"🏦 Saldo na {A.nome(casa)}: {moeda} {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    if "💸" in (res or "") and real:
+        with db() as c:
+            c.execute("update casas set sem_saldo=? where cliente=? and casa=?", (time.time(), cli["id"], casa))
+            c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cli["id"], f"💸 {A.nome(casa)} pausada por falta de saldo"))
+        try:
+            import bot_cli
+            await asyncio.to_thread(bot_cli.avisar, cli["id"],
+                f"💸 <b>Sem saldo na {A.nome(casa)}</b>\n{res}\n\nPausei essa casa para não perder as próximas tips tentando. "
+                f"Deposite e toque em <b>Já depositei</b> no painel (aba Casas) — ou ela volta sozinha em {SEM_SALDO_H} h.")
+        except Exception as e:
+            print("aviso saldo:", repr(e)[:120], flush=True)
+    return extra
+
+
 def contas_de(cli, casa):
     """30/12: todas as contas ligadas dessa casa (principal primeiro)."""
     return sorted((k for k in cli["casas_ok"] if A.base(k) == casa), key=A.n_conta)
@@ -212,6 +250,8 @@ def decidir(cli, cands, tip):
         quais = " / ".join(dict.fromkeys(A.NOME.get(c, c) for c, _ in cands)) or (tip or {}).get("casa_txt") or "?"
         if any(c in cli["casas_off"] for c, _ in cands):
             return "sem_casa", 0, casa0, f"{quais}: você desligou essa casa", None
+        if any(A.base(k) == c for c, _ in cands for k in cli.get("casas_sem_saldo") or ()):
+            return "sem_casa", 0, casa0, f"💸 {quais}: pausada por falta de saldo (deposite e toque em Já depositei no painel)", None
         if not cands:
             return "sem_casa", 0, casa0, f"{quais}: o robô ainda não aposta nessa casa", None
         return "sem_casa", 0, casa0, f"{quais} não está conectada no seu painel", None
@@ -250,6 +290,8 @@ async def _rodar(cli, aid, casa, t, valor):
     try:
         if t.get("_so"):   # 30/12: superodd da Cúpula
             ok, res, odd, _ = await A.executar_so(cli, casa, t["_so"], valor, real)
+        elif t.get("_ivi"):   # 30/12: tip da Stake que a Ivibet paga igual ou mais
+            ok, res, odd, _ = await A.executar_ivi(cli, casa, t["_ivi"], valor, real, float(t["_odd_min"]))
         else:
             ok, res, odd, _ = await A.executar(cli, casa, t, valor, real)
     except Exception as e:
@@ -260,6 +302,7 @@ async def _rodar(cli, aid, casa, t, valor):
     with db() as c:
         c.execute("update apostas set status=?, msg=?, odd=coalesce(?, odd) where id=?", (st, res[:400], odd, aid))
     print(f"cliente {cli['id']} {A.nome(casa)}: {res[:160]}", flush=True)
+    sx = await saldo_depois(cli, casa, ok, real, valor, res)
     if ok and real and t.get("_post"):   # 29/12 (dono): 👍 automático pela conta do cliente no post da tip, igual ao do dono
         try:
             canal, mid = str(t["_post"]).rsplit(":", 1)
@@ -275,7 +318,7 @@ async def _rodar(cli, aid, casa, t, valor):
         cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{A.nome(casa)}</b> · {TG.TIPSTER.get(t.get('_tipster'), t.get('_tipster') or '')}"
         await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join([cab, f"🆚 {H.escape(t.get('jogo') or '')}", f"📌 {H.escape(t.get('pick') or '')}",
                                 f"🏷️ {f2(odd or t.get('odd'))} · 💰 R$ {f2(valor)}",
-                                H.escape(res)]))
+                                H.escape(res)] + ([sx] if sx else [])))
     except Exception as e:
         print("aviso bot:", repr(e)[:120], flush=True)
 
@@ -340,6 +383,72 @@ async def volta(est):
 # dele (u = %), sem passar do limite da superodd (🚦) nem do teto dele. Fonte: o robô do dono (superodds_feed.json).
 SO_FEED = Path("/opt/robo/superodds_feed.json")
 CUPULA = -1004331145790
+
+
+# 30/12 (dono: "quando chegar aposta na STAKE ... e tiver a mesma aposta com odd igual ou maior na IVIBET, o robô aposta lá
+# (igual é comigo hoje)"): o bot da Cúpula (/opt/cupula/ivibet_peixe.py) já confere cada tip da Stake dos grupos do Peixe/Caçador
+# na Ivibet e deixa o pedido em /opt/cupula/fila_chasing/ (o robô do dono pega dali). Aqui o cliente que segue o mesmo grupo e
+# deixou "Stake → Ivibet" ligado (padrão) pega o mesmo pedido, na conta Ivibet dele, com a unidade dele.
+IVI_FILA = Path("/opt/cupula/fila_chasing")
+IVI_GRUPO = {"Peixe Águas": "aguas", "Peixe Girino": "girino", "Caçador Futebol": "cacador", "Caçador American Dream": "cacador_ad"}
+
+
+async def volta_ivi(est):
+    try:
+        fs = sorted(IVI_FILA.glob("*"), key=lambda f: f.name)[-60:]
+    except Exception:
+        return
+    vs = est.setdefault("ivi_vistos", {})
+    if not est.get("ivi_ini"):
+        est["ivi_ini"] = 1
+        for f in fs:
+            vs[f.stem] = time.time()
+        return
+    novos = [f for f in fs if f.stem not in vs and f.suffix in (".json", ".lido")]
+    if not novos:
+        return
+    try:
+        import chasing_ponte as CH
+    except Exception as e:
+        print(f"Stake→Ivibet: não carreguei a ponte ({e!r})", flush=True)
+        return
+    CL = None
+    for f in novos:
+        try:
+            p = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            continue   # ainda sendo escrito: tenta de novo na próxima volta
+        vs[f.stem] = time.time()
+        tip = p.get("tip") or {}
+        grupo = IVI_GRUPO.get(p.get("origem") or str(p.get("chave") or "").split(":")[0])
+        if not p.get("achado") or str(tip.get("casa") or "").lower() != "stake" or not grupo:
+            continue
+        i, mot = CH.item(p)
+        if CL is None:
+            CL = clientes_ligados()
+        for cli in [x for x in CL if grupo in x["tipsters"] and x["cfg"].get("stake_ivi", True)]:
+            odd_stake = float(tip.get("odd") or p.get("odd_min") or 0)
+            t = {"jogo": (i or {}).get("jogo") or " x ".join(tip.get("times") or []), "pick": (i or {}).get("mercado") or str(tip.get("tipo") or ""),
+                 "odd": (i or {}).get("odd") or odd_stake, "u": float(p.get("u") or 0), "_ivi": i, "_odd_min": odd_stake}
+            if not i:
+                st, valor, casa, msg, t2 = "sem_casa", 0, "ivibet", f"Stake → Ivibet: {mot}", None
+            elif not t["u"]:
+                st, valor, casa, msg, t2 = "sem_casa", 0, "ivibet", "Stake → Ivibet: a tip veio sem o valor (u)", None
+            else:
+                st, valor, casa, msg, t2 = decidir(cli, [("ivibet", t)], None)
+                if st == "fila":
+                    msg = msg.replace("⏳ indo na Ivibet", f"⏳ Stake @{odd_stake:g} → indo na Ivibet")
+            contas = (t2 or {}).get("_contas") or [casa]
+            for nconta, conta in enumerate(contas):
+                with db() as c:
+                    cur = c.execute("insert or ignore into apostas(cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg)"
+                                    " values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                    (cli["id"], time.time(), f"ivi:{p.get('chave')}" + (f"~{A.n_conta(conta)}" if nconta else ""), grupo,
+                                     conta or "ivibet", t["jogo"], t["pick"], t["odd"], t["u"], valor, cli["cfg"]["modo"], st, msg))
+                    aid = cur.lastrowid if cur.rowcount else None
+                print(f"cliente {cli['id']} Stake→Ivibet {p.get('chave')} {conta}: {msg}", flush=True)
+                if st == "fila" and aid:
+                    asyncio.create_task(_rodar(cli, aid, conta, dict(t2, _tipster=grupo, _post=None), valor))
 
 
 async def volta_so(est):
@@ -495,6 +604,7 @@ async def _rodar_ev(cli, aid, casa, i):
         c.execute("update apostas set status=?, msg=?, odd=coalesce(?, odd), valor=case when ? > 0 then ? else valor end where id=?",
                   (st, res[:400], odd, valor or 0, valor or 0, aid))
     print(f"cliente {cli['id']} EV+ {A.nome(casa)}: {res[:160]}", flush=True)
+    sx = await saldo_depois(cli, casa, ok, real, valor, res)
     if not ok and not real:
         return                                        # no teste, só avisa o que montou
     try:
@@ -503,7 +613,8 @@ async def _rodar_ev(cli, aid, casa, i):
         f2 = lambda v: f"{float(v):.2f}".replace(".", ",") if v else "—"
         cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{A.nome(casa)}</b> · ⚡ EV+ automático"
         await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join([cab, f"🆚 {H.escape(i.get('jogo') or '')}", f"📌 {H.escape(i.get('mercado') or '')}",
-                                f"🏷️ {f2(odd or i.get('odd'))} · justa {f2(i.get('justa'))} · 💰 R$ {f2(valor)}", H.escape(res)]))
+                                f"🏷️ {f2(odd or i.get('odd'))} · justa {f2(i.get('justa'))} · 💰 R$ {f2(valor)}", H.escape(res)] + ([sx] if sx else [])),
+                                not ok and "💸" not in res and "logad" not in res)   # 30/12: "não peguei" do EV+ chega sem som (como no robô do dono)
     except Exception as e:
         print("aviso bot ev:", repr(e)[:120], flush=True)
 
@@ -527,6 +638,7 @@ async def main():
         try:
             await volta(est)
             await volta_so(est)
+            await volta_ivi(est)
             if time.time() - est.get("aq_t", 0) > 300:
                 est["aq_t"] = time.time(); asyncio.create_task(A.aquecer(clientes_ligados(todos=True)))
             if time.time() - est.get("ev_t", 0) > 45:

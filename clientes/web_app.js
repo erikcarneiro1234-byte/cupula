@@ -49,7 +49,11 @@ function tudo() {
   const p = [["Assinatura" + (e.ativo ? "" : " (vencida)"), e.ativo], ["Ligar o Telegram", !!e.telegram], [`Conectar casas (${nc} conectadas)`, nc > 0], [`Escolher grupos (${ng} ligados)`, ng > 0]];
   $("passos").innerHTML = p.map(([t, ok], i) => `<div class="passo ${ok ? "ok" : ""}"><i>${ok ? "✓" : i + 1}</i><span>${esc(t)}</span></div>`).join("");
   $("contaCasas").textContent = nc + " de " + e.casas.filter(c => c.conta === 1).length + " conectadas";
-  $("gradeCasas").innerHTML = e.casas.length ? e.casas.map(c => {
+  // 30/12 (Soler): as casas ligadas em cima, as desligadas depois e as não conectadas embaixo (contas a mais junto da casa)
+  const _rk = c => c.estado === "ok" ? (c.ativa === false ? 1 : 0) : 2, _pri = {};
+  e.casas.forEach(c => { const b = c.k.split("~")[0]; if (c.conta === 1 || !(b in _pri)) _pri[b] = Math.min(_pri[b] ?? 9, _rk(c)); });
+  const _ord = e.casas.map((c, n) => [c, n]).sort((x, y) => (_pri[x[0].k.split("~")[0]] - _pri[y[0].k.split("~")[0]]) || (x[1] - y[1])).map(x => x[0]);
+  $("gradeCasas").innerHTML = _ord.length ? _ord.map(c => {
     const s = c.estado;
     // 30/12 (dono): conta a mais na mesma casa — só abre depois que o proxy dela for cadastrado pela Cúpula
     if (c.conta > 1 && !c.px) return `<div class="card casa"><div class="lin">${lg(c.logo)}<div style="flex:1"><h3>${esc(c.n)}</h3><small class="suave">falta o proxy dessa conta</small></div></div>
@@ -66,14 +70,19 @@ function tudo() {
         (c.conta === 1 ? `<button class="b b3" data-nova="${c.k}" style="margin-top:8px;width:100%">➕ Outra conta na ${esc(c.n)}</button>` : "") :
       `<button class="b b1" data-con="${c.k}">${s === "janela" ? "Voltar à janela" : "Conectar"}</button>`;
     const sw = s === "ok" ? `<label class="sw" title="Apostar nessa casa"><input type="checkbox" data-ativa="${c.k}" ${c.ativa ? "checked" : ""} aria-label="Apostar na ${esc(c.n)}"><span></span></label>` : "";
-    return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}</div>${sw}</div><div>${tag}</div>${bt}</div>`;
+    return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}${s === "ok" && c.saldo != null ? `<br><small class="suave">🏦 Saldo: ${esc(c.saldo_moeda)} ${(+c.saldo).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2})} · ${new Date(c.saldo_t * 1000).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}</small>` : ""}</div>${sw}</div><div>${tag}${s === "ok" && c.sem_saldo ? ` <span class="tag t-av">💸 pausada: sem saldo</span>` : ""}</div>${s === "ok" && c.sem_saldo ? `<button class="b b1" data-depositei="${c.k}">Já depositei</button>` : ""}${bt}</div>`;
   }).join("") : `<p class="suave">Nenhuma casa liberada ainda — fale com a Cúpula.</p>`;
   $("listaGrupos").innerHTML = e.grupos.map(g => `<div class="grupo"><div><h3>${esc(g.n)}</h3><p class="suave" style="font-size:14px">${esc(g.d)}</p></div>
     ${g.breve ? `<span class="tag t-no">em breve</span>` : `<label class="sw"><input type="checkbox" data-g="${g.k}" ${g.on ? "checked" : ""} aria-label="${esc(g.n)}"><span></span></label>`}</div>`).join("");
   tgDesenhar();
   for (const k of ["unidade", "teto", "lim_dia", "stop"]) if (document.activeElement !== $(k)) $(k).value = e.config[k];
   if ($("contasValor")) $("contasValor").value = e.config.contas_valor || "cheio";
-  if (!window._evcOuve) { window._evcOuve = 1; document.addEventListener("change", ev => { if (ev.target.dataset && ev.target.dataset.evc) $("evCasas").dataset.mexeu = 1; }); }
+  if ($("stakeIvi")) $("stakeIvi").value = e.config.stake_ivi === false ? "0" : "1";
+  if (!window._evcOuve) { window._evcOuve = 1; document.addEventListener("change", async ev => { if (ev.target.dataset && ev.target.dataset.evc) {
+    // 30/12 (Soler: "desmarco e aparece que não salva"): cada casa marcada/desmarcada já salva sozinha
+    $("evCasas").dataset.mexeu = 1; $("evSalvo").textContent = "Salvando…";
+    try { EU = await api("/config", {ev_casas: [...document.querySelectorAll("[data-evc]")].filter(x => x.checked).map(x => x.dataset.evc)});
+      delete $("evCasas").dataset.mexeu; $("evSalvo").textContent = "Casas salvas ✓"; } catch (e) { $("evSalvo").textContent = "Não salvou — tente de novo"; } } }); }
   $("evBox").hidden = !e.ev_pode; $("evTrava").hidden = !!e.ev_pode;
   if (e.ev_pode) { $("evOn").checked = !!e.config.ev;
     for (const [id, k] of [["evDe","ev_de"],["evAte","ev_ate"],["ev_min","ev_min"],["ev_odd_min","ev_odd_min"],["ev_odd_max","ev_odd_max"],["ev_horas","ev_horas"],["ev_u_max","ev_u_max"],["ev_u_jogo","ev_u_jogo"]])
@@ -279,6 +288,7 @@ document.addEventListener("click", async e => {
     if (t.dataset.pxsalvar) { const i = document.querySelector(`input[data-px="${t.dataset.pxsalvar}"]`);
       ADM = await api("/adm/conta_proxy", {id: +t.dataset.pxcli, casa: t.dataset.pxsalvar, proxy: i.value}); carregarAdm(); }
     if (t.id === "jFim") terminei();
+    if (t.dataset.depositei) { EU = await api("/casa_saldo_ok", {casa: t.dataset.depositei}); tudo(); }
     if (t.id === "dEnv" || t.id === "dEnter") { const v = $("dTxt").value; $("dTxt").value = ""; digitarNaJanela(v, t.id === "dEnter"); }
     if (t.id === "dVer") { const p = $("dTxt").type === "password"; $("dTxt").type = p ? "text" : "password"; t.textContent = p ? "Esconder" : "Mostrar"; }
     if (t.dataset.m) { modo = t.dataset.m; document.querySelectorAll("#modos button").forEach(b => b.classList.toggle("on", b.dataset.m === modo)); }
@@ -289,7 +299,7 @@ document.addEventListener("click", async e => {
       delete $("evCasas").dataset.mexeu; EU = await api("/config", q); tudo(); $("evSalvo").textContent = "Salvo.";
     }
     if (t.id === "salvar") {
-      const q = {modo, contas_valor: $("contasValor").value}; for (const k of ["unidade", "teto", "lim_dia", "stop"]) q[k] = +$(k).value;
+      const q = {modo, contas_valor: $("contasValor").value, stake_ivi: $("stakeIvi").value === "1"}; for (const k of ["unidade", "teto", "lim_dia", "stop"]) q[k] = +$(k).value;
       EU = await api("/config", q); tudo(); $("salvo").textContent = "Salvo.";
     }
     if (t.id === "assTrack") { await api("/quero_track", {}); t.textContent = "Pedido enviado — a Cúpula vai te chamar"; t.disabled = true; }
