@@ -667,7 +667,9 @@ async def volta_so(est):
     novos = [d for d in L if str(d.get("msg_id")) not in vs]
     if not novos:
         return
-    CL = [x for x in clientes_ligados() if CUPULA in x["canais"] or "superodds" in x["tipsters"]]
+    # 30/12 (dono): "Superodds" é um tópico que o cliente liga/desliga (sem escolha nenhuma = ligado, como era)
+    CL = [x for x in clientes_ligados() if (CUPULA in x["canais"] or "superodds" in x["tipsters"])
+          and (x["cfg"].get("cupula_topicos") is None or "Superodds" in x["cfg"]["cupula_topicos"])]
     for d in novos:
         mid = str(d.get("msg_id"))
         if time.time() - float(d.get("quando") or 0) > 1800:

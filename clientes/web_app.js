@@ -78,16 +78,7 @@ function tudo() {
     const sw = s === "ok" ? `<label class="sw" title="Apostar nessa casa"><input type="checkbox" data-ativa="${c.k}" ${c.ativa ? "checked" : ""} aria-label="Apostar na ${esc(c.n)}"><span></span></label>` : "";
     return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}${s === "ok" && c.saldo != null ? `<br><small class="suave">🏦 Saldo: ${esc(c.saldo_moeda)} ${(+c.saldo).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2})} · ${new Date(c.saldo_t * 1000).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}</small>` : ""}</div>${sw}</div><div>${tag}${s === "ok" && c.sem_saldo ? ` <span class="tag t-av">💸 pausada: sem saldo</span>` : ""}${c.apr ? ` <span class="tag t-az">🧪 o robô ainda está aprendendo: não aposta aqui ainda</span>` : ""}${s === "ok" && c.deslogada ? ` <span class="tag t-av">🔑 saiu da conta: toque em Entrar de novo</span>` : ""}</div>${s === "ok" && c.sem_saldo ? `<button class="b b1" data-depositei="${c.k}">Já depositei</button>` : ""}${bt}</div>`;
   }).join("") : `<p class="suave">Nenhuma casa liberada ainda — fale com a Cúpula.</p>`;
-  // 30/12 (dono): membro da Cúpula escolhe de quais tópicos o robô pega (nas casas que estão ligadas na aba Casas)
-  const membro = (e.tg_grupos || []).some(g => String(g.id) === "-1004331145790");
-  $("cupTop").hidden = !membro;
-  if (membro && !$("cupTop").dataset.mexeu) { const ct = e.config.cupula_topicos || [];
-    $("cupTop").innerHTML = `<h3>🏛️ Tópicos da Cúpula</h3><p class="suave" style="font-size:13px;margin:4px 0 10px">Marque de quais tópicos o robô pega as tips (salva na hora).
-      Ele aposta só nas casas ligadas na aba Casas. Hoje: Lemos, Padovan, Envios e Lucxs nas casas BR365, 99play, Velvet, Betaro, Trunfo e Betou;
-      Chimpa Chasing e Cobaias como no robô da Cúpula: na Ivibet, quando ela paga mais que a casa da tip. As superodds seguem o grupo da Cúpula marcado acima.</p>
-      <div style="display:flex;flex-wrap:wrap;gap:8px">${["Lemos","Padovan All Sports","Padovan NBANFL","Envios Cúpula","Chimpa Chasing","Cobaias do Chimpa","Lucxs","Lucxs PROPS"].map(n =>
-        `<label class="falso" style="gap:8px;cursor:pointer"><input type="checkbox" data-cupt="${esc(n)}" ${ct.includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>
-      <p class="suave" id="cupMsg" style="font-size:13px;margin-top:8px"></p>`; }
+  cupDesenhar();
   $("listaGrupos").innerHTML = e.grupos.map(g => `<div class="grupo"><div><h3>${esc(g.n)}</h3><p class="suave" style="font-size:14px">${esc(g.d)}</p></div>
     ${g.breve ? `<span class="tag t-no">em breve</span>` : `<label class="sw"><input type="checkbox" data-g="${g.k}" ${g.on ? "checked" : ""} aria-label="${esc(g.n)}"><span></span></label>`}</div>`).join("");
   tgDesenhar();
@@ -117,6 +108,25 @@ function tudo() {
 }
 
 // ---------------- Telegram do cliente
+// 30/12 (dono: "deixa opção pro cliente escolher de qual tópico ele quer pegar dentro da cúpula"): aparece para quem tem a Cúpula
+// (já salva ou na lista do Telegram); cada tópico liga/desliga na hora (config cupula_topicos). Sem escolha nenhuma = só Superodds.
+const CUP_TOPICOS = ["Superodds", "Lemos", "Padovan All Sports", "Padovan NBANFL", "Envios Cúpula", "Chimpa Chasing", "Cobaias do Chimpa", "Lucxs", "Lucxs PROPS"];
+function cupDesenhar() {
+  const e = EU; if (!e || !$("cupTop")) return;
+  const cup = g => String(g.id) === "-1004331145790";
+  const membro = (e.tg_grupos || []).some(cup) || (TGL || []).some(cup);
+  $("cupTop").hidden = !membro;
+  if (!membro || $("cupTop").dataset.mexeu) return;
+  const ct = e.config.cupula_topicos || ["Superodds"];
+  $("cupTop").innerHTML = `<h3>🏛️ Tópicos da Cúpula</h3><p class="suave" style="font-size:13px;margin:4px 0 10px">Escolha de quais tópicos da Cúpula o robô pega as tips
+      (cada um liga e desliga na hora). Ele aposta só nas casas ligadas na aba Casas.<br>• <b>Superodds</b>: as superodds do grupo, com o "Vale X%" na sua unidade.
+      <br>• <b>Lemos, Padovan, Envios e Lucxs</b>: nas casas BR365, 99play, Velvet, Betaro, Trunfo e Betou.<br>• <b>Chimpa Chasing e Cobaias</b>: como no robô da Cúpula,
+      na Ivibet, quando ela paga mais que a casa da tip.${(e.tg_grupos || []).some(cup) ? "" : "<br><b>Ligue a Cúpula na lista acima e salve os grupos</b> para os tópicos valerem."}</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">${CUP_TOPICOS.map(n =>
+        `<label class="falso" style="gap:8px;cursor:pointer"><input type="checkbox" data-cupt="${esc(n)}" ${ct.includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>
+      <p class="suave" id="cupMsg" style="font-size:13px;margin-top:8px"></p>`;
+}
+
 function tgDesenhar() {
   if (EU && EU.tg_passo && tgPasso === "tel" && !tgManual && !EU.telegram) tgPasso = EU.tg_passo;   // 30/12: voltou do app do Telegram
   const e = EU, b = $("tgBox");
@@ -133,13 +143,14 @@ function tgDesenhar() {
     return;
   }
   const esc_ = new Set(e.tg_grupos.map(g => g.id));
-  const lista = TGL ? TGL.map(g => `<div class="grupo"><div><h3>${esc(g.titulo)}</h3><p class="suave" style="font-size:14px">${g.tipster ? "✅ o robô já aposta nesse (" + esc(g.tn) + ")" : "o robô ainda não lê esse grupo"}</p></div>
+  const lista = TGL ? TGL.map(g => `<div class="grupo"><div><h3>${esc(g.titulo)}</h3><p class="suave" style="font-size:14px">${String(g.id) === "-1004331145790" ? "✅ o robô já aposta nesse — escolha os tópicos logo abaixo" : g.tipster ? "✅ o robô já aposta nesse (" + esc(g.tn) + ")" : "o robô ainda não lê esse grupo"}</p></div>
       <label class="sw"><input type="checkbox" data-tg="${g.id}" ${esc_.has(g.id) ? "checked" : ""} ${g.tipster ? "" : "disabled"} aria-label="${esc(g.titulo)}"><span></span></label></div>`).join("")
     : e.tg_grupos.length ? e.tg_grupos.map(g => `<div class="grupo"><div><h3>${esc(g.titulo)}</h3></div><span class="tag t-ok">ligado</span></div>`).join("")
     : `<p class="suave">Nenhum grupo escolhido ainda.</p>`;
   b.innerHTML = `<div class="linha" style="margin-bottom:10px"><h3>✓ ${esc(e.telegram.nome)}${e.telegram.user ? " · @" + esc(e.telegram.user) : ""}</h3><button class="b b3" id="tgSair">Desligar</button></div>
     ${lista}
     <div class="linha" style="margin:12px 0 0"><span class="suave" id="tgMsg"></span>${TGL ? `<button class="b b1" id="tgSalvar">Salvar grupos</button>` : `<button class="b b2" id="tgVer">Escolher grupos</button>`}</div>`;
+  cupDesenhar();
 }
 const tgMsg = t => { if ($("tgMsg")) $("tgMsg").textContent = t; };
 

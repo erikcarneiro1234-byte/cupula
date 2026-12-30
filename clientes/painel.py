@@ -49,7 +49,7 @@ TECLADO_NUM = ("KP_0-0,KP_1-1,KP_2-2,KP_3-3,KP_4-4,KP_5-5,KP_6-6,KP_7-7,KP_8-8,K
 CASAS = [
     {"k": "betou", "n": "Betou", "url": "https://betou.fun/sports"},
     {"k": "ivibet", "n": "Ivibet", "url": "https://ivibet.com/"},
-    {"k": "betako", "n": "Betako", "url": "https://betako.io/esportes"},
+    {"k": "betako", "n": "Betako", "url": "https://betako.space/esportes"},   # 30/12: betako.io saiu do ar (Bika: DNS_PROBE_FINISHED_NXDOMAIN)
     {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook", "sessao": 1},
     {"k": "mystake", "n": "MyStake", "url": "https://mystake.com/br/sportsbook", "sessao": 1, "proxy": 1},   # 30/12 (dono): clone da CocoBet; recusa o servidor (403)   # 30/12 (Soler: INVALID_V3_CODE no login): Chrome comum
     {"k": "botaficha", "n": "Bota Ficha", "url": "https://botaficha.bet/esportes", "sessao": 1},
@@ -1048,7 +1048,7 @@ class H(BaseHTTPRequestHandler):
                 if q.get("modo") in ("teste", "real"):
                     cf["modo"] = q["modo"]
                 if isinstance(q.get("cupula_topicos"), list):   # 30/12 (dono): tópicos da Cúpula que o membro quer
-                    ok_t = {"Lemos", "Padovan All Sports", "Padovan NBANFL", "Envios Cúpula", "Chimpa Chasing", "Cobaias do Chimpa", "Lucxs", "Lucxs PROPS"}
+                    ok_t = {"Superodds", "Lemos", "Padovan All Sports", "Padovan NBANFL", "Envios Cúpula", "Chimpa Chasing", "Cobaias do Chimpa", "Lucxs", "Lucxs PROPS"}
                     cf["cupula_topicos"] = [str(x) for x in q["cupula_topicos"] if str(x) in ok_t]
                 if q.get("coco_casa") in ("auto", "cada", "cocobet", "mystake"):   # 30/12 (dono): CocoBet/MyStake
                     cf["coco_casa"] = q["coco_casa"]

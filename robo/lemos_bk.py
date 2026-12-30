@@ -123,7 +123,7 @@ async def tratar(bot, k, t):
     # a Betako (clone, mesmos ids) só se o Chrome da Futamina estiver fora do ar. A busca do jogo/seleção continua na Betako:
     # a Futamina devolve 403 (proteção) para a leitura rápida da página, e os ids são os mesmos nas duas
     ft = bot.ft_ok()
-    casa, base, conta = ("futamina", "https://futamina.com", bot.CONTA_FT) if ft else ("betako", "https://betako.io", bot.CONTA_BK)
+    casa, base, conta = ("futamina", "https://futamina.com", bot.CONTA_FT) if ft else ("betako", "https://betako.space", bot.CONTA_BK)
     nome_casa = "Futamina" if ft else "Betako"
     cab = f"👑 Tip do Lemos ({t.get('casa')}) → {nome_casa}"
     jogo_txt = " x ".join(t.get("times") or [])
@@ -133,7 +133,7 @@ async def tratar(bot, k, t):
         return await bot.avisar(f"{cab}\n🆚 {jogo_txt or '?'}\n❌ não li o mercado/jogo da tip — NÃO peguei")
     async with bot.travas_conta.setdefault((EV.CONTA, "betako"), asyncio.Lock()):
         page = await bot.obter_pagina(bot.CONTA_BK, "betako_lemos")
-        await page.goto("https://betako.io/esportes", wait_until="domcontentloaded", timeout=40000)
+        await page.goto("https://betako.space/esportes", wait_until="domcontentloaded", timeout=40000)
         await page.wait_for_timeout(2500)
         jid, jogo = await achar_jogo(page, t["times"])
         achou = jid and await achar_selecao(page, jid, merc, sel)
