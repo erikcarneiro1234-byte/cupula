@@ -294,8 +294,8 @@ def decidir(cli, cands, tip):
         return "parado", 0, casa0, "assinatura vencida — o robô está parado", None
     cf = cli["cfg"]
     # 30/12 (dono): CocoBet e MyStake (clones). auto = a casa da tip e, sem ela, a outra; cada = tip da MyStake só na MyStake,
-    # da CocoBet só na CocoBet (quem usa as duas); cocobet/mystake = todas as tips das duas só nessa casa
-    cc = cf.get("coco_casa") or ("cada" if cf.get("coco_junto") is False else "auto")
+    # da CocoBet só na CocoBet (PADRÃO); cocobet/mystake = todas as tips das duas só nessa casa
+    cc = cf.get("coco_casa") or "cada"   # 30/12 (dono): o padrão é cada uma na sua; as outras são alternativas
     if cc == "cada":
         cands = [x for x in cands if not x[1].get("_par")]
     elif cc in ("cocobet", "mystake") and any(c in ("cocobet", "mystake") for c, _ in cands):

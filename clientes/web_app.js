@@ -93,7 +93,7 @@ function tudo() {
   tgDesenhar();
   for (const k of ["unidade", "teto", "lim_dia", "stop"]) if (document.activeElement !== $(k)) $(k).value = e.config[k];
   if ($("contasValor")) $("contasValor").value = e.config.contas_valor || "cheio";
-  if ($("cocoCasa")) $("cocoCasa").value = e.config.coco_casa || (e.config.coco_junto === false ? "cada" : "auto");
+  if ($("cocoCasa")) $("cocoCasa").value = e.config.coco_casa || "cada";
   if ($("stakeIvi")) $("stakeIvi").value = e.config.stake_ivi === false ? "0" : "1";
   if (!window._evcOuve) { window._evcOuve = 1; document.addEventListener("change", async ev => { if (ev.target.dataset && ev.target.dataset.cupt) {
     $("cupTop").dataset.mexeu = 1; $("cupMsg").textContent = "Salvando…";
