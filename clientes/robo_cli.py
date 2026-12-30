@@ -406,14 +406,17 @@ async def _rodar(cli, aid, casa, t, valor):
             mt, ap = _top_sel("tip", t.get("pick"))
         track_planilhar(cli, aid, casa, t.get("jogo") or "", mt, ap, odd or t.get("odd"), valor,
                         (t.get("_ivi") or {}).get("inicio") or t.get("inicio"), TG.TIPSTER.get(t.get("_tipster"), t.get("_tipster") or "Cúpula Auto"))
-    if ok and real and t.get("_post"):   # 29/12 (dono): 👍 automático pela conta do cliente no post da tip, igual ao do dono
+    # 29/12 (dono): 👍 automático pela conta do cliente no post da tip, igual ao do dono; 30/12 (dono: "quando você NÃO PEGAR A
+    # APOSTA, precisa dar deslike na bet"): não entrou no real -> 👎 no post
+    if real and t.get("_post"):
+        emo = "👍" if ok else "👎"
         try:
             canal, mid = str(t["_post"]).rsplit(":", 1)
-            await TG.curtir(cli["id"], canal, mid)
+            await TG.curtir(cli["id"], canal, mid, emo)
         except Exception as e:
-            print(f"cliente {cli['id']} 👍:", repr(e)[:150], flush=True)
+            print(f"cliente {cli['id']} {emo}:", repr(e)[:150], flush=True)
             with db() as c:
-                c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cli["id"], f"não consegui dar o 👍 no post da tip ({e!r})"[:200]))
+                c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cli["id"], f"não consegui dar o {emo} no post da tip ({e!r})"[:200]))
     try:   # 29/12: aviso no @Cupulauto_bot do cliente
         import bot_cli
         import html as H
@@ -427,6 +430,13 @@ async def _rodar(cli, aid, casa, t, valor):
 
 
 ESPERA_LINK = 600     # o link (ABRIR TIP) às vezes chega depois do post
+
+
+async def _deslike(cli, canal, mid):
+    try:
+        await TG.curtir(cli["id"], canal, mid, "👎")
+    except Exception as e:
+        print(f"cliente {cli['id']} 👎:", repr(e)[:150], flush=True)
 
 
 async def volta(est):
@@ -475,6 +485,10 @@ async def volta(est):
                                      cli["cfg"]["modo"], st, msg))
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} {k} {conta}: {msg}", flush=True)
+                # 30/12 (dono): o robô queria pegar, mas não deu (limite, sem saldo, saiu da conta) -> 👎 no post (real)
+                if (aid and not nconta and canal in cli["canais"] and cli["cfg"].get("modo") == "real"
+                        and (st == "limite" or str(msg).startswith(("💸", "🔑")))):
+                    asyncio.create_task(_deslike(cli, canal, p["id"]))
                 if st == "fila" and aid:   # 👍 no post só uma vez (pela conta principal do Telegram)
                     asyncio.create_task(_rodar(cli, aid, conta, dict(t, _tipster=CANAL_TIPSTER[canal],
                                                                      _post=k if canal in cli["canais"] and not nconta else None), valor))

@@ -166,7 +166,7 @@ async def sair(cid):
 _TRAVA_LIKE = {}
 
 
-async def curtir(cid, canal, msg_id):
+async def curtir(cid, canal, msg_id, emoji="👍"):
     """29/12 (dono: "o LIKE na mensagem do telegram de cada cliente, no grupo que foi pega a tip, precisa aparecer"):
     dá o 👍 pela conta do cliente no post da tip, igual ao robô do dono (bot.curtir), e CONFERE que ficou (3 tentativas)."""
     import asyncio
@@ -180,12 +180,12 @@ async def curtir(cid, canal, msg_id):
             peer = await cl.get_input_entity(int(canal))
             for i in range(3):
                 await cl(functions.messages.SendReactionRequest(peer=peer, msg_id=int(msg_id),
-                                                                reaction=[types.ReactionEmoji(emoticon="👍")]))
+                                                                reaction=[types.ReactionEmoji(emoticon=emoji)]))
                 await asyncio.sleep(2 + 2 * i)
                 m = await cl.get_messages(peer, ids=int(msg_id))
                 rs = m.reactions.results if m and m.reactions else []
-                if any(getattr(x.reaction, "emoticon", "") == "👍" and x.chosen_order is not None for x in rs):
+                if any(getattr(x.reaction, "emoticon", "") == emoji and x.chosen_order is not None for x in rs):
                     return True
-            raise RuntimeError("o 👍 não ficou no post")
+            raise RuntimeError(f"o {emoji} não ficou no post")
         finally:
             await cl.disconnect()
