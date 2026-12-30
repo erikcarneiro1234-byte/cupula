@@ -258,7 +258,23 @@ async def _jogou(page, t, brl, real, minimo):
     if not real:
         await _jg_limpar(page)
         return True, f"🧪 TESTE: bilhete montado e conferido ({info}), {txt} @ {odd} — não apostei", odd, txt
-    await botao.click()
+    # 30/12 (Soler, Rice x Temple 12:24: "não confirmou em 20 s"): é a mesma plataforma da BotaFicha — o Confirmar fica
+    # desligado (data-carregando) enquanto a casa confere o preço; clicar nessa hora não faz nada -> espera ligar (até 25 s)
+    antes, _ = await _jg_abertas(page.context)
+    for _ in range(50):
+        try:
+            if await botao.is_enabled() and (await botao.get_attribute("data-carregando") or "0") == "0":
+                break
+        except Exception:
+            pass
+        await page.wait_for_timeout(500)
+    else:
+        await _jg_limpar(page)
+        return False, "o Confirmar da Jogou ficou desligado por 25 s (a casa conferindo o preço) — NÃO apostei", odd, txt
+    try:
+        await botao.click(timeout=8000)
+    except Exception:
+        await botao.evaluate("b => b.click()")
     for _ in range(20):
         await page.wait_for_timeout(1000)
         msg = (await P._txt(page, ".sbo-cupom-painel") + " " + await P._txt(page, "[role=alert], .toast, [class*=toast]")).lower()
@@ -267,7 +283,36 @@ async def _jogou(page, t, brl, real, minimo):
         if re.search(r"saldo insuficiente|recusad|erro|limite|odd mudou|indispon", msg) and "odd mudou até" not in msg:
             await _jg_limpar(page)
             return False, _recusa("Jogou", msg), odd, txt
+    depois, _ = await _jg_abertas(page.context)
+    if antes is not None and depois is not None and depois > antes:
+        return True, f"✅ {txt} @ {odd} · {info} (conferida em Minhas apostas: {depois} em aberto)", odd, txt
+    if antes is not None and depois is not None:
+        await _jg_limpar(page)
+        return False, "cliquei em Confirmar, mas a aposta não apareceu em Minhas apostas — não entrou", odd, txt
     return False, "a Jogou não confirmou em 20 s — CONFIRA NA CASA (pode ter entrado)", odd, txt
+
+
+async def _jg_abertas(ctx):
+    """30/12: (nº de apostas Em aberto, texto da página) em Minhas apostas da Jogou — outra aba, só leitura. (None, '') = não li."""
+    g = await ctx.new_page()
+    try:
+        await g.goto(JG + "/esportes/odds/minhas-apostas?aba=abertas", wait_until="domcontentloaded", timeout=30000)
+        for _ in range(30):
+            await g.wait_for_timeout(500)
+            t = await g.evaluate("document.body.innerText")
+            m = re.search(r"Em aberto\s*\n\s*(\d+)", t)
+            if m:
+                return int(m.group(1)), t
+            if re.search(r"Em aberto\s*\n\s*Resolvidas", t):
+                return 0, t
+        return None, ""
+    except Exception:
+        return None, ""
+    finally:
+        try:
+            await g.close()
+        except Exception:
+            pass
 
 
 LEITORES = [   # (casa, leitor). coco_ponte.ler devolve cocobet (também MyStake) ou botaficha (também ALT Bota Ficha)
@@ -1674,4 +1719,57 @@ async def _thunderpick(page, t, brl, real, minimo):
         if re.search(r"odds (have )?changed|insufficient|rejected|error|not enough|limit", msg):
             await _tp_limpar(page)
             return False, _recusa("Thunderpick", msg), odd, txt
+    # 30/12 (Bika, KooKoo x Jokerit: entrou, mas o robô disse "não confirmou"): a Thunderpick nem sempre mostra a mensagem;
+    # confere pelas apostas em aberto (o jogo e o valor aparecem lá)
+    if await _tp_entrou(page, t, valor):
+        await _tp_limpar(page)
+        return True, f"✅ {valor:.2f} {moeda} ≈ {txt} @ {odd_bil or odd} · {info} (conferi nas apostas em aberto)", odd_bil or odd, txt
     return False, "a Thunderpick não confirmou em 20 s — CONFIRA NA CASA (pode ter entrado)", odd, txt
+
+
+async def _tp_entrou(page, t, valor):
+    """30/12: a aposta aparece nas apostas em aberto da Thunderpick? (jogo + valor). Só lê a página; nunca clica em apostar."""
+    times = [x.strip() for x in re.split(r"\s+x\s+|\s+vs\.?\s+|\s+-\s+", t.get("jogo") or "") if len(x.strip()) >= 3]
+    chave = [re.sub(r"\W+", " ", x).split()[0].lower() for x in times if re.sub(r"\W+", " ", x).split()]
+    vtxt = f"{valor:.2f}"
+    for nome in ("My Bets", "My bets", "Minhas apostas", "Open", "Abertas"):
+        for _ in range(2):
+            try:
+                corpo = await page.evaluate("document.body.innerText")
+            except Exception:
+                return False
+            if vtxt in corpo and chave and all(k in corpo.lower() for k in chave[:2]):
+                i = corpo.find(vtxt)
+                perto = corpo[max(0, i - 600): i + 200].lower()
+                if all(k in perto for k in chave[:2]):
+                    return True
+            try:
+                await page.get_by_text(nome, exact=True).first.click(timeout=2000)
+                await page.wait_for_timeout(2500)
+            except Exception:
+                break
+    return False
+
+
+async def conferir_depois(cli, casa, t, valor):
+    """30/12 (dono: "faz o bot avisar que pegou a bet respondendo a mensagem de aviso"): aposta que ficou "CONFIRA NA CASA" ->
+    olha de novo na casa se ela entrou. True = entrou, False = não achei, None = essa casa ainda não sabe conferir."""
+    if casa.split("~")[0] not in ("thunderpick", "jogou"):
+        return None
+    k = (cli["id"], casa)
+    if casa.split("~")[0] == "jogou":
+        page = await pagina(cli, casa)
+        n, txt = await _jg_abertas(page.context)
+        times = [x.strip() for x in re.split(r"\s+x\s+", t.get("jogo") or "") if len(x.strip()) >= 3]
+        return bool(n and times and all(x.split()[0].lower() in txt.lower() for x in times))
+    async with TRAVAS.setdefault(k, asyncio.Lock()):
+        page = await pagina(cli, casa)
+        NAV[k]["ocupado"] = True
+        try:
+            if "thunderpick.io" not in page.url:
+                await _goto_teimoso(page, TP)
+                await page.wait_for_timeout(4000)
+            return await _tp_entrou(page, t, valor)
+        finally:
+            NAV[k]["ocupado"] = False
+            NAV[k]["t"] = time.time()

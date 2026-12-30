@@ -54,16 +54,20 @@ def cliente_do_chat(chat):
     return dict(r) if r else None
 
 
-def avisar(cid, texto, silencioso=False):
-    """manda no Telegram do cliente (se ele ligou o bot). Nunca levanta erro."""
+def avisar(cid, texto, silencioso=False, responder=None):
+    """manda no Telegram do cliente (se ele ligou o bot). Nunca levanta erro. -> id da mensagem (ou None).
+    30/12: responder=id -> sai como resposta àquela mensagem (ex.: "entrou" respondendo o aviso "CONFIRA NA CASA")."""
     try:
         with db() as c:
             r = c.execute("select tg_chat from clientes where id=?", (cid,)).fetchone()
         if r and r["tg_chat"]:
-            tg("sendMessage", chat_id=int(r["tg_chat"]), text=texto[:4000], parse_mode="HTML", disable_web_page_preview=True,
-               disable_notification=bool(silencioso))
+            extra = {"reply_parameters": {"message_id": int(responder), "allow_sending_without_reply": True}} if responder else {}
+            j = tg("sendMessage", chat_id=int(r["tg_chat"]), text=texto[:4000], parse_mode="HTML", disable_web_page_preview=True,
+                   disable_notification=bool(silencioso), **extra)
+            return ((j or {}).get("result") or {}).get("message_id")
     except Exception as e:
         print("bot avisar:", repr(e)[:150], flush=True)
+    return None
 
 
 def _cfg(cli):

@@ -496,14 +496,48 @@ async def _rodar(cli, aid, casa, t, valor):
         import html as H
         f2 = lambda v: f"{float(v):.2f}".replace(".", ",") if v else "—"
         cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{A.nome(casa)}</b> · {TG.TIPSTER.get(t.get('_tipster'), t.get('_tipster') or '')}"
-        await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join([cab, f"🆚 {H.escape(t.get('jogo') or '')}", f"📌 {H.escape(t.get('pick') or '')}",
+        mid_aviso = await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join([cab, f"🆚 {H.escape(t.get('jogo') or '')}", f"📌 {H.escape(t.get('pick') or '')}",
                                 f"🏷️ {f2(odd or t.get('odd'))} · 💰 R$ {f2(valor)}",
                                 H.escape(res)] + ([sx] if sx else []) +
                                 ([f"↪️ Vou tentar na ALT: <b>{A.nome(alt_task[1])}</b>"] if alt_task else [])))
+        if real and not ok and _INCERTO.search(res or "") and not re.search(r"n[aã]o entrou", res or "", re.I):
+            asyncio.create_task(_conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso))
     except Exception as e:
         print("aviso bot:", repr(e)[:120], flush=True)
     if alt_task:
         asyncio.create_task(_rodar(cli, *alt_task))
+
+
+async def _conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso):
+    """30/12 (dono): aposta "CONFIRA NA CASA" -> 40 s e 2 min depois o robô olha na casa; se entrou: marca feita, põe no Track,
+    dá o 👍 e responde o aviso dizendo que pegou."""
+    import bot_cli
+    for espera in (40, 80):
+        await asyncio.sleep(espera)
+        try:
+            r = await A.conferir_depois(cli, casa, t, valor)
+        except Exception as e:
+            print(f"cliente {cli['id']} conferir {casa}:", repr(e)[:150], flush=True)
+            r = False
+        if r is None:
+            return
+        if r:
+            with db() as c:
+                c.execute("update apostas set status='feita', msg=? where id=?", (f"✅ entrou (conferi na {A.nome(casa)} depois do aviso)", aid))
+            print(f"cliente {cli['id']} {A.nome(casa)}: conferi depois — ENTROU (aposta {aid})", flush=True)
+            mt, ap = _top_sel("tip", t.get("pick"))
+            track_planilhar(cli, aid, casa, t.get("jogo") or "", mt, ap, odd or t.get("odd"), valor, t.get("inicio"),
+                            TG.TIPSTER.get(t.get("_tipster"), t.get("_tipster") or "Cúpula Auto"))
+            if t.get("_post"):
+                try:
+                    canal, mid = str(t["_post"]).rsplit(":", 1)
+                    await TG.curtir(cli["id"], canal, mid, "👍")
+                except Exception as e:
+                    print(f"cliente {cli['id']} 👍:", repr(e)[:150], flush=True)
+            await asyncio.to_thread(bot_cli.avisar, cli["id"],
+                f"✅ <b>Entrou!</b> Conferi na {A.nome(casa)}: a aposta está nas suas apostas em aberto (R$ {valor:.2f}). Já pus no Track.",
+                False, mid_aviso)
+            return
 
 
 ESPERA_LINK = 600     # o link (ABRIR TIP) às vezes chega depois do post
