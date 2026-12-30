@@ -142,6 +142,7 @@ def iniciar():
             time.sleep(1)
     _th["t"] = threading.Thread(target=laco, daemon=True, name="avisos_robo")
     _th["t"].start()
+    threading.Thread(target=vigiar_toques, daemon=True, name="menu_toques").start()   # 29/12: menu de botões
 
 
 # ---------------------------------------------------------------- painel (23/12)
@@ -192,8 +193,8 @@ def botao(txt):
     """Toque no painel (ou "painel"). True = era do painel."""
     t = (txt or "").strip()
     base = t.removesuffix(ON).removesuffix(OFF).strip()
-    if base.lower() in ("/automacoes", "automacoes", "automações", "🔄 atualizar painel", "menu"):   # 23/12: "/painel" é o das bancas (bot_telegram)
-        painel()
+    if base.lower() in ("/automacoes", "automacoes", "automações", "🔄 atualizar painel", "menu", "/menu"):   # 23/12: "/painel" é o das bancas (bot_telegram)
+        menu()   # 29/12 (dono): menu com botões na mensagem
         return True
     if base.lower() in ("/saldos", "saldos"):
         base = "💰 Saldos"
@@ -226,3 +227,147 @@ def botao(txt):
         painel(f"{ON if ligar else OFF} <b>{r}</b> {'LIGADO' if ligar else 'DESLIGADO'}")
         return True
     return False
+
+
+# ---------------------------------------------------------------- menu de botões na mensagem (29/12)
+# Dono (print de outro bot, botões dentro da mensagem): "eu quero ESSE TIPO DE MENU, e não o que usamos hoje em dia".
+# /menu (ou "menu", "painel") manda UMA mensagem com um botão por função; o toque liga/desliga e a mensagem se atualiza.
+# Os toques (callback) chegam pelo getUpdates do AUTOMAÇÃO (ninguém mais lia: os botões pv: antigos também voltam a valer).
+MENU = [   # (rótulo, comando do robô, arquivo de modo em /opt/robo, valor "ligado", valor "desligado")
+    ("🥥 CocoBet", "coco", "coco_modo.txt", "real", "teste"),
+    ("🦅 Bota Ficha", "bota", "bota_modo.txt", "real", "teste"),
+    ("🟠 1win", "1win", "onewin_modo.txt", "real", "teste"),
+    ("🎯 1win Padovan/Lemos", "p1win", "tips_1win_modo.txt", "real", "teste"),
+    ("🐂 Bullsw", "bulls", "bullsw_modo.txt", "real", "teste"),
+    ("🏆 CopaWin", "copa", "copawin_modo.txt", "real", "teste"),
+    ("🟣 BR365", "br365", "br365_modo.txt", "real", "teste"),
+    ("🐵 Chasing · Ivibet", "chasing", "chasing_modo.txt", "real", "teste"),
+    ("📈 EV+ AutoTracker", "ev", "ev_modo.txt", "real", "teste"),
+    ("🎲 Kalshi", "kalshi", "kalshi_modo.txt", "real", "teste"),
+    ("🎰 Jogada7", "j7", "jogada7_modo.txt", "real", "teste"),
+    ("🍀 LuckVolt", "luck", "luck_modo.txt", "real", "teste"),
+    ("🏀 Modelo NBA", "nba", "nba_modo.txt", "real", "teste"),
+    ("📺 NBA ao vivo", "live", "live_modo.txt", "real", "teste"),
+    ("🚀 Superodds", "super", "super_modo.txt", "real", "off"),
+    ("🟦 Golazo · tips", None, "apostas", None, None),
+    ("🟦 Golazo · AutoTracker", None, "autotracker", None, None),
+]
+MENU_FIM = [("💰 Saldos", "saldos"), ("📊 Fechamento", "fech"), ("⏸️ Parar tudo", "parar"), ("▶️ Ligar tudo", "iniciar"),
+            ("🔄 Atualizar", "atu")]
+
+
+def _m_ligado(i):
+    r, cmd, arq, on, _ = MENU[i]
+    if cmd is None:
+        return _ligada("golazo", arq)
+    try:
+        return (ROBO / arq).read_text(encoding="utf-8").strip() == on
+    except Exception:
+        return False
+
+
+def _m_teclado():
+    bts = [{"text": f"{ON if _m_ligado(i) else OFF} {r}", "callback_data": f"mn:{i}"} for i, (r, *_) in enumerate(MENU)]
+    linhas = [bts[i:i + 2] for i in range(0, len(bts), 2)]
+    fim = [{"text": t, "callback_data": f"mn:{k}"} for t, k in MENU_FIM]
+    return {"inline_keyboard": linhas + [fim[:2], fim[2:4], fim[4:]]}
+
+
+def _m_texto(aviso=""):
+    n = sum(_m_ligado(i) for i in range(len(MENU)))
+    return ((aviso + "\n\n") if aviso else "") + f"⚙️ <b>Menu das automações</b> · {n} ligadas\n{ON} apostando de verdade · {OFF} só testa/avisa\n" \
+        "Toque para ligar/desligar."
+
+
+def _tg(metodo, **dados):
+    import requests
+    return requests.post(f"https://api.telegram.org/bot{privado._token()}/{metodo}", json=dados, timeout=40).json()
+
+
+def menu(aviso=""):
+    chat = cupula._env("TELEGRAM_CHAT_ID")
+    marca = ROBO.parent / "cupula" / "menu_teclado_tirado.txt"
+    if not marca.exists():   # tira o teclado antigo (botões embaixo do campo de texto), uma vez
+        try:
+            _tg("sendMessage", chat_id=chat, text=f"{privado.MARCA} O painel agora é o menu com botões na mensagem (/menu).",
+                reply_markup={"remove_keyboard": True}, disable_notification=True)
+            marca.write_text("1")
+        except Exception:
+            pass
+    _tg("sendMessage", chat_id=chat, text=f"{privado.MARCA} " + _m_texto(aviso), parse_mode="HTML",
+        reply_markup=_m_teclado(), disable_notification=True)
+
+
+def _m_toque(cq):
+    k = (cq.get("data") or "")[3:]
+    msg = (cq.get("message") or {}).get("message_id")
+    chat = (cq.get("message") or {}).get("chat", {}).get("id")
+    aviso, nota = "", ""
+    if k.isdigit() and int(k) < len(MENU):
+        i = int(k)
+        r, cmd, arq, on, off = MENU[i]
+        ligar = not _m_ligado(i)
+        _tg("answerCallbackQuery", callback_query_id=cq["id"], text=f"{r}: {'ligando' if ligar else 'desligando'}...")
+        if cmd is None:
+            import aposta_auto
+            aposta_auto.comando(f"{arq} {'on' if ligar else 'off'}")
+        else:
+            comando(f"/{cmd} {on if ligar else off}")
+            for _ in range(10):   # o robô lê a fila a cada 1 s e grava o modo
+                time.sleep(1)
+                if _m_ligado(i) == ligar:
+                    break
+        ok = _m_ligado(i) == ligar
+        aviso = f"{ON if ligar else OFF} <b>{r}</b> {'LIGADO' if ligar else 'DESLIGADO'}" if ok else \
+            f"⚠️ <b>{r}</b>: o robô não confirmou (ele está ligado?)"
+        cupula.log.info(f"Menu: {r} -> {'ligado' if ligar else 'desligado'} ({'ok' if ok else 'sem confirmação'})")
+    elif k == "saldos":
+        _tg("answerCallbackQuery", callback_query_id=cq["id"], text="Lendo os saldos (~1 min)...")
+        comando("/saldos")
+        aviso = "💰 Lendo os saldos de todas as casas... (chega em ~1 min)"
+    elif k == "fech":
+        _tg("answerCallbackQuery", callback_query_id=cq["id"])
+        import fechamento
+        privado.enviar(fechamento.relatorio())
+        return
+    elif k in ("parar", "iniciar"):
+        _tg("answerCallbackQuery", callback_query_id=cq["id"], text="Parando..." if k == "parar" else "Ligando...")
+        comando(f"/{k}")
+        aviso = "⏸️ Robô PARADO (não pega nenhuma aposta). ▶️ Ligar tudo para voltar." if k == "parar" else "▶️ Robô LIGADO."
+    else:
+        _tg("answerCallbackQuery", callback_query_id=cq["id"], text="Atualizado")
+    if msg and chat:
+        r = _tg("editMessageText", chat_id=chat, message_id=msg, text=f"{privado.MARCA} " + _m_texto(aviso), parse_mode="HTML",
+                reply_markup=_m_teclado())
+        if not r.get("ok") and "not modified" not in str(r.get("description")):
+            menu(aviso)
+
+
+def vigiar_toques():
+    """getUpdates do AUTOMAÇÃO só com os toques nos botões (mn: = menu; pv: = botões das mensagens -> FILA_BOTOES)."""
+    offset = None
+    while True:
+        try:
+            r = _tg("getUpdates", offset=offset, timeout=25, allowed_updates=["callback_query"])
+            for u in r.get("result") or []:
+                offset = u["update_id"] + 1
+                cq = u.get("callback_query")
+                if not cq or str((cq.get("from") or {}).get("id")) != str(cupula._env("TELEGRAM_CHAT_ID")):
+                    continue
+                d = cq.get("data") or ""
+                try:
+                    if d.startswith("mn:"):
+                        threading.Thread(target=_m_toque, args=(cq,), daemon=True).start()
+                    elif d.startswith("pv:"):
+                        _, ref, acao = d.split(":", 2)
+                        with privado._trava:
+                            with open(privado.FILA_BOTOES, "a", encoding="utf-8") as f:
+                                f.write(json.dumps({"ref": ref, "acao": acao, "msg": (cq.get("message") or {}).get("message_id")}) + "\n")
+                        _tg("answerCallbackQuery", callback_query_id=cq["id"], text="Ok")
+                except Exception as ex:
+                    cupula.log.error(f"Menu: toque {d}: {ex}")
+            if not r.get("ok"):
+                time.sleep(15)
+        except Exception as ex:
+            cupula.log.error(f"Menu: getUpdates: {ex}")
+            time.sleep(15)
