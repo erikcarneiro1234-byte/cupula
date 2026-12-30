@@ -757,28 +757,37 @@ async def _coco(page, cs, t, brl, real, minimo):
 
 
 async def _1win(page, t, brl, real, minimo):
+    # 30/12 (Soler e Bika: "não li o saldo da carteira"): a carteira do dono é em USDC, a dos clientes pode ser em REAIS
+    # (BRL 650,89) -> carteira em reais = aposta em reais (sem cotação); em dólar = valor / cotação do dia, como antes
     cot = await asyncio.to_thread(CP.dolar)
-    if not cot:
-        return False, "sem a cotação do dólar (a 1win é em USDC) — não apostei", None, _r(brl)
-    usd = round(brl / cot, 2)
-    txt = f"US$ {usd:.2f} ({_r(brl)})"
     ok, msg, odd, info = await W.abrir(page, t["link"], pick=t["pick"], jogo=t["jogo"], odd_tip=t.get("odd"), n_sel=t.get("n_sel") or 1)
+    cart = str((info or {}).get("carteira") or "").replace("\xa0", " ")
+    em_brl = bool(re.match(r"(BRL|R\$)\s", cart))
+    if em_brl:
+        val, moeda, txt = round(brl, 2), "R$", _r(brl)
+    else:
+        if not cot:
+            if ok:
+                await W.limpar(page)
+            return False, "sem a cotação do dólar (a carteira da 1win é em dólar) — não apostei", None, _r(brl)
+        val, moeda = round(brl / cot, 2), "US$"
+        txt = f"US$ {val:.2f} ({_r(brl)})"
     if ok and (e := _odd_ok(odd, minimo, t)):
         ok, msg = False, e
     saldo = None
     if ok:
-        saldo = W.saldo_usd(info)
-        _gs(page, saldo, "US$")
+        saldo = W.num_br(cart) if em_brl else W.saldo_usd(info)
+        _gs(page, saldo, moeda)
         if saldo is None:
-            ok, msg = False, "não li o saldo da carteira (a conta pode ter desconectado) — não apostei"
-        elif saldo + 1e-9 < usd:
-            ok, msg = False, f"💸 saldo US$ {saldo:.2f}, precisa de {txt}"
-    if ok and not await W.por_valor(page, usd):
+            ok, msg = False, f"não li o saldo da carteira ({cart[:20] or 'vazio'}) — a conta pode ter desconectado — não apostei"
+        elif saldo + 1e-9 < val:
+            ok, msg = False, f"💸 saldo {moeda} {saldo:.2f}, precisa de {txt}"
+    if ok and not await W.por_valor(page, val):
         ok, msg = False, "não consegui escrever o valor no cupom — não apostei"
     if ok:
         gp = W.ganho(await W.ler(page))
-        if gp is None or abs(gp - usd * odd) > max(0.05, usd * odd * 0.02):
-            ok, msg = False, f"o cupom mostra ganho de {gp} e eu esperava {usd * odd:.2f} — não apostei"
+        if gp is None or abs(gp - val * odd) > max(0.05, val * odd * 0.02):
+            ok, msg = False, f"o cupom mostra ganho de {gp} e eu esperava {val * odd:.2f} — não apostei"
     if not ok:
         await W.limpar(page)
         return False, msg, odd, txt
@@ -792,12 +801,14 @@ async def _1win(page, t, brl, real, minimo):
             try:
                 await page.goto(W.BASE + "/betting", wait_until="domcontentloaded", timeout=40000)
                 await page.wait_for_timeout(5000)
-                s2 = W.saldo_usd(await W.ler(page))
+                i2 = await W.ler(page)
+                c2 = str((i2 or {}).get("carteira") or "").replace("\xa0", " ")
+                s2 = (W.num_br(c2) if re.match(r"(BRL|R\$)\s", c2) else None) if em_brl else W.saldo_usd(i2)
             except Exception:
                 s2 = None
             if s2 is not None:
-                ok = s2 <= saldo - usd * 0.5
-                msg2 = f"a 1win aceitou (saldo US$ {s2:.2f})" if ok else f"a 1win NÃO aceitou (saldo US$ {s2:.2f}) — {msg2}"
+                ok = s2 <= saldo - val * 0.5
+                msg2 = f"a 1win aceitou (saldo {moeda} {s2:.2f})" if ok else f"a 1win NÃO aceitou (saldo {moeda} {s2:.2f}) — {msg2}"
                 break
     if not ok:
         await W.limpar(page)
