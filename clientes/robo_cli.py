@@ -331,7 +331,13 @@ async def aviso_fim_teste(est):
             print("aviso fim do teste:", repr(e)[:120], flush=True)
 
 
-def decidir(cli, cands, tip):
+def unidade_de(cf, tk):
+    """30/12 (dono: "tem gente que usa unidade diferente por grupo"): unidade do tipster/tópico, se o cliente pôs; senão a geral."""
+    v = (cf.get("unidade_tip") or {}).get(str(tk or ""))
+    return float(v) if v else float(cf["unidade"])
+
+
+def decidir(cli, cands, tip, tk=None):
     """-> (status, valor, casa, msg, t). status 'fila' = vai para o bilhete (teste ou real)."""
     casa0 = (cands[0][0] if cands else None) or (tip or {}).get("casa") or (tip or {}).get("alt")
     if not MP.ativo(cli):
@@ -377,7 +383,7 @@ def decidir(cli, cands, tip):
             t = dict(t, aporte=False, nota=f"era {'SOBRECARGA' if re.search(r'sobrecarga', txt, re.I) else 'APORTE'}, mas você não tinha a original: fui no valor cheio ({total:g}u)")
     if not t.get("aporte") and ja_tem(cli["id"], t["jogo"], t["pick"], dias=2):
         return "repetida", 0, casa, "você já tem essa aposta (veio de novo em outro grupo) — não repeti", None
-    valor = round(min(u * float(cf["unidade"]), float(cf["teto"])), 2)
+    valor = round(min(u * unidade_de(cf, tk), float(cf["teto"])), 2)
     contas = contas_de(cli, casa)
     if len(contas) > 1 and cf.get("contas_valor") == "dividir":   # divide entre as contas, arredondando para cima (R$ 1)
         valor = float(math.ceil(valor / len(contas)))
@@ -491,7 +497,7 @@ async def volta(est):
                         print(f"cliente {cli['id']} ref {p['ref']}:", repr(e)[:120], flush=True)
                 for _, tt in cands:
                     tt["_ref_ok"] = ok_ref
-            st, valor, casa, msg, t = decidir(cli, cands, tip)
+            st, valor, casa, msg, t = decidir(cli, cands, tip, CANAL_TIPSTER[canal])
             if esperar and st == "sem_casa" and not cands:
                 msg = "o link da tip não chegou em 10 min — não apostei"
             base = t or (cands[0][1] if cands else {}) or tip or {}
@@ -580,7 +586,7 @@ async def volta_ivi(est):
             elif not t["u"]:
                 st, valor, casa, msg, t2 = "sem_casa", 0, "ivibet", "Stake → Ivibet: a tip veio sem o valor (u)", None
             else:
-                st, valor, casa, msg, t2 = decidir(cli, [("ivibet", t)], None)
+                st, valor, casa, msg, t2 = decidir(cli, [("ivibet", t)], None, grupo)
                 if st == "fila":
                     msg = msg.replace("⏳ indo na Ivibet", f"⏳ {tip.get('casa') or 'Stake'} @{odd_stake:g} → indo na Ivibet"
                                       + (f" (paga menos, mas acima da justa {p.get('justa')}: valor da calculadora do Peixe)" if p.get("menor") else ""))
@@ -672,7 +678,7 @@ async def volta_cupula(est):
             elif not pick or not jogo or not tt["u"]:
                 st, valor, cs, msg, t2 = "sem_casa", 0, casa, "mercado da tip que o robô ainda não leva para a casa", None
             else:
-                st, valor, cs, msg, t2 = decidir(cli, [(casa, tt)], None)
+                st, valor, cs, msg, t2 = decidir(cli, [(casa, tt)], None, t.get("tipster"))
             contas = (t2 or {}).get("_contas") or [cs]
             for nconta, conta in enumerate(contas):
                 with db() as c:
@@ -719,7 +725,7 @@ async def volta_so(est):
             if not casa:
                 st, valor, msg, t2 = "sem_casa", 0, f"{d.get('casa')}: o robô ainda não aposta superodd nessa casa", None
             else:
-                st, valor, casa, msg, t2 = decidir(cli, [(casa, t)], None)
+                st, valor, casa, msg, t2 = decidir(cli, [(casa, t)], None, "superodds")
                 if st == "fila" and d.get("limite") and valor > float(d["limite"]):
                     valor = round(float(d["limite"]), 2)
                     msg = f"⏳ indo na {A.NOME.get(casa, casa)}: R$ {valor:.2f} (limite da superodd) @ {d.get('odd')}"
@@ -871,7 +877,7 @@ async def volta_ev(est):
             i = dict(i, _u_max=u0)
             if ev_u_jogo(cli["id"], jogo) + u0 > float(cf["ev_u_jogo"]):
                 continue
-            valor0 = round(min(u0 * float(cf["unidade"]), float(cf["teto"])), 2)
+            valor0 = round(min(u0 * unidade_de(cf, "ev"), float(cf["teto"])), 2)
             if not sem_limite_dia(cli) and ja_hoje(cli["id"]) + valor0 * len(contas) > float(cf["lim_dia"]):
                 continue
             for nconta, conta in enumerate(contas):   # 30/12: a mesma linha em cada conta da casa

@@ -49,7 +49,7 @@ TECLADO_NUM = ("KP_0-0,KP_1-1,KP_2-2,KP_3-3,KP_4-4,KP_5-5,KP_6-6,KP_7-7,KP_8-8,K
 CASAS = [
     {"k": "betou", "n": "Betou", "url": "https://betou.fun/sports"},
     {"k": "ivibet", "n": "Ivibet", "url": "https://ivibet.com/"},
-    {"k": "betako", "n": "Betako", "url": "https://betako.space/esportes"},   # 30/12: betako.io saiu do ar (Bika: DNS_PROBE_FINISHED_NXDOMAIN)
+    {"k": "betako", "n": "Betako", "url": "https://betako.space/"},   # 30/12: /esportes dá 403 (Cloudflare) para quem chega de fora; a página inicial abre   # 30/12: betako.io saiu do ar (Bika: DNS_PROBE_FINISHED_NXDOMAIN)
     {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook", "sessao": 1},
     {"k": "mystake", "n": "MyStake", "url": "https://mystake.win/br/sportsbook", "sessao": 1, "proxy": 1},   # 30/12 (dono): clone da CocoBet; recusa o servidor (403)   # 30/12 (Soler: INVALID_V3_CODE no login): Chrome comum
     {"k": "botaficha", "n": "Bota Ficha", "url": "https://botaficha.bet/esportes", "sessao": 1},
@@ -350,9 +350,15 @@ async def _playwright():
 
 
 def _display_livre():
+    # 30/12 (Bika: tela preta na Bullsw): uma tela que acabou de fechar ainda pode estar viva por alguns segundos ->
+    # pula número com Xvfb/x11vnc ainda rodando (senão a tela nova não sobe e a janela fica preta)
     usados = {j["n"] for j in JANELAS.values()}
+    try:
+        vivos = {int(m) for m in re.findall(r"(?:Xvfb|x11vnc -display) :(\d+)", subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout)}
+    except Exception:
+        vivos = set()
     for n in range(101, 101 + MAX_JANELAS):
-        if n not in usados:
+        if n not in usados and n not in vivos:
             return n
     return None
 
@@ -615,7 +621,13 @@ async def conferir_login(cli, casa):
     for f in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
         (pasta / f).unlink(missing_ok=True)
     pxv = px_da(cli, casa)
-    extra = {"proxy": proxy_pw(pxv)} if proxy_pw(pxv) else {}
+    extra, ponte = {}, None
+    if px := proxy_pw(pxv):   # 30/12 (Bika: ERR_PROXY_CONNECTION_FAILED ao conferir): proxy com senha passa pela ponte local
+        if px.get("username"):
+            ponte, porta = await _ponte_proxy(px)
+            extra["proxy"] = {"server": f"http://127.0.0.1:{porta}"}
+        else:
+            extra["proxy"] = px
     ctx = None
     try:
         p = await _playwright()
@@ -660,6 +672,8 @@ async def conferir_login(cli, casa):
                 await ctx.close()
             except Exception:
                 pass
+        if ponte:
+            ponte.close()
 
 
 async def _vigia():
@@ -1095,6 +1109,15 @@ class H(BaseHTTPRequestHandler):
                         cf[k] = max(0.0, min(100000.0, float(q[k])))
                 if q.get("modo") in ("teste", "real"):
                     cf["modo"] = q["modo"]
+                if isinstance(q.get("unidade_tip"), dict):   # 30/12 (dono): unidade por tipster/tópico (vazio = a geral)
+                    ut = {}
+                    for k, v in list(q["unidade_tip"].items())[:40]:
+                        try:
+                            if float(v or 0) > 0:
+                                ut[str(k)[:40]] = max(1.0, min(100000.0, float(v)))
+                        except (TypeError, ValueError):
+                            pass
+                    cf["unidade_tip"] = ut
                 if isinstance(q.get("cupula_topicos"), list):   # 30/12 (dono): tópicos da Cúpula que o membro quer
                     ok_t = {"Superodds", "Lemos", "Padovan All Sports", "Padovan NBANFL", "Envios Cúpula", "Chimpa Chasing", "Cobaias do Chimpa", "Lucxs", "Lucxs PROPS"}
                     cf["cupula_topicos"] = [str(x) for x in q["cupula_topicos"] if str(x) in ok_t]

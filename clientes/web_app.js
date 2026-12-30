@@ -88,6 +88,7 @@ function tudo() {
   for (const k of ["unidade", "teto", "lim_dia", "stop"]) if (document.activeElement !== $(k)) $(k).value = e.config[k];
   if ($("contasValor")) $("contasValor").value = e.config.contas_valor || "cheio";
   if ($("cocoCasa")) $("cocoCasa").value = e.config.coco_casa || "cada";
+  uniTipDesenhar(e);
   if ($("stakeIvi")) $("stakeIvi").value = e.config.stake_ivi === false ? "0" : "1";
   if (!window._evcOuve) { window._evcOuve = 1; document.addEventListener("change", async ev => { if (ev.target.dataset && ev.target.dataset.cupt) {
     window.CUP_MEXEU = 1; $("cupMsg").textContent = "Salvando…";
@@ -269,6 +270,23 @@ $("jTela").addEventListener("load", () => {
 });
 
 // 30/12 (Bika: "aonde fecho a janela?"): fecha a janela da casa SEM salvar nada (a conexão que existia continua como estava)
+// 30/12 (dono: "tem gente que usa unidade diferente por grupo"): unidade por tipster/tópico (vazio = a unidade geral)
+const UT_NOME = {aguas: "Peixe · Águas Profundas", girino: "Peixe Girino", cacador: "Caçador Futebol", cacador_ad: "Caçador American Dream", superodds: "Cúpula · Superodds", ev: "EV+ automático"};
+function uniTipDesenhar(e) {
+  const box = $("uniTip"); if (!box || box.contains(document.activeElement)) return;
+  const ks = [];
+  for (const g of e.tg_grupos || []) if (g.tipster && !ks.includes(g.tipster)) ks.push(g.tipster);
+  const cup = (e.tg_grupos || []).some(g => String(g.id) === "-1004331145790");
+  if (cup) for (const t of (e.config.cupula_topicos || ["Superodds"])) { const k = t === "Superodds" ? "superodds" : t; if (!ks.includes(k)) ks.push(k); }
+  if (e.config.ev && !ks.includes("ev")) ks.push("ev");
+  for (const k of Object.keys(e.config.unidade_tip || {})) if (!ks.includes(k)) ks.push(k);
+  if (!ks.length) { box.innerHTML = ""; return; }
+  const ut = e.config.unidade_tip || {};
+  box.innerHTML = `<h3 style="margin:4px 0">Unidade por tipster <small class="suave">(opcional)</small></h3>
+    <p class="suave" style="font-size:13px;margin:2px 0 8px">Deixe vazio para usar a unidade geral (R$ ${esc(String(e.config.unidade))}). Ex.: 1u = R$ 100 no Águas e R$ 30 no Girino.</p>
+    <div class="form">${ks.map(k => `<label class="campo">${esc(UT_NOME[k] || ("Cúpula · " + k))}<input data-ut="${esc(k)}" type="number" min="1" step="5" placeholder="R$ ${esc(String(e.config.unidade))}" value="${ut[k] ? esc(String(ut[k])) : ""}"></label>`).join("")}</div>`;
+}
+
 async function fecharJanela(casa) {
   $("jTela").src = "about:blank"; $("fundo").classList.remove("ab"); janelaCasa = null;
   if (!casa) return;
@@ -346,7 +364,8 @@ document.addEventListener("click", async e => {
       delete $("evCasas").dataset.mexeu; EU = await api("/config", q); tudo(); $("evSalvo").textContent = "Salvo.";
     }
     if (t.id === "salvar") {
-      const q = {modo, contas_valor: $("contasValor").value, stake_ivi: $("stakeIvi").value === "1", coco_casa: $("cocoCasa").value}; for (const k of ["unidade", "teto", "lim_dia", "stop"]) q[k] = +$(k).value;
+      const q = {modo, contas_valor: $("contasValor").value, stake_ivi: $("stakeIvi").value === "1", coco_casa: $("cocoCasa").value,
+                 unidade_tip: Object.fromEntries([...document.querySelectorAll("[data-ut]")].map(x => [x.dataset.ut, +x.value || 0]))}; for (const k of ["unidade", "teto", "lim_dia", "stop"]) q[k] = +$(k).value;
       EU = await api("/config", q); tudo(); $("salvo").textContent = "Salvo.";
     }
     if (t.id === "assTrack") { await api("/quero_track", {}); t.textContent = "Pedido enviado — a Cúpula vai te chamar"; t.disabled = true; }
