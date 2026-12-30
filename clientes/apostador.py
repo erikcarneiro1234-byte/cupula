@@ -41,6 +41,14 @@ def _mystake():
 
 
 MS = _mystake()
+
+
+def _recusa(nome_casa, msg):
+    """30/12 (Thunderpick do Soler: "not enough balance to place a bet"): recusa por falta de saldo vira 💸 (pausa a casa e
+    avisa o cliente, como as outras faltas de saldo); o resto continua ❌."""
+    if re.search(r"not enough balance|insufficient (?:funds|balance)|saldo insuficiente|sem saldo", msg or "", re.I):
+        return f"💸 sem saldo na {nome_casa} (a casa recusou: {(msg or '')[:100]})"
+    return f"❌ a {nome_casa} recusou: {(msg or '')[:140]}"
 os.chdir(_cwd)
 
 PASTA = Path(os.environ.get("CLIENTES_PASTA", "/opt/clientes"))
@@ -244,7 +252,7 @@ async def _jogou(page, t, brl, real, minimo):
             return True, f"✅ {txt} @ {odd} · {info}", odd, txt
         if re.search(r"saldo insuficiente|recusad|erro|limite|odd mudou|indispon", msg) and "odd mudou até" not in msg:
             await _jg_limpar(page)
-            return False, f"❌ a Jogou recusou: {msg[:140]}", odd, txt
+            return False, _recusa("Jogou", msg), odd, txt
     return False, "a Jogou não confirmou em 20 s — CONFIRA NA CASA (pode ter entrado)", odd, txt
 
 
@@ -1532,5 +1540,5 @@ async def _thunderpick(page, t, brl, real, minimo):
             return True, f"✅ {valor:.2f} {moeda} ≈ {txt} @ {odd_bil or odd} · {info}", odd_bil or odd, txt
         if re.search(r"odds (have )?changed|insufficient|rejected|error|not enough|limit", msg):
             await _tp_limpar(page)
-            return False, f"❌ a Thunderpick recusou: {msg[:140]}", odd, txt
+            return False, _recusa("Thunderpick", msg), odd, txt
     return False, "a Thunderpick não confirmou em 20 s — CONFIRA NA CASA (pode ter entrado)", odd, txt

@@ -56,7 +56,7 @@ def criar():
             c.execute("alter table casas add column ativa integer default 1")
         except sqlite3.OperationalError:
             pass
-        for col in ("saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real"):   # 30/12: aviso de saldo
+        for col in ("saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real"):   # 30/12: aviso de saldo / sessão
             try:
                 c.execute(f"alter table casas add column {col}")
             except Exception:
@@ -176,6 +176,10 @@ def clientes_ligados(todos=False):
         # ou por SEM_SALDO_H horas (aí o robô tenta de novo e, se ainda faltar, pausa e avisa outra vez)
         x["casas_sem_saldo"] = {k for k in x["casas_ok"] if time.time() - float(meu.get(k, {}).get("sem_saldo") or 0) < SEM_SALDO_H * 3600}
         x["casas_ok"] -= x["casas_sem_saldo"]
+        # 30/12 (Bullsw do Soler deslogada e o painel dizendo "conectada"): sessão que caiu pausa a casa até o cliente entrar de
+        # novo (o Conectar zera) ou por SEM_SALDO_H horas (aí tenta de novo e, se ainda estiver deslogada, pausa e avisa outra vez)
+        x["casas_deslogadas"] = {k for k in x["casas_ok"] if time.time() - float(meu.get(k, {}).get("deslogada") or 0) < SEM_SALDO_H * 3600}
+        x["casas_ok"] -= x["casas_deslogadas"]
         out.append(x)
     return out
 
@@ -253,6 +257,17 @@ async def saldo_depois(cli, casa, ok, real, valor, res):
         with db() as c:
             c.execute("update casas set saldo=?, saldo_moeda=?, saldo_t=? where cliente=? and casa=?", (v, moeda, time.time(), cli["id"], casa))
         extra = f"🏦 Saldo na {A.nome(casa)}: {moeda} {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    if not ok and real and re.search(r"não está logad|deslogad", res or "", re.I):
+        with db() as c:
+            c.execute("update casas set deslogada=? where cliente=? and casa=?", (time.time(), cli["id"], casa))
+            c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cli["id"], f"🔑 {A.nome(casa)}: a sessão caiu (pausada até entrar de novo)"))
+        try:
+            import bot_cli
+            await asyncio.to_thread(bot_cli.avisar, cli["id"],
+                f"🔑 <b>A {A.nome(casa)} saiu da sua conta</b>\n{res}\n\nPausei essa casa. Abra o painel (aba Casas), toque em "
+                f"<b>Entrar de novo</b> na {A.nome(casa)} e entre na conta — o robô volta a apostar nela na hora.")
+        except Exception as e:
+            print("aviso sessão:", repr(e)[:120], flush=True)
     if "💸" in (res or "") and real:
         with db() as c:
             c.execute("update casas set sem_saldo=? where cliente=? and casa=?", (time.time(), cli["id"], casa))
@@ -288,6 +303,8 @@ def decidir(cli, cands, tip):
             return "sem_casa", 0, casa0, f"{quais}: você desligou essa casa", None
         if any(A.base(k) == c for c, _ in cands for k in cli.get("casas_sem_saldo") or ()):
             return "sem_casa", 0, casa0, f"💸 {quais}: pausada por falta de saldo (deposite e toque em Já depositei no painel)", None
+        if any(A.base(k) == c for c, _ in cands for k in cli.get("casas_deslogadas") or ()):
+            return "sem_casa", 0, casa0, f"🔑 {quais}: pausada porque saiu da conta (toque em Entrar de novo no painel)", None
         if not cands:
             return "sem_casa", 0, casa0, f"{quais}: o robô ainda não aposta nessa casa", None
         return "sem_casa", 0, casa0, f"{quais} não está conectada no seu painel", None

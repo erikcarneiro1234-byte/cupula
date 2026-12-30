@@ -198,7 +198,7 @@ def criar_banco():
             c.execute("alter table casas add column proxy text")
         except Exception:
             pass
-        for col in ("ativa integer default 1", "saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real"):   # 30/12: saldo
+        for col in ("ativa integer default 1", "saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real"):   # 30/12: saldo / sessão
             try:
                 c.execute(f"alter table casas add column {col}")
             except Exception:
@@ -683,6 +683,7 @@ def estado_cliente(cli):
                           "quando": r.get("quando"), "ativa": r.get("ativa", 1) != 0,
                           "saldo": r.get("saldo"), "saldo_moeda": r.get("saldo_moeda") or "R$", "saldo_t": r.get("saldo_t"),
                           "sem_saldo": time.time() - float(r.get("sem_saldo") or 0) < 2 * 3600,
+                          "deslogada": bool(r.get("deslogada")),
                           "px": True if n_conta(k) == 1 else bool(proxy_pw(r.get("proxy"))), "contas": 1 + len(extras),
                           "precisa_px": bool(c.get("proxy")) and not proxy_pw(cli.get("proxy") if n_conta(k) == 1 else r.get("proxy"))})
     return {"nome": cli["nome"], "admin": cli["admin"], "plano": PLANOS.get(cli["plano"], (cli["plano"], 0))[0],
@@ -808,7 +809,7 @@ class H(BaseHTTPRequestHandler):
             evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")
             return self._json({"erro": f"Não conectou a {nome_conta(casa)}: {porque}. Toque em Conectar e entre na conta de novo; "
                                        "toque em Terminei só quando aparecer o seu saldo."}, 400)
-        set_casa(cid, casa, estado="ok", quando=time.time())
+        set_casa(cid, casa, estado="ok", quando=time.time(), deslogada=0)
         evento(cid, f"conectou a {nome_conta(casa)}" + ("" if ok is True else " (não deu para conferir o login)"))
         return self._json(estado_cliente(self._cli()))
 
