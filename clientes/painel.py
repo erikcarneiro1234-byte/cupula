@@ -189,6 +189,9 @@ def criar_banco():
     PASTA.mkdir(parents=True, exist_ok=True)
     TOKENS.mkdir(parents=True, exist_ok=True)
     with db() as c:
+        # 30/12 (dono: "como o cliente vai saber quais casas só abrem com proxy?"): cada conexão fica registrada (com ou sem
+        # proxy, e se o login deu certo) -> o cartão da casa mostra o que já aconteceu de verdade
+        c.execute("create table if not exists px_teste(casa text, com_px integer, ok integer, quando real)")
         c.executescript("""
         create table if not exists clientes(id integer primary key, nome text, telegram text, plano text default 'teste',
             pago_ate text, proxy text default '', chave text, admin integer default 0, criado real,
@@ -716,6 +719,19 @@ def track_de(cli):
     return next((i for i in ids if i and i in us), None)
 
 
+def px_info(casa):
+    """o que já se sabe da casa sem proxy (pelo servidor) -> texto curto do cartão."""
+    if CASA[casa].get("proxy"):
+        return "🔒 só abre com proxy (a casa recusa o nosso servidor)"
+    with db() as c:
+        r = c.execute("select sum(ok=1), sum(ok=0) from px_teste where casa=? and com_px=0", (casa,)).fetchone()
+    if r and r[0]:
+        return "✅ já conectaram sem proxy: ela abre pelo nosso servidor"
+    if r and r[1]:
+        return "⚠️ sem proxy o login já falhou nela: deixe o proxy ligado"
+    return "❔ sem proxy ainda não testado: deixe o proxy ligado; se a casa não abrir com ele, desligue e tente"
+
+
 def estado_cliente(cli):
     cs = casas_do(cli["id"])
     casas = []
@@ -734,7 +750,7 @@ def estado_cliente(cli):
                           "saldo": r.get("saldo"), "saldo_moeda": r.get("saldo_moeda") or "R$", "saldo_t": r.get("saldo_t"),
                           "sem_saldo": time.time() - float(r.get("sem_saldo") or 0) < 2 * 3600,
                           "deslogada": bool(r.get("deslogada")),
-                          "usa_px": bool(proxy_pw(px_da(cli, k))), "px_obrig": bool(c.get("proxy")),
+                          "usa_px": bool(proxy_pw(px_da(cli, k))), "px_obrig": bool(c.get("proxy")), "px_info": px_info(c["k"]),
                           "px": True if n_conta(k) == 1 else bool(proxy_pw(r.get("proxy"))), "contas": 1 + len(extras),
                           "precisa_px": bool(c.get("proxy")) and not proxy_pw(cli.get("proxy") if n_conta(k) == 1 else r.get("proxy"))})
     return {"nome": cli["nome"], "admin": cli["admin"], "plano": PLANOS.get(cli["plano"], (cli["plano"], 0))[0],
@@ -855,6 +871,9 @@ class H(BaseHTTPRequestHandler):
         # 30/12 (Soler: "Terminei" na 1win e na CopaWin sem ter logado): confere a sessão antes de dar como conectada
         em_loop(fechar_janela(cid, casa, salvar=True))
         ok, porque = em_loop(conferir_login(self._cli(), casa), 75)
+        if ok is True or ok is False:
+            with _trava, db() as c:
+                c.execute("insert into px_teste values(?,?,?,?)", (base(casa), 1 if proxy_pw(px_da(self._cli(), casa)) else 0, 1 if ok else 0, time.time()))
         if not ok:
             set_casa(cid, casa, estado="", quando=time.time())
             evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")
