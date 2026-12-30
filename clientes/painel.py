@@ -237,6 +237,16 @@ def casas_do(cid):
     return rs
 
 
+def liberar_casas_novas():
+    """30/12 (dono: "Jogou não aparece na lista de casas ainda"): casa pronta ("ok") nova entra liberada para TODOS os
+    clientes sozinha (quem já tinha a casa bloqueada pelo admin continua como está: só cria o que falta)."""
+    prontas = [k for k, (sit, _) in SITUACAO.items() if sit == "ok" and k in CASA and not CASA[k].get("api")]
+    with _trava, db() as c:
+        for (cid,) in c.execute("select id from clientes").fetchall():
+            for k in prontas:
+                c.execute("insert or ignore into casas(cliente, casa, liberada) values(?,?,1)", (cid, k))
+
+
 def set_casa(cid, casa, **kw):
     with _trava, db() as c:
         c.execute("insert or ignore into casas(cliente, casa) values(?,?)", (cid, casa))
@@ -1136,6 +1146,7 @@ def aviso_mp(q, qs):
 
 def main():
     criar_banco()
+    liberar_casas_novas()
     threading.Thread(target=_rodar_loop, daemon=True).start()
     threading.Thread(target=_px_vigia, daemon=True).start()
     asyncio.run_coroutine_threadsafe(_vigia(), LOOP)
