@@ -31,7 +31,7 @@ ns = {"re": re, "math": math, "time": time, "db": db, "A": A, "asyncio": asyncio
       "track_planilhar": lambda *a: TRACK.append((a[2], a[7])), "_top_sel": lambda *a: ("", ""),
       "TG": types.SimpleNamespace(TIPSTER={}, curtir=None), "saldo_depois": None, "_tarefa": lambda co: FILA.append(co)}
 arv = ast.parse((RAIZ / "clientes/robo_cli.py").read_text(encoding="utf-8"))
-quer = {"texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "_so_clone", "SO_CLONE", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
+quer = {"justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "_so_clone", "SO_CLONE", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
 arv.body = [n for n in arv.body if getattr(n, "name", None) in quer or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in quer)]
 exec(compile(arv, "robo_cli", "exec"), ns)
 R = types.SimpleNamespace(**ns)
@@ -152,7 +152,7 @@ at = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
 at.body = [x for x in at.body if getattr(x, "name", None) in {"_coco", "_odd_ok", "_porque_sem_odd"}]
 
 
-def coco(odds, apostas, saldos, corpo="R$ 10", slip=""):
+def coco(odds, apostas, saldos, corpo="R$ 10", slip="", justa=None):
     cont = {"m": 0, "a": 0, "s": 0}
 
     class Pg:
@@ -178,7 +178,7 @@ def coco(odds, apostas, saldos, corpo="R$ 10", slip=""):
             return r
     g = {"re": re, "asyncio": asyncio, "BF": M, "MS": M, "CB": M, "NOME": {}, "_gs": lambda *a: None, "_r": lambda v: f"R$ {v}", "ODD_ACIMA": 1.4, "ODD_MIN": 1.6, "CP": None}
     exec(compile(at, "apostador", "exec"), g)
-    return asyncio.run(g["_coco"](Pg(), "cocobet", {"sels": [1, 2], "odd": 6.43, "jogo": "", "pick": ""}, 25, True, 6.43 * .98)), cont
+    return asyncio.run(g["_coco"](Pg(), "cocobet", {"sels": [1, 2], "odd": 6.43, "justa": justa, "jogo": "", "pick": ""}, 25, True, justa or 6.43 * .98)), cont
 
 
 NAO = (False, "a odd mudou para 6.43 e não consegui aceitar (TimeoutError) — NÃO apostei")
@@ -186,6 +186,16 @@ r, c = coco([6.43, 6.40], [NAO, (True, "aposta aceita")], [100])
 ok("6,43 parada: monta de novo e entra", r[0] and c["a"] == 2, r[1])
 r, c = coco([6.43, 6.21], [NAO], [100])
 ok("6,43 -> 6,21: não aposta e diz que caiu", not r[0] and c["a"] == 1 and "caiu (era 6,43, agora 6,21)" in T(r[1], 6.43), r[1])
+# Victor: "não é se cair até 2%, é se ainda tiver na odd justa" (nos dois sentidos)
+r, c = coco([6.21], [(True, "aposta aceita")], [100], justa=6.10)
+ok("com justa 6,10: 6,21 (caiu 3,4%) ainda entra", r[0] and c["a"] == 1, r[1])
+r, c = coco([6.38], [], [100], justa=6.40)
+ok("com justa 6,40: 6,38 (caiu menos de 2%) NÃO entra", not r[0] and c["a"] == 0 and T(r[1], 6.43) == "❌ A odd caiu abaixo da justa (era 6,43, agora 6,38, justa 6,40). Não apostei.", T(r[1], 6.43))
+r, c = coco([6.40], [(True, "aposta aceita")], [100], justa=6.40)
+ok("em cima da justa: entra", r[0])
+J = R.justa_do_texto
+ok("justa escrita na tip da Cúpula", J("Ajax ML\nOdd justa: 1,80", 2) == 1.8 and J("fair @1.7747 · EV +11.6%", 1.98) == 1.7747)
+ok("número que não é justa não vale", J("fair 11.6%", 2) is None and J("fair 3.82", 2) is None and J("sem nada", 2) is None and J("justa 1.80", None) is None)
 r, c = coco([6.43, 6.43], [NAO, NAO], [100])
 ok("recusou de novo: para (2 idas no máximo)", not r[0] and c["a"] == 2 and c["m"] == 2)
 r, c = coco([6.43], [NAO], [100, 75])

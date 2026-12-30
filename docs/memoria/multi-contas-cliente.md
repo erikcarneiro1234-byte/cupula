@@ -21,4 +21,5 @@ O robô usa UMA conta até o limite da aposta (🚦 do post, ou o máximo que a 
 de fora. Rodízio: começa pela conta há mais tempo parada. Conta sem saldo/deslogada = tenta a próxima com o mesmo valor; dúvida se entrou = para.
 `contas_modo` = "partes" (padrão) ou "cheio" (só quem escolhe; a soma respeita o máximo por aposta). `contas_valor` antigo é ignorado, porque o
 painel gravava "cheio" sozinho. Código: robo_cli.py repartir/valores_contas/rodizio/_proxima_conta; teste: testes/clientes_contas.py.
+Odd (Victor): vale a odd JUSTA da tip (>= justa aposta, abaixo nao, nos dois sentidos); sem justa, ate 2% abaixo da odd da tip.
 Filtro por limite (aba Filtros, `lim`): tip acima do limite ou sem limite escrito não é apostada. Motivos na tela: `texto_claro`.

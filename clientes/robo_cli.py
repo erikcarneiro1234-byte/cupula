@@ -604,6 +604,17 @@ def decidir(cli, cands, tip, tk=None):
 _INCERTO = re.compile(r"confira na casa|pode ter entrado|travou|n[aã]o confirmou", re.I)
 
 
+def justa_do_texto(texto, odd):
+    """30/12 (Victor: "não é se cair até 2%, é se ainda tiver na odd justa"): justa escrita na tip da Cúpula ("Odd justa: 1,80",
+    "fair @1.77") -> número, ou None. Número que não combina com a odd da tip (maior que ela ou menos de 60%) não vale como justa."""
+    m = re.search(r"(?i)\b(?:(?:odd\s+)?justa|fair(?:\s+odd)?)\s*[:@]?\s*@?\s*(\d{1,3}[.,]\d{1,4})\b(?!\s*%)", str(texto or ""))
+    try:
+        j = float(m.group(1).replace(",", "."))
+        return j if 1 < j <= float(odd) and j >= float(odd) * 0.6 else None
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
 def texto_claro(res, odd_tip=None):
     """30/12 (Victor: "não li a odd total, isso tá meio estranho: só coloca a odd caiu"): motivo curto, sem jargão nem nome de erro,
     para o painel e o Telegram (o texto inteiro fica no registro do robô). Só diz que a odd CAIU quando ela está mesmo menor que
@@ -619,7 +630,8 @@ def texto_claro(res, odd_tip=None):
         if "abaixo de 1,60" in r:
             return f"{nota}❌ A odd está em {f(v)}, abaixo de 1,60. Não apostei."
         if odd_tip and v < float(odd_tip) - 1e-9:
-            return f"{nota}❌ A odd caiu (era {f(odd_tip)}, agora {f(v)}). Não apostei."
+            j = re.search(r"abaixo da justa (\d+(?:\.\d+)?)", r)
+            return f"{nota}❌ A odd caiu{' abaixo da justa' if j else ''} (era {f(odd_tip)}, agora {f(v)}{f', justa {f(j.group(1))}' if j else ''}). Não apostei."
         return f"{nota}❌ A casa não confirmou a odd ({f(v)}). Não apostei."
     if re.search(r"n[ãa]o li a odd", r):
         return f"{nota}❌ Não consegui confirmar a odd. Não apostei."
@@ -1065,7 +1077,7 @@ async def _cup_1win(k, t, tt, CL):
         tx = re.split(r"\s*https?://|\s*ODD_BOTAO\b|\s*\|", tx)[0]
         tx = re.sub(r"\s+\d+(?:[.,]\d+)?\s*u\s*$", "", tx.strip())
         tt = dict(tt, pick=re.sub(r"^[^\wÀ-ú]+", "", tx).strip()[:150] or "?")
-    return dict(tt, link=ls[0], sb=A.OP._link_1win(ls[0]), n_sel=1, justa=None, aporte=False)
+    return dict(tt, link=ls[0], sb=A.OP._link_1win(ls[0]), n_sel=1, aporte=False)
 
 
 async def volta_cupula(est):
@@ -1095,6 +1107,7 @@ async def volta_cupula(est):
         pick = pick_da_tip(t)
         jogo = " x ".join(t.get("times") or [])
         tt = {"jogo": jogo, "pick": pick or str(t.get("texto") or "")[:80], "odd": t.get("odd"), "u": float(t.get("unidades") or 0),
+              "justa": justa_do_texto(t.get("texto"), t.get("odd")),
               "_esp": [FI.esporte(x.get("esporte")) for x in (t.get("pernas") or [t])]}
         if casa == "1win":   # 30/12 (dono: "faz os tópicos da cúpula pegarem em todas as casas"): a 1win vai pelo cupom
             tt = await _cup_1win(k, t, tt, CL)

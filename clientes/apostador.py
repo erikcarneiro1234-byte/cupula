@@ -423,7 +423,7 @@ def candidatos(texto):
         cs = casa or t.get("casa")
         if casa is None and t.get("alt"):
             a_odd, a_u = t.get("alt_odd_u") or (None, None)
-            t = dict(t, odd=a_odd or t.get("odd"), u=a_u or t.get("u"), justa=None if a_odd else t.get("justa"))
+            t = dict(t, odd=a_odd or t.get("odd"), u=a_u or t.get("u"))   # 30/12 (Victor): a justa é da aposta, vale na ALT também
             out.append((cs, t))        # ALT vai por último
         else:
             out.insert(len([1 for c, x in out if not x.get("alt")]), (cs, t))
