@@ -280,7 +280,7 @@ async def volta(est):
     if not novos:
         return
     CL = clientes_ligados()
-    CL.sort(key=lambda x: 0 if x.get("admin") or x.get("plano") == "completo" else 1)   # (todos saem juntos: ver apostador.LIMITE)
+    CL.sort(key=lambda x: 0 if x.get("admin") or x.get("plano") in ("completo", "teste") else 1)   # (todos saem juntos: ver apostador.LIMITE)
     for k, p in sorted(novos, key=lambda q: q[1].get("data") or ""):
         try:
             quando = datetime.fromisoformat(str(p.get("data")).replace("Z", "+00:00")).timestamp()
@@ -374,7 +374,7 @@ async def volta_ev(est):
     bons = [i for i in itens if i.get("casa") in A.EV_CASAS and i.get("url") and not i.get("ao_vivo")]
     if not bons:
         return
-    CL = [x for x in clientes_ligados(todos=True) if x["cfg"].get("ev") and (x.get("admin") or x.get("plano") == "completo")
+    CL = [x for x in clientes_ligados(todos=True) if x["cfg"].get("ev") and (x.get("admin") or x.get("plano") in ("completo", "teste"))   # 30/12: teste grátis = Elite
           and MP.ativo(x) and not x["cfg"].get("pausado") and ev_na_hora(x["cfg"])]
     vistos = est.setdefault("ev_vistos", {})
     for cli in CL:

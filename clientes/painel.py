@@ -148,7 +148,7 @@ GRUPOS = [
 ]
 # 29/12 (dono): planos novos. Chaves antigas mantidas (basico=Start, completo=Elite) para não mexer nos clientes.
 PLANOS = {"basico": ("Start", 49.90), "pro": ("Pro", 97), "completo": ("Elite", 197), "teste": ("Teste grátis", 0)}
-LIMITES = {"basico": (3, 7), "pro": (7, None), "teste": (7, 3)}   # (grupos, casas); None/ausente = sem limite (admin nunca tem limite)
+LIMITES = {"basico": (3, 7), "pro": (7, None)}   # 30/12 (dono): o teste grátis de 2 dias = tudo do Elite (sem limite)   # (grupos, casas); None/ausente = sem limite (admin nunca tem limite)
 DIAS_TESTE = 2
 
 
@@ -540,7 +540,7 @@ def estado_cliente(cli):
             "tg_grupos": json.loads(cli["grupos"] or "{}").get("tg") or [],
             "varredura": varredura(cli, casas),
             "ativo": MP.ativo(cli), "preco": PLANOS.get(cli["plano"], ("", 0))[1], "mp_pronto": bool(MP.token()),
-            "plano_k": cli["plano"], "limites": limites(cli), "ev_pode": cli["plano"] == "completo" or bool(cli["admin"]),
+            "plano_k": cli["plano"], "limites": limites(cli), "ev_pode": cli["plano"] in ("completo", "teste") or bool(cli["admin"]),
             "planos_pagos": [[k, PLANOS[k][0], PLANOS[k][1]] for k in ("basico", "pro", "completo")],
             "config": {**CONFIG_PADRAO, **json.loads(cli["config"] or "{}")}}
 
@@ -865,7 +865,7 @@ class H(BaseHTTPRequestHandler):
                 if q.get("contas_valor") in ("cheio", "dividir"):   # 30/12: várias contas na mesma casa
                     cf["contas_valor"] = q["contas_valor"]
                 # 29/12 (dono): apostas EV+ automáticas, só no Elite — liga/desliga e horário (Brasília)
-                if "ev" in q and (cli["plano"] == "completo" or cli["admin"]):
+                if "ev" in q and (cli["plano"] in ("completo", "teste") or cli["admin"]):
                     cf["ev"] = bool(q["ev"])
                 # 29/12 (dono: "esses filtros tem que deixar para o cliente configurar, com exceção da liquidez da pina")
                 for k, lo, hi in (("ev_min", 0.5, 50), ("ev_odd_min", 1.01, 20), ("ev_odd_max", 1.1, 100), ("ev_horas", 1, 168),
