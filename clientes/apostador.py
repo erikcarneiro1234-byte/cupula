@@ -36,7 +36,8 @@ PARADO_MIN = 10
 MAX_CHROME = int(os.environ.get("CLIENTES_MAX_CHROME", "12"))   # 29/12 (dono: a odd tem que pegar para TODOS; demora do robô nunca): era 4
 ODD_MIN = 1.6
 NOME = {"cocobet": "CocoBet", "botaficha": "Bota Ficha", "1win": "1win", "bullsw": "Bullsw", "copawin": "CopaWin",
-        "br365": "BR365", "99play": "99play", "betou": "Betou", "thunderpick": "Thunderpick"}
+        "br365": "BR365", "99play": "99play", "betou": "Betou", "thunderpick": "Thunderpick",
+        "velvetspin": "Velvet", "betaro": "Betaro", "trunfobet": "Trunfo"}
 
 
 # ------------------------------------------------------------------ 99play e Betou = plataforma da BR365 (mesmos jogos e ids)
@@ -56,7 +57,11 @@ def _plat(nome, base, host):
 
 
 PLAT = {"br365": _plat("br365", "https://br365.xyz", "br365"), "99play": _plat("99play", "https://99play.io", "99play"),
-        "betou": _plat("betou", "https://bettou.com", "bettou")}
+        "betou": _plat("betou", "https://bettou.com", "bettou"),
+        # 30/12: Velvet, Betaro e Trunfo = mesma plataforma (a API /sports-native-api responde igual à da BR365)
+        "velvetspin": _plat("velvetspin", "https://velvetspin.fun", "velvetspin"),
+        "betaro": _plat("betaro", "https://betarobet.com", "betarobet"),
+        "trunfobet": _plat("trunfobet", "https://trunfopt.com", "trunfopt")}
 
 
 def _ler_plat(casa_re, link_re):
@@ -105,6 +110,9 @@ LEITORES = [   # (casa, leitor). coco_ponte.ler devolve cocobet (também MyStake
     (None, CP.ler), ("1win", OP.ler), ("bullsw", BP.ler), ("copawin", WP.ler), ("br365", RP.ler),
     ("99play", _ler_plat(r"99\s*play(?:\.\w+)?", r"99play\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
     ("betou", _ler_plat(r"bett?ou(?:\.fun|\.com)?", r"bett?ou\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
+    ("velvetspin", _ler_plat(r"velvet\s*(?:spin)?(?:\.\w+)?", r"velvetspin\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
+    ("betaro", _ler_plat(r"betaro(?:bet)?(?:\.\w+)?", r"betarobet\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
+    ("trunfobet", _ler_plat(r"trunfo(?:bet|pt)?(?:\.\w+)?", r"trunfo\w*\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
     ("thunderpick", _ler_tp),   # 29/12 (dono: autorizada)
 ]
 
@@ -322,7 +330,7 @@ async def _executar(page, casa, t, brl, real):
         return await _bullsw(page, BU if casa == "bullsw" else CW, casa, t, brl, real, minimo)
     if casa == "thunderpick":
         return await _thunderpick(page, t, brl, real, minimo)
-    if casa in ("99play", "betou"):   # bilhete do lado da página (a BR365 é a barra de baixo)
+    if casa in ("99play", "betou", "velvetspin", "betaro", "trunfobet"):   # bilhete do lado da página (a BR365 é a barra de baixo)
         return await _plat_lateral(page, PLAT[casa], casa, t, brl, real, minimo)
     if casa in PLAT:
         return await _plat_apostar(page, PLAT[casa], casa, t, brl, real, minimo)

@@ -50,14 +50,18 @@ CASAS = [
     {"k": "betou", "n": "Betou", "url": "https://betou.fun/sports"},
     {"k": "ivibet", "n": "Ivibet", "url": "https://ivibet.com/"},
     {"k": "betako", "n": "Betako", "url": "https://betako.io/esportes"},
-    {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook", "pw": 1},
-    {"k": "botaficha", "n": "Bota Ficha", "url": "https://botaficha.bet/esportes", "pw": 1},
+    {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook"},   # 30/12 (Soler: INVALID_V3_CODE no login): Chrome comum
+    {"k": "botaficha", "n": "Bota Ficha", "url": "https://botaficha.bet/esportes"},
     {"k": "luckvolt", "n": "LuckVolt", "url": "https://luckvolt-b3.com"},
     {"k": "1win", "n": "1win", "url": "https://1win.com/pt"},   # 30/12 (Soler: erro no captcha do login): Chrome comum
     {"k": "bullsw", "n": "Bullsw", "url": "https://bullsw.com/"},
     {"k": "copawin", "n": "CopaWin", "url": "https://wncopa.com/", "proxy": 1},   # 30/12: o site recusa o IP do servidor (403)
     {"k": "br365", "n": "BR365", "url": "https://br365.xyz/sports"},
-    {"k": "99play", "n": "99play", "url": "https://99play.io/sports"},   # 30/12 (Soler: captcha não preenchia): Chrome comum   # 29/12: mesma plataforma da BR365   # 28/12: mercado normal das tips do Peixe
+    {"k": "99play", "n": "99play", "url": "https://99play.io/sports"},
+    # 30/12 (dono: "adicionar todas as casas que eu usava pras superodds"): mesma plataforma da BR365/99play (mesma API e bilhete)
+    {"k": "velvetspin", "n": "Velvet", "url": "https://velvetspin.fun/sports"},
+    {"k": "betaro", "n": "Betaro", "url": "https://betarobet.com/sports"},
+    {"k": "trunfobet", "n": "Trunfo", "url": "https://trunfopt.com/sports"},   # 30/12 (Soler: captcha não preenchia): Chrome comum   # 29/12: mesma plataforma da BR365   # 28/12: mercado normal das tips do Peixe
     {"k": "thunderpick", "n": "Thunderpick", "url": "https://thunderpick.io/"},   # 29/12 (dono: autorizada): o cliente passa o Cloudflare/captcha na janela
     {"k": "cloudbet", "n": "Cloudbet", "api": 1},
     {"k": "golazo", "n": "Golazo", "api": 1},
@@ -77,11 +81,9 @@ SITUACAO = {
     # 28/12 (dono: "99, velvet, betaro, br365 e trunfo o robo já sabe. Foi as primeiras que fizemos"): o robô já entra e
     # aposta as SUPERODDS delas; tip de mercado normal: mesma plataforma da Betou (que já aposta), falta ligar
     "99play": ("ok", "99play"),
-    "velvetspin": ("quase", "o robô já aposta as superodds; tips normais: mesma plataforma da Betou, falta ligar"),
-    "velvet": ("quase", "o robô já aposta as superodds; tips normais: mesma plataforma da Betou, falta ligar"),
-    "betaro": ("quase", "o robô já aposta as superodds; tips normais: mesma plataforma da Betou, falta ligar"),
+    "velvetspin": ("ok", "velvetspin"), "velvet": ("ok", "velvetspin"), "betaro": ("ok", "betaro"),   # 30/12: ligadas
     "br365": ("ok", "br365"),
-    "trunfobet": ("nao", "desativada pelo dono"), "trunfo": ("nao", "desativada pelo dono"),
+    "trunfobet": ("ok", "trunfobet"), "trunfo": ("ok", "trunfobet"),   # 30/12 (dono): de volta para os clientes
     "jogou": ("fazer", "abre normal no robô: falta ensinar"), 
     "bingoemcasa": ("fazer", "abre normal no robô: falta ensinar"), "oddsturbo": ("fazer", "abre normal no robô: falta ensinar"),
     "finta": ("fazer", "abre normal no robô: falta ensinar"), "betazo": ("fazer", "abre normal no robô: falta ensinar"),
@@ -553,6 +555,14 @@ async def conferir_login(cli, casa):
                                        .map(e => (e.innerText || '').trim()).filter(t => t && t.length < 30)""")
         saiu = any(_SAIU.match(b) for b in botoes)
         dentro = bool(_DENTRO.search(txt))
+        if dentro:   # cookies de sessão (CocoBet/Bota Ficha) que o robô repõe ao abrir a casa
+            try:
+                cs = await ctx.cookies()
+                arq = pasta.parent / f"cookies_{casa}.json"
+                arq.write_text(json.dumps(cs), encoding="utf-8")
+                os.chmod(arq, 0o600)
+            except Exception:
+                pass
         if saiu and not dentro:
             return False, "a conta não estava logada (apareceu o botão de entrar)"
         return (True, "") if dentro else ("?", "")
