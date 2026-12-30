@@ -233,6 +233,8 @@ input[type=time],input[type=number]{font:16px var(--fb)!important;padding:11px 1
     <h2>Seu Telegram</h2>
     <p class="suave" style="margin-bottom:12px">Ligue o seu Telegram e escolha de quais grupos seus o robô copia as tips. O robô só lê os grupos que você escolher — nunca manda mensagem pela sua conta.</p>
     <div class="card" id="tgBox" style="margin-bottom:18px"></div>
+    <div class="card" id="cgBox" style="margin-bottom:18px"></div>
+    <div class="card" id="cupTop" style="margin-bottom:18px" hidden></div>
     <h2>Sinais da Cúpula</h2>
     <p class="suave" style="margin-bottom:8px">Do próprio robô da Cúpula (não precisam de grupo).</p>
     <div class="card" id="listaGrupos"></div>
@@ -243,12 +245,27 @@ input[type=time],input[type=number]{font:16px var(--fb)!important;padding:11px 1
     <div class="card">
       <div class="form">
         <label class="campo">Unidade (1u) em R$<input id="unidade" type="number" min="5" step="5"></label>
-        <label class="campo">Máximo por aposta<input id="teto" type="number" min="5" step="5"></label>
-        <label class="campo">Limite por dia<input id="lim_dia" type="number" min="10" step="10"></label>
-        <label class="campo">Parar se perder no dia<input id="stop" type="number" min="10" step="10"></label>
+        <label class="campo">Máximo por aposta <small class="suave">(0 = sem máximo)</small><input id="teto" type="number" min="0" step="5"></label>
+        <label class="campo">Limite por dia <small class="suave">(0 = sem limite)</small><input id="lim_dia" type="number" min="0" step="10"></label>
+        <label class="campo">Parar se perder no dia <small class="suave">(0 = não parar)</small><input id="stop" type="number" min="0" step="10"></label>
         <label class="campo">Com mais de uma conta na mesma casa<select id="contasValor">
           <option value="cheio">Valor cheio em cada conta</option><option value="dividir">Dividir o valor entre as contas</option></select></label>
       </div>
+      <div id="uniTip" style="margin:6px 0 14px"></div>
+      <label class="campo">Tips da CocoBet e da MyStake<select id="cocoCasa">
+        <option value="cada">Cada uma na sua (padrão): MyStake na MyStake, CocoBet na CocoBet</option>
+        <option value="cocobet">Todas só na CocoBet (para quem não tem MyStake)</option><option value="mystake">Todas só na MyStake (para quem não tem CocoBet)</option>
+        <option value="auto">Automático: na casa da tip; se não tiver ela, na outra</option></select></label>
+      <p class="suave" style="margin:6px 0 12px;font-size:13px">ℹ️ <b>Por quê:</b> a MyStake é um clone da CocoBet — os mesmos jogos, as mesmas
+        linhas e as mesmas odds. Por isso uma tip de uma serve na outra. O padrão é seguir o grupo à risca: tip da MyStake vai só na MyStake e tip da
+        CocoBet só na CocoBet. Se você usa <b>só uma</b> das duas, escolha "Todas só na …" para não perder as tips que vêm na outra. Precisa da casa conectada na aba Casas.</p>
+      <label class="campo">Tip da Stake<select id="stakeIvi">
+        <option value="1">Pegar na Ivibet quando ela pagar igual ou mais</option><option value="0">Pegar direto na Stake</option></select></label>
+      <p class="suave" style="margin:6px 0 0;font-size:13px">ℹ️ <b>Stake → Ivibet:</b> quando chega uma tip da Stake num grupo que você segue,
+        o robô procura a mesma aposta na Ivibet. Se a Ivibet paga a <b>mesma odd ou mais</b>, ele aposta lá (na sua conta Ivibet,
+        com o mesmo valor da tip). Se ela paga um pouco menos, mas ainda acima da odd justa do post, aposta o valor que a
+        calculadora do Peixe dá nessa odd menor. Abaixo da justa ou sem a linha, nada muda. Precisa da Ivibet conectada na aba Casas.
+        Em "Pegar direto na Stake" o robô deixa a Ivibet de lado (a Stake ainda está chegando no robô: por enquanto a tip fica só registrada).</p>
       <div class="modo" id="modos">
         <button data-m="teste"><b>Teste</b><span class="suave">Monta o bilhete e confere, não aposta</span></button>
         <button data-m="real"><b>Real</b><span class="suave">Aposta sozinho nas suas casas</span></button>
@@ -266,8 +283,12 @@ input[type=time],input[type=number]{font:16px var(--fb)!important;padding:11px 1
       <div class="linha"><div><b>Ligar as apostas EV+</b><p class="suave" style="font-size:14px">Desligado = o robô só segue os seus grupos de tips.</p></div>
         <label class="sw"><input type="checkbox" id="evOn"><span></span></label></div>
       <h3 style="margin:18px 0 8px">🏠 Casas</h3>
-      <p class="suave" style="font-size:13px;margin-bottom:8px">Marque em quais casas o robô pega as apostas EV+. Casa apagada = ainda não conectada (conecte na aba Casas).</p>
-      <div id="evCasas" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+      <details id="evCaixa" style="border:1px solid var(--borda, #e3e6ee);border-radius:12px;padding:10px 14px;background:var(--card, #fff)">
+        <summary style="cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:10px">
+          <span id="evResumo">Escolher casas</span><span class="suave">▾</span></summary>
+        <p class="suave" style="font-size:13px;margin:10px 0 8px">Marque em quais casas o robô pega as apostas EV+ (salva na hora). Casa apagada = ainda não conectada (conecte na aba Casas).</p>
+        <div id="evCasas" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+      </details>
       <h3 style="margin:18px 0 8px">🕒 Horário</h3>
       <div class="form"><label class="campo">Das<input id="evDe" type="time"></label><label class="campo">Até<input id="evAte" type="time"></label></div>
       <h3 style="margin:18px 0 8px">🎯 Filtros</h3>
@@ -321,6 +342,12 @@ input[type=time],input[type=number]{font:16px var(--fb)!important;padding:11px 1
     <div id="listaCli" class="feed"></div>
   </section>
 
+  <section id="s-problemas" hidden>
+    <h2>🚨 Problemas dos clientes</h2>
+    <p class="suave">Tudo que deu errado com algum cliente: aposta que não saiu, página ou janela que não abriu, proxy, login que caiu. Também chega no seu Telegram. Atualiza sozinho.</p>
+    <div class="card"><div class="feed" id="problemas"></div></div>
+  </section>
+
   <section id="s-eventos" hidden>
     <h2>Atividade</h2>
     <div class="card"><div class="feed" id="eventos"></div></div>
@@ -329,7 +356,7 @@ input[type=time],input[type=number]{font:16px var(--fb)!important;padding:11px 1
 
 <div class="fundo" id="fundo" role="dialog" aria-modal="true">
   <div class="janela" style="width:min(1100px,100%)">
-    <div class="barra jbar"><span id="jTit" style="font-weight:700"></span><span class="jdica">Entrou na conta e viu o saldo? Toque aqui →</span><button class="b b1" id="jFim">✅ Terminei, salvar</button></div>
+    <div class="barra jbar"><span id="jTit" style="font-weight:700"></span><span class="jdica">Entrou na conta e viu o saldo? Toque aqui →</span><span style="display:flex;gap:8px"><button class="b b3" id="jFechar" title="Fecha a janela sem salvar (para abrir de novo do zero)">✖ Fechar sem salvar</button><button class="b b1" id="jFim">✅ Terminei, salvar</button></span></div>
     <iframe id="jTela" title="Janela da casa" style="width:100%;aspect-ratio:16/10;border:0;display:block;background:#000"></iframe>
     <div class="aviso" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <span style="flex-basis:100%">Toque no campo da casa (e-mail, senha…) e escreva aqui embaixo — maiúsculas, colar e teclado numérico funcionam. Ctrl+V dentro da janela também cola.</span>
@@ -354,6 +381,12 @@ const ini = n => n.replace(/[^A-Za-z0-9 ]/g, "").split(" ").map(x => x[0]).join(
 const lg = n => LOGOS[n] ? `<img class="lg" src="data:image/webp;base64,${LOGOS[n]}" alt="">` : `<div class="ini" style="background:#3a4a42">${ini(n)}</div>`;
 let tgManual = false, EU = null, ADM = null, modo = "teste", janelaCasa = null, TGL = null, tgPasso = "tel";
 
+function evResumo() {   // 30/12 (dono): caixinha fechada mostra só o resumo das casas marcadas
+  const r = $("evResumo"); if (!r) return;
+  const m = [...document.querySelectorAll("[data-evc]")].filter(x => x.checked).map(x => x.closest("label").textContent.replace("(não conectada)", "").trim());
+  r.textContent = m.length ? `🏠 ${m.length} casa${m.length > 1 ? "s" : ""}: ${m.join(", ")}` : "Nenhuma casa marcada — toque para escolher";
+}
+
 async function api(rota, corpo) {
   const r = await fetch(API + rota, corpo === undefined ? {credentials: "same-origin"} :
     {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo)});
@@ -365,7 +398,7 @@ async function api(rota, corpo) {
 
 function abas() {
   const a = [["inicio","Início"],["casas","Casas"],["grupos","Grupos"],["ev","⚡ EV+"],["valores","Valores"]];
-  if (EU && EU.admin) a.push(["clientes","Clientes"],["eventos","Atividade"]);
+  if (EU && EU.admin) a.push(["problemas","🚨 Problemas"],["clientes","Clientes"],["eventos","Atividade"]);
   return a;
 }
 function nav() {
@@ -374,6 +407,7 @@ function nav() {
   $("nav").innerHTML = a.map(([k, t]) => `<a href="#${k}" class="${k === atual ? "on" : ""}">${t}</a>`).join("");
   document.querySelectorAll("main>section").forEach(s => s.hidden = s.id !== "s-" + atual);
   if (atual === "clientes" || atual === "eventos") carregarAdm();
+  if (atual === "problemas") carregarProblemas();
 }
 
 function tudo() {
@@ -396,7 +430,11 @@ function tudo() {
   const p = [["Assinatura" + (e.ativo ? "" : " (vencida)"), e.ativo], ["Ligar o Telegram", !!e.telegram], [`Conectar casas (${nc} conectadas)`, nc > 0], [`Escolher grupos (${ng} ligados)`, ng > 0]];
   $("passos").innerHTML = p.map(([t, ok], i) => `<div class="passo ${ok ? "ok" : ""}"><i>${ok ? "✓" : i + 1}</i><span>${esc(t)}</span></div>`).join("");
   $("contaCasas").textContent = nc + " de " + e.casas.filter(c => c.conta === 1).length + " conectadas";
-  $("gradeCasas").innerHTML = e.casas.length ? e.casas.map(c => {
+  // 30/12 (Soler): as casas ligadas em cima, as desligadas depois e as não conectadas embaixo (contas a mais junto da casa)
+  const _rk = c => c.estado === "ok" ? (c.ativa === false ? 1 : 0) : 2, _pri = {};
+  e.casas.forEach(c => { const b = c.k.split("~")[0]; if (c.conta === 1 || !(b in _pri)) _pri[b] = Math.min(_pri[b] ?? 9, _rk(c)); });
+  const _ord = e.casas.map((c, n) => [c, n]).sort((x, y) => (_pri[x[0].k.split("~")[0]] - _pri[y[0].k.split("~")[0]]) || (x[1] - y[1])).map(x => x[0]);
+  $("gradeCasas").innerHTML = _ord.length ? _ord.map(c => {
     const s = c.estado;
     // 30/12 (dono): conta a mais na mesma casa — só abre depois que o proxy dela for cadastrado pela Cúpula
     if (c.conta > 1 && !c.px) return `<div class="card casa"><div class="lin">${lg(c.logo)}<div style="flex:1"><h3>${esc(c.n)}</h3><small class="suave">falta o proxy dessa conta</small></div></div>
@@ -411,16 +449,33 @@ function tudo() {
     const bt = c.api ? `<button class="b b2" disabled>Conexão por chave em breve</button>` :
       s === "ok" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b2" data-con="${c.k}" style="flex:1">Entrar de novo</button><button class="b b3" data-${c.conta > 1 ? "tirar" : "des"}="${c.k}">${c.conta > 1 ? "Tirar conta" : "Desconectar"}</button></div>` +
         (c.conta === 1 ? `<button class="b b3" data-nova="${c.k}" style="margin-top:8px;width:100%">➕ Outra conta na ${esc(c.n)}</button>` : "") :
-      `<button class="b b1" data-con="${c.k}">${s === "janela" ? "Voltar à janela" : "Conectar"}</button>`;
+      (s === "janela" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b1" data-con="${c.k}" style="flex:1">Voltar à janela</button><button class="b b3" data-jfechar="${c.k}">✖ Fechar sem salvar</button></div>`
+        : `<button class="b b1" data-con="${c.k}">Conectar</button>`);
     const sw = s === "ok" ? `<label class="sw" title="Apostar nessa casa"><input type="checkbox" data-ativa="${c.k}" ${c.ativa ? "checked" : ""} aria-label="Apostar na ${esc(c.n)}"><span></span></label>` : "";
-    return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}</div>${sw}</div><div>${tag}</div>${bt}</div>`;
+    // 30/12 (dono): o cliente escolhe em quais casas usa o proxy dele (as que exigem ficam sempre com ele)
+    const pxl = c.conta === 1 && !c.api ? (EU.proxy ? `<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0 0" class="suave"><input type="checkbox" data-pxcasa="${c.k}" ${c.usa_px ? "checked" : ""} ${c.px_obrig ? "disabled" : ""}> 🌐 abrir pelo meu proxy${c.px_obrig ? " (obrigatório nessa casa)" : ""}</label>` : "")
+      + `<small class="suave" style="display:block;font-size:12px;margin:2px 0 6px">${esc(c.px_info || "")}</small>` : "";
+    return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}${s === "ok" && c.saldo != null ? `<br><small class="suave">🏦 Saldo: ${esc(c.saldo_moeda)} ${(+c.saldo).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2})} · ${new Date(c.saldo_t * 1000).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}</small>` : ""}</div>${sw}</div><div>${tag}${s === "ok" && c.sem_saldo ? ` <span class="tag t-av">💸 pausada: sem saldo</span>` : ""}${c.apr ? ` <span class="tag t-az">🧪 o robô ainda está aprendendo: não aposta aqui ainda</span>` : ""}${s === "ok" && c.deslogada ? ` <span class="tag t-av">🔑 saiu da conta: toque em Entrar de novo</span>` : ""}</div>${s === "ok" && c.sem_saldo ? `<button class="b b1" data-depositei="${c.k}">Já depositei</button>` : ""}${pxl}${bt}</div>`;
   }).join("") : `<p class="suave">Nenhuma casa liberada ainda — fale com a Cúpula.</p>`;
+  cupDesenhar();
   $("listaGrupos").innerHTML = e.grupos.map(g => `<div class="grupo"><div><h3>${esc(g.n)}</h3><p class="suave" style="font-size:14px">${esc(g.d)}</p></div>
     ${g.breve ? `<span class="tag t-no">em breve</span>` : `<label class="sw"><input type="checkbox" data-g="${g.k}" ${g.on ? "checked" : ""} aria-label="${esc(g.n)}"><span></span></label>`}</div>`).join("");
   tgDesenhar();
   for (const k of ["unidade", "teto", "lim_dia", "stop"]) if (document.activeElement !== $(k)) $(k).value = e.config[k];
   if ($("contasValor")) $("contasValor").value = e.config.contas_valor || "cheio";
-  if (!window._evcOuve) { window._evcOuve = 1; document.addEventListener("change", ev => { if (ev.target.dataset && ev.target.dataset.evc) $("evCasas").dataset.mexeu = 1; }); }
+  if ($("cocoCasa")) $("cocoCasa").value = e.config.coco_casa || "cada";
+  uniTipDesenhar(e);
+  cgDesenhar(e);
+  if ($("stakeIvi")) $("stakeIvi").value = e.config.stake_ivi === false ? "0" : "1";
+  if (!window._evcOuve) { window._evcOuve = 1; document.addEventListener("change", async ev => { if (ev.target.dataset && ev.target.dataset.cupt) {
+    window.CUP_MEXEU = 1; $("cupMsg").textContent = "Salvando…";
+    try { EU = await api("/config", {cupula_topicos: [...document.querySelectorAll("[data-cupt]")].filter(x => x.checked).map(x => x.dataset.cupt)});
+      window.CUP_MEXEU = 0; $("cupMsg").textContent = "Tópicos salvos ✓"; } catch (e) { $("cupMsg").textContent = "Não salvou — tente de novo"; } return; }
+  if (ev.target.dataset && ev.target.dataset.evc) {
+    // 30/12 (Soler: "desmarco e aparece que não salva"): cada casa marcada/desmarcada já salva sozinha
+    $("evCasas").dataset.mexeu = 1; $("evSalvo").textContent = "Salvando…"; evResumo();
+    try { EU = await api("/config", {ev_casas: [...document.querySelectorAll("[data-evc]")].filter(x => x.checked).map(x => x.dataset.evc)});
+      delete $("evCasas").dataset.mexeu; $("evSalvo").textContent = "Casas salvas ✓"; } catch (e) { $("evSalvo").textContent = "Não salvou — tente de novo"; } } }); }
   $("evBox").hidden = !e.ev_pode; $("evTrava").hidden = !!e.ev_pode;
   if (e.ev_pode) { $("evOn").checked = !!e.config.ev;
     for (const [id, k] of [["evDe","ev_de"],["evAte","ev_ate"],["ev_min","ev_min"],["ev_odd_min","ev_odd_min"],["ev_odd_max","ev_odd_max"],["ev_horas","ev_horas"],["ev_u_max","ev_u_max"],["ev_u_jogo","ev_u_jogo"]])
@@ -428,11 +483,34 @@ function tudo() {
     // 30/12: casas do EV+ (sem escolha salva = todas marcadas)
     const escolha = Array.isArray(e.config.ev_casas) ? e.config.ev_casas : null;
     if (!$("evCasas").dataset.mexeu) $("evCasas").innerHTML = (e.ev_casas || []).map(c =>
-      `<label class="falso" style="gap:8px;cursor:pointer;opacity:${c.con ? 1 : .5}"><input type="checkbox" data-evc="${esc(c.k)}" ${(!escolha || escolha.includes(c.k)) ? "checked" : ""}> ${lg(c.n)} ${esc(c.n)}${c.con ? "" : " <small class='suave'>(não conectada)</small>"}</label>`).join(""); }
+      `<label class="falso" style="gap:8px;cursor:pointer;opacity:${c.con ? 1 : .5}"><input type="checkbox" data-evc="${esc(c.k)}" ${(!escolha || escolha.includes(c.k)) ? "checked" : ""}> ${lg(c.n)} ${esc(c.n)}${c.con ? "" : " <small class='suave'>(não conectada)</small>"}</label>`).join("");
+    evResumo(); }
   document.querySelectorAll("#modos button").forEach(b => b.classList.toggle("on", b.dataset.m === modo));
 }
 
 // ---------------- Telegram do cliente
+// 30/12 (dono: "deixa opção pro cliente escolher de qual tópico ele quer pegar dentro da cúpula"): aparece para quem tem a Cúpula
+// (já salva ou na lista do Telegram); cada tópico liga/desliga na hora (config cupula_topicos). Sem escolha nenhuma = só Superodds.
+const CUP_TOPICOS = ["Superodds", "Lemos", "Padovan All Sports", "Padovan NBANFL", "Envios Cúpula", "Chimpa Chasing", "Cobaias do Chimpa", "Lucxs", "Lucxs PROPS"];
+function cupDesenhar() {
+  const e = EU; if (!e || !$("cupTop")) return;
+  const cup = g => String(g.id) === "-1004331145790";
+  const membro = (e.tg_grupos || []).some(cup) || (TGL || []).some(cup);
+  // 30/12 (dono: "logo abaixo aonde? precisa ficar bem visível"): a escolha fica DENTRO da linha da Cúpula, destacada
+  const alvo = $("cupIn") || $("cupTop");
+  $("cupTop").hidden = !membro || alvo !== $("cupTop");
+  if (!membro || window.CUP_MEXEU) return;
+  if (alvo !== $("cupTop")) alvo.style.cssText = "border:2px solid #4f7cff;border-radius:14px;padding:14px;margin:4px 0 14px;background:rgba(79,124,255,.10)";
+  const ct = e.config.cupula_topicos || ["Superodds"];
+  alvo.innerHTML = `<h3>🏛️ Tópicos da Cúpula — escolha aqui</h3><p class="suave" style="font-size:13px;margin:4px 0 10px">Escolha de quais tópicos da Cúpula o robô pega as tips
+      (cada um liga e desliga na hora). Ele aposta só nas casas ligadas na aba Casas.<br>• <b>Superodds</b>: as superodds do grupo, com o "Vale X%" na sua unidade.
+      <br>• <b>Lemos, Padovan, Envios e Lucxs</b>: nas casas BR365, 99play, Velvet, Betaro, Trunfo e Betou.<br>• <b>Chimpa Chasing e Cobaias</b>: como no robô da Cúpula,
+      na Ivibet, quando ela paga mais que a casa da tip.${(e.tg_grupos || []).some(cup) ? "" : "<br><b>Ligue a Cúpula na lista acima e salve os grupos</b> para os tópicos valerem."}</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">${CUP_TOPICOS.map(n =>
+        `<label class="falso" style="gap:8px;cursor:pointer"><input type="checkbox" data-cupt="${esc(n)}" ${ct.includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>
+      <p class="suave" id="cupMsg" style="font-size:13px;margin-top:8px"></p>`;
+}
+
 function tgDesenhar() {
   if (EU && EU.tg_passo && tgPasso === "tel" && !tgManual && !EU.telegram) tgPasso = EU.tg_passo;   // 30/12: voltou do app do Telegram
   const e = EU, b = $("tgBox");
@@ -449,13 +527,14 @@ function tgDesenhar() {
     return;
   }
   const esc_ = new Set(e.tg_grupos.map(g => g.id));
-  const lista = TGL ? TGL.map(g => `<div class="grupo"><div><h3>${esc(g.titulo)}</h3><p class="suave" style="font-size:14px">${g.tipster ? "✅ o robô já aposta nesse (" + esc(g.tn) + ")" : "o robô ainda não lê esse grupo"}</p></div>
-      <label class="sw"><input type="checkbox" data-tg="${g.id}" ${esc_.has(g.id) ? "checked" : ""} ${g.tipster ? "" : "disabled"} aria-label="${esc(g.titulo)}"><span></span></label></div>`).join("")
-    : e.tg_grupos.length ? e.tg_grupos.map(g => `<div class="grupo"><div><h3>${esc(g.titulo)}</h3></div><span class="tag t-ok">ligado</span></div>`).join("")
+  const lista = TGL ? TGL.map(g => `<div class="grupo"><div><h3>${esc(g.titulo)}</h3><p class="suave" style="font-size:14px">${String(g.id) === "-1004331145790" ? "✅ o robô já aposta nesse — escolha os tópicos aqui embaixo 👇" : g.tipster ? "✅ o robô já aposta nesse (" + esc(g.tn) + ")" : "o robô ainda não lê esse grupo"}</p></div>
+      <label class="sw"><input type="checkbox" data-tg="${g.id}" ${esc_.has(g.id) ? "checked" : ""} ${g.tipster ? "" : "disabled"} aria-label="${esc(g.titulo)}"><span></span></label></div>${String(g.id) === "-1004331145790" ? `<div id="cupIn"></div>` : ""}`).join("")
+    : e.tg_grupos.length ? e.tg_grupos.map(g => `<div class="grupo"><div><h3>${esc(g.titulo)}</h3></div><span class="tag t-ok">ligado</span></div>${String(g.id) === "-1004331145790" ? `<div id="cupIn"></div>` : ""}`).join("")
     : `<p class="suave">Nenhum grupo escolhido ainda.</p>`;
   b.innerHTML = `<div class="linha" style="margin-bottom:10px"><h3>✓ ${esc(e.telegram.nome)}${e.telegram.user ? " · @" + esc(e.telegram.user) : ""}</h3><button class="b b3" id="tgSair">Desligar</button></div>
     ${lista}
     <div class="linha" style="margin:12px 0 0"><span class="suave" id="tgMsg"></span>${TGL ? `<button class="b b1" id="tgSalvar">Salvar grupos</button>` : `<button class="b b2" id="tgVer">Escolher grupos</button>`}</div>`;
+  cupDesenhar();
 }
 const tgMsg = t => { if ($("tgMsg")) $("tgMsg").textContent = t; };
 
@@ -567,6 +646,68 @@ $("jTela").addEventListener("load", () => {
   } catch (e) {}
 });
 
+// 30/12 (Bika: "aonde fecho a janela?"): fecha a janela da casa SEM salvar nada (a conexão que existia continua como estava)
+// 30/12 (dono: "tem gente que usa unidade diferente por grupo"): unidade por tipster/tópico (vazio = a unidade geral)
+const UT_NOME = {aguas: "Peixe · Águas Profundas", girino: "Peixe Girino", cacador: "Caçador Futebol", cacador_ad: "Caçador American Dream", superodds: "Cúpula · Superodds", ev: "EV+ automático"};
+function uniTipDesenhar(e) {
+  const box = $("uniTip"); if (!box || box.contains(document.activeElement)) return;
+  const ks = [];
+  for (const g of e.tg_grupos || []) if (g.tipster && !ks.includes(g.tipster)) ks.push(g.tipster);
+  const cup = (e.tg_grupos || []).some(g => String(g.id) === "-1004331145790");
+  if (cup) for (const t of (e.config.cupula_topicos || ["Superodds"])) { const k = t === "Superodds" ? "superodds" : t; if (!ks.includes(k)) ks.push(k); }
+  if (e.config.ev && !ks.includes("ev")) ks.push("ev");
+  for (const k of Object.keys(e.config.unidade_tip || {})) if (!ks.includes(k)) ks.push(k);
+  if (!ks.length) { box.innerHTML = ""; return; }
+  const ut = e.config.unidade_tip || {};
+  box.innerHTML = `<h3 style="margin:4px 0">Unidade por tipster <small class="suave">(opcional)</small></h3>
+    <p class="suave" style="font-size:13px;margin:2px 0 8px">Deixe vazio para usar a unidade geral (R$ ${esc(String(e.config.unidade))}). Ex.: 1u = R$ 100 no Águas e R$ 30 no Girino.</p>
+    <div class="form">${ks.map(k => `<label class="campo">${esc(UT_NOME[k] || ("Cúpula · " + k))}<input data-ut="${esc(k)}" type="number" min="1" step="5" placeholder="R$ ${esc(String(e.config.unidade))}" value="${ut[k] ? esc(String(ut[k])) : ""}"></label>`).join("")}</div>`;
+}
+
+// 30/12 (dono): casas por grupo — dentro de Grupos, cada grupo/tópico escolhe em quais casas o robô pega (nenhuma marcada = todas)
+let CG_ABERTO = null;
+function cgChaves(e) {
+  const ks = [];
+  for (const g of e.tg_grupos || []) if (g.tipster && !ks.includes(g.tipster)) ks.push(g.tipster);
+  const cup = (e.tg_grupos || []).some(g => String(g.id) === "-1004331145790");
+  if (cup) for (const t of (e.config.cupula_topicos || ["Superodds"])) { const k = t === "Superodds" ? "superodds" : t; if (!ks.includes(k)) ks.push(k); }
+  return ks;
+}
+function cgDesenhar(e) {
+  const box = $("cgBox"); if (!box || box.contains(document.activeElement) && CG_ABERTO) return;
+  const ks = cgChaves(e);
+  if (!ks.length) { box.style.display = "none"; return; }
+  box.style.display = "";
+  const cg = e.config.casas_grupo || {};
+  const casas = []; const vistas = new Set();
+  for (const c of e.casas || []) { const b = c.k.split("~")[0]; if (!vistas.has(b)) { vistas.add(b); casas.push({k: b, n: (c.n || b).replace(/ · conta \d+$/, "")}); } }
+  const nomeC = k => (casas.find(c => c.k === k) || {n: k}).n;
+  box.innerHTML = `<h3 style="margin:0 0 4px">🏠 Casas por grupo</h3>
+    <p class="suave" style="font-size:13px;margin:0 0 10px">Escolha em quais casas o robô pega as tips de cada grupo. Nenhuma marcada = <b>todas</b> as casas que você conectou.</p>
+    ${ks.map(k => { const sel = cg[k] || []; const ab = CG_ABERTO === k;
+      return `<div class="grupo" style="flex-wrap:wrap"><div style="flex:1"><h3>${esc(UT_NOME[k] || ("Cúpula · " + k))}</h3>
+        <p class="suave" style="font-size:14px">${sel.length ? "Só: " + sel.map(x => esc(nomeC(x))).join(", ") : "Todas as casas"}</p></div>
+        <button class="b b3" data-cg="${esc(k)}">${ab ? "Fechar" : "Escolher casas"}</button>
+        ${ab ? `<div style="flex-basis:100%;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:10px">
+          ${casas.map(c => `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-cgc="${esc(c.k)}" ${sel.includes(c.k) ? "checked" : ""}> ${esc(c.n)}</label>`).join("")}</div>
+          <div class="linha" style="flex-basis:100%;margin-top:10px"><button class="b b3" data-cgtodas="${esc(k)}">Todas as casas</button><button class="b b1" data-cgsalvar="${esc(k)}">Salvar</button></div>` : ""}</div>`; }).join("")}`;
+}
+document.addEventListener("click", async ev => {
+  const t = ev.target.closest("[data-cg],[data-cgsalvar],[data-cgtodas]"); if (!t) return;
+  if (t.dataset.cg !== undefined) { CG_ABERTO = CG_ABERTO === t.dataset.cg ? null : t.dataset.cg; cgDesenhar(EU); return; }
+  const k = t.dataset.cgsalvar || t.dataset.cgtodas;
+  const marc = t.dataset.cgtodas ? [] : [...document.querySelectorAll("#cgBox [data-cgc]:checked")].map(x => x.dataset.cgc);
+  const cg = {...(EU.config.casas_grupo || {})}; cg[k] = marc;
+  try { EU = await api("/config", {casas_grupo: cg}); CG_ABERTO = null; tudo(); } catch (e) { alert(e.message); }
+});
+
+async function fecharJanela(casa) {
+  if (!confirm("Fechar SEM salvar? Se você já entrou na conta, toque em Cancelar e use \"Terminei, salvar\".")) return;
+  $("jTela").src = "about:blank"; $("fundo").classList.remove("ab"); janelaCasa = null;
+  if (!casa) return;
+  try { EU = await api("/janela_fechar", {casa}); tudo(); } catch (e) { alert(e.message); }
+}
+
 async function terminei() {
   const casa = janelaCasa;
   $("jTela").src = "about:blank";
@@ -608,6 +749,16 @@ async function carregarAdm() {
   $("eventos").innerHTML = ADM.eventos.map(e => `<div class="ap"><span class="suave" style="font-size:13px">${new Date(e.quando * 1000).toLocaleString("pt-BR", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"})}</span>
     <div><b>${esc(nome(e.cliente))}</b><small>${esc(e.texto)}</small></div><div></div></div>`).join("") || `<p class="suave">Nada ainda.</p>`;
 }
+// 30/12 (dono): todo problema dos clientes (aposta que não saiu, página/janela que não abriu, proxy, login que caiu)
+async function carregarProblemas() {
+  let j; try { j = await api("/problemas"); } catch (e) { return; }
+  const hm = q => new Date(q * 1000).toLocaleString("pt-BR", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"});
+  $("problemas").innerHTML = (j.problemas || []).map(p => `<div class="ap"><span class="suave" style="font-size:13px">${hm(p.quando)}</span>
+    <div><b>${esc(p.nome || "?")}</b> <span class="suave">(cliente ${p.cliente})</span>${p.casa ? ` · <b>${esc(p.casa)}</b>` : ""}<small>${esc(p.texto)}</small></div><div></div></div>`).join("")
+    || `<p class="suave">Nenhum problema até agora.</p>`;
+}
+setInterval(() => { if ((location.hash || "") === "#problemas" && EU && EU.admin) carregarProblemas(); }, 30000);
+
 function mostrarLink(k) {
   $("linkTxt").textContent = location.origin + "/cliente/?k=" + k;
   $("linkBox").hidden = false; $("copiado").textContent = "";
@@ -626,6 +777,8 @@ document.addEventListener("click", async e => {
     if (t.dataset.pxsalvar) { const i = document.querySelector(`input[data-px="${t.dataset.pxsalvar}"]`);
       ADM = await api("/adm/conta_proxy", {id: +t.dataset.pxcli, casa: t.dataset.pxsalvar, proxy: i.value}); carregarAdm(); }
     if (t.id === "jFim") terminei();
+    if (t.id === "jFechar" || t.dataset.jfechar) fecharJanela(t.dataset.jfechar || janelaCasa);
+    if (t.dataset.depositei) { EU = await api("/casa_saldo_ok", {casa: t.dataset.depositei}); tudo(); }
     if (t.id === "dEnv" || t.id === "dEnter") { const v = $("dTxt").value; $("dTxt").value = ""; digitarNaJanela(v, t.id === "dEnter"); }
     if (t.id === "dVer") { const p = $("dTxt").type === "password"; $("dTxt").type = p ? "text" : "password"; t.textContent = p ? "Esconder" : "Mostrar"; }
     if (t.dataset.m) { modo = t.dataset.m; document.querySelectorAll("#modos button").forEach(b => b.classList.toggle("on", b.dataset.m === modo)); }
@@ -636,7 +789,8 @@ document.addEventListener("click", async e => {
       delete $("evCasas").dataset.mexeu; EU = await api("/config", q); tudo(); $("evSalvo").textContent = "Salvo.";
     }
     if (t.id === "salvar") {
-      const q = {modo, contas_valor: $("contasValor").value}; for (const k of ["unidade", "teto", "lim_dia", "stop"]) q[k] = +$(k).value;
+      const q = {modo, contas_valor: $("contasValor").value, stake_ivi: $("stakeIvi").value === "1", coco_casa: $("cocoCasa").value,
+                 unidade_tip: Object.fromEntries([...document.querySelectorAll("[data-ut]")].map(x => [x.dataset.ut, +x.value || 0]))}; for (const k of ["unidade", "teto", "lim_dia", "stop"]) q[k] = +$(k).value;
       EU = await api("/config", q); tudo(); $("salvo").textContent = "Salvo.";
     }
     if (t.id === "assTrack") { await api("/quero_track", {}); t.textContent = "Pedido enviado — a Cúpula vai te chamar"; t.disabled = true; }
@@ -678,6 +832,10 @@ document.addEventListener("click", async e => {
 document.addEventListener("change", async e => {
   const t = e.target;
   try {
+    if (t.dataset.pxcasa) {
+      try { EU = await api("/casa_proxy", {casa: t.dataset.pxcasa, on: t.checked}); tudo();
+        if (EU.casas.find(x => x.k === t.dataset.pxcasa)?.estado === "ok") alert("Pronto. Como o site vai ver outro endereço, toque em \"Entrar de novo\" nessa casa para a conta não cair.");
+      } catch (e) { alert(e.message); t.checked = !t.checked; } return; }
     if (t.dataset.ativa) { EU = await api("/casa_ativa", {casa: t.dataset.ativa, on: t.checked}); tudo(); return; }
     if (t.dataset.g) { const g = {}; document.querySelectorAll("[data-g]").forEach(x => g[x.dataset.g] = x.checked); EU = await api("/grupos", {grupos: g}); tudo(); }
     if (t.dataset.ed) {

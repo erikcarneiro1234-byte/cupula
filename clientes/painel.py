@@ -1218,6 +1218,10 @@ class H(BaseHTTPRequestHandler):
                         except (TypeError, ValueError):
                             pass
                     cf["unidade_tip"] = ut
+                if isinstance(q.get("casas_grupo"), dict):   # 30/12 (dono): casas por grupo/tópico (lista vazia = todas)
+                    ks = {c["k"] for c in CASAS}
+                    cf["casas_grupo"] = {str(k)[:40]: [c for c in v if c in ks][:40] for k, v in list(q["casas_grupo"].items())[:40]
+                                         if isinstance(v, list) and [c for c in v if c in ks]}
                 if isinstance(q.get("cupula_topicos"), list):   # 30/12 (dono): tópicos da Cúpula que o membro quer
                     ok_t = {"Superodds", "Lemos", "Padovan All Sports", "Padovan NBANFL", "Envios Cúpula", "Chimpa Chasing", "Cobaias do Chimpa", "Lucxs", "Lucxs PROPS"}
                     cf["cupula_topicos"] = [str(x) for x in q["cupula_topicos"] if str(x) in ok_t]

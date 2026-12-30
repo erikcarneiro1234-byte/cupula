@@ -91,6 +91,7 @@ function tudo() {
   if ($("contasValor")) $("contasValor").value = e.config.contas_valor || "cheio";
   if ($("cocoCasa")) $("cocoCasa").value = e.config.coco_casa || "cada";
   uniTipDesenhar(e);
+  cgDesenhar(e);
   if ($("stakeIvi")) $("stakeIvi").value = e.config.stake_ivi === false ? "0" : "1";
   if (!window._evcOuve) { window._evcOuve = 1; document.addEventListener("change", async ev => { if (ev.target.dataset && ev.target.dataset.cupt) {
     window.CUP_MEXEU = 1; $("cupMsg").textContent = "Salvando…";
@@ -288,6 +289,43 @@ function uniTipDesenhar(e) {
     <p class="suave" style="font-size:13px;margin:2px 0 8px">Deixe vazio para usar a unidade geral (R$ ${esc(String(e.config.unidade))}). Ex.: 1u = R$ 100 no Águas e R$ 30 no Girino.</p>
     <div class="form">${ks.map(k => `<label class="campo">${esc(UT_NOME[k] || ("Cúpula · " + k))}<input data-ut="${esc(k)}" type="number" min="1" step="5" placeholder="R$ ${esc(String(e.config.unidade))}" value="${ut[k] ? esc(String(ut[k])) : ""}"></label>`).join("")}</div>`;
 }
+
+// 30/12 (dono): casas por grupo — dentro de Grupos, cada grupo/tópico escolhe em quais casas o robô pega (nenhuma marcada = todas)
+let CG_ABERTO = null;
+function cgChaves(e) {
+  const ks = [];
+  for (const g of e.tg_grupos || []) if (g.tipster && !ks.includes(g.tipster)) ks.push(g.tipster);
+  const cup = (e.tg_grupos || []).some(g => String(g.id) === "-1004331145790");
+  if (cup) for (const t of (e.config.cupula_topicos || ["Superodds"])) { const k = t === "Superodds" ? "superodds" : t; if (!ks.includes(k)) ks.push(k); }
+  return ks;
+}
+function cgDesenhar(e) {
+  const box = $("cgBox"); if (!box || box.contains(document.activeElement) && CG_ABERTO) return;
+  const ks = cgChaves(e);
+  if (!ks.length) { box.style.display = "none"; return; }
+  box.style.display = "";
+  const cg = e.config.casas_grupo || {};
+  const casas = []; const vistas = new Set();
+  for (const c of e.casas || []) { const b = c.k.split("~")[0]; if (!vistas.has(b)) { vistas.add(b); casas.push({k: b, n: (c.n || b).replace(/ · conta \d+$/, "")}); } }
+  const nomeC = k => (casas.find(c => c.k === k) || {n: k}).n;
+  box.innerHTML = `<h3 style="margin:0 0 4px">🏠 Casas por grupo</h3>
+    <p class="suave" style="font-size:13px;margin:0 0 10px">Escolha em quais casas o robô pega as tips de cada grupo. Nenhuma marcada = <b>todas</b> as casas que você conectou.</p>
+    ${ks.map(k => { const sel = cg[k] || []; const ab = CG_ABERTO === k;
+      return `<div class="grupo" style="flex-wrap:wrap"><div style="flex:1"><h3>${esc(UT_NOME[k] || ("Cúpula · " + k))}</h3>
+        <p class="suave" style="font-size:14px">${sel.length ? "Só: " + sel.map(x => esc(nomeC(x))).join(", ") : "Todas as casas"}</p></div>
+        <button class="b b3" data-cg="${esc(k)}">${ab ? "Fechar" : "Escolher casas"}</button>
+        ${ab ? `<div style="flex-basis:100%;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:10px">
+          ${casas.map(c => `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-cgc="${esc(c.k)}" ${sel.includes(c.k) ? "checked" : ""}> ${esc(c.n)}</label>`).join("")}</div>
+          <div class="linha" style="flex-basis:100%;margin-top:10px"><button class="b b3" data-cgtodas="${esc(k)}">Todas as casas</button><button class="b b1" data-cgsalvar="${esc(k)}">Salvar</button></div>` : ""}</div>`; }).join("")}`;
+}
+document.addEventListener("click", async ev => {
+  const t = ev.target.closest("[data-cg],[data-cgsalvar],[data-cgtodas]"); if (!t) return;
+  if (t.dataset.cg !== undefined) { CG_ABERTO = CG_ABERTO === t.dataset.cg ? null : t.dataset.cg; cgDesenhar(EU); return; }
+  const k = t.dataset.cgsalvar || t.dataset.cgtodas;
+  const marc = t.dataset.cgtodas ? [] : [...document.querySelectorAll("#cgBox [data-cgc]:checked")].map(x => x.dataset.cgc);
+  const cg = {...(EU.config.casas_grupo || {})}; cg[k] = marc;
+  try { EU = await api("/config", {casas_grupo: cg}); CG_ABERTO = null; tudo(); } catch (e) { alert(e.message); }
+});
 
 async function fecharJanela(casa) {
   if (!confirm("Fechar SEM salvar? Se você já entrou na conta, toque em Cancelar e use \"Terminei, salvar\".")) return;

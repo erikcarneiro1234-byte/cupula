@@ -371,6 +371,14 @@ def decidir(cli, cands, tip, tk=None):
         cands = [x for x in cands if not x[1].get("_par")]
     elif cc in ("cocobet", "mystake") and any(c in ("cocobet", "mystake") for c, _ in cands):
         cands = [(c, dict(t, _par=0)) for c, t in cands if c not in ("cocobet", "mystake") or c == cc]
+    # 30/12 (dono): casas por grupo — "no Lemos só a 1win", "no Águas todas menos Betou e 1win" (vazio = todas as casas)
+    so = (cf.get("casas_grupo") or {}).get(str(tk or ""))
+    if so and cands:
+        fora = [c for c, _ in cands if c not in so]
+        cands = [x for x in cands if x[0] in so]
+        if not cands:
+            quais = " / ".join(dict.fromkeys(A.NOME.get(c, c) for c in fora))
+            return "sem_casa", 0, casa0, f"{quais}: você escolheu não pegar essa casa nesse grupo", None
     if cf.get("pausado"):   # 29/12: o cliente pausou pelo bot (/menu)
         return "parado", 0, casa0, "robô pausado por você (no bot: /menu → Voltar a apostar)", None
     bases = {A.base(k) for k in cli["casas_ok"]}
