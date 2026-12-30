@@ -85,3 +85,7 @@ Robô dos clientes: esperar apostas status='fila' = 0.
 - **Thunderpick "please resolve errors" (30/12, Bika, "Max 27")**: valor acima do limite da casa -> o robô põe o máximo que ela escreve no
   bilhete e aposta uma vez (regra que já valia na Bota Ficha e na Betou); painel, Track e aviso ficam com o valor apostado
   (t["_valor_feito"]; antes a Bota Ficha também gravava o valor da tip). Teste: testes/clientes_thunderpick_max.py.
+- **Casa que barra o login (30/12, Bika, 99play: Cloudflare "Verification failed" na janela)**: NÃO contornar. Botão "A casa não me deixa
+  entrar" na janela (ou o Terminei achando a verificação) grava casas.bloqueada; o cartão explica que não é a senha e o robô manda a
+  tip no Telegram com valor e link (robo_cli._na_mao). Conectar com sucesso zera. Teste: testes/clientes_casa_barrou.py.
+- **Celular (30/12)**: janela de login em pé abre a casa com 500x680 (letra legível) e rola quando não cabe.

@@ -178,7 +178,12 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 #jFim{background:#16A34A!important;color:#fff!important;font:700 17px var(--fh)!important;min-height:48px;padding:10px 24px!important;box-shadow:0 0 0 0 #16A34A88;animation:jpulso 1.8s infinite}
 #jFim:hover{background:#15803D!important}
 @keyframes jpulso{0%{box-shadow:0 0 0 0 #16A34A99}70%{box-shadow:0 0 0 12px #16A34A00}100%{box-shadow:0 0 0 0 #16A34A00}}
-@media(max-width:600px){.jdica{display:none}#jTit{flex:1}}
+@media(max-width:600px){.jdica{display:none}#jTit{flex:1 1 100%}}
+/* 30/12 (cliente no celular): deitado ou com o teclado aberto o fim da janela ficava cortado -> rola; botões menores e a casa maior */
+.janela{overflow-y:auto}
+@media(max-width:600px),(max-height:500px){.jdica,.jajuda{display:none}.jbar{padding:8px 10px!important;gap:6px}.jbar .b{padding:8px 12px!important;min-height:44px!important;font-size:14px!important;white-space:nowrap}
+.jbar #jFim{padding:8px 12px!important;font-size:14px!important}.jbar #jFechar{padding:8px 8px!important;font-size:13px!important}.janela .aviso{padding:8px 10px}}
+@media(max-width:600px) and (orientation:portrait){.fundo{padding:6px!important}.janela{max-height:calc(100dvh - 12px)}.janela.cel #jTela{height:calc(100dvh - 275px);min-height:300px}}
 .evbox{margin-top:16px;padding:14px;border-radius:14px;background:var(--fco);border:1px solid var(--borda)}
 .evbox .linha{align-items:flex-start;gap:12px}
 input[type=time],input[type=number]{font:16px var(--fb)!important;padding:11px 12px;border-radius:12px!important;border:1px solid var(--borda);background:var(--painel);color:var(--texto);min-height:44px;width:100%}
@@ -359,13 +364,13 @@ input[type=time],input[type=number]{font:16px var(--fb)!important;padding:11px 1
     <div class="barra jbar"><span id="jTit" style="font-weight:700"></span><span class="jdica">Entrou na conta e viu o saldo? Toque aqui →</span><span style="display:flex;gap:8px"><button class="b b3" id="jFechar" title="Fecha a janela sem salvar (para abrir de novo do zero)">✖ Fechar sem salvar</button><button class="b b1" id="jFim">✅ Terminei, salvar</button></span></div>
     <iframe id="jTela" title="Janela da casa" style="width:100%;aspect-ratio:16/10;border:0;display:block;background:#000"></iframe>
     <div class="aviso" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <span style="flex-basis:100%">Toque no campo da casa (e-mail, senha…) e escreva aqui embaixo — maiúsculas, colar e teclado numérico funcionam. Ctrl+V dentro da janela também cola.</span>
+      <span class="jajuda" style="flex-basis:100%">Toque no campo da casa (e-mail, senha…) e escreva aqui embaixo — maiúsculas, colar e teclado numérico funcionam. Ctrl+V dentro da janela também cola.</span>
       <input id="dTxt" type="password" autocomplete="off" placeholder="Digitar na janela" style="flex:1;min-width:180px">
       <button class="b b2" id="dVer" type="button" aria-label="Mostrar o texto">Mostrar</button>
       <button class="b b2" id="dEnv" type="button">Enviar</button>
       <button class="b b1" id="dEnter" type="button">Enviar + Enter</button>
       <span id="dMsg" class="suave" style="flex-basis:100%;font-size:13px"></span>
-      <span style="flex-basis:100%">Quando aparecer o seu saldo, toque em <b>Terminei</b>.</span>
+      <span style="flex-basis:100%">Quando aparecer o seu saldo, toque em <b>Terminei</b>. <button class="b b3" id="jBarrou" type="button" style="min-height:36px;padding:6px 12px;font-size:13px">🛡️ A casa não me deixa entrar</button></span>
     </div>
   </div>
 </div>
@@ -445,11 +450,12 @@ function tudo() {
       <div><span class="tag t-av">precisa de proxy</span></div>
       <p class="suave" style="font-size:13px">A ${esc(c.n)} só abre com um proxy seu. Fale com o suporte da Cúpula para cadastrar; depois o botão Conectar aparece aqui.</p></div>`;
     const tag = s === "ok" ? `<span class="tag t-ok">conectada</span>` : s === "janela" ? `<span class="tag t-az">janela aberta</span>` :
-      c.api ? `<span class="tag t-no">em breve</span>` : `<span class="tag t-no">não conectada</span>`;
+      c.barrou ? `<span class="tag t-av">🛡️ a casa não deixou conectar: só aviso</span>` : c.api ? `<span class="tag t-no">em breve</span>` : `<span class="tag t-no">não conectada</span>`;
     const bt = c.api ? `<button class="b b2" disabled>Conexão por chave em breve</button>` :
       s === "ok" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b2" data-con="${c.k}" style="flex:1">Entrar de novo</button><button class="b b3" data-${c.conta > 1 ? "tirar" : "des"}="${c.k}">${c.conta > 1 ? "Tirar conta" : "Desconectar"}</button></div>` +
         (c.conta === 1 ? `<button class="b b3" data-nova="${c.k}" style="margin-top:8px;width:100%">➕ Outra conta na ${esc(c.n)}</button>` : "") :
       (s === "janela" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b1" data-con="${c.k}" style="flex:1">Voltar à janela</button><button class="b b3" data-jfechar="${c.k}">✖ Fechar sem salvar</button></div>`
+        : c.barrou ? `<p class="suave" style="font-size:13px;margin:0 0 8px">A ${esc(c.n)} pediu uma verificação de segurança e não deixou entrar por aqui. <b>Não é a sua senha.</b> O robô avisa as tips dela ${EU.bot ? "no seu Telegram" : "no Telegram (ligue o bot no Início)"}, com o link, para você apostar na mão.</p><button class="b b2" data-con="${c.k}">Tentar conectar de novo</button>`
         : `<button class="b b1" data-con="${c.k}">Conectar</button>`);
     const sw = s === "ok" ? `<label class="sw" title="Apostar nessa casa"><input type="checkbox" data-ativa="${c.k}" ${c.ativa ? "checked" : ""} aria-label="Apostar na ${esc(c.n)}"><span></span></label>` : "";
     // 30/12 (dono): o cliente escolhe em quais casas usa o proxy dele (as que exigem ficam sempre com ele)
@@ -615,8 +621,9 @@ async function abrirJanela(casa) {
   $("jTela").src = "about:blank";
   $("fundo").classList.add("ab");
   try {
-    const r = await api("/janela", {casa});
+    const r = await api("/janela", {casa, cel: matchMedia("(max-width:600px) and (orientation:portrait)").matches});
     janelaCasa = casa;
+    document.querySelector(".janela").classList.toggle("cel", !!r.cel);
     $("jTit").textContent = c.n;
     $("jTela").src = "/cliente/vnc/vnc.html?autoconnect=1&resize=scale&reconnect=1&show_dot=1&quality=6&compression=2&path=" +
       encodeURIComponent("cliente/vnc/websockify?token=" + r.token);
@@ -708,6 +715,14 @@ async function fecharJanela(casa) {
   try { EU = await api("/janela_fechar", {casa}); tudo(); } catch (e) { alert(e.message); }
 }
 
+// 30/12 (Bika, 99play "Verification failed"): a casa não deixou entrar -> fecha e o robô passa a só avisar as tips dela
+async function barrou() {
+  const casa = janelaCasa;
+  if (!casa || !confirm("A casa mostrou uma verificação de segurança e não deixou você entrar?\n\nO robô vai te avisar as tips dela no Telegram, com o link, para você apostar na mão. Você pode tentar conectar de novo quando quiser.")) return;
+  $("jTela").src = "about:blank"; $("fundo").classList.remove("ab"); janelaCasa = null;
+  try { EU = await api("/janela_barrou", {casa}); tudo(); } catch (e) { alert(e.message); }
+}
+
 async function terminei() {
   const casa = janelaCasa;
   $("jTela").src = "about:blank";
@@ -777,6 +792,7 @@ document.addEventListener("click", async e => {
     if (t.dataset.pxsalvar) { const i = document.querySelector(`input[data-px="${t.dataset.pxsalvar}"]`);
       ADM = await api("/adm/conta_proxy", {id: +t.dataset.pxcli, casa: t.dataset.pxsalvar, proxy: i.value}); carregarAdm(); }
     if (t.id === "jFim") terminei();
+    if (t.id === "jBarrou") barrou();
     if (t.id === "jFechar" || t.dataset.jfechar) fecharJanela(t.dataset.jfechar || janelaCasa);
     if (t.dataset.depositei) { EU = await api("/casa_saldo_ok", {casa: t.dataset.depositei}); tudo(); }
     if (t.id === "dEnv" || t.id === "dEnter") { const v = $("dTxt").value; $("dTxt").value = ""; digitarNaJanela(v, t.id === "dEnter"); }

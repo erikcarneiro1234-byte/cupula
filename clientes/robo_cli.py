@@ -56,7 +56,7 @@ def criar():
             c.execute("alter table casas add column ativa integer default 1")
         except sqlite3.OperationalError:
             pass
-        for col in ("saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "sem_proxy integer default 0"):   # 30/12: aviso de saldo / sessão / proxy por casa
+        for col in ("saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "bloqueada real", "sem_proxy integer default 0"):   # 30/12: aviso de saldo / sessão / proxy por casa
             try:
                 c.execute(f"alter table casas add column {col}")
             except Exception:
@@ -187,6 +187,8 @@ def clientes_ligados(todos=False):
         # novo (o Conectar zera) ou por SEM_SALDO_H horas (aí tenta de novo e, se ainda estiver deslogada, pausa e avisa outra vez)
         x["casas_deslogadas"] = {k for k in x["casas_ok"] if time.time() - float(meu.get(k, {}).get("deslogada") or 0) < SEM_SALDO_H * 3600}
         x["casas_ok"] -= x["casas_deslogadas"]
+        # 30/12 (Bika, 99play): a casa barrou o login na verificação de segurança -> o robô só avisa a tip, com o link
+        x["casas_barradas"] = {k for k, v in meu.items() if v.get("bloqueada") and v.get("estado") != "ok" and lib(k) and "~" not in k}
         out.append(x)
     return out
 
@@ -391,6 +393,8 @@ def decidir(cli, cands, tip, tk=None):
             return "sem_casa", 0, casa0, f"💸 {quais}: pausada por falta de saldo (deposite e toque em Já depositei no painel)", None
         if any(A.base(k) == c for c, _ in cands for k in cli.get("casas_deslogadas") or ()):
             return "sem_casa", 0, casa0, f"🔑 {quais}: pausada porque saiu da conta (toque em Entrar de novo no painel)", None
+        if any(c in (cli.get("casas_barradas") or ()) for c, _ in cands):
+            return "sem_casa", 0, casa0, f"🛡️ {quais}: a casa não deixou conectar — aposte essa na mão", None
         if not cands:
             return "sem_casa", 0, casa0, f"{quais}: o robô ainda não aposta nessa casa", None
         return "sem_casa", 0, casa0, f"{quais} não está conectada no seu painel", None
@@ -456,6 +460,26 @@ def _plano_alt(cli, casa, t, ok, res):
         return None
     print(f"cliente {cli['id']} ALT: {A.nome(casa)} falhou -> {A.nome(casa2)}", flush=True)
     return aid, contas[0], t2, v
+
+
+CASA_SITE = {"99play": "https://99play.io/sports", "betou": "https://betou.fun/sports", "br365": "https://br365.xyz/sports", "1win": "https://1win.com/pt",
+             "thunderpick": "https://thunderpick.io/", "ivibet": "https://ivibet.com/", "jogou": "https://jogou.io/esportes/odds"}
+
+
+async def _na_mao(cli, casa, t, tk, limite=None):
+    """30/12: a casa barrou o login desse cliente -> manda a tip no Telegram dele com o valor na unidade dele e o link."""
+    import bot_cli
+    import html as H
+    u = float(t.get("u") or 0)
+    v = min([u * unidade_de(cli["cfg"], tk), float(cli["cfg"]["teto"])] + ([float(limite)] if limite else []))
+    link = str(t.get("link") or (t.get("_so") or {}).get("link") or CASA_SITE.get(casa) or "")
+    f2 = lambda x: f"{float(x):.2f}".replace(".", ",") if x else "—"
+    ls = [f"✋ <b>{A.nome(casa)}</b> · {H.escape(str(TG.TIPSTER.get(tk, tk or 'Cúpula Auto')))}: aposte na mão",
+          f"🆚 {H.escape(t.get('jogo') or '')}", f"📌 {H.escape(t.get('pick') or '')}", f"🏷️ {f2(t.get('odd'))} · 💰 R$ {f2(v)}"]
+    if link.startswith("https://"):
+        ls.append(f'👉 <a href="{H.escape(link, quote=True)}">Abrir na {A.nome(casa)}</a>')
+    ls.append(f"A {A.nome(casa)} não deixou o robô conectar na sua conta, então ele só avisa.")
+    await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join(ls))
 
 
 async def _rodar(cli, aid, casa, t, valor):
@@ -626,6 +650,9 @@ async def volta(est):
                 if (aid and not nconta and canal in cli["canais"] and cli["cfg"].get("modo") == "real"
                         and (st == "limite" or str(msg).startswith(("💸", "🔑")))):
                     asyncio.create_task(_deslike(cli, canal, p["id"]))
+                if aid and not nconta and str(msg).startswith("🛡️"):
+                    cb, tb = next((x for x in cands if x[0] in cli["casas_barradas"]))
+                    asyncio.create_task(_na_mao(cli, cb, tb, CANAL_TIPSTER[canal]))
                 if st == "fila" and aid:   # 👍 no post só uma vez (pela conta principal do Telegram)
                     asyncio.create_task(_rodar(cli, aid, conta, dict(t, _tipster=CANAL_TIPSTER[canal],
                                                                      _post=k if canal in cli["canais"] and not nconta else None,
@@ -828,6 +855,8 @@ async def volta_cupula(est):
                                      jogo, tt["pick"], t.get("odd"), tt["u"], valor, cli["cfg"]["modo"], st, msg))
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} Cúpula {k} {conta}: {msg}", flush=True)
+                if aid and not nconta and str(msg).startswith("🛡️"):
+                    asyncio.create_task(_na_mao(cli, casa, tt, t["tipster"]))
                 if st == "fila" and aid:
                     asyncio.create_task(_rodar(cli, aid, conta, dict(t2, _tipster=t["tipster"], _post=None), valor))
     est["ct_vistos"] = {a: b for a, b in vs.items() if b > agora - 3 * 86400}
@@ -904,6 +933,8 @@ async def volta_so(est):
                                      t["jogo"], pick, d.get("odd"), t["u"], valor, cli["cfg"]["modo"], st, msg))
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} superodd {mid} {conta}: {msg}", flush=True)
+                if aid and not nconta and str(msg).startswith("🛡️"):
+                    asyncio.create_task(_na_mao(cli, casa_so if casa_so in cli["casas_barradas"] else SO_CLONE[casa_so], t, "superodds", d.get("limite")))
                 if st == "fila" and aid:
                     asyncio.create_task(_rodar(cli, aid, conta, dict(t2, _tipster="superodds", _post=None), valor))
 

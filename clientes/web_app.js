@@ -71,11 +71,12 @@ function tudo() {
       <div><span class="tag t-av">precisa de proxy</span></div>
       <p class="suave" style="font-size:13px">A ${esc(c.n)} só abre com um proxy seu. Fale com o suporte da Cúpula para cadastrar; depois o botão Conectar aparece aqui.</p></div>`;
     const tag = s === "ok" ? `<span class="tag t-ok">conectada</span>` : s === "janela" ? `<span class="tag t-az">janela aberta</span>` :
-      c.api ? `<span class="tag t-no">em breve</span>` : `<span class="tag t-no">não conectada</span>`;
+      c.barrou ? `<span class="tag t-av">🛡️ a casa não deixou conectar: só aviso</span>` : c.api ? `<span class="tag t-no">em breve</span>` : `<span class="tag t-no">não conectada</span>`;
     const bt = c.api ? `<button class="b b2" disabled>Conexão por chave em breve</button>` :
       s === "ok" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b2" data-con="${c.k}" style="flex:1">Entrar de novo</button><button class="b b3" data-${c.conta > 1 ? "tirar" : "des"}="${c.k}">${c.conta > 1 ? "Tirar conta" : "Desconectar"}</button></div>` +
         (c.conta === 1 ? `<button class="b b3" data-nova="${c.k}" style="margin-top:8px;width:100%">➕ Outra conta na ${esc(c.n)}</button>` : "") :
       (s === "janela" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b1" data-con="${c.k}" style="flex:1">Voltar à janela</button><button class="b b3" data-jfechar="${c.k}">✖ Fechar sem salvar</button></div>`
+        : c.barrou ? `<p class="suave" style="font-size:13px;margin:0 0 8px">A ${esc(c.n)} pediu uma verificação de segurança e não deixou entrar por aqui. <b>Não é a sua senha.</b> O robô avisa as tips dela ${EU.bot ? "no seu Telegram" : "no Telegram (ligue o bot no Início)"}, com o link, para você apostar na mão.</p><button class="b b2" data-con="${c.k}">Tentar conectar de novo</button>`
         : `<button class="b b1" data-con="${c.k}">Conectar</button>`);
     const sw = s === "ok" ? `<label class="sw" title="Apostar nessa casa"><input type="checkbox" data-ativa="${c.k}" ${c.ativa ? "checked" : ""} aria-label="Apostar na ${esc(c.n)}"><span></span></label>` : "";
     // 30/12 (dono): o cliente escolhe em quais casas usa o proxy dele (as que exigem ficam sempre com ele)
@@ -241,8 +242,9 @@ async function abrirJanela(casa) {
   $("jTela").src = "about:blank";
   $("fundo").classList.add("ab");
   try {
-    const r = await api("/janela", {casa});
+    const r = await api("/janela", {casa, cel: matchMedia("(max-width:600px) and (orientation:portrait)").matches});
     janelaCasa = casa;
+    document.querySelector(".janela").classList.toggle("cel", !!r.cel);
     $("jTit").textContent = c.n;
     $("jTela").src = "/cliente/vnc/vnc.html?autoconnect=1&resize=scale&reconnect=1&show_dot=1&quality=6&compression=2&path=" +
       encodeURIComponent("cliente/vnc/websockify?token=" + r.token);
@@ -334,6 +336,14 @@ async function fecharJanela(casa) {
   try { EU = await api("/janela_fechar", {casa}); tudo(); } catch (e) { alert(e.message); }
 }
 
+// 30/12 (Bika, 99play "Verification failed"): a casa não deixou entrar -> fecha e o robô passa a só avisar as tips dela
+async function barrou() {
+  const casa = janelaCasa;
+  if (!casa || !confirm("A casa mostrou uma verificação de segurança e não deixou você entrar?\n\nO robô vai te avisar as tips dela no Telegram, com o link, para você apostar na mão. Você pode tentar conectar de novo quando quiser.")) return;
+  $("jTela").src = "about:blank"; $("fundo").classList.remove("ab"); janelaCasa = null;
+  try { EU = await api("/janela_barrou", {casa}); tudo(); } catch (e) { alert(e.message); }
+}
+
 async function terminei() {
   const casa = janelaCasa;
   $("jTela").src = "about:blank";
@@ -403,6 +413,7 @@ document.addEventListener("click", async e => {
     if (t.dataset.pxsalvar) { const i = document.querySelector(`input[data-px="${t.dataset.pxsalvar}"]`);
       ADM = await api("/adm/conta_proxy", {id: +t.dataset.pxcli, casa: t.dataset.pxsalvar, proxy: i.value}); carregarAdm(); }
     if (t.id === "jFim") terminei();
+    if (t.id === "jBarrou") barrou();
     if (t.id === "jFechar" || t.dataset.jfechar) fecharJanela(t.dataset.jfechar || janelaCasa);
     if (t.dataset.depositei) { EU = await api("/casa_saldo_ok", {casa: t.dataset.depositei}); tudo(); }
     if (t.id === "dEnv" || t.id === "dEnter") { const v = $("dTxt").value; $("dTxt").value = ""; digitarNaJanela(v, t.id === "dEnter"); }
