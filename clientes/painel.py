@@ -710,18 +710,17 @@ async def _vigia():
 # 30/12 (dono: "linkar ... com o Telegram que está dentro do Cúpula Track... o Bica já tem o Cúpula Track"): a mesma pessoa
 # nos dois = a mesma conta do Telegram (o Track não tem e-mail: entra pelo @CupulaTrack_bot). Ids do cliente: o chat do
 # @Cupulauto_bot (tg_chat) e a conta que ele ligou no painel (telegram_ok). Só leitura do banco do Track.
-TRACK_DB = os.environ.get("TRACK_DB", "/opt/cupula/cupula_track.db")
+# 30/12 (Bika: "pegou e não planilhou"): NUNCA abrir o cupula_track.db daqui, nem só para ler. /opt/cupula é a pasta do servidor principal
+# montada pela rede (sshfs): a trava do SQLite não atravessa a rede e abrir o banco (WAL) refaz o arquivo -shm em uso -> gravação já feita
+# sumia e o número da aposta voltava (13 linhas perdidas e quedas por SIGBUS no dia). O principal exporta o JSON ~1x por minuto: ler ele.
+TRACK_JSON = Path(os.environ.get("TRACK_JSON", "/opt/cupula/cupula_track.json"))
 _track_cache = [0.0, {}]
 
 
 def _track_usuarios():
     if time.time() - _track_cache[0] > 300:
         try:
-            con = sqlite3.connect(f"file:{TRACK_DB}?mode=ro", uri=True, timeout=5)
-            try:
-                _track_cache[1] = json.loads(con.execute("select dados from meta where chave='usuarios'").fetchone()[0])
-            finally:
-                con.close()
+            _track_cache[1] = json.loads(TRACK_JSON.read_text(encoding="utf-8")).get("usuarios") or {}
         except Exception as e:
             print("painel: não li o Cúpula Track", repr(e)[:120])
         _track_cache[0] = time.time()

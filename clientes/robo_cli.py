@@ -63,19 +63,18 @@ def criar():
                 pass
 
 
-TRACK = "/opt/cupula/cupula_track.db"
+# 30/12 (Bika: "pegou e não planilhou"): NUNCA abrir o cupula_track.db daqui, nem só para ler. /opt/cupula é a pasta do servidor principal
+# montada pela rede (sshfs): a trava do SQLite não atravessa a rede e abrir o banco (WAL) refaz o arquivo -shm em uso -> gravação já feita
+# sumia e o número da aposta voltava (13 linhas perdidas e quedas por SIGBUS no dia). O principal exporta o JSON ~1x por minuto: ler ele.
+TRACK = Path("/opt/cupula/cupula_track.json")
 
 
 def _indice_track():
     """post ("canal:msg") -> status no Track do dono (green/red/void/meio...). Só leitura."""
-    c = sqlite3.connect(f"file:{TRACK}?mode=ro", uri=True, timeout=20); ix = {}
+    ix = {}
     corte = time.time() - 40 * 86400
-    for _, d in c.execute("select chave, dados from linhas"):
-        if '"ev_id"' not in d and "link_post" not in d and "aguas_post" not in d:
-            continue
-        try:
-            b = json.loads(d)
-        except Exception:
+    for b in (json.loads(TRACK.read_text(encoding="utf-8")).get("apostas") or {}).values():
+        if "ev_id" not in b and "link_post" not in b and "aguas_post" not in b:
             continue
         if b.get("excluida") or b.get("status") in (None, "pendente"):
             continue
@@ -269,15 +268,26 @@ SEM_SALDO_H = 2
 TRACK_FILA = Path("/opt/cupula/robo_fila")   # 30/12 (dono: "as bets do soler não tão subindo pro Track dele")
 
 
+_TRACK_US = [0.0, set()]   # (quando leu, ids de quem usa o Track)
+
+
 def track_do(cli):
-    """id do cliente no Cúpula Track (o mesmo Telegram) ou None. Só leitura do Track."""
-    try:
-        c = sqlite3.connect(f"file:{TRACK}?mode=ro", uri=True, timeout=10)
-        us = json.loads(c.execute("select dados from meta where chave='usuarios'").fetchone()[0]); c.close()
-    except Exception:
+    """id do cliente no Cúpula Track (o mesmo Telegram) ou None. Só leitura do JSON exportado; lista guardada por 5 min (quem não está
+    nela: relê no máximo 1x por minuto). Leitura que falha usa a última lista boa, para a aposta não ficar sem planilhar."""
+    ids = {str(cli.get("tg_chat") or ""), str((TG.quem(cli["id"]) or {}).get("id") or "")} - {""}
+    if not ids:
         return None
-    ids = {str(cli.get("tg_chat") or ""), str((TG.quem(cli["id"]) or {}).get("id") or "")}
-    return next((i for i in ids if i and i in us), None)
+    idade = time.time() - _TRACK_US[0]
+    if idade > 300 or (idade > 60 and not ids & _TRACK_US[1]):
+        for n in range(3):
+            try:
+                _TRACK_US[1] = set(json.loads(TRACK.read_text(encoding="utf-8")).get("usuarios") or {})
+                _TRACK_US[0] = time.time()
+                break
+            except Exception as e:
+                print("não li o Cúpula Track:", repr(e)[:120], flush=True)
+                time.sleep(0.3)
+    return next((i for i in ids if i in _TRACK_US[1]), None)
 
 
 def inicio_do_jogo(jogo):

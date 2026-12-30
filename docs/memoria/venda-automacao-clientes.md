@@ -98,3 +98,5 @@ Robô dos clientes: esperar apostas status='fila' = 0.
   MANDANTE; no visitante o sinal vem invertido. Agora vale a linha escrita na tip, o bilhete é conferido (sinal contrário = não aposta) e, em
   todas as casas, odd mais de 40% acima da tip = "parece outra linha", não aposta (ODD_ACIMA). Teste: testes/clientes_thunderpick_max.py.
 - **ALT quando a principal é casa que o robô não faz (30/12, Victor)**: Stake.com/Captainsbet com ALT CocoBet, MyStake ou Thunderpick -> `_alts` (apostador.py) monta a tip da ALT com a odd, o valor e o link dela. Opção do cliente na aba Valores (`alt_fora`, padrão DESLIGADO). Só se nenhum leitor achou a principal; APORTE não vai. Teste: testes/clientes_alt.py.
+- **Apostou e não avisou (30/12, Bika)**: a tarefa do robô era jogada fora pelo Python depois da aposta ("Task was destroyed"). Toda tarefa nasce por
+  `_tarefa()` (robo_cli.py) e o aviso sai ANTES do 👍. Não planilhou = ver servidor-clientes.md (banco pela rede). Teste: testes/clientes_aviso_antes.py.
