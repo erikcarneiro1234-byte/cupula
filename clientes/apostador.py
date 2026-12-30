@@ -705,6 +705,7 @@ async def _coco(page, cs, t, brl, real, minimo):
             valor = round(brl / cot, 2); txt = f"US$ {valor:.2f} ({_r(brl)})"
     if ok and cs == "botaficha" and (mx := BF.maximo(msg)) and mx + 1e-9 < valor:
         valor = brl = round(mx, 2); txt = f"{_r(brl)} (máximo da casa)"
+        t["_valor_feito"] = brl
     saldo = None
     if ok:
         saldo = await M.saldo(page)
@@ -1623,6 +1624,26 @@ async def _tp_txt(page, sel):
         return ""
 
 
+def _tp_maximo(txt):
+    """limite que a Thunderpick escreveu no bilhete ("Max 27", "Maximum stake: 27.00 BRL") -> número, ou None. Só vale o
+    número logo depois do "max" (nada de pegar a odd ou o ganho que vêm mais para baixo)."""
+    m = re.search(r"\b(?:max(?:imum)?|m[áa]xim[ao])\.?(?:[ \t]+(?:stake|bet|amount|wager|allowed|aposta|valor))*(?:[ \t]+(?:is|é))?[ \t]*:?[ \t]*"
+                  r"(?:brl|usdt?|usdc|eur|r\$|us\$|\$|€)?[ \t]*(\d[\d.,]*)", txt or "", re.I)
+    return CB._num(m.group(1)) or None if m else None
+
+
+async def _tp_por_valor(page, item, valor, moeda):
+    """escreve o valor no bilhete da Thunderpick e confere no resumo -> (ok, resumo)."""
+    campo = item.locator('input[data-testid="amount-input"]').first
+    await campo.click()
+    await campo.fill("")
+    await campo.type(f"{valor:.2f}", delay=40)
+    await page.wait_for_timeout(1200)
+    resumo = await _tp_txt(page, '[data-testid="bet-slip-summary"]')
+    nums = [float(x.replace(",", "")) for x in re.findall(r"(\d[\d,]*\.\d{2})\s*" + moeda, resumo)]
+    return bool(nums) and abs(nums[0] - valor) <= 0.011, resumo
+
+
 async def _tp_limpar(page):
     """30/12 (Soler: "o bilhete tinha seleções antigas e não consegui limpar", 2 tips perdidas): um clique no "remover todas"
     às vezes não basta (o botão some com 1 seleção, ou o bilhete demora) -> até 5 voltas: remover todas, senão o × de cada uma."""
@@ -1713,18 +1734,13 @@ async def _thunderpick(page, t, brl, real, minimo):
     ic = await item.locator('[data-testid^="currency-icon-"]').first.get_attribute("data-testid") if await item.locator('[data-testid^="currency-icon-"]').count() else ""
     moeda = (ic or "currency-icon-BRL").rsplit("-", 1)[-1]
     try:
-        valor = round(brl / _brl_por(moeda), 2)
+        cambio = _brl_por(moeda)
+        valor = round(brl / cambio, 2)
     except Exception as e:
         await _tp_limpar(page)
         return False, f"não converti R$ para {moeda} ({e})"[:150], odd, txt
-    campo = item.locator('input[data-testid="amount-input"]').first
-    await campo.click()
-    await campo.fill("")
-    await campo.type(f"{valor:.2f}", delay=40)
-    await page.wait_for_timeout(1200)
-    resumo = await _tp_txt(page, '[data-testid="bet-slip-summary"]')
-    nums = [float(x.replace(",", "")) for x in re.findall(r"(\d[\d,]*\.\d{2})\s*" + moeda, resumo)]
-    if not nums or abs(nums[0] - valor) > 0.011:
+    certo, resumo = await _tp_por_valor(page, item, valor, moeda)
+    if not certo:
         await _tp_limpar(page)
         return False, f"o bilhete mostra {resumo[:80]!r} e eu pus {valor:.2f} {moeda} — não apostei", odd, txt
     info = f"{sel.get('m')} · {sel.get('s')} {sel.get('b') or ''}".strip()
@@ -1739,8 +1755,8 @@ async def _thunderpick(page, t, brl, real, minimo):
         await _tp_limpar(page)
         return True, f"🧪 TESTE: bilhete montado e conferido ({info}), {valor:.2f} {moeda} ≈ {txt} @ {odd} — não apostei", odd, txt
     await botao.click()
-    tentou = False
-    for _ in range(20):
+    tentou = limitou = False
+    for _ in range(21):
         await page.wait_for_timeout(1000)
         msg = (await _tp_txt(page, '[data-testid="bet-slip-summary-message"]') + " " + await _tp_txt(page, "aside")).lower()
         if re.search(r"bet (was )?(placed|accepted)|aposta (feita|aceita|realizada)|success", msg):
@@ -1754,6 +1770,22 @@ async def _thunderpick(page, t, brl, real, minimo):
                 det = ""
             print(f"Thunderpick recusou — item: {det[:300]!r} · resumo: {msg[:200]!r}", flush=True)
             nova = P._odd_txt(await _tp_txt(page, f'[data-testid="selection-odds-{s["id"]}"]'))
+            mx = _tp_maximo(det) or _tp_maximo(msg)
+            if "resolve errors" in msg and not limitou and mx and mx + 1e-9 < valor and not _odd_ok(nova, minimo, t):
+                # 30/12 (Bika: "Max 27"): valor acima do limite = a casa nem recebeu a aposta -> vai com o máximo dela, como na
+                # Bota Ficha e na Betou (nunca mais que o pedido); uma vez só
+                limitou = True
+                certo, resumo = await _tp_por_valor(page, item, mx, moeda)
+                aviso = await _tp_txt(page, '[data-testid="bet-slip-summary-message"]')
+                if certo and "resolve errors" not in aviso.lower():
+                    valor, odd_bil = mx, nova
+                    t["_valor_feito"] = round(mx * cambio, 2)   # o Track e o aviso usam o que foi apostado de verdade
+                    txt = f"{_r(t['_valor_feito'])} (máximo da casa; a tip pedia {_r(brl)})"
+                    try:
+                        await botao.click(timeout=6000)
+                    except Exception as e:   # segue olhando a resposta da casa (o clique pode ter ido)
+                        print("Thunderpick clique com o máximo:", repr(e)[:120], flush=True)
+                    continue
             if "resolve errors" in msg and not tentou and nova and nova != odd_bil and not _odd_ok(nova, minimo, t):
                 tentou = True
                 odd_bil = nova
@@ -1763,9 +1795,8 @@ async def _thunderpick(page, t, brl, real, minimo):
                 except Exception:
                     pass
             await _tp_limpar(page)
-            mm = re.search(r"(?:max(?:imum)?(?: stake| bet)?|máximo)[^\d]{0,20}([\d.,]+)", det + " " + msg)
-            if mm:
-                return False, f"❌ a Thunderpick recusou: valor acima do limite dela (máx {mm.group(1)} {moeda})", odd, txt
+            if mx and mx + 1e-9 < valor:
+                return False, f"❌ a Thunderpick recusou: valor acima do limite dela (máx {mx:.2f} {moeda})", odd, txt
             if re.search(r"suspend|closed|not available|unavailable|indispon", det + " " + msg):
                 return False, "❌ a Thunderpick recusou: o mercado foi suspenso/fechado na hora", odd, txt
             if nova and odd_bil and nova != odd_bil:

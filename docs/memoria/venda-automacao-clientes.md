@@ -82,3 +82,6 @@ Robô dos clientes: esperar apostas status='fila' = 0.
   (220 -> 170): a aposta PODE ter entrado (conferir em Minhas Apostas). cocobet.apostar agora só conta o aviso de odd que aparece
   DEPOIS do clique, não clica de novo se o saldo já caiu e, sem conferir o saldo, diz CONFIRA NA CASA (o que também impede a ALT).
   Teste sem abrir a casa: testes/clientes_mystake_odd.py. Falta ver o texto real do bilhete da MyStake.
+- **Thunderpick "please resolve errors" (30/12, Bika, "Max 27")**: valor acima do limite da casa -> o robô põe o máximo que ela escreve no
+  bilhete e aposta uma vez (regra que já valia na Bota Ficha e na Betou); painel, Track e aviso ficam com o valor apostado
+  (t["_valor_feito"]; antes a Bota Ficha também gravava o valor da tip). Teste: testes/clientes_thunderpick_max.py.

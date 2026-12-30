@@ -460,6 +460,7 @@ def _plano_alt(cli, casa, t, ok, res):
 
 async def _rodar(cli, aid, casa, t, valor):
     real = cli["cfg"]["modo"] == "real"
+    t = {k: v for k, v in t.items() if k != "_valor_feito"}   # cópia: cada conta/ALT anota o próprio valor
     try:
         if t.get("_so"):   # 30/12: superodd da Cúpula
             ok, res, odd, _ = await A.executar_so(cli, casa, t["_so"], valor, real)
@@ -470,6 +471,11 @@ async def _rodar(cli, aid, casa, t, valor):
     except Exception as e:
         ok, res, odd = False, f"erro abrindo a casa: {e!r}"[:200], None
     st = ("feita" if real else "teste") if ok else "erro"
+    # 30/12: a casa limitou o valor (Thunderpick, Bota Ficha) -> painel, Track, saldo e aviso com o valor apostado, não o da tip
+    if t.get("_valor_feito") and t["_valor_feito"] < valor and (ok or _INCERTO.search(res or "")):
+        valor = t["_valor_feito"]
+        with db() as c:
+            c.execute("update apostas set valor=? where id=?", (valor, aid))
     if t.get("nota"):
         res = f"ℹ️ {t['nota']} · " + res
     with db() as c:
