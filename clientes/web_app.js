@@ -157,9 +157,9 @@ function tgDesenhar() {
       <label class="sw"><input type="checkbox" data-tg="${g.id}" ${esc_.has(g.id) ? "checked" : ""} ${g.tipster ? "" : "disabled"} aria-label="${esc(g.titulo)}"><span></span></label></div>${String(g.id) === "-1004331145790" ? `<div id="cupIn"></div>` : ""}`).join("")
     : e.tg_grupos.length ? e.tg_grupos.map(g => `<div class="grupo"><div><h3>${esc(g.titulo)}</h3></div><span class="tag t-ok">ligado</span></div>${String(g.id) === "-1004331145790" ? `<div id="cupIn"></div>` : ""}`).join("")
     : `<p class="suave">Nenhum grupo escolhido ainda.</p>`;
-  b.innerHTML = `<div class="linha" style="margin-bottom:10px"><h3>✓ ${esc(e.telegram.nome)}${e.telegram.user ? " · @" + esc(e.telegram.user) : ""}</h3><button class="b b3" id="tgSair">Desligar</button></div>
+  b.innerHTML = `<div class="linha" style="margin-bottom:10px"><h3>✓ ${esc(e.telegram.nome)}${e.telegram.user ? " · @" + esc(e.telegram.user) : ""}</h3>${TGL ? `<button class="b b1" id="tgSalvar">✓ Pronto</button>` : `<button class="b b3" id="tgSair">Desligar</button>`}</div>
     ${lista}
-    <div class="linha" style="margin:12px 0 0"><span class="suave" id="tgMsg"></span>${TGL ? `<button class="b b1" id="tgSalvar">Salvar grupos</button>` : `<button class="b b2" id="tgVer">Escolher grupos</button>`}</div>`;
+    <div class="linha" style="margin:12px 0 0"><span class="suave" id="tgMsg">${TGL ? "Cada grupo que você liga ou desliga já fica salvo." : ""}</span>${TGL ? `<button class="b b1" id="tgSalvar2">✓ Pronto</button>` : `<button class="b b2" id="tgVer">Escolher grupos</button>`}</div>`;
   cupDesenhar();
 }
 const tgMsg = t => { if ($("tgMsg")) $("tgMsg").textContent = t; };
@@ -299,8 +299,8 @@ function cgChaves(e) {
   if (cup) for (const t of (e.config.cupula_topicos || ["Superodds"])) { const k = t === "Superodds" ? "superodds" : t; if (!ks.includes(k)) ks.push(k); }
   return ks;
 }
-function cgDesenhar(e) {
-  const box = $("cgBox"); if (!box || box.contains(document.activeElement) && CG_ABERTO) return;
+function cgDesenhar(e, forca) {
+  const box = $("cgBox"); if (!box || !forca && CG_ABERTO && box.contains(document.activeElement)) return;
   const ks = cgChaves(e);
   if (!ks.length) { box.style.display = "none"; return; }
   box.style.display = "";
@@ -320,11 +320,11 @@ function cgDesenhar(e) {
 }
 document.addEventListener("click", async ev => {
   const t = ev.target.closest("[data-cg],[data-cgsalvar],[data-cgtodas]"); if (!t) return;
-  if (t.dataset.cg !== undefined) { CG_ABERTO = CG_ABERTO === t.dataset.cg ? null : t.dataset.cg; cgDesenhar(EU); return; }
+  if (t.dataset.cg !== undefined) { CG_ABERTO = CG_ABERTO === t.dataset.cg ? null : t.dataset.cg; cgDesenhar(EU, true); return; }
   const k = t.dataset.cgsalvar || t.dataset.cgtodas;
   const marc = t.dataset.cgtodas ? [] : [...document.querySelectorAll("#cgBox [data-cgc]:checked")].map(x => x.dataset.cgc);
   const cg = {...(EU.config.casas_grupo || {})}; cg[k] = marc;
-  try { EU = await api("/config", {casas_grupo: cg}); CG_ABERTO = null; tudo(); } catch (e) { alert(e.message); }
+  try { EU = await api("/config", {casas_grupo: cg}); CG_ABERTO = null; tudo(); cgDesenhar(EU, true); } catch (e) { alert(e.message); }
 });
 
 async function fecharJanela(casa) {
@@ -430,7 +430,7 @@ document.addEventListener("click", async e => {
       if (r.senha) { tgPasso = "senha"; tgDesenhar(); } else { tgPasso = "tel"; await carregar(); location.hash = "grupos"; }
     }
     if (t.id === "tgVer") { tgMsg("Lendo os seus grupos…"); TGL = (await api("/tg/grupos", {})).grupos; tgDesenhar(); }
-    if (t.id === "tgSalvar") {
+    if (t.id === "tgSalvar" || t.id === "tgSalvar2") {
       const ids = [...document.querySelectorAll("[data-tg]:checked")].map(x => +x.dataset.tg);
       EU = await api("/tg/escolher", {ids}); TGL = null; tudo();
     }
@@ -454,6 +454,13 @@ document.addEventListener("click", async e => {
     if (t.dataset.cli) { ADM = await api("/adm/casa", {id: +t.dataset.cli, casa: t.dataset.casa, lib: +t.dataset.lib}); carregarAdm(); if (+t.dataset.cli) carregar(); }
     if (t.id === "copiar") { try { await navigator.clipboard.writeText($("linkTxt").textContent); $("copiado").textContent = "Copiado."; } catch (x) { $("copiado").textContent = "Selecione e copie à mão."; } }
   } catch (x) { alertar(x.message); if (t.id && t.id.startsWith("tg")) tgMsg(x.message); if (t.id === "pagar" || t.dataset.pagar) { t.disabled = false; alert(x.message); } if (t.dataset.cli || t.dataset.link) alert(x.message); }
+});
+// 30/12 (dono: "depois que eu ativar os grupos, essa lista precisa sumir"): cada chave de grupo já salva; "Pronto" fecha a lista
+document.addEventListener("change", async e => {
+  if (!e.target.dataset || e.target.dataset.tg === undefined) return;
+  const ids = [...document.querySelectorAll("[data-tg]:checked")].map(x => +x.dataset.tg);
+  try { EU = await api("/tg/escolher", {ids}); tgMsg("✓ salvo"); cupDesenhar(); cgDesenhar(EU); }
+  catch (er) { e.target.checked = !e.target.checked; tgMsg(er.message); }
 });
 document.addEventListener("change", async e => {
   const t = e.target;
