@@ -347,7 +347,7 @@ const $ = i => document.getElementById(i);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ini = n => n.replace(/[^A-Za-z0-9 ]/g, "").split(" ").map(x => x[0]).join("").slice(0, 2).toUpperCase();
 const lg = n => LOGOS[n] ? `<img class="lg" src="data:image/webp;base64,${LOGOS[n]}" alt="">` : `<div class="ini" style="background:#3a4a42">${ini(n)}</div>`;
-let EU = null, ADM = null, modo = "teste", janelaCasa = null, TGL = null, tgPasso = "tel";
+let tgManual = false, EU = null, ADM = null, modo = "teste", janelaCasa = null, TGL = null, tgPasso = "tel";
 
 async function api(rota, corpo) {
   const r = await fetch(API + rota, corpo === undefined ? {credentials: "same-origin"} :
@@ -414,6 +414,7 @@ function tudo() {
 
 // ---------------- Telegram do cliente
 function tgDesenhar() {
+  if (EU && EU.tg_passo && tgPasso === "tel" && !tgManual && !EU.telegram) tgPasso = EU.tg_passo;   // 30/12: voltou do app do Telegram
   const e = EU, b = $("tgBox");
   if (!e.tg_pronto) { b.innerHTML = `<p class="suave">A ligação com o Telegram está sendo preparada pela Cúpula. Volte em breve.</p>`; return; }
   if (!e.telegram) {
@@ -610,8 +611,8 @@ document.addEventListener("click", async e => {
     if (t.id === "assTrack") { await api("/quero_track", {}); t.textContent = "Pedido enviado — a Cúpula vai te chamar"; t.disabled = true; }
     if (t.id === "pagar") { t.disabled = true; const r = await api("/pagar", {}); location.href = r.link; }
     if (t.dataset.pagar) { t.disabled = true; const r = await api("/pagar", {plano: t.dataset.pagar}); location.href = r.link; }
-    if (t.id === "tgCod") { tgMsg("Pedindo o código…"); await api("/tg/codigo", {tel: $("tgTel").value}); tgPasso = "cod"; tgDesenhar(); }
-    if (t.id === "tgVolta") { tgPasso = "tel"; tgDesenhar(); }
+    if (t.id === "tgCod") { tgMsg("Pedindo o código…"); await api("/tg/codigo", {tel: $("tgTel").value}); tgPasso = "cod"; tgManual = false; tgDesenhar(); }
+    if (t.id === "tgVolta") { tgPasso = "tel"; tgManual = true; tgDesenhar(); }
     if (t.id === "tgEntrar" || t.id === "tgEntrarS") {
       tgMsg("Entrando…");
       const r = await api("/tg/entrar", t.id === "tgEntrar" ? {codigo: $("tgCodigo").value} : {senha: $("tgSenha").value});

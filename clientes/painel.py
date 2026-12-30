@@ -499,7 +499,7 @@ def estado_cliente(cli):
         casas.append({"k": c["k"], "n": c["n"], "api": c.get("api", 0), "estado": est, "quando": r.get("quando"),
                       "ativa": r.get("ativa", 1) != 0})
     return {"nome": cli["nome"], "admin": cli["admin"], "plano": PLANOS.get(cli["plano"], (cli["plano"], 0))[0],
-            "pago_ate": cli["pago_ate"], "proxy": bool(cli["proxy"]), "casas": casas, "bot": bool(cli.get("tg_chat")), "track": bool(track_de(cli)),
+            "pago_ate": cli["pago_ate"], "proxy": bool(cli["proxy"]), "casas": casas, "bot": bool(cli.get("tg_chat")), "track": bool(track_de(cli)), "tg_passo": TG.passo(cli["id"]),
             "grupos": [{**g, "on": bool(json.loads(cli["grupos"] or "{}").get(g["k"])) and not g.get("breve")} for g in GRUPOS],
             "telegram": TG.quem(cli["id"]) if TG.ligado(cli["id"]) else None, "tg_pronto": bool(TG.app()),
             "tg_grupos": json.loads(cli["grupos"] or "{}").get("tg") or [],

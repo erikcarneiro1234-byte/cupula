@@ -72,6 +72,15 @@ async def pedir_codigo(cid, tel):
     return {"enviado": True, "tel": tel[:-4] + "****"}
 
 
+def passo(cid):
+    """30/12 (Soler, celular: foi ao app do Telegram ler o código e a página recarregou no passo do número):
+    em que passo o login está -> o painel volta direto nele."""
+    p = PENDENTE.get(cid)
+    if not p or time.time() - p["t"] > 600:
+        return None
+    return "senha" if p.get("senha") else "cod"
+
+
 async def entrar(cid, codigo=None, senha=None):
     p = PENDENTE.get(cid)
     if not p or time.time() - p["t"] > 600:
@@ -83,6 +92,7 @@ async def entrar(cid, codigo=None, senha=None):
         else:
             await cl.sign_in(p["tel"], re.sub(r"\D", "", str(codigo or "")), phone_code_hash=p["hash"])
     except errors.SessionPasswordNeededError:
+        p["senha"] = True
         return {"senha": True}       # a conta tem verificação em 2 etapas: o painel pede a senha DELE
     except (errors.PhoneCodeInvalidError, errors.PhoneCodeExpiredError):
         raise RuntimeError("código errado ou vencido")
