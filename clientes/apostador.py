@@ -260,6 +260,15 @@ async def _jogou(page, t, brl, real, minimo):
         return True, f"🧪 TESTE: bilhete montado e conferido ({info}), {txt} @ {odd} — não apostei", odd, txt
     # 30/12 (Soler, Rice x Temple 12:24: "não confirmou em 20 s"): é a mesma plataforma da BotaFicha — o Confirmar fica
     # desligado (data-carregando) enquanto a casa confere o preço; clicar nessa hora não faz nada -> espera ligar (até 25 s)
+    # 30/12 (Soler, Vechta R$ 37,50 com R$ 13,50 na conta): a Jogou não avisa falta de saldo, só não registra -> confere antes
+    try:
+        mm = re.search(r"SALDO\s*\n?\s*R\$\s*([\d.]*\d,\d{2})", await page.evaluate("document.body.innerText"))
+        sd = float(mm.group(1).replace(".", "").replace(",", ".")) if mm else None
+    except Exception:
+        sd = None
+    if real and sd is not None and sd + 1e-9 < brl:
+        await _jg_limpar(page)
+        return False, f"💸 saldo insuficiente na Jogou: R$ {sd:.2f}, a aposta precisa de R$ {brl:.2f} — não apostei", odd, txt
     antes, _ = await _jg_abertas(page.context)
     for _ in range(50):
         try:
@@ -711,7 +720,7 @@ async def _coco(page, cs, t, brl, real, minimo):
             tg = await M.texto_slip(page)
         except Exception:
             tg = ""
-        mg = re.search(r"Ganhos Poss[íi]veis\s*\n?\s*([\d.,]+)\s*(BRL|USD|R\$|US\$)?", tg or "", re.I)
+        mg = re.search(r"(?:Ganhos Poss[íi]veis|Poss[íi]veis ganhos)\s*\n?\s*([\d.,]+)\s*(BRL|USD|R\$|US\$)?", tg or "", re.I)
         if not mg:
             ok, msg = False, "não consegui ler o 'Ganhos Possíveis' — não apostei"
         else:

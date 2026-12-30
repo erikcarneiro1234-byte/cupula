@@ -261,6 +261,16 @@ def mercado_ivibet(i):
         if base in ("tt_home_cantos", "tt_away_cantos") and linha is not None and lado in ("over", "under") and len(times) == 2:
             dono = times[0] if base == "tt_home_cantos" else times[1]
             return [f"{pre}{dono} total cantos"], _ou(lado, linha), ["Cantos"]
+    # 30/12 (Soler, Fulham x Arsenal "Total de cartões: Menos de 3.5"): a Ivibet tem na aba "Cartões" — "Total cartões",
+    # "<Time> total cartões", "Cartão 1x2" e os do 1º tempo ("1ª parte - Total cartões"); conta como a régua (amarelo 1, vermelho 2)
+    if esp == "football" and suf in ("", "rt", "1h"):
+        if base == "total_cartoes" and linha is not None and lado in ("over", "under"):
+            return [f"{pre}total cartões"], _ou(lado, linha), ["Cartões"]
+        if base in ("tt_home_cartoes", "tt_away_cartoes") and linha is not None and lado in ("over", "under") and len(times) == 2:
+            dono = times[0] if base == "tt_home_cartoes" else times[1]
+            return [f"{pre}{dono} total cartões"], _ou(lado, linha), ["Cartões"]
+        if base == "ml3_cartoes" and time_lado:
+            return [f"{pre}cartões 1x2", "Cartão 1x2"], time_lado, ["Cartões"]
     if base in ("cantos", "total_cantos", "ah_cantos", "tt_home_cantos", "tt_away_cantos") or "cantos" in tipo_c:
         return None, "escanteios: esse mercado de cantos o robô ainda não sabe apostar na Ivibet", None
     inteiro = esp in ("basketball", "american-football") and not pre   # jogo inteiro: títulos "(incluindo prolongamento)" (23/12: futebol americano também)
