@@ -293,8 +293,13 @@ def decidir(cli, cands, tip):
     if not MP.ativo(cli):
         return "parado", 0, casa0, "assinatura vencida — o robô está parado", None
     cf = cli["cfg"]
-    if not cf.get("coco_junto", True):   # 30/12 (dono): CocoBet e MyStake cada uma na sua (tip da MyStake só na MyStake)
+    # 30/12 (dono): CocoBet e MyStake (clones). auto = a casa da tip e, sem ela, a outra; cada = tip da MyStake só na MyStake,
+    # da CocoBet só na CocoBet (quem usa as duas); cocobet/mystake = todas as tips das duas só nessa casa
+    cc = cf.get("coco_casa") or ("cada" if cf.get("coco_junto") is False else "auto")
+    if cc == "cada":
         cands = [x for x in cands if not x[1].get("_par")]
+    elif cc in ("cocobet", "mystake") and any(c in ("cocobet", "mystake") for c, _ in cands):
+        cands = [(c, dict(t, _par=0)) for c, t in cands if c not in ("cocobet", "mystake") or c == cc]
     if cf.get("pausado"):   # 29/12: o cliente pausou pelo bot (/menu)
         return "parado", 0, casa0, "robô pausado por você (no bot: /menu → Voltar a apostar)", None
     bases = {A.base(k) for k in cli["casas_ok"]}

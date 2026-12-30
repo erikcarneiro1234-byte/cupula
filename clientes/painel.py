@@ -1050,6 +1050,9 @@ class H(BaseHTTPRequestHandler):
                 if isinstance(q.get("cupula_topicos"), list):   # 30/12 (dono): tópicos da Cúpula que o membro quer
                     ok_t = {"Lemos", "Padovan All Sports", "Padovan NBANFL", "Envios Cúpula", "Chimpa Chasing", "Cobaias do Chimpa", "Lucxs", "Lucxs PROPS"}
                     cf["cupula_topicos"] = [str(x) for x in q["cupula_topicos"] if str(x) in ok_t]
+                if q.get("coco_casa") in ("auto", "cada", "cocobet", "mystake"):   # 30/12 (dono): CocoBet/MyStake
+                    cf["coco_casa"] = q["coco_casa"]
+                    cf.pop("coco_junto", None)
                 if "stake_ivi" in q:   # 30/12 (dono): tip da Stake -> Ivibet quando paga igual ou mais (padrão) ou direto na Stake
                     cf["stake_ivi"] = bool(q["stake_ivi"])
                 if q.get("contas_valor") in ("cheio", "dividir"):   # 30/12: várias contas na mesma casa

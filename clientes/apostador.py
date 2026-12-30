@@ -288,10 +288,15 @@ def candidatos(texto):
             out.append((cs, t))        # ALT vai por último
         else:
             out.insert(len([1 for c, x in out if not x.get("alt")]), (cs, t))
-    # 30/12: tip da CocoBet (ou da MyStake) vale nas duas: mesmos números de jogo e de seleção (clone)
+    # 30/12: CocoBet e MyStake são clones (mesmos números de jogo e de seleção): a tip vai na casa que o grupo mandou e, como
+    # segunda opção (_par), na outra. O cliente escolhe no painel (coco_junto): "uma só" (padrão) usa a outra se não tiver a
+    # casa da tip; "cada uma na sua" tira a segunda opção (robo_cli.decidir). O leitor devolve "cocobet" para as duas.
     for cs, t in list(out):
         if cs == "cocobet" and not any(c == "mystake" for c, _ in out):
-            out.insert(out.index((cs, t)) + 1, ("mystake", t))
+            veio = "mystake" if str(t.get("casa_tip") or "").lower() == "mystake" else "cocobet"
+            outra = "cocobet" if veio == "mystake" else "mystake"
+            i = out.index((cs, t))
+            out[i:i + 1] = [(veio, t), (outra, dict(t, _par=1))]
     return out, (esperar and not out)
 
 
