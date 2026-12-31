@@ -1354,6 +1354,9 @@ async def _conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso, sd=None):
         if nao >= 2:   # duas leituras seguidas, com mais de 1 min entre elas
             break
     r = True if r else False if nao >= 2 else None
+    planilhou = r is not False and _ja_no_track(cli, casa, t, odd or t.get("odd"), valor)
+    if r is None and planilhou:   # 31/12 (Bika, San Jose Barracuda: ele mandou o print 4 min depois): o print da aposta é a prova que faltava
+        r = True
     with db() as c:
         c.execute("delete from conferindo where aid=?", (aid,))
         ap = c.execute("select status, msg from apostas where id=?", (aid,)).fetchone()
@@ -1367,7 +1370,7 @@ async def _conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso, sd=None):
         else:
             c.execute("update apostas set msg=? where id=?", (velha, aid))
     print(f"cliente {cli['id']} {A.nome(casa)}: conferi a aposta {aid} — {'ENTROU' if r else 'NÃO entrou' if r is False else 'não deu para saber'}", flush=True)
-    if r and _ja_no_track(cli, casa, t, odd or t.get("odd"), valor):
+    if r and planilhou:
         print(f"cliente {cli['id']} Track: a aposta {aid} já estava lá pelo print", flush=True)
     elif r:
         if t.get("_ivi"):

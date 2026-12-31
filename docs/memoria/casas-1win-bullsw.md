@@ -33,5 +33,7 @@ Ligado a [[aposta-auto-chimpa]] e [[bot-superodds-pc]].
 ## Aposta em dúvida (clientes, 31/12/2026)
 - Victor: "qdo for dnv, da vc o ok e avisa o cliente" -> o robô confere sozinho (robo_cli `_conferir_depois`, 15 s a ~9 min) e responde o aviso:
   entrou (feita + Track + 👍), não entrou (👎) ou, só se não deu para saber, "olhe na casa". Nunca aposta de novo. Fica na tabela `conferindo` (retoma ao reiniciar).
-- Thunderpick: a prova é a lista `/api/wagers/v2/pending` antes e depois do clique (o cartão recolhido não mostra os times; por isso o texto da tela falhava).
+- Thunderpick: a prova é a resposta do POST `v2/wagers` ao clique (`responses[].status` Ok/Error, `errors[].errorCode`); sem ela, a lista
+  `wagers/v2/pending` (createTime, selectionId, odds). Pedir a lista direto dá 403 (o site põe a sessão no cabeçalho): abrir `/profile/open-bets` e ouvir.
+- "Odds have changed / Accept new odds" (`bet-slip-summary-conflict`): aceita só se a odd de agora serve; `_tp_aceitar`.
 - Demais casas: apostas em aberto (Jogou, Chute da Sorte) ou saldo antes x depois. O print do cliente pode já ter posto no Track: `_ja_no_track`.

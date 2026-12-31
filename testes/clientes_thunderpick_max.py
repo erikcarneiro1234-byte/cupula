@@ -2,9 +2,11 @@
 Uso: python testes/clientes_thunderpick_max.py [chromium]"""
 import ast
 import asyncio
+import datetime
 import json
 import re
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -16,7 +18,7 @@ FONTE = (RAIZ / "clientes" / "apostador.py").read_text(encoding="utf-8")
 arv = ast.parse(FONTE)
 QUER = {"_thunderpick", "_odd_ok", "_recusa"}
 arv.body = [n for n in arv.body if getattr(n, "name", None) in QUER or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) == "ODD_ACIMA") or str(getattr(n, "name", "")).startswith("_tp_")]
-ns = {"clicou": lambda: None, "nao_entrou": lambda: None, "re": re, "json": json, "asyncio": asyncio, "CB": CB, "ODD_MIN": 1.6, "TP": "https://thunderpick.io.test", "_r": lambda v: f"R$ {v:.2f}",
+ns = {"TP_OUVE": {}, "TP_CONFLITO": '[data-testid="bet-slip-summary-conflict"]', "time": time, "datetime": datetime, "clicou": lambda: None, "nao_entrou": lambda: None, "re": re, "json": json, "asyncio": asyncio, "CB": CB, "ODD_MIN": 1.6, "TP": "https://thunderpick.io.test", "_r": lambda v: f"R$ {v:.2f}",
       "_brl_por": lambda m: {"BRL": 1.0, "USDT": 5.0}[m],
       "P": types.SimpleNamespace(_odd_txt=lambda s: float(m.group()) if (m := re.search(r"\d+\.\d+", s or "")) else None)}
 exec(compile(arv, "apostador", "exec"), ns)

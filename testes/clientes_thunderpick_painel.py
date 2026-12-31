@@ -1,7 +1,7 @@
 """31/12 (Bika, Garland rebotes: 3 vezes "0 seleções"): painel do bilhete da Thunderpick fechado. Página de mentira com o comportamento medido
 na casa em 31/12 (bilhete guardado em thp.betSlip; clicar de novo na odd TIRA a seleção; painel fechado = nada na tela). Não abre casa nenhuma.
 Uso: python testes/clientes_thunderpick_painel.py [chromium]"""
-import ast, asyncio, json, re, sys, types
+import ast, asyncio, datetime, json, re, sys, time, types
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -33,7 +33,7 @@ async def caso(b, nome, quer_ok, quer, feitas, **k):
             return await r.fulfill(json={"data": [{"name": "H", "status": 1, "selections": [{"id": 9, "status": 1, "odds": 1.8, "name": "Under", "total": "1.5"}]}]})
         await r.fulfill(content_type="text/html", body=HTML % d)
     await pg.route("**/*", rota)
-    ns = {"clicou": lambda: None, "nao_entrou": lambda: None, "re": re, "json": json, "asyncio": asyncio, "CB": CB, "ODD_MIN": 1.6, "TP": "https://thunderpick.io.test",
+    ns = {"TP_OUVE": {}, "TP_CONFLITO": '[data-testid="bet-slip-summary-conflict"]', "time": time, "datetime": datetime, "clicou": lambda: None, "nao_entrou": lambda: None, "re": re, "json": json, "asyncio": asyncio, "CB": CB, "ODD_MIN": 1.6, "TP": "https://thunderpick.io.test",
           "_r": lambda v: f"R$ {v:.2f}", "_brl_por": lambda m: 1.0,
           "P": types.SimpleNamespace(_odd_txt=lambda s: float(m.group()) if (m := re.search(r"\d+\.\d+", s or "")) else None)}
     exec(compile(arv, "apostador", "exec"), ns)
