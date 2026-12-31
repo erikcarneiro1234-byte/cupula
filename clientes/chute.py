@@ -118,6 +118,7 @@ def ler(texto, OP):
 # Página do jogo (vista em 31/12, sem conta): a própria página recebe /api/matches/ID, e cada seleção traz "canonical" {market, outcome,
 # line} = o código do link da tip. Isso diz o mercado certo (no hóquei há "tempo regular" e "inclui tempo extra" com a mesma linha).
 # Na tela: div.market > button.odd-pickable[title="Mais de 6"]; fora de div.market há odds de OUTROS jogos (lista do lado).
+# O título pode vir com o selo "CA" (Criar aposta) colado: não faz parte do nome.
 # Bilhete: aside.slip. Sem conta o botão é "Gerar pré-bilhete" (não é aposta): só clica quando ele diz Apostar.
 BASE = "https://br-chutedasorte.com"
 NOME = "Chute da Sorte"
@@ -172,7 +173,7 @@ JS_MARCAR = r"""(a) => {
   const nz = s => (s || '').replace(/°/g, 'º').replace(/\s+/g, ' ').trim();
   const certo = b => { const t = nz(b.getAttribute('title')); if (a.linha === null) return t === nz(a.sel);
     const m = t.match(/^(.*?)\s*([+-]?\d+(?:[.,]\d+)?)$/); return !!m && m[1] === nz(a.sel) && parseFloat(m[2].replace(',', '.')) === a.linha; };
-  const ms = [...document.querySelectorAll('div.market')].filter(m => { const h = m.querySelector('.market-head'); return h && nz(h.textContent) === nz(a.mercado); });
+  const ms = [...document.querySelectorAll('div.market')].filter(m => { const h = m.querySelector('.market-head > span:not(.ca-badge)') || m.querySelector('.market-head'); return h && nz(h.textContent) === nz(a.mercado); });
   const bs = ms.flatMap(m => [...m.querySelectorAll('button.odd-pickable')]).filter(certo);
   if (bs.length === 1) { bs[0].setAttribute('data-robo-alvo', '1'); bs[0].scrollIntoView({block: 'center'}); return {n: 1}; }
   let abriu = 0;
@@ -180,7 +181,7 @@ JS_MARCAR = r"""(a) => {
   return {n: bs.length, ms: ms.length, abriu};
 }"""
 JS_BILHETE = r"""() => {
-  const q = (s, e) => { const x = (e || document).querySelector(s); return x ? (x.textContent || '').replace(/\s+/g, ' ').trim() : null; };
+  const q = (s, e) => { let x = (e || document).querySelector(s); if (x) { x = x.cloneNode(true); x.querySelectorAll('.ca-badge').forEach(c => c.remove()); } return x ? (x.textContent || '').replace(/\s+/g, ' ').trim() : null; };
   const vis = e => !!e && e.offsetParent !== null;
   const s = document.querySelector('aside.slip'), i = s && s.querySelector('.slip-pick-row input'), b = s && s.querySelector('.slip-place');
   const k = s && s.querySelector('a.slip-pick-match'), ab = document.querySelector('a.topbar-bets');

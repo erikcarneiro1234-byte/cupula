@@ -23,7 +23,7 @@ def html(modo):
     ms = ""
     for m in DADOS["match"]["markets"]:
         nome = m["name"].replace(" (Pagamento antecipado)", "")
-        ms += (f'<div class="market"><div class="market-head-row"><button class="market-head" aria-expanded="true"><span>{nome}</span></button></div><div class="market-grid" {"hidden" if 0 else ""}>'
+        ms += (f'<div class="market"><div class="market-head-row"><button class="market-head" aria-expanded="true"><span>{nome}</span>{'<span class="ca-badge">CA</span>' if m['name'] == 'Resultado Final' else ''}</button></div><div class="market-grid" {"hidden" if 0 else ""}>'
                + "".join(f'<button class="odd odd-pickable" title="{tit(m, x)}" data-m="{nome}" data-o="{x["price"]:.2f}"><span class="odd-sr">{x["price"]:.2f}</span></button>' for x in m["selections"]) + "</div></div>")
     topo = '<button class="account-signin">Entrar</button>' if modo == "fora" else '<span class="wallet-balance" id="sd"></span><a class="topbar-bets" id="ab" href="#">Minhas apostas</a>'
     return f"""<html><body>{topo}<button class="odd odd-pickable" title="Mais de 6" data-m="outro jogo" data-o="9.00">lista do lado</button>{ms}
