@@ -95,6 +95,11 @@ async def reagiu(*a):
     return EST.get("like", False)
 
 
+async def conferir_erro(cli, casa, valor, desde):
+    EST["conf"] = EST.get("conf", 0) + 1
+    return EST.get("foi")
+
+
 async def curtir(cid, canal, mid, emo="👍"):
     EMO.append(emo)
 
@@ -103,7 +108,7 @@ async def reabrir(cli, casa):
     REABRIU.append(casa)
 
 
-A = types.SimpleNamespace(CLIQUE=CLIQUE, base=lambda k: str(k or "").split("~")[0], nome=str, NOME={}, executar=executar, foto=nada, reabrir=reabrir)
+A = types.SimpleNamespace(CLIQUE=CLIQUE, base=lambda k: str(k or "").split("~")[0], nome=str, NOME={}, executar=executar, conferir_erro=conferir_erro, foto=nada, reabrir=reabrir)
 ns = {"re": re, "FI": FI, "VG": VG, "math": math, "time": time, "json": json, "db": db, "A": A, "asyncio": asyncio, "datetime": datetime, "timedelta": timedelta, "timezone": timezone,
       "nomec": lambda c, k: k, "no_stop": lambda c: EST.get("stop", False), "sem_limite_dia": lambda c: False, "MP": types.SimpleNamespace(ativo=lambda c: True),
       "TG": types.SimpleNamespace(TIPSTER={}, curtir=curtir, reagiu=reagiu), "saldo_depois": saldo_depois, "_tarefa": FILA.append, "_top_sel": lambda *a: ("", ""),
@@ -170,6 +175,58 @@ r = rodar([{"cai": 1, "faz": outra("erro", VG.CAIU)}])
 ok("outra tip ficou em dúvida na mesma linha: não repete", len(idas()) == 1 and "por outra tip" in r["msg"], r)
 r = rodar([{"cai": 1}, {"ok": True}], antes=outra("feita", post="1:2~2"))
 ok("outra conta da MESMA tip não impede", r["status"] == "feita", r)
+# 31/12 (Victor): a página recarregou depois do clique -> abre de novo, olha o saldo e só repete se com certeza não entrou
+EST.update(foi=False, conf=0)
+r = rodar([{"cai": 1, "clica": 1}, {"ok": True}])
+ok("caiu depois do clique e não entrou: tenta de novo e entra", r["status"] == "feita" and len(idas()) == 2 and EST["conf"] == 1, r)
+r = rodar([{"cai": 1, "clica": 1}, {"cai": 1, "clica": 1}, {"ok": True}])
+ok("caiu depois do clique 2 vezes: para na segunda", r["status"] == "erro" and len(idas()) == 2 and "não entrou" in r["msg"], r)
+EST["foi"] = True
+r = rodar([{"cai": 1, "clica": 1}])
+ok("caiu depois do clique mas entrou: feita, sem repetir", r["status"] == "feita" and len(idas()) == 1 and "track" in FEZ, r)
+EST["foi"] = None
+r = rodar([{"cai": 1, "clica": 1}])
+ok("caiu depois do clique e não dá para saber: CONFIRA, sem repetir", r["status"] == "erro" and len(idas()) == 1 and "CONFIRA" in r["msg"], r)
+
+# conferir_erro de verdade (casa de mentira): só responde com o saldo lido nesta ida e se ninguém usou a conta no meio
+av = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
+av.body = [x for x in av.body if getattr(x, "name", None) in {"conferir_erro", "_entrou_pelo_saldo"}]
+
+
+def confere(leituras, saldo=(200.0, "R$", None), usou=False, valor=50.0, casa="br365"):
+    ls, nav, trava = list(leituras), {(5, casa): {"uso": 1}}, asyncio.Lock()
+
+    async def pagina(cli, casa):
+        return nav.setdefault((5, casa), {"uso": 2}) and "pg"
+
+    async def fechar(k):
+        nav.pop(k, None)
+
+    async def saldo_agora(page, casa):
+        if (v := ls.pop(0)) == "cai":
+            raise RuntimeError("caiu")
+        return v, v is not None
+    g = {"asyncio": types.SimpleNamespace(sleep=nada, wait_for=asyncio.wait_for, Lock=asyncio.Lock), "time": time, "base": lambda k: k, "nome": str, "PLAT": {"br365": 1}, "NAV": nav,
+         "TRAVAS": {(5, casa): trava}, "saldo_de": lambda *a: saldo and (saldo[0], saldo[1], saldo[2] or time.time() + 5), "fechar": fechar, "pagina": pagina,
+         "_saldo_agora": saldo_agora, "_gs": lambda *a: None}
+    exec(compile(av, "apostador", "exec"), g)
+
+    async def vai():
+        if usou:
+            await trava.acquire()
+            asyncio.get_running_loop().call_later(0.02, lambda: (nav[(5, casa)].update(uso=9), trava.release()))
+        return await g["conferir_erro"]({"id": 5}, casa, valor, time.time())
+    return asyncio.run(vai())
+
+
+ok("saldo caiu o valor = entrou", confere([150.0]) is True)
+ok("saldo igual 3 vezes = não entrou", confere([200.0] * 3) is False)
+ok("caiu outro valor = não sei", confere([170.0]) is None)
+ok("uma leitura falhou = não sei", confere([200.0, "cai", 200.0]) is None)
+ok("sem saldo de antes = não sei", confere([200.0] * 3, saldo=None) is None)
+ok("saldo de antes é velho = não sei", confere([200.0] * 3, saldo=(200.0, "R$", 1)) is None)
+ok("outra tip usou a conta no meio = não sei", confere([150.0], usou=True) is None)
+ok("casa sem leitura de saldo = não sei", confere([200.0] * 3, casa="thunderpick") is None)
 EST["like"] = True
 r = rodar([{"cai": 1}])
 ok("cliente deu 👍 (pegou na mão): não repete nem dá 👎", len(idas()) == 1 and EMO == [] and "pegou na mão" in r["msg"], (r, EMO))

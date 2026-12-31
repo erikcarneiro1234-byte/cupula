@@ -14,3 +14,4 @@ description: Cúpula Auto: vigia que resolve sozinho a aposta que não saiu (cli
 - Defeitos: tabela `defeitos` + foto em /opt/clientes/vigia_fotos (só no servidor; pode mostrar saldo). Painel: Problemas > Mais repetidos.
   Lista: `/opt/robo/venv/bin/python /opt/clientes/vigia.py`; consertado: `vigia.py resolvido N`.
 - Mudança de código só com o ok do Victor. EV+ automático só ganhou a marca do clique (a lista já volta sozinha).
+- 31/12 (Victor: "sempre que recarregar ele tem que tentar de novo"): página caiu DEPOIS do clique -> `apostador.conferir_erro` abre a casa de novo e lê o saldo 3 vezes. Caiu o valor = feita; igual = tenta mais uma vez só (`_recarregou`); dúvida (outra tip usou a conta, saldo de antes velho, Thunderpick/Jogou/Ivibet) = CONFIRA, sem repetir.

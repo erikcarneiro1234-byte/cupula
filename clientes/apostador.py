@@ -1209,6 +1209,61 @@ async def _esperar_marcando(*a, **k):
 P.clicar, P._esperar_resultado = _clicar_marcando, _esperar_marcando
 
 
+async def _saldo_agora(page, casa):
+    """abre a casa de novo e lê o saldo. -> (valor ou None, logada)."""
+    if casa in PLAT:
+        await page.goto(PLAT[casa].BASE + "/sports", wait_until="domcontentloaded", timeout=40000)
+        await page.wait_for_timeout(2500)
+        return await _ler_saldo_casa(page)
+    if casa in ("cocobet", "mystake", "botaficha"):
+        M = BF if casa == "botaficha" else MS if casa == "mystake" else CB
+        await page.goto(M.BASE.split("/prematch")[0].split("/jogo/")[0], wait_until="domcontentloaded", timeout=40000)
+        await page.wait_for_timeout(5000)
+        v = await M.saldo(page)
+    elif casa == "1win":
+        await page.goto(W.BASE + "/betting", wait_until="domcontentloaded", timeout=40000)
+        await page.wait_for_timeout(5000)
+        i = await W.ler(page)
+        c = str((i or {}).get("carteira") or "").replace("\xa0", " ")
+        v = W.num_br(c) if re.match(r"(BRL|R\$)\s", c) else W.saldo_usd(i)
+    else:
+        B = BU if casa == "bullsw" else CW
+        await page.goto(B.URL, wait_until="domcontentloaded", timeout=40000)
+        await page.wait_for_timeout(5000)
+        v = B.saldo(await B.ler(page))
+    return v, v is not None
+
+
+async def conferir_erro(cli, casa, valor, desde):
+    """31/12 (Victor: "sempre que recarregar ele tem que tentar de novo"): a página caiu DEPOIS do clique em apostar -> abre a casa de novo e
+    compara com o saldo lido antes do clique. True = entrou (caiu exatamente o valor); False = com certeza não entrou (3 leituras iguais);
+    None = não dá para saber (continua "CONFIRA NA CASA", sem repetir)."""
+    b, k, sd = base(casa), (cli["id"], casa), saldo_de(cli["id"], casa)
+    if not (b in PLAT or b in ("cocobet", "mystake", "botaficha", "1win", "bullsw", "copawin")) or not sd or sd[2] < desde:
+        return None
+    uso = (NAV.get(k) or {}).get("uso")
+
+    async def olha():
+        async with TRAVAS.setdefault(k, asyncio.Lock()):
+            if (NAV.get(k) or {}).get("uso") != uso:   # outra tip usou essa conta antes de eu pegar a vez: o saldo não prova mais nada
+                return None
+            await fechar(k)
+            page = await pagina(cli, casa)
+            NAV[k]["ocupado"] = True
+            try:
+                return await _entrou_pelo_saldo(page, b, float(sd[0]), float(valor))
+            finally:
+                if k in NAV:
+                    NAV[k].update(ocupado=False, uso=time.time())
+    try:
+        r = await asyncio.wait_for(olha(), 300)
+    except Exception as e:
+        r = None
+        print(f"conferir depois do erro {k}:", repr(e)[:200], flush=True)
+    print(f"cliente {cli['id']} {nome(casa)}: a página caiu depois do clique; pelo saldo ({sd[0]}) entrou = {r}", flush=True)
+    return r
+
+
 async def _entrou_pelo_saldo(page, casa, antes, brl, esperas=(12, 15, 25)):
     """31/12 (Bika, BR365 conta 9: "Aposta feita" não veio, a aposta não entrou e o robô deixou R$ 50 de fora): sem a confirmação, abre a
     casa de novo e lê o saldo 3 vezes em ~1 min (a conta está reservada: o robô não aposta mais nada nela enquanto isso).
@@ -1219,9 +1274,7 @@ async def _entrou_pelo_saldo(page, casa, antes, brl, esperas=(12, 15, 25)):
     for s in esperas:
         await asyncio.sleep(s)
         try:
-            await page.goto(PLAT[casa].BASE + "/sports", wait_until="domcontentloaded", timeout=40000)
-            await page.wait_for_timeout(2500)
-            v, logada = await _ler_saldo_casa(page)
+            v, logada = await _saldo_agora(page, casa)
         except Exception:
             continue
         if v is None or not logada:

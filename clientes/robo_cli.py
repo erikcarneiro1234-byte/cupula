@@ -998,6 +998,7 @@ async def _rodar(cli, aid, casa, t, valor):
     t.setdefault("_t1", time.time())
     if "_ini_ts" not in t:
         t["_ini_ts"] = _ini_ts(t)
+    t0 = time.time()
     A.CLIQUE.set(marca := {"c": False})   # 31/12 (vigia): vira True logo antes do clique em apostar
     t["_min_cli"] = FI.odd_min(cli["cfg"], A.base(casa), t.get("_esp"), t.get("jogo") or "", (t.get("_so") or {}).get("liga") or "")   # da casa desta ida (na ALT, a dela)
     try:
@@ -1012,6 +1013,16 @@ async def _rodar(cli, aid, casa, t, valor):
     except Exception as e:
         print(f"cliente {cli['id']} {A.nome(casa)}: erro {'DEPOIS' if marca['c'] else 'antes'} do clique: {e!r}"[:400], flush=True)
         ok, res, odd = False, VG.CAIU if real and marca["c"] else f"erro abrindo a casa: {e!r}"[:200], None
+    if real and not ok and marca["c"] and (res == VG.CAIU or res.startswith("travou no bilhete")):
+        # 31/12 (Victor: "sempre que recarregar ele tem que tentar de novo"): entra de novo e olha o saldo. Entrou = feita; com certeza não
+        # entrou = conta como erro antes do clique (o vigia tenta de novo, com todas as conferências); na dúvida, continua "CONFIRA NA CASA"
+        foi = await A.conferir_erro(cli, casa, t.get("_valor_feito") or valor, t0)
+        if foi:
+            ok, res = True, "✅ entrou (a página caiu na hora, abri a casa de novo e conferi pelo saldo)"
+        elif foi is False:
+            marca["c"] = False
+            res = "a página da casa caiu 2 vezes e a aposta não entrou (o saldo não mudou)" if t.get("_recarregou") else "erro abrindo a casa: a página caiu e a aposta não entrou (o saldo não mudou)"
+            t["_recarregou"] = True   # só uma ida a mais por esse motivo
     cru, tp = res, None if ok else VG.tipo(res, marca["c"])
     st = ("feita" if real else "teste") if ok else "erro"
     # 30/12: a casa limitou o valor (Thunderpick, Bota Ficha) -> painel, Track, saldo e aviso com o valor apostado, não o da tip

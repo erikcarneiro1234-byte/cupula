@@ -160,7 +160,7 @@ ok("tip que não é superodd não troca de casa por isso", R._proxima_conta(cli(
 
 # 31/12 (Bika, Al Ittihad: conta 9 sem confirmação, faltaram R$ 50): confere pelo saldo e só então passa para a próxima conta
 ax = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
-ax.body = [n for n in ax.body if getattr(n, "name", None) in ("_entrou_pelo_saldo", "_sem_recibo")]
+ax.body = [n for n in ax.body if getattr(n, "name", None) in ("_entrou_pelo_saldo", "_sem_recibo", "_saldo_agora")]
 lidos = []
 
 
