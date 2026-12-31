@@ -36,3 +36,4 @@ entrou; 3 leituras iguais = não entrou e o valor vai para a próxima conta; qua
 31/12 11:11: 3 superodds da 99play não existiam na Trunfo nem na BR365 e viraram 24+ tentativas (o Bika não tem a 99play conectada). Agora `ver_clones` olha a
 lista pública das casas ANTES e só manda para a clone que tem a mesma superodd (se não der para ver, tenta como antes).
 **Lista final dos clones (Victor, por escrito, 31/12 11:33): BR365 = Trunfobet; Velvet = Betaro; 99play sem clone** (`SO_CLONES`; vale no lugar do que está acima).
+Jogou (31/12, Soler): o texto fixo "Odd mudou até 5%" do bilhete escondia a recusa da casa; agora só conta o texto que aparece depois do clique, vai para o log com o saldo, e tenta de novo UMA vez só com nº em aberto e saldo iguais. Teste: testes/clientes_jogou.py.
