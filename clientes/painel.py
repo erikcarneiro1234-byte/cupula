@@ -32,6 +32,7 @@ import telegram_cli as TG       # 26/12 (dono): Telegram do próprio cliente -> 
 import ganhos as GA             # 30/12: lucro do cliente = Track dele
 import apelido as AP            # 31/12: começo do e-mail de cada conta
 import login_casa as LC         # 31/12 (Victor): login automático, só para quem salvar
+import px_saude as PS             # 31/12: o proxy abre conexão com a casa?
 import vigia as VG              # 31/12 (Victor): separa e junta os erros das apostas
 import filtros as FI            # 30/12 (Victor): esportes e odd que o cliente escolheu em cada casa
 
@@ -1005,6 +1006,43 @@ def lista_defeitos():
         return [{"casa": CASA.get(r[1], {}).get("n", r[1]), "motivo": r[2], "vezes": r[3], "ultima": r[5], "jogo": r[6]} for r in VG.abertos(c)]
 
 
+def _guardar_px(c, cid, todas):
+    """guarda os proxies que vão ser trocados (tabela px_antigos, só no servidor), para dar para voltar."""
+    c.execute("create table if not exists px_antigos(quando real, cliente integer, casa text, proxy text)")
+    c.execute("insert into px_antigos select ?, id, '', proxy from clientes where id=? and coalesce(proxy, '')<>''", (time.time(), cid))
+    if todas:
+        c.execute("insert into px_antigos select ?, cliente, casa, proxy from casas where cliente=? and casa like '%~%' and coalesce(proxy, '')<>''", (time.time(), cid))
+
+
+def proxy_trocado(cid, todas=False):
+    """31/12 (Victor, proxy do Bika): salvou o proxy do cliente -> o robô reabre os navegadores dele (o Chrome aberto segue no proxy antigo;
+    ele espera a aposta em andamento acabar) e testa se o novo conecta. -> texto para o painel, sem o proxy."""
+    with db() as c:
+        px = proxy_pw(c.execute("select proxy from clientes where id=?", (cid,)).fetchone()["proxy"])
+    evento(cid, "proxy trocado " + ("em todas as contas" if todas else "na conta principal"))
+    cs = casas_do(cid)
+    onde = f"✓ Salvo na conta principal e em mais {sum('~' in k for k in cs)} contas" if todas else "✓ Salvo"
+    fora = [nome_conta(k) for k, r in cs.items() if r.get("sem_proxy") and "~" not in k]
+    resto = (f" Com o proxy desligado, não vão usar: {', '.join(fora)}." if fora else "") + " Se alguma casa pedir login, é por causa do endereço novo."
+    for casa in cs:
+        if (perfil(cid, casa) / ".robo").exists():
+            (perfil(cid, casa) / ".fechar").write_text("1")
+    if not px["server"].startswith("http://"):
+        return f"{onde}. Não testei: não é proxy http.{resto}"
+
+    async def testa():
+        return await asyncio.gather(*(PS.chega(px, h, 15) for h in (PS.NEUTRO, "1win.com", "bullsw.com")))
+    try:
+        net, *abre = em_loop(testa(), 40)
+    except Exception as e:
+        print("teste do proxy:", type(e).__name__, flush=True)   # (sem o texto do erro: pode trazer o proxy)
+        return f"{onde}. Não consegui testar agora.{resto}"
+    if not net and not any(abre):
+        return "⚠️ Salvo, mas o proxy não conectou no teste. Confira se copiou inteiro."
+    ruins = [n for n, bom in zip(("1win", "Bullsw"), abre) if not bom]
+    return f"{onde} e conectando." + (f" ⚠️ Mas ele não abre a {' nem a '.join(ruins)}." if ruins else "") + resto
+
+
 def lista_admin():
     with db() as c:
         cl = [dict(r) for r in c.execute("select id, nome, telegram, plano, pago_ate, proxy, admin, criado from clientes order by id")]
@@ -1492,9 +1530,15 @@ class H(BaseHTTPRequestHandler):
                 with _trava, db() as c:
                     if str(q.get("proxy") or "").strip() and not proxy_pw(str(q["proxy"])):
                         return self._json({"erro": "proxy inválido: use host:porta:usuário:senha"}, 400)
+                    if str(q.get("proxy") or "").strip():
+                        _guardar_px(c, alvo, bool(q.get("todas")))
+                        if q.get("todas"):   # 31/12 (Victor: "coloca um negócio pra aplicar em todos"): as contas a mais também
+                            c.execute("update casas set proxy=? where cliente=? and casa like '%~%'", (str(q["proxy"]).strip()[:300], alvo))
                     for k in ("nome", "telegram", "plano", "pago_ate", "proxy"):
                         if k in q:
                             c.execute(f"update clientes set {k}=? where id=?", (str(q[k])[:300], alvo))
+                if str(q.get("proxy") or "").strip():
+                    return self._json(dict(lista_admin(), px_msg=proxy_trocado(alvo, bool(q.get("todas")))))
                 return self._json(lista_admin())
             return self._json({"erro": "não achei"}, 404)
         except Exception as e:

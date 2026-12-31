@@ -461,6 +461,7 @@ async function terminei() {
 function alertar(t) { $("salvo").textContent = t; }
 
 // ---------------- admin
+const PXMSG = {};   // o que deu no último "Salvar proxy" de cada cliente
 async function carregarAdm() {
   try { ADM = await api("/adm"); } catch (e) { return; }
   const pl = ADM.planos;
@@ -473,7 +474,10 @@ async function carregarAdm() {
       <label class="campo">Plano<select data-ed="plano" data-id="${c.id}">${Object.entries(pl).map(([k, v]) => `<option value="${k}" ${k === c.plano ? "selected" : ""}>${esc(v[0])}</option>`).join("")}</select></label>
       <label class="campo">Pago até<input type="date" data-ed="pago_ate" data-id="${c.id}" value="${esc(c.pago_ate || "")}"></label>
       <label class="campo">Proxy do cliente ${c.proxy ? '<span class="tag t-ok">cadastrado</span>' : '<span class="tag t-av">sem proxy</span>'}
-        <input type="password" autocomplete="off" data-ed="proxy" data-id="${c.id}" placeholder="host:porta:usuário:senha"></label>
+        <input type="password" autocomplete="off" data-pxp="${c.id}" placeholder="cole o novo aqui (host:porta:usuário:senha)"></label>
+      <button class="b b2" data-pxpsalvar="${c.id}" style="align-self:end">Salvar proxy</button>
+      ${Object.keys(c.casas || {}).some(k => k.includes("~")) ? `<button class="b b2" data-pxpsalvar="${c.id}" data-todas="1" style="align-self:end">Salvar em todas as contas</button>` : ""}
+      <p data-pxpmsg="${c.id}" class="suave" style="font-size:14px;margin:0;align-self:center">${esc(PXMSG[c.id] || "")}</p>
     </div>
     <p class="suave" style="font-size:13px;margin-bottom:6px">Casas liberadas (toque para trocar)</p>
     <div class="chips">${ADM.casas.map(k => { const x = (c.casas || {})[k.k] || {};
@@ -524,6 +528,15 @@ document.addEventListener("click", async e => {
       if (nm !== null) { EU = await api("/conta_apelido", {casa: t.dataset.apel, nome: nm}); tudo(); }
       return; }
     if (t.dataset.tirar && confirm("Tirar essa conta do robô? A sessão dela é apagada.")) { EU = await api("/conta_remover", {casa: t.dataset.tirar}); tudo(); }
+    if (t.dataset.pxpsalvar) {   // 31/12 (Victor: "faz um botão pra salvar"): salva, testa e diz o que deu
+      const id = t.dataset.pxpsalvar, i = document.querySelector(`input[data-pxp="${id}"]`), m = document.querySelector(`[data-pxpmsg="${id}"]`);
+      if (!i.value.trim()) { m.textContent = "Cole o proxy no campo antes de salvar."; return; }
+      const todas = !!t.dataset.todas, extras = Object.keys((ADM.clientes.find(c => c.id === +id) || {}).casas || {}).filter(k => k.includes("~")).length;
+      if (todas && !confirm(`Usar esse proxy na conta principal e nas ${extras} contas a mais desse cliente?`)) return;
+      t.disabled = true; m.textContent = "Salvando e testando…";
+      try { PXMSG[id] = (await api("/adm/editar", {id: +id, proxy: i.value.trim(), todas})).px_msg || "✓ Salvo."; await carregarAdm(); }
+      catch (x) { m.textContent = "❌ Não salvou: " + x.message; } finally { t.disabled = false; }
+      return; }
     if (t.dataset.pxsalvar) { const i = document.querySelector(`input[data-px="${t.dataset.pxsalvar}"]`);
       ADM = await api("/adm/conta_proxy", {id: +t.dataset.pxcli, casa: t.dataset.pxsalvar, proxy: i.value}); carregarAdm(); }
     if (t.id === "entBt") { t.disabled = true; try { $("msgEntrar").textContent = ""; if (await entrarComCodigo($("entCod").value)) { $("entCod").value = ""; await carregar(); } } finally { t.disabled = false; } }
@@ -605,9 +618,7 @@ document.addEventListener("change", async e => {
     if (t.dataset.ativa) { EU = await api("/casa_ativa", {casa: t.dataset.ativa, on: t.checked}); tudo(); return; }
     if (t.dataset.g) { const g = {}; document.querySelectorAll("[data-g]").forEach(x => g[x.dataset.g] = x.checked); EU = await api("/grupos", {grupos: g}); tudo(); }
     if (t.dataset.ed) {
-      if (t.dataset.ed === "proxy" && !t.value.trim()) return;
       await api("/adm/editar", {id: +t.dataset.id, [t.dataset.ed]: t.value.trim()});
-      if (t.dataset.ed === "proxy") t.value = "";
       carregarAdm();
     }
   } catch (x) { alertar(x.message); }
