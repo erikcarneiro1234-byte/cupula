@@ -281,7 +281,7 @@ ok("texto: CONFIRA NA CASA continua", "CONFIRA NA CASA" in T("a odd mudou para 6
 
 # aviso de odd nova com o bilhete na odd velha: monta de novo 1 vez, só com o saldo provando que não entrou
 at = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
-at.body = [x for x in at.body if getattr(x, "name", None) in {"_coco", "_odd_ok", "_porque_sem_odd"}]
+at.body = [x for x in at.body if getattr(x, "name", None) in {"_coco", "_odd_ok", "_porque_sem_odd", "_max_da_casa", "_aceita_menos"} or getattr(getattr(x, "targets", [None])[0], "id", None) == "_RE_MAX"]
 
 
 def coco(odds, apostas, saldos, corpo="R$ 10", slip="", justa=None):
@@ -308,7 +308,7 @@ def coco(odds, apostas, saldos, corpo="R$ 10", slip="", justa=None):
         async def apostar(p, m):
             r = apostas[cont["a"]]; cont["a"] += 1
             return r
-    g = {"re": re, "asyncio": asyncio, "BF": M, "MS": M, "CB": M, "NOME": {}, "_gs": lambda *a: None, "_r": lambda v: f"R$ {v}", "ODD_ACIMA": 1.4, "ODD_MIN": 1.6, "CP": None}
+    g = {"functools": __import__("functools"), "math": math, "re": re, "asyncio": asyncio, "BF": M, "MS": M, "CB": M, "NOME": {}, "_gs": lambda *a: None, "_r": lambda v: f"R$ {v}", "ODD_ACIMA": 1.4, "ODD_MIN": 1.6, "CP": None}
     exec(compile(at, "apostador", "exec"), g)
     return asyncio.run(g["_coco"](Pg(), "cocobet", {"sels": [1, 2], "odd": 6.43, "justa": justa, "jogo": "", "pick": ""}, 25, True, justa or 6.43 * .98)), cont
 
@@ -352,7 +352,7 @@ av = lambda lim: FI.avaliar(cf, "br365", 2, [None], limite=lim)[0]
 ok("filtro 50: pega 50, pula 999 e sem limite, não mexe no EV+", av(50) is None and "999" in av(999) and "não diz" in av(None) and av(0) is None, av(999))
 # Bika 21:42 (1win 1,51): a odd mínima do filtro vale no lugar do 1,60, a da casa em que a aposta vai
 g = {"re": re, "ODD_ACIMA": 1.4, "ODD_MIN": 1.6}
-exec(compile(ast.Module([x for x in at.body if x.name == "_odd_ok"], []), "a", "exec"), g)
+exec(compile(ast.Module([x for x in at.body if getattr(x, "name", None) == "_odd_ok"], []), "a", "exec"), g)
 cf = {"filtros": {"1win": {"esp": {"futebol": {"min": 1.49, "max": 5}, "nba": {"min": None, "max": 2}}}, "botaficha": {"esp": {"futebol": {"min": 1.7, "max": None}}}}}
 mn = lambda casa, e="futebol": FI.odd_min(cf, casa, [e])
 vai = lambda odd, m, tip=1.51, **k: g["_odd_ok"](odd, k.get("justa") or tip * .98, dict(odd=tip, _min_cli=m, **k))

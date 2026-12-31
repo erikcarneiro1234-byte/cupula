@@ -859,7 +859,9 @@ async def _rodar(cli, aid, casa, t, valor):
     t["_min_cli"] = FI.odd_min(cli["cfg"], A.base(casa), t.get("_esp"), t.get("jogo") or "", (t.get("_so") or {}).get("liga") or "")   # da casa desta ida (na ALT, a dela)
     try:
         if t.get("_so"):   # 30/12: superodd da Cúpula
-            ok, res, odd, _ = await A.executar_so(cli, casa, t["_so"], valor, real)
+            so = {k: v for k, v in t["_so"].items() if k != "_valor_feito"}
+            ok, res, odd, _ = await A.executar_so(cli, casa, so, valor, real)
+            t["_valor_feito"] = so.get("_valor_feito")   # 31/12: a casa aceitou só uma parte
         elif t.get("_ivi"):   # 30/12: tip da Stake que a Ivibet paga igual ou mais
             ok, res, odd, _ = await A.executar_ivi(cli, casa, t["_ivi"], valor, real, float(t["_odd_min"]))
         else:

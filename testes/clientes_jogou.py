@@ -2,6 +2,8 @@
 Uso: python testes/clientes_jogou.py [chromium]"""
 import ast
 import asyncio
+import functools
+import math
 import re
 import sys
 import types
@@ -10,7 +12,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(RAIZ / "clientes")]
 arv = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
-quer = {"_jogou", "_jg_limpar", "_jg_saldo", "_jg_textos", "_jg_abertas", "_recusa", "JG"}
+quer = {"_jogou", "_jg_limpar", "_jg_saldo", "_jg_textos", "_jg_abertas", "_recusa", "JG", "_RE_MAX", "_max_da_casa", "_aceita_menos"}
 arv.body = [n for n in arv.body if getattr(n, "name", None) in quer or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in quer)]
 
 
@@ -19,7 +21,7 @@ async def _txt(page, sel):
 P = types.SimpleNamespace(_txt=_txt, _odd_txt=lambda s: float(re.search(r"[\d.,]+", s).group(0).replace(".", "").replace(",", ".")) if re.search(r"\d", s) else None,
                           _fmt_valor=lambda v: f"{v:.2f}".replace(".", ","))
 P._odd_txt = lambda s: (lambda m: float(m.group(0).replace(",", ".")) if m else None)(re.search(r"\d+[.,]\d+", s or ""))
-ns = {"re": re, "asyncio": asyncio, "P": P, "_r": lambda v: f"R$ {v:.2f}".replace(".", ","), "_gs": lambda *a: None, "_odd_ok": lambda o, m, t: None if o and o >= m else "odd baixa"}
+ns = {"functools": functools, "math": math, "re": re, "asyncio": asyncio, "P": P, "_r": lambda v: f"R$ {v:.2f}".replace(".", ","), "_gs": lambda *a: None, "_odd_ok": lambda o, m, t: None if o and o >= m else "odd baixa"}
 exec(compile(arv, "apostador", "exec"), ns)
 
 PAG = """<body><div>SALDO</div><div>R$ %(saldo)s</div><button class="sbo-odd" data-selection-id="7" data-odd="1.90" data-mercado="Total" data-rotulo="Menos" onclick="painel.innerHTML=molde.innerHTML;painel.hidden=false">1.90</button>
@@ -62,7 +64,10 @@ async def main():
         b = await p.chromium.launch(**({"executable_path": sys.argv[1]} if len(sys.argv) > 1 else {}))
         fila.append(caso(b, "aceita", True, "✅", 1, ["Aposta realizada"]))
         fila.append(caso(b, "recusa por saldo, com 'Odd mudou até 5%' no bilhete", False, "💸", 1, ["Saldo insuficiente"]))
-        fila.append(caso(b, "recusa por limite: mostra o motivo", False, "recusou: .*valor máximo", 1, ["Valor máximo para esta aposta: R$ 40,00"]))
+        fila.append(caso(b, "recusa por limite: vai com o máximo da casa e avisa", True, "só aceitou R. 40,00 de R. 62,50: faltaram R. 22,50", 2, ["Valor máximo para esta aposta: R$ 40,00", "Aposta realizada"]))
+        fila.append(caso(b, "recusa por limite nas duas: para", False, "recusou: .*valor máximo", 2, ["Valor máximo para esta aposta: R$ 40,00", "Valor máximo para esta aposta: R$ 20,00"]))
+        fila.append(caso(b, "recusa por limite sem o número: mostra o motivo", False, "recusou: .*limite", 1, ["Acima do limite desta aposta"]))
+        fila.append(caso(b, "falou em limite mas entrou: não repete", True, "conferida", 1, ["Valor máximo para esta aposta: R$ 40,00"], entra_no=1))
         fila.append(caso(b, "sem saldo: nem clica", False, "💸", 0, [""], saldos=("20,00", "20,00")))
         fila.append(caso(b, "sem resposta e não entrou: tenta mais uma vez e entra", True, "conferida em Minhas apostas", 2, [""], entra_no=2))
         fila.append(caso(b, "sem resposta duas vezes: para e diz o saldo", False, "não entrou.*Saldo lá", 2, [""]))
