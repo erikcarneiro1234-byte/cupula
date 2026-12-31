@@ -736,6 +736,16 @@ async def fechar(k):
     (perfil(*k) / ".robo").unlink(missing_ok=True)
 
 
+def px_de(cli, casa):
+    """o proxy que essa conta usa nessa casa ({"server", ...}), ou None."""
+    pxv = None if casa in (cli.get("sem_px") or ()) else cli.get("proxy")
+    if n_conta(casa) > 1 and base(casa) in MULTI_LIVRE and not proxy_pw((cli.get("contas_px") or {}).get(casa)):
+        pxv = None if base(casa) in (cli.get("sem_px") or ()) else cli.get("proxy")
+    elif n_conta(casa) > 1:
+        pxv = (cli.get("contas_px") or {}).get(casa)
+    return proxy_pw(pxv)
+
+
 async def pagina(cli, casa):
     k = (cli["id"], casa)
     n = NAV.get(k)
@@ -816,11 +826,20 @@ def _goto_teimoso(page):
     orig = page.goto
 
     async def goto(url, **kw):
-        for i in range(3):
+        if getattr(page, "_ja_aberta", None) == url:   # 31/12: a página já está aberta e boa (ver _1win): não recarrega
+            page._ja_aberta = None
+            return None
+        # 31/12 (1win): quem chama também repete -> eram 9 idas (2 min e meio) com o proxy fora. Acabou de falhar 3 vezes: agora uma só
+        n = 1 if time.time() - getattr(page, "_falhou", 0) < 60 else 3
+        for i in range(n):
             try:
-                return await orig(url, **kw)
+                r = await orig(url, **kw)
+                page._falhou = 0
+                return r
             except Exception as e:
-                if i == 2 or not _ERR_REDE.search(str(e)):
+                if i == n - 1 and _ERR_REDE.search(str(e)):
+                    page._falhou = time.time()
+                if i == n - 1 or not _ERR_REDE.search(str(e)):
                     raise
                 print(f"abrir {str(url)[:60]}: {str(e)[:70]} — tento de novo", flush=True)
                 await asyncio.sleep(3)
@@ -1080,7 +1099,20 @@ async def _1win(page, t, brl, real, minimo):
     # 30/12 (Soler e Bika: "não li o saldo da carteira"): a carteira do dono é em USDC, a dos clientes pode ser em REAIS
     # (BRL 650,89) -> carteira em reais = aposta em reais (sem cotação); em dólar = valor / cotação do dia, como antes
     cot = await asyncio.to_thread(CP.dolar)
-    ok, msg, odd, info = await W.abrir(page, t["link"], pick=t["pick"], jogo=t["jogo"], odd_tip=t.get("odd"), n_sel=t.get("n_sel") or 1)
+    abre = lambda: W.abrir(page, t["link"], pick=t["pick"], jogo=t["jogo"], odd_tip=t.get("odd"), n_sel=t.get("n_sel") or 1)
+    try:
+        ok, msg, odd, info = await abre()
+    except Exception as e:
+        # 31/12 (Bika, Spartans: a página abriu devagar e o clique NA ODD travou 10 s; recarregar perdeu a tip): nada foi apostado ainda ->
+        # tenta de novo na mesma página, sem recarregar. O abrir limpa o cupom antes de clicar, então não junta duas seleções
+        if not re.search(r"Locator\.click: Timeout", str(e)) or not W.link_jogo(t["link"]):
+            raise
+        print("1win: o clique na odd travou, tento de novo na mesma página:", re.sub(r"\s+", " ", str(e))[:600], flush=True)
+        page._ja_aberta = W.link_jogo(t["link"])
+        try:
+            ok, msg, odd, info = await abre()
+        finally:
+            page._ja_aberta = None
     cart = str((info or {}).get("carteira") or "").replace("\xa0", " ")
     em_brl = bool(re.match(r"(BRL|R\$)\s", cart))
     if em_brl:

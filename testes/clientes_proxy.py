@@ -1,0 +1,121 @@
+"""31/12 (Bika, 1win): proxy que não chega na casa, clique na odd que trava e trava de reinício. Tudo de mentira: não abre casa nem proxy de verdade.
+Uso: python testes/clientes_proxy.py"""
+import ast, asyncio, re, sqlite3, subprocess, sys, tempfile, time, types
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAIZ / "clientes"))
+import px_saude as PS   # noqa: E402
+
+rs = []
+ok = lambda n, c: rs.append((n, bool(c)))
+arv = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
+pega = lambda *n: [x for x in arv.body if getattr(x, "name", "") in n or (isinstance(x, ast.Assign) and getattr(x.targets[0], "id", "") in n)]
+
+
+async def saude():
+    recusa, conexoes = {"ruim.casa"}, []
+
+    async def lidar(r, w):
+        cab = (await r.readuntil(b"\r\n\r\n")).decode()
+        host = cab.split()[1].split(":")[0]
+        conexoes.append((host, "Basic dTpw" in cab))
+        if host == "volta.casa" and sum(h == host for h, _ in conexoes) >= 3:
+            recusa.discard(host)
+        w.write(b"HTTP/1.1 424 Failed Dependency\r\n\r\n" if host in recusa else b"HTTP/1.1 200 OK\r\n\r\n")
+        await w.drain(); w.close()
+    srv = await asyncio.start_server(lidar, "127.0.0.1", 0)
+    px = {"server": f"http://127.0.0.1:{srv.sockets[0].getsockname()[1]}", "username": "u", "password": "p"}
+    fora = {"server": "http://127.0.0.1:1", "username": "u", "password": "p"}
+    PS.REPETE_S = 0.01
+    av = []
+
+    async def avisar(cid, casa):
+        av.append((cid, casa))
+    recusa.add("volta.casa")
+    alvos = [(5, "1win", px, "ruim.casa"), (5, "mystake", px, "boa.casa"), (5, "ivibet", px, "volta.casa"), (4, "1win", fora, "boa.casa"), (4, "betou", fora, "boa.casa")]
+    await PS.volta(alvos, avisar)
+    ok("avisa só a casa que o proxy recusa; proxy fora = um aviso só", sorted(av) == [(4, "*"), (5, "1win")])
+    ok("manda a senha do proxy", all(a for _, a in conexoes))
+    await PS.volta(alvos, avisar)
+    ok("não repete o aviso", len(av) == 2)
+    srv.close()
+
+
+async def goto():
+    ns = {"re": re, "time": time, "asyncio": types.SimpleNamespace(sleep=lambda s: asyncio.sleep(0))}
+    exec(compile(ast.Module(pega("_ERR_REDE", "_goto_teimoso"), []), "a", "exec"), ns)
+    idas = []
+
+    class Pg:
+        async def goto(self, url, **k):
+            idas.append(url)
+            if self.ruim:
+                raise RuntimeError("net::ERR_FAILED")
+            return "abriu"
+    p = Pg(); p.ruim = True; ns["_goto_teimoso"](p)
+    for quer in (3, 4, 5):   # quem chama repete 3 vezes: eram 9 idas, agora 5
+        try:
+            await p.goto("x")
+        except RuntimeError:
+            pass
+        ok(f"proxy fora: {quer} idas", len(idas) == quer)
+    p.ruim = False
+    ok("voltou: abre", await p.goto("x") == "abriu")
+    p.ruim = True; n = len(idas)
+    try:
+        await p.goto("x")
+    except RuntimeError:
+        pass
+    ok("depois de abrir bem, volta a insistir 3 vezes", len(idas) == n + 3)
+    p._ja_aberta = "y"; n = len(idas)
+    ok("página já aberta: não recarrega, e só uma vez", await p.goto("y") is None and len(idas) == n and p._ja_aberta is None)
+
+
+async def clique():
+    async def corre(erros, link="https://1win.com/betting/match/1"):
+        page, vezes = types.SimpleNamespace(_ja_aberta=None), []
+
+        async def abrir(pg, *a, **k):
+            vezes.append(pg._ja_aberta)
+            if erros:
+                raise RuntimeError(erros.pop(0))
+            return False, "odd lida", 1.72, {}
+
+        async def limpar(pg):
+            pass
+        ns = {"re": re, "asyncio": asyncio, "_aceita_menos": lambda f: f, "CP": types.SimpleNamespace(dolar=lambda: 5.0), "_r": str,
+              "W": types.SimpleNamespace(abrir=abrir, limpar=limpar, link_jogo=lambda u: u if "/match/" in u else None)}
+        exec(compile(ast.Module(pega("_1win"), []), "a", "exec"), ns)
+        try:
+            r = (await ns["_1win"](page, {"link": link, "pick": "p", "jogo": "j"}, 100.0, True, 1.669))[1]
+        except RuntimeError as e:
+            r = "erro: " + str(e)
+        return r, vezes, page._ja_aberta
+    T = "Locator.click: Timeout 10000ms exceeded"
+    r, v, fim = await corre([T])
+    ok("clique na odd travou: tenta na mesma página, sem recarregar", r == "odd lida" and v == [None, "https://1win.com/betting/match/1"] and fim is None)
+    r, v, _ = await corre([T, T]); ok("travou 2 vezes: para (o vigia assume)", r.startswith("erro") and len(v) == 2)
+    r, v, _ = await corre(["net::ERR_FAILED"]); ok("outro erro: como antes", r.startswith("erro") and len(v) == 1)
+    r, v, _ = await corre([T], "https://1win.com/?sharebet=1"); ok("cupom: como antes", r.startswith("erro") and len(v) == 1)
+
+
+def reinicio():
+    linha = next(x for x in (RAIZ / "clientes/pode_reiniciar.sh").read_text(encoding="utf-8").splitlines() if x.startswith("f="))
+    d = tempfile.mkdtemp()
+    c = sqlite3.connect(d + "/clientes.db")
+    c.execute("create table apostas(status, msg, quando)")
+
+    def conta(*l):
+        c.execute("delete from apostas"); c.executemany("insert into apostas values(?,?,?)", l); c.commit()
+        return subprocess.run(["bash", "-c", f"P={d}\n" + linha.replace("/opt/robo/venv/bin/python", sys.executable) + "\necho $f"], capture_output=True, text=True).stdout.strip()
+    t = time.time()
+    ok("nova tentativa esperando: não reinicia", conta(("erro", "❌ x · 🔁 tento de novo em 90 s", t - 200)) == "1")
+    ok("tentativa velha ou já cancelada: pode", conta(("erro", "❌ x · 🔁 tento de novo em 90 s", t - 900), ("erro", "❌ x · o robô reiniciou antes de tentar de novo", t), ("feita", "ok", t)) == "0")
+    ok("aposta na fila: não reinicia", conta(("fila", "", t)) == "1")
+
+asyncio.run(saude()); asyncio.run(goto()); asyncio.run(clique()); reinicio()
+for n, c in rs:
+    print("ok  " if c else "ERRO", n)
+print(f"{sum(c for _, c in rs)} de {len(rs)}")
+sys.exit(0 if all(c for _, c in rs) else 1)

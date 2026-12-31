@@ -19,6 +19,7 @@ import pagamento as MP
 import telegram_cli as TG
 import ganhos as GA               # 30/12: lucro do cliente = Track dele
 import apelido as AP              # 31/12: começo do e-mail de cada conta nos avisos
+import px_saude as PS             # 31/12: o proxy do cliente chega nas casas dele?
 import filtros as FI              # 30/12: esportes e odd que o cliente escolheu em cada casa
 import apostador as A          # 29/12: aposta de verdade com a sessão do cliente
 from apostador import CP
@@ -786,6 +787,8 @@ def texto_claro(res, odd_tip=None):
     if re.search(r"^(?:ℹ️ .*? · )?erro abrindo a casa", r):
         if "net::ERR" in r:
             return f"{nota}❌ A página da casa não carregou (site ou proxy fora do ar na hora). Não apostei."
+        if "Locator.click: Timeout" in r:   # 31/12: a página tinha aberto
+            return f"{nota}❌ A página da casa abriu, mas o botão não respondeu. Não apostei."
         return f"{nota}❌ A página da casa não respondeu. Não apostei."
     if re.search(r"n[ãa]o li o saldo", r):
         return f"{nota}❌ Não consegui ver o seu saldo na casa (se repetir, entre de novo nela na aba Casas). Não apostei."
@@ -1731,6 +1734,43 @@ async def _login_pedido(cid, casa):
         print("aviso login:", type(e).__name__, flush=True)
 
 
+async def _avisa_proxy(cid, casa):
+    onde = f"a {A.nome(casa)}" if casa != "*" else "as casas"
+    print(f"cliente {cid}: o proxy não chega em {casa}", flush=True)
+    with db() as c:
+        c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cid, f"🌐 o proxy não está abrindo {onde}"))
+    try:
+        import bot_cli
+        await asyncio.to_thread(bot_cli.avisar, cid,
+            f"🌐 <b>O seu proxy não está abrindo {onde}</b>\nTestei {PS.FALHAS} vezes seguidas. Enquanto isso, as tips "
+            f"{'dessa casa' if casa != '*' else 'das casas que usam o proxy'} podem não entrar. Se repetir, peça um endereço novo para quem vende o proxy.")
+    except Exception as e:
+        print("aviso proxy:", repr(e)[:120], flush=True)
+
+
+SITE_PX = {**A.SO_URL, "cocobet": "https://cocobet.win/", "mystake": "https://mystake.win/", "botaficha": "https://botaficha.bet/", "betako": "https://betako.space/",
+           "bullsw": "https://bullsw.com/", "copawin": "https://wncopa.com/", "luckvolt": "https://luckvolt-b3.com/"}
+
+
+async def _laco_proxy():
+    from urllib.parse import urlparse as _u
+    await asyncio.sleep(60)
+    while True:
+        try:
+            alvos = []
+            for cli in clientes_ligados(todos=True):
+                if cli["cfg"].get("modo") != "real":
+                    continue
+                for casa in sorted(cli["casas_ok"]):
+                    url = CASA_SITE.get(casa) or SITE_PX.get(casa)
+                    if url and (px := A.px_de(cli, casa)):   # (contas a mais: a mesma rede da principal, ou proxy próprio fora desta conferência)
+                        alvos.append((cli["id"], casa, px, _u(url).hostname))
+            await PS.volta(alvos, _avisa_proxy)
+        except Exception as e:
+            print("laço proxy:", type(e).__name__, flush=True)   # (sem o texto do erro: pode trazer o endereço do proxy)
+        await asyncio.sleep(PS.CADA_S)
+
+
 async def _laco_login():
     fazendo = set()
     LC.reiniciou()
@@ -1764,6 +1804,7 @@ async def main():
         c.execute("update apostas set status='erro', msg='o robô reiniciou no meio — confira na casa' where status='fila'")
     _tarefa(A.faxina())
     _tarefa(_laco_login())
+    _tarefa(_laco_proxy())
     print("robô dos clientes ligado (aposta com a sessão de cada cliente; teste/real pelo painel)", flush=True)
     while True:
         try:
