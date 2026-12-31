@@ -13,7 +13,8 @@ URL = {"betou": "https://betou.fun/sports", "ivibet": "https://ivibet.com/", "co
        "mystake": "https://mystake.win/br/sportsbook", "botaficha": "https://botaficha.bet/esportes", "1win": "https://1win.com/pt",
        "bullsw": "https://bullsw.com/", "copawin": "https://wncopa.com/", "br365": "https://br365.xyz/sports", "99play": "https://99play.io/sports",
        "velvetspin": "https://velvetspin.fun/sports", "betaro": "https://betarobet.com/sports", "trunfobet": "https://trunfopt.com/sports",
-       "jogou": "https://jogou.io/esportes/odds", "thunderpick": "https://thunderpick.io/"}
+       "jogou": "https://jogou.io/esportes/odds", "thunderpick": "https://thunderpick.io/",
+       "chutedasorte": "https://br-chutedasorte.com/"}
 
 # só o topo da página (logo, saldo, Entrar): anúncio no meio dela fala de "R$" e "depósito" com a conta fora
 JS = r"""() => { const v = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top >= 0 && r.top < 150; };
