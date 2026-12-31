@@ -36,4 +36,6 @@ description: Cúpula Auto: vigia que resolve sozinho a aposta que não saiu (cli
   Conta a mais sem proxy próprio segue a rede da conta principal daquela casa. Salvar proxy próprio liga o proxy da casa (`sem_proxy=0`).
 - Painel, cartão do cliente: "Salvar como proxy principal", ou marcar as casas e "Salvar nas marcadas" / "Tirar das marcadas". Responde se conectou. Clicar fora não salva mais.
 - O robô reabre só os navegadores que mudaram (`.fechar`). O proxy trocado fica em `px_antigos` (clientes.db). Teste: testes/clientes_salvar_proxy.py.
-- 31/12 17:35: o proxy antigo do Bika dizia 200 no CONNECT e derrubava a conexão logo depois (o aviso não pegava). `px_saude.chega` agora só dá certo se o aperto de mão TLS do site completar.
+- 31/12 17:35: o proxy antigo do Bika dizia 200 no CONNECT e derrubava a conexão logo depois (o aviso não pegava). `px_saude.chega` agora só dá certo se o aperto de mão TLS do site completar
+  com o certificado certo (o proxy das 17:59 tem filtro Cisco Umbrella, que troca o site por uma página dele). Certificado recusado também sem proxy = defeito do site, não avisa.
+- Painel: "Marcar todas" pula as casas com o proxy desligado (31/12 18:02: salvar em todas religou o proxy na Bota Ficha, CocoBet, Jogou e Velvet do Bika).

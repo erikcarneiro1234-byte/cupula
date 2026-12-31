@@ -1060,7 +1060,7 @@ def lista_admin():
         ev = [dict(r) for r in c.execute("select * from eventos order by quando desc limit 30")]
     for x in cl:
         x["proxy"] = bool(x["proxy"])          # o proxy (com senha) nunca volta para a página
-        x["casas"] = {r["casa"]: {"lib": r["liberada"], "estado": r["estado"], "px": bool(proxy_pw(r.get("proxy")))}
+        x["casas"] = {r["casa"]: {"lib": r["liberada"], "estado": r["estado"], "px": bool(proxy_pw(r.get("proxy"))), "px_off": bool(r.get("sem_proxy"))}
                       for r in cs if r["cliente"] == x["id"]}
         x["track"] = bool(track_de({**x, "tg_chat": next((r["tg_chat"] for r in tgs if r["id"] == x["id"]), None)}))
     return {"clientes": cl, "casas": [{"k": c["k"], "n": c["n"]} for c in CASAS], "planos": PLANOS, "eventos": ev,

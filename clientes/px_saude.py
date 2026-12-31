@@ -12,11 +12,26 @@ NEUTRO = "www.gstatic.com"
 avisado = {}   # (cliente, casa ou "*") -> quando
 
 
+contexto = ssl.create_default_context   # o teste troca
+
+
+async def _direto(host, espera):
+    """o certificado do site é aceito sem proxy? Se nem assim for, o defeito é do site (ou desta máquina), não do proxy."""
+    w = None
+    try:
+        _, w = await asyncio.wait_for(asyncio.open_connection(host, 443, ssl=contexto()), espera)
+        return True
+    except Exception:
+        return False
+    finally:
+        if w:
+            w.close()
+
+
 async def _tls(r, w, host):
     """31/12 17:35 (Bika): o proxy respondia 200 e derrubava a conexão logo depois. Só vale se o aperto de mão do site completar.
-    Não confere o certificado de propósito: nada da conta passa por aqui, só interessa se a conexão chega."""
-    ctx = ssl.create_default_context()
-    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    Confere o certificado: o filtro do proxy (Cisco Umbrella, 31/12 18:14) troca o site por uma página dele."""
+    ctx = contexto()
     ent, sai = ssl.MemoryBIO(), ssl.MemoryBIO()
     o = ctx.wrap_bio(ent, sai, server_hostname=host)
     while True:
@@ -51,6 +66,8 @@ async def chega(px, host, espera=20):
         while (await asyncio.wait_for(r.readline(), espera)).strip():   # resto do cabeçalho
             pass
         return await asyncio.wait_for(_tls(r, w, host), espera)
+    except ssl.SSLCertVerificationError:
+        return not await _direto(host, espera)
     except Exception:
         return False
     finally:

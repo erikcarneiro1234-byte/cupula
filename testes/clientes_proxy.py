@@ -16,13 +16,24 @@ pega = lambda *n: [x for x in arv.body if getattr(x, "name", "") in n or (isinst
 async def saude():
     recusa, conexoes = {"ruim.casa"}, []
     d = tempfile.mkdtemp()
-    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", d + "/k", "-out", d + "/c", "-days", "2", "-subj", "/CN=casa"],
-                   check=True, capture_output=True)
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(d + "/c", d + "/k")
+    def cert(x):   # "c" = o certificado da casa (aceito); "f" = o do filtro do proxy (ninguém conhece)
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", d + "/k" + x, "-out", d + "/" + x, "-days", "2", "-subj", "/CN=casa",
+                        "-addext", "subjectAltName=" + ",".join(f"DNS:{x}.casa" for x in ("boa", "volta", "corta", "filtrada", "neutro"))], check=True, capture_output=True)
+        c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(d + "/" + x, d + "/k" + x)
+        return c
+    ctx, ctx_f = cert("c"), cert("f")
+    PS.contexto = lambda: ssl.create_default_context(cafile=d + "/c")
+    PS.NEUTRO = "neutro.casa"
+    direto = {"ok": True}
+
+    async def _direto(host, espera):
+        return direto["ok"]
+    PS._direto = _direto
 
     async def site(r, w):
         await r.read(1); w.close()
     casa = await asyncio.start_server(site, "127.0.0.1", 0, ssl=ctx)
+    filtro = await asyncio.start_server(site, "127.0.0.1", 0, ssl=ctx_f)
 
     async def passa(r, w):
         try:
@@ -42,7 +53,7 @@ async def saude():
         await w.drain()
         if host in recusa or host == "corta.casa":   # corta.casa: diz 200 e derruba (o proxy antigo do Bika, 31/12)
             return w.close()
-        r2, w2 = await asyncio.open_connection("127.0.0.1", casa.sockets[0].getsockname()[1])
+        r2, w2 = await asyncio.open_connection("127.0.0.1", (filtro if host == "filtrada.casa" else casa).sockets[0].getsockname()[1])
         await asyncio.gather(passa(r, w2), passa(r2, w))
     srv = await asyncio.start_server(lidar, "127.0.0.1", 0)
     px = {"server": f"http://127.0.0.1:{srv.sockets[0].getsockname()[1]}", "username": "u", "password": "p"}
@@ -55,13 +66,17 @@ async def saude():
     recusa.add("volta.casa")
     ok("casa abre pelo proxy", await PS.chega(px, "boa.casa", 5))
     ok("proxy diz 200 e derruba: não abre", not await PS.chega(px, "corta.casa", 5))
+    ok("filtro do proxy troca o site: não abre", not await PS.chega(px, "filtrada.casa", 5))
+    direto["ok"] = False
+    ok("certificado ruim também sem proxy: a culpa não é do proxy", await PS.chega(px, "filtrada.casa", 5))
+    direto["ok"] = True
     alvos = [(5, "betou", px, "corta.casa"), (5, "1win", px, "ruim.casa"), (5, "mystake", px, "boa.casa"), (5, "ivibet", px, "volta.casa"), (4, "1win", fora, "boa.casa"), (4, "betou", fora, "boa.casa")]
     await PS.volta(alvos, avisar)
     ok("avisa só a casa que o proxy recusa; proxy fora = um aviso só", sorted(av) == [(4, "*"), (5, "1win"), (5, "betou")])
     ok("manda a senha do proxy", all(a for _, a in conexoes))
     await PS.volta(alvos, avisar)
     ok("não repete o aviso", len(av) == 3)
-    srv.close(); casa.close()
+    srv.close(); casa.close(); filtro.close()
 
 
 async def goto():

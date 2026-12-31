@@ -111,8 +111,8 @@ def servidor():
 
 async def pagina():
     from playwright.async_api import async_playwright
-    cli = {"id": 5, "nome": "Bika", "telegram": "", "plano": "completo", "pago_ate": "", "proxy": True, "admin": 0, "casas": {"1win": {"lib": 1, "estado": "ok"}, "99play": {"lib": 1}, "bullsw": {"lib": 1, "px": True}, "betako": {"lib": 0}}}
-    adm = {"clientes": [cli], "casas": [{"k": k, "n": k} for k in ("1win", "99play", "bullsw", "betako")], "planos": {"completo": ["Elite", 1]}, "eventos": [], "tg_pronto": True, "mp_pronto": True, "proxies": None}
+    cli = {"id": 5, "nome": "Bika", "telegram": "", "plano": "completo", "pago_ate": "", "proxy": True, "admin": 0, "casas": {"1win": {"lib": 1, "estado": "ok"}, "99play": {"lib": 1}, "bullsw": {"lib": 1, "px": True}, "betou": {"lib": 1, "px_off": True}, "betako": {"lib": 0}}}
+    adm = {"clientes": [cli], "casas": [{"k": k, "n": k} for k in ("1win", "99play", "bullsw", "betou", "betako")], "planos": {"completo": ["Elite", 1]}, "eventos": [], "tg_pronto": True, "mp_pronto": True, "proxies": None}
     pedidos, resp = [], {}
     async with async_playwright() as p:
         b = await p.chromium.launch(**({"executable_path": sys.argv[1]} if len(sys.argv) > 1 else {}))
@@ -146,7 +146,7 @@ async def pagina():
         await pg.wait_for_function("document.querySelector('[data-pxpmsg]').textContent.includes('✓ Salvo')")
         ok("salvou: avisa, limpa o campo e manda para o cliente certo", pedidos[-1] == {"id": 5, "proxy": NOVO, "rota": "editar"} and await cp.input_value() == "")
         sn, k = pg.locator('[data-pxksalvar="5"]:not([data-pxtirar])'), len(pedidos)
-        ok("só aparecem as casas liberadas", await pg.locator('[data-pxde="5"]').count() == 3)
+        ok("só aparecem as casas liberadas", await pg.locator('[data-pxde="5"]').count() == 4)
         await cp.fill(NOVO)
         await sn.click()
         ok("nenhuma marcada: não manda", "Marque" in await ms.inner_text() and len(pedidos) == k)
@@ -167,6 +167,7 @@ async def pagina():
         pg.on("dialog", dialogo)
         await pg.locator('[data-pxtirar="1"]').click()
         await pg.wait_for_function("document.querySelectorAll('[data-pxde].on').length === 0")
+        ok("marcar todas pula a que está com o proxy desligado", "betou" not in pedidos[-1]["casas"], pedidos[-1])
         ok("marcar todas e tirar", pedidos[-1]["proxy"] == "" and len(pedidos[-1]["casas"]) == 3 and not perguntas, (pedidos[-1], perguntas))
         await b.close()
 

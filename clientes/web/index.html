@@ -883,8 +883,8 @@ async function carregarAdm() {
         <input type="password" autocomplete="off" data-pxp="${c.id}" placeholder="cole o novo aqui (host:porta:usuário:senha)"></label>
       <button class="b b2" data-pxpsalvar="${c.id}" style="align-self:end">Salvar como proxy principal</button>
     </div>
-    <p class="suave" style="font-size:13px;margin-bottom:6px">Ou use só em algumas casas: cole o proxy acima, marque e salve (🌐 = já tem proxy próprio)</p>
-    <div class="chips">${pxCasas(c).map(k => `<button class="chip ${(PXSEL[c.id] || new Set()).has(k) ? "on" : "off"}" data-pxk="${k}" data-pxde="${c.id}" style="text-decoration:none">${esc(pxNome(k))}${c.casas[k].px ? " 🌐" : ""}</button>`).join("")}</div>
+    <p class="suave" style="font-size:13px;margin-bottom:6px">Ou use só em algumas casas: cole o proxy acima, marque e salve (🌐 = já tem proxy próprio). As "sem proxy" estão com ele desligado: "Marcar todas" pula essas, e salvar nelas liga de novo.</p>
+    <div class="chips">${pxCasas(c).map(k => `<button class="chip ${(PXSEL[c.id] || new Set()).has(k) ? "on" : "off"}" data-pxk="${k}" data-pxde="${c.id}" ${c.casas[k].px_off ? "data-pxoff=\"1\"" : ""} style="text-decoration:none">${esc(pxNome(k))}${c.casas[k].px_off ? " (sem proxy)" : c.casas[k].px ? " 🌐" : ""}</button>`).join("")}</div>
     <div class="linha" style="margin:10px 0"><button class="b b2" data-pxkmarcar="${c.id}">Marcar todas</button>
       <button class="b b2" data-pxksalvar="${c.id}">Salvar nas marcadas</button><button class="b b2" data-pxksalvar="${c.id}" data-pxtirar="1">Tirar das marcadas</button></div>
     <p data-pxpmsg="${c.id}" class="suave" style="font-size:14px;margin:0 0 10px">${esc(PXMSG[c.id] || "")}</p>
@@ -939,7 +939,7 @@ document.addEventListener("click", async e => {
     if (t.dataset.tirar && confirm("Tirar essa conta do robô? A sessão dela é apagada.")) { EU = await api("/conta_remover", {casa: t.dataset.tirar}); tudo(); }
     if (t.dataset.pxk) { const s = PXSEL[t.dataset.pxde] = PXSEL[t.dataset.pxde] || new Set(), k = t.dataset.pxk, on = !s.has(k);
       s[on ? "add" : "delete"](k); t.classList.toggle("on", on); t.classList.toggle("off", !on); return; }
-    if (t.dataset.pxkmarcar) { const id = t.dataset.pxkmarcar, bs = [...document.querySelectorAll(`[data-pxde="${id}"]`)], on = !bs.every(b => b.classList.contains("on"));
+    if (t.dataset.pxkmarcar) { const id = t.dataset.pxkmarcar, bs = [...document.querySelectorAll(`[data-pxde="${id}"]:not([data-pxoff])`)], on = !bs.every(b => b.classList.contains("on"));
       PXSEL[id] = new Set(on ? bs.map(b => b.dataset.pxk) : []); bs.forEach(b => { b.classList.toggle("on", on); b.classList.toggle("off", !on); }); return; }
     if (t.dataset.pxpsalvar || t.dataset.pxksalvar) {   // 31/12 (Victor: "faz um botão pra salvar"): salva, testa e diz o que deu
       const so = !!t.dataset.pxksalvar, tirar = !!t.dataset.pxtirar, id = t.dataset.pxpsalvar || t.dataset.pxksalvar, casas = [...(PXSEL[id] || [])],
