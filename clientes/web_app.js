@@ -481,7 +481,7 @@ async function carregarAdm() {
       <button class="b b2" data-pxpsalvar="${c.id}" style="align-self:end">Salvar como proxy principal</button>
     </div>
     <p class="suave" style="font-size:13px;margin-bottom:6px">Ou use só em algumas casas: cole o proxy acima, marque e salve (🌐 = já tem proxy próprio)</p>
-    <div class="chips">${pxCasas(c).map(k => `<button class="chip ${(PXSEL[c.id] || new Set()).has(k) ? "on" : "off"}" data-pxk="${k}" data-pxde="${c.id}">${esc(pxNome(k))}${c.casas[k].px ? " 🌐" : ""}</button>`).join("")}</div>
+    <div class="chips">${pxCasas(c).map(k => `<button class="chip ${(PXSEL[c.id] || new Set()).has(k) ? "on" : "off"}" data-pxk="${k}" data-pxde="${c.id}" style="text-decoration:none">${esc(pxNome(k))}${c.casas[k].px ? " 🌐" : ""}</button>`).join("")}</div>
     <div class="linha" style="margin:10px 0"><button class="b b2" data-pxkmarcar="${c.id}">Marcar todas</button>
       <button class="b b2" data-pxksalvar="${c.id}">Salvar nas marcadas</button><button class="b b2" data-pxksalvar="${c.id}" data-tirar="1">Tirar das marcadas</button></div>
     <p data-pxpmsg="${c.id}" class="suave" style="font-size:14px;margin:0 0 10px">${esc(PXMSG[c.id] || "")}</p>
