@@ -726,7 +726,7 @@ def texto_claro(res, odd_tip=None):
     if m:
         v = float(m.group(1) or m.group(2))
         if "abaixo de 1,60" in r:
-            return f"{nota}❌ A odd está em {f(v)}, abaixo de 1,60. Não apostei (para aceitar menos, ponha a sua odd mínima na aba Filtros)."
+            return f"{nota}❌ A odd está em {f(v)}, abaixo de 1,60. Não apostei (para aceitar menos, ponha a sua odd mínima dessa casa na aba Filtros)."
         if (mc := re.search(r"abaixo da sua mínima (\d+(?:\.\d+)?)", r)):
             return f"{nota}❌ A odd está em {f(v)}, abaixo da sua mínima ({f(mc.group(1))}). Não apostei."
         if odd_tip and v < float(odd_tip) - 1e-9:

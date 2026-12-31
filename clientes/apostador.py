@@ -225,7 +225,26 @@ async def _jg_limpar(page):
     return not await page.locator(".sbo-cupom-item").count()
 
 
-async def _jogou(page, t, brl, real, minimo):
+async def _jg_saldo(page):
+    """saldo no topo da Jogou (tenta por ~5 s), ou None."""
+    for _ in range(10):
+        try:
+            mm = re.search(r"SALDO\s*:?\s*R\$\s*([\d.]*\d,\d{2})", await page.evaluate("document.body.innerText"), re.I)
+            if mm:
+                return float(mm.group(1).replace(".", "").replace(",", "."))
+        except Exception:
+            pass
+        await page.wait_for_timeout(500)
+    return None
+
+
+async def _jg_textos(page):
+    """linhas do bilhete e dos avisos da casa."""
+    tx = "\n".join([await P._txt(page, ".sbo-cupom-painel"), await P._txt(page, "[role=alert], [role=dialog], .toast, [class*=toast], [class*=cupom-msg], [class*=notif]")])
+    return [l for l in (re.sub(r"\s+", " ", x).strip() for x in tx.splitlines()) if l]
+
+
+async def _jogou(page, t, brl, real, minimo, _de_novo=False):
     txt = _r(brl)
     sel = t.get("jg") or {}
     if not sel.get("s"):
@@ -302,11 +321,8 @@ async def _jogou(page, t, brl, real, minimo):
     # 30/12 (Soler, Rice x Temple 12:24: "não confirmou em 20 s"): é a mesma plataforma da BotaFicha — o Confirmar fica
     # desligado (data-carregando) enquanto a casa confere o preço; clicar nessa hora não faz nada -> espera ligar (até 25 s)
     # 30/12 (Soler, Vechta R$ 37,50 com R$ 13,50 na conta): a Jogou não avisa falta de saldo, só não registra -> confere antes
-    try:
-        mm = re.search(r"SALDO\s*\n?\s*R\$\s*([\d.]*\d,\d{2})", await page.evaluate("document.body.innerText"))
-        sd = float(mm.group(1).replace(".", "").replace(",", ".")) if mm else None
-    except Exception:
-        sd = None
+    sd = await _jg_saldo(page)
+    _gs(page, sd)
     if real and sd is not None and sd + 1e-9 < brl:
         await _jg_limpar(page)
         return False, f"💸 saldo insuficiente na Jogou: R$ {sd:.2f}, a aposta precisa de R$ {brl:.2f} — não apostei", odd, txt
@@ -321,24 +337,48 @@ async def _jogou(page, t, brl, real, minimo):
     else:
         await _jg_limpar(page)
         return False, "o Confirmar da Jogou ficou desligado por 25 s (a casa conferindo o preço) — NÃO apostei", odd, txt
+    # 31/12 (Soler, Pacers x Magic R$ 62,50: "não apareceu em Minhas apostas" sem dizer por quê): a opção "Odd mudou até 5%" fica sempre
+    # escrita no bilhete e fazia o robô ignorar a recusa da casa -> só vale o texto que APARECEU depois do clique, e ele vai para o registro
+    base_tx = set(await _jg_textos(page))
+    novas = []
     try:
         await botao.click(timeout=8000)
     except Exception:
         await botao.evaluate("b => b.click()")
     for _ in range(20):
         await page.wait_for_timeout(1000)
-        msg = (await P._txt(page, ".sbo-cupom-painel") + " " + await P._txt(page, "[role=alert], .toast, [class*=toast]")).lower()
+        for l in await _jg_textos(page):
+            if l not in base_tx and l not in novas and not re.search(r"odd mudou até", l, re.I):
+                novas.append(l)
+        msg = " ".join(novas).lower()
         if re.search(r"aposta (feita|realizada|confirmada|registrada|aceita)|sucesso|boa sorte", msg):
             return True, f"✅ {txt} @ {odd} · {info}", odd, txt
-        if re.search(r"saldo insuficiente|recusad|erro|limite|odd mudou|indispon", msg) and "odd mudou até" not in msg:
+        if re.search(r"saldo insuficiente|recusad|\berro\b|limite|máxim|odd mudou|indispon|suspens|n[ãa]o (?:foi )?poss[íi]vel", msg):
+            print(f"Jogou recusou (saldo {sd}, valor {brl}): {msg[:300]}", flush=True)
             await _jg_limpar(page)
             return False, _recusa("Jogou", msg), odd, txt
     depois, _ = await _jg_abertas(page.context)
     if antes is not None and depois is not None and depois > antes:
         return True, f"✅ {txt} @ {odd} · {info} (conferida em Minhas apostas: {depois} em aberto)", odd, txt
     if antes is not None and depois is not None:
+        await page.wait_for_timeout(8000)
+        depois2, _ = await _jg_abertas(page.context)
+        if depois2 is not None and depois2 > antes:
+            return True, f"✅ {txt} @ {odd} · {info} (conferida em Minhas apostas: {depois2} em aberto)", odd, txt
+        viu = " | ".join(novas)[:200]
         await _jg_limpar(page)
-        return False, "cliquei em Confirmar, mas a aposta não apareceu em Minhas apostas — não entrou", odd, txt
+        try:
+            await page.reload(wait_until="domcontentloaded", timeout=40000)
+            await page.wait_for_timeout(3000)
+            sd2 = await _jg_saldo(page)
+        except Exception:
+            sd2 = None
+        print(f"Jogou: cliquei e não entrou (saldo {sd} -> {sd2}, valor {brl}, em aberto {antes} -> {depois2}, de novo={_de_novo}); a casa mostrou: {viu!r}", flush=True)
+        if sd is not None and sd2 is not None and sd - sd2 >= brl * 0.5:
+            return False, "cliquei em Confirmar, a aposta não apareceu em Minhas apostas, mas o saldo caiu. CONFIRA NA CASA (pode ter entrado)", odd, txt
+        if not _de_novo and depois2 == antes and sd is not None and sd2 is not None and abs(sd - sd2) < 0.011:
+            return await _jogou(page, t, brl, real, minimo, True)   # com certeza não entrou: monta de novo uma vez (confere odd e saldo outra vez)
+        return False, "cliquei em Confirmar, mas a aposta não apareceu em Minhas apostas — não entrou" + (f" (a casa mostrou: {viu})" if viu else "") + (f". Saldo lá: {_r(sd2)}" if sd2 is not None else ""), odd, txt
     return False, "a Jogou não confirmou em 20 s — CONFIRA NA CASA (pode ter entrado)", odd, txt
 
 
