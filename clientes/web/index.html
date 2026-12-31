@@ -453,10 +453,10 @@ function lgHtml(c) {
   if (lgAberto.has(c.k)) return `<form data-lgform="${c.k}" style="display:grid;gap:8px;margin-top:10px">
     <label class="campo">E-mail da ${esc(c.n)}<input type="text" name="email" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
     <label class="campo">Senha da ${esc(c.n)}<input type="password" name="senha" autocomplete="new-password" required></label>
-    <p class="suave" style="font-size:13px;margin:0">Fica criptografada e só o robô usa, para entrar nesta casa. Se a casa recusar, ele tenta uma vez só e avisa você. Dá para apagar quando quiser.</p>
+    <p class="suave" style="font-size:13px;margin:0">🔒 <b>Ao salvar, o seu e-mail e a sua senha ficam guardados, criptografados, no servidor da Cúpula.</b> Só o robô usa, para entrar nesta casa quando a conta cair. Você pode apagar quando quiser em "Apagar login". Se a casa recusar, ele tenta uma vez só e avisa você.</p>
     <div style="display:flex;gap:8px"><button class="b b1" type="submit">Salvar e entrar</button><button class="b b3" type="button" data-lgcancela="${c.k}">Cancelar</button></div></form>`;
   if (!g) return `<button class="b b3" data-lgabre="${c.k}" style="margin-top:8px;width:100%">🔐 Deixar o robô entrar sozinho</button>`;
-  const txt = g.estado === "ok" ? "🔐 Login salvo: se a conta cair, o robô entra de novo." : g.estado === "parado" ? `⚠️ O robô não entrou: ${esc(g.motivo)}. Ele parou de tentar.` : "🔐 Entrando na sua conta… leva até 1 minuto.";
+  const txt = g.estado === "ok" ? "🔐 Login guardado criptografado: se a conta cair, o robô entra de novo. Dá para apagar quando quiser." : g.estado === "parado" ? `⚠️ O robô não entrou: ${esc(g.motivo)}. Ele parou de tentar.` : "🔐 Entrando na sua conta… leva até 1 minuto.";
   return `<p class="suave" ${st}>${txt}</p><div style="display:flex;gap:8px;margin-top:6px">${g.estado === "ok" || g.estado === "parado" ? `<button class="b b3" data-lgabre="${c.k}">${g.estado === "ok" ? "Trocar login" : "Salvar de novo"}</button>` : ""}<button class="b b3" data-lgapaga="${c.k}">Apagar login</button></div>`;
 }
 document.addEventListener("submit", async ev => {
@@ -489,7 +489,7 @@ function tudo() {
     (!e.ativo && e.plano_k !== "teste" ? `<br><b style="color:#e07a5f">Assinatura vencida: o robô está parado.</b>` : "");
   const p = [["Assinatura" + (e.ativo ? "" : " (vencida)"), e.ativo], ["Ligar o Telegram", !!e.telegram], [`Conectar casas (${nc} conectadas)`, nc > 0], [`Escolher grupos (${ng} ligados)`, ng > 0]];
   $("passos").innerHTML = p.map(([t, ok], i) => `<div class="passo ${ok ? "ok" : ""}"><i>${ok ? "✓" : i + 1}</i><span>${esc(t)}</span></div>`).join("");
-  if (e.casas.some(c => c.lg_pode)) $("fraseSenha").textContent = "A gente guarda só a sessão. A senha, só se você pedir para o robô entrar sozinho.";
+  if (e.casas.some(c => c.lg_pode)) $("fraseSenha").textContent = "A gente guarda só a sessão. A senha só fica guardada (criptografada) se você pedir para o robô entrar sozinho.";
   $("contaCasas").textContent = nc + " de " + e.casas.filter(c => c.conta === 1).length + " conectadas";
   // 30/12 (Soler): as casas ligadas em cima, as desligadas depois e as não conectadas embaixo (contas a mais junto da casa)
   const _rk = c => c.estado === "ok" ? (c.ativa === false ? 1 : 0) : 2, _pri = {};
