@@ -33,3 +33,7 @@ A principal (cupula-a1, ARM grátis) ficou só com o robô do dono e a Cúpula. 
   inteira ("Múltipla") e o tempo fica junto do mercado. track_robo: `_arrumar_textos` (conserta as pendentes ao ligar) e `_irmas` (mesma tip já decidida
   para outra pessoa -> mesmo resultado, só aposta do robô dos clientes, pendente, sem resultado à mão). track_print.leitura_robo exige o período escrito.
 - **Thunderpick**: abas têm data-testid `<grupo>-tab` (groupIds de /api/markets/<jogo>) e quadros `market-<ids>`; a página só desenha o que está na tela -> `_tp_abrir`.
+
+## 31/12 — Thunderpick "0 seleções" e ensaio
+- O site lembra se o painel do bilhete ficou fechado; fechado, os `delete-button-*` não existem na tela e clicar de novo na odd TIRA a seleção. `_tp_painel` abre antes; a verdade do bilhete é `localStorage['thp.betSlip'].ids` (`_tp_no_bilhete`). Teste: testes/clientes_thunderpick_painel.py.
+- `testes/ensaio_bilhetes.py`: monta bilhetes das tips recentes nas casas, em navegador vazio (nenhuma conta), e nunca clica em apostar. Rodar antes de subir mudança no apostador.

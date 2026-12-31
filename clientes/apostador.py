@@ -2297,13 +2297,45 @@ async def _tp_por_valor(page, item, valor, moeda):
     return bool(nums) and abs(nums[0] - valor) <= 0.011, resumo
 
 
+async def _tp_no_bilhete(page):
+    """números das seleções que estão no bilhete, mesmo com o painel dele fechado (a casa guarda em thp.betSlip) -> lista, ou None."""
+    try:
+        r = await page.evaluate("""() => { const x = localStorage.getItem('thp.betSlip'); return x ? (JSON.parse(x).ids || []).map(String) : null; }""")
+        return r if isinstance(r, list) else None
+    except Exception:
+        return None
+
+
+async def _tp_painel(page):
+    """31/12 (Bika, Garland: 3 vezes "0 seleções"): a casa lembra se o painel do bilhete ficou fechado ou em outra aba. Fechado, a seleção
+    entra mas não aparece na tela: o robô achava que não tinha entrado e o clique seguinte TIRAVA. Abre o painel antes de tudo."""
+    botao = page.locator('[data-testid="bet-slip-submit-button"]')
+    for _ in range(3):
+        if await botao.count() and await page.locator('[data-testid="bet-slip-summary"]').count():
+            return True
+        for lado in ("vertical", "horizontal"):
+            aba = page.locator(f'[data-testid="bet-slipTab-{lado}"]')
+            try:
+                if await aba.count() and await aba.first.is_visible():
+                    await aba.first.click(timeout=3000)
+                    await page.wait_for_timeout(1200)
+                    break
+            except Exception as e:
+                print("Thunderpick: painel do bilhete:", repr(e)[:100], flush=True)
+    return bool(await page.locator('[data-testid="bet-slip-summary"]').count())
+
+
 async def _tp_limpar(page):
     """30/12 (Soler: "o bilhete tinha seleções antigas e não consegui limpar", 2 tips perdidas): um clique no "remover todas"
     às vezes não basta (o botão some com 1 seleção, ou o bilhete demora) -> até 5 voltas: remover todas, senão o × de cada uma."""
     for _ in range(5):
+        await _tp_painel(page)
         dels = page.locator('[data-testid^="delete-button-"]')
         if not await dels.count():
-            return True
+            if not await _tp_no_bilhete(page):
+                return True
+            await page.wait_for_timeout(1200)   # o bilhete tem seleção e a tela ainda não mostrou
+            continue
         try:
             b = page.locator('[data-testid="remove-all-button"]')
             if await b.count() and await b.first.is_visible():
@@ -2316,7 +2348,7 @@ async def _tp_limpar(page):
             except Exception:
                 pass
         await page.wait_for_timeout(1200)
-    return await page.locator('[data-testid^="delete-button-"]').count() == 0
+    return await page.locator('[data-testid^="delete-button-"]').count() == 0 and not await _tp_no_bilhete(page)
 
 
 async def _tp_mostrar(page, mid):
@@ -2414,10 +2446,17 @@ async def _thunderpick(page, t, brl, real, minimo):
     await bt.first.scroll_into_view_if_needed()
     await bt.first.click()
     await page.wait_for_timeout(2500)
+    if await _tp_no_bilhete(page) == []:   # o clique não pegou (bilhete vazio de verdade): clica mais uma vez
+        await bt.first.click()
+        await page.wait_for_timeout(2500)
+    await _tp_painel(page)
     item = page.locator(f'[data-testid="selection-{s["id"]}"]:not(button)').first
-    if await page.locator('[data-testid^="delete-button-"]').count() != 1 or not await item.count():
-        await _tp_limpar(page)
-        return False, f"o bilhete ficou com {await page.locator('[data-testid^=delete-button-]').count()} seleções — limpei", odd, txt
+    na_tela, dentro = await page.locator('[data-testid^="delete-button-"]').count(), await _tp_no_bilhete(page)
+    if na_tela != 1 or not await item.count() or (dentro is not None and dentro != [str(s["id"])]):
+        print(f"Thunderpick: bilhete errado — na tela {na_tela}, guardadas {dentro}, eu queria {s['id']} ({sel.get('m')} {sel.get('s')} {sel.get('b')})", flush=True)
+        fim = "limpei" if await _tp_limpar(page) else "não consegui limpar, confira o bilhete na casa"
+        n = na_tela if dentro is None else len(dentro)   # contado ANTES de limpar
+        return False, (f"o bilhete ficou com {n} seleções — {fim}" if n != 1 else f"a seleção entrou no bilhete, mas não consegui conferir na tela — {fim}"), odd, txt
     odd_bil = P._odd_txt(await _tp_txt(page, f'[data-testid="selection-odds-{s["id"]}"]'))
     if (e := _odd_ok(odd_bil, minimo, t)):
         await _tp_limpar(page)
