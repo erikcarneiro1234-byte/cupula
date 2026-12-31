@@ -8,6 +8,7 @@ PROXY DELE, usando os mesmos módulos de casa do robô do dono (/opt/robo/casas)
   simples >= 1,60), saldo e valor; TESTE = limpa sem apostar; REAL = aposta e confere pelo saldo se entrou.
 Um Chrome por (cliente, casa), aberto só quando precisa; fecha com 10 min parado ou quando o painel pede a casa
 (arquivo .fechar no perfil)."""
+import chute as CH               # 31/12 (Victor): Chute da Sorte (leitura da tip e bilhete)
 import apelido as AP              # 31/12: começo do e-mail de cada conta
 import login_casa as LC        # 31/12 (Victor): entrar de novo com o login salvo
 import asyncio
@@ -104,7 +105,8 @@ MAX_CHROME = int(os.environ.get("CLIENTES_MAX_CHROME", "12"))   # 29/12 (dono: a
 ODD_MIN = 1.6
 NOME = {"mystake": "MyStake", "cocobet": "CocoBet", "botaficha": "Bota Ficha", "1win": "1win", "bullsw": "Bullsw", "copawin": "CopaWin",
         "br365": "BR365", "99play": "99play", "betou": "Betou", "thunderpick": "Thunderpick",
-        "velvetspin": "Velvet", "betaro": "Betaro", "trunfobet": "Trunfo", "jogou": "Jogou"}
+        "velvetspin": "Velvet", "betaro": "Betaro", "trunfobet": "Trunfo", "jogou": "Jogou",
+        "chutedasorte": "Chute da Sorte"}   # 31/12 (Victor)
 
 
 # ------------------------------------------------------------------ 99play e Betou = plataforma da BR365 (mesmos jogos e ids)
@@ -489,6 +491,11 @@ async def _jogou(page, t, brl, real, minimo, _de_novo=False):
     return False, "a Jogou não confirmou em 20 s — CONFIRA NA CASA (pode ter entrado)", odd, txt
 
 
+@_aceita_menos
+async def _chute(page, t, brl, real, minimo):
+    return await CH.apostar(page, t, brl, real, minimo, sys.modules[__name__])   # 31/12: o bilhete mora em chute.py
+
+
 async def _jg_abertas(ctx):
     """30/12: (nº de apostas Em aberto, texto da página) em Minhas apostas da Jogou — outra aba, só leitura. (None, '') = não li."""
     g = await ctx.new_page()
@@ -521,12 +528,14 @@ LEITORES = [   # (casa, leitor). coco_ponte.ler devolve cocobet (também MyStake
     ("trunfobet", _ler_plat(r"trunfo(?:bet|pt)?(?:\.\w+)?", r"trunfo\w*\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
     ("thunderpick", _ler_tp),   # 29/12 (dono: autorizada)
     ("jogou", _ler_jg),         # 30/12
+    ("chutedasorte", lambda x: CH.ler(x, OP)),   # 31/12 (Victor: autorizada)
 ]
 
 
 # 30/12 (Victor): a casa principal da tip é uma que o robô dos clientes não faz (Stake.com, Captainsbet) e a tip traz ALT numa que ele
 # faz -> vai na ALT, com a odd, o valor e o link escritos para a própria ALT (antes só a ALT da Bota Ficha era aproveitada)
-ALT_CASAS = (("cocobet", r"coco\s*bet", "CocoBet"), ("mystake", r"my\s*stake", "MyStake"), ("thunderpick", r"thunder\s*pick(?:\.io)?", "Thunderpick"))
+ALT_CASAS = (("cocobet", r"coco\s*bet", "CocoBet"), ("mystake", r"my\s*stake", "MyStake"), ("thunderpick", r"thunder\s*pick(?:\.io)?", "Thunderpick"),
+             ("chutedasorte", CH.CASA_RE, "Chute da Sorte"))
 _ALT_RX = re.compile(r"^\W*ALT:?\s+([^@\n]+?)\s*@\s*([\d.,]+)\s*·\s*([\d.,]+)\s*(?:u|%)\W*$", re.I)
 
 
@@ -549,7 +558,7 @@ def _alts(texto):
         if not re.match(r"https?://", link):
             continue
         linhas += 1
-        t = (_ler_tp if cs[0] == "thunderpick" else CP.ler)(f"🏠 {cs[1]}\n{corpo}\n🏷 {m.group(2)}\n💰 {m.group(3)}u\n{link}")
+        t = ({"thunderpick": _ler_tp, "chutedasorte": lambda x: CH.ler(x, OP)}.get(cs[0], CP.ler))(f"🏠 {cs[1]}\n{corpo}\n🏷 {m.group(2)}\n💰 {m.group(3)}u\n{link}")
         if t and not t.get("esperar") and t.get("odd") and t.get("u") and cs[0] not in [c for c, _ in out]:
             out.append((cs[0], dict(t, _alt=1)))
     return out, citou and not linhas
@@ -975,6 +984,8 @@ async def _executar(page, casa, t, brl, real):
         return await _thunderpick(page, t, brl, real, minimo)
     if casa == "jogou":
         return await _jogou(page, t, brl, real, minimo)
+    if casa == "chutedasorte":
+        return await _chute(page, t, brl, real, minimo)
     if casa in ("99play", "betou", "velvetspin", "betaro", "trunfobet"):   # bilhete do lado da página (a BR365 é a barra de baixo)
         return await _plat_lateral(page, PLAT[casa], casa, t, brl, real, minimo)
     if casa in PLAT:

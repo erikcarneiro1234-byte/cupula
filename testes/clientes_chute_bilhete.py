@@ -1,0 +1,105 @@
+"""31/12: bilhete da Chute da Sorte num site de mentira com o HTML visto na casa (sem casa, sem aposta). Uso: python testes/clientes_chute_bilhete.py [chromium]"""
+import asyncio, json, sys, types
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "clientes"))
+import chute as C
+from playwright.async_api import async_playwright
+
+can = lambda m, o, l: {"market": m, "outcome": o, "line": l}
+DADOS = {"match": {"id": 9, "markets": [
+    {"name": "Total de gols (tempo regular)", "selections": [{"name": "Mais de", "price": 1.72, "line": 6, "canonical": can("total_goals", "over", 6)}, {"name": "Menos de", "price": 2.03, "line": 6, "canonical": can("total_goals", "under", 6)}]},
+    {"name": "Total de gols (inclui tempo extra)", "selections": [{"name": "Mais de", "price": 1.61, "line": 6, "canonical": None}]},
+    {"name": "Handicap de gols (tempo regular)", "selections": [{"name": "Rimouski Oceanic", "price": 1.85, "line": 1.5, "canonical": can("handicap", "home", 1.5)}, {"name": "Victoriaville Tigres", "price": 1.85, "line": -1.5, "canonical": can("handicap", "away", 1.5)}]},
+    {"name": "Handicap de gols (inclui tempo extra)", "selections": [{"name": "Victoriaville Tigres", "price": 1.85, "line": -1.5, "canonical": None}]},
+    {"name": "Resultado Final", "selections": [{"name": "Rimouski Oceanic", "price": 2.19, "line": None, "canonical": can("1x2", "home", None)}, {"name": "Empate", "price": 3.5, "line": None, "canonical": can("1x2", "draw", None)}]},
+    {"name": "Resultado final (Pagamento antecipado)", "selections": [{"name": "Rimouski Oceanic", "price": 2.10, "line": None, "canonical": can("1x2_ep", "home", None)}]},
+    {"name": "James Harden (Cleveland Cavaliers) Pontos", "selections": [{"name": "Menos de", "price": 2.23, "line": 2.5, "canonical": None}]}]}}
+
+
+def html(modo):
+    def tit(m, x):
+        n = x["line"]
+        return x["name"] if n is None else f'{x["name"]} {("%+g" % n) if "Handicap" in m["name"] and n else "%g" % n}'
+    ms = ""
+    for m in DADOS["match"]["markets"]:
+        nome = m["name"].replace(" (Pagamento antecipado)", "")
+        ms += (f'<div class="market"><div class="market-head-row"><button class="market-head" aria-expanded="true"><span>{nome}</span></button></div><div class="market-grid" {"hidden" if 0 else ""}>'
+               + "".join(f'<button class="odd odd-pickable" title="{tit(m, x)}" data-m="{nome}" data-o="{x["price"]:.2f}"><span class="odd-sr">{x["price"]:.2f}</span></button>' for x in m["selections"]) + "</div></div>")
+    topo = '<button class="account-signin">Entrar</button>' if modo == "fora" else '<span class="wallet-balance" id="sd"></span><a class="topbar-bets" id="ab" href="#">Minhas apostas</a>'
+    return f"""<html><body>{topo}<button class="odd odd-pickable" title="Mais de 6" data-m="outro jogo" data-o="9.00">lista do lado</button>{ms}
+<aside class="slip" id="slip"></aside><div role="alert" id="av"></div><script>
+const M = {json.dumps(modo)};
+const st = () => JSON.parse(localStorage.st || '{{"s":"R$ 200,00","n":2}}');
+if (document.getElementById('sd')) {{ sd.innerText = st().s; ab.setAttribute('aria-label', `Minhas apostas (${{st().n}} em aberto)`); }}
+fetch('/api/matches/9');
+const rot = v => M == 'fora' ? 'Gerar pré-bilhete · R$ ' + v : M == 'estranho' ? 'Validar com código' : 'Apostar · R$ ' + v;
+function por(b) {{ const o = b.dataset.o; slip.innerHTML = `<button class="slip-clear" onclick="slip.innerHTML=''">Limpar</button><ul><li class="slip-pick-row"><strong class="slip-pick-label">${{b.title}}</strong><span class="slip-price-num">${{o}}</span><div class="slip-pick-market">${{b.dataset.m}}</div><a class="slip-pick-match" href="/matches/9">jogo</a><input placeholder="0,00"></li></ul><div class="slip-return"><dt>Retorno potencial</dt><dd>R$&nbsp;0,00</dd></div><button class="slip-place" disabled>Informe o valor para apostar</button>`;
+  slip.querySelector('input').oninput = e => {{ const v = parseFloat(e.target.value.replace(',', '.')) || 0; slip.querySelector('dd').innerText = 'R$ ' + (v * o).toFixed(2).replace('.', ','); const p = slip.querySelector('.slip-place'); p.disabled = !v; p.innerText = rot(v.toFixed(2).replace('.', ',')); }};
+  slip.querySelector('.slip-place').onclick = () => {{ fetch('/clique'); if (M == 'aceita') localStorage.st = '{{"s":"R$ 180,00","n":3}}'; if (M == 'sumiu') localStorage.st = '{{"s":"R$ 180,00","n":2}}'; if (M == 'incerto') localStorage.st = '{{"s":"R$ 150,00","n":2}}';
+    if (M == 'recusa') av.innerText = 'Limite máximo de R$ 10,00 para esta seleção'; if (M == 'aceita') ab.setAttribute('aria-label', 'Minhas apostas (3 em aberto)'); }}; }}
+document.querySelectorAll('.odd-pickable').forEach(b => b.onclick = () => por(b));
+</script></body></html>"""
+
+
+cl = {"n": 0}
+A = types.SimpleNamespace(_r=lambda v: f"R$ {v:.2f}".replace(".", ","), _gs=lambda *a: None, clicou=lambda: cl.__setitem__("n", cl["n"] + 1),
+                          _odd_ok=lambda o, m, t: None if o and o + 1e-9 >= m else "odd baixa", _recusa=lambda n, m: f"❌ a {n} recusou: {m[:140]}",
+                          P=types.SimpleNamespace(_fmt_valor=lambda v: str(int(v)) if v == int(v) else f"{v:.2f}".replace(".", ",")))
+
+
+def tip(k, jogo="Victoriaville Tigres x Rimouski Oceanic", pick=""):
+    tp, mc, ld, ln = k.split("|")
+    n = float(ln) if ln else None
+    s = {"e": "9", "tipo": tp, "merc": mc, "lado": ld, "linha": -n if ld == "away" else n, "odd": 1.8}
+    if (mot := C.confere(s, jogo, pick)):
+        raise AssertionError(mot)
+    return {"ch": s, "pick": pick, "jogo": jogo, "odd": 1.8}
+
+
+TOTAL, HAND = ("c|total_goals|over|6", "Mais de 6 - Total de gols do jogo"), ("c|handicap|away|1.5", "Victoriaville Tigres (-1,5) - Handicap de gols")
+CASOS = [   # nome, modo do site, (código, 📌), real, mínimo, ok?, texto, cliques em apostar
+    ("teste total no mercado certo", "fora", TOTAL, False, 1.6, True, "tempo regular): Mais de 6), R$ 20,00 @ 1.72", 0),
+    ("teste handicap do visitante", "aceita", HAND, False, 1.6, True, "tempo regular): Victoriaville Tigres -1.5", 0),
+    ("teste 1x2 (não o antecipado)", "aceita", ("c|1x2|home|", "Rimouski Oceanic - Resultado final (1X2)"), False, 1.6, True, "Resultado Final: Rimouski Oceanic), R$ 20,00 @ 2.19", 0),
+    ("teste jogador", "aceita", ("n|James Harden (Cleveland Cavaliers) Pontos|Menos de|2.5", "James Harden menos de 2,5 - Pontos"), False, 1.6, True, "@ 2.23", 0),
+    ("odd caiu", "aceita", TOTAL, True, 1.9, False, "odd baixa", 0),
+    ("linha saiu", "aceita", ("c|total_goals|over|9", "Mais de 9 - Total de gols do jogo"), True, 1.1, False, "não está mais", 0),
+    ("tip com prorrogação", "aceita", (TOTAL[0], TOTAL[1] + " (c/ prorrog.)"), True, 1.1, False, "prorrogação", 0),
+    ("deslogada", "fora", TOTAL, True, 1.6, False, "não está logada", 0),
+    ("botão que não conheço", "estranho", TOTAL, True, 1.6, False, "não conheço", 0),
+    ("aceita", "aceita", TOTAL, True, 1.6, True, "✅ R$ 20,00 @ 1.72", 1),
+    ("aceita só pelo saldo", "sumiu", TOTAL, True, 1.6, True, "conferi pelo saldo", 1),
+    ("recusa com limite", "recusa", TOTAL, True, 1.6, False, "Limite máximo de R$ 10,00", 1),
+    ("sem resposta e saldo igual", "nada", TOTAL, True, 1.6, False, "não entrou: o saldo continuou igual", 1),
+    ("saldo mudou outro tanto", "incerto", TOTAL, True, 1.6, False, "CONFIRA NA CASA", 1),
+]
+
+
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(executable_path=sys.argv[1] if len(sys.argv) > 1 else None)
+
+        async def um(nome, modo, tp, real, mini, qok, qtx, qcl):
+            ctx = await b.new_context()
+            n = [0]
+
+            async def rota(r):
+                u = r.request.url
+                if "/api/matches/9" in u:
+                    return await r.fulfill(json=DADOS)
+                if "/clique" in u:
+                    n[0] += 1
+                    return await r.fulfill(body="ok")
+                await r.fulfill(body=html(modo), content_type="text/html; charset=utf-8")
+            await ctx.route("**/*", rota)
+            pg = await ctx.new_page()
+            ok, msg, odd, _ = await C.apostar(pg, tip(tp[0], pick=tp[1]), 20.0, real, mini, A)
+            await ctx.close()
+            certo = ok == qok and qtx in msg and n[0] == qcl
+            print("ok  " if certo else "ERRO", nome, "|", ok, msg, n[0])
+            return certo
+        r = await asyncio.gather(*(um(*c) for c in CASOS))
+        await b.close()
+    print(sum(r), "de", len(r))
+    sys.exit(0 if all(r) else 1)
+asyncio.run(main())

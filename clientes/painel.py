@@ -69,6 +69,7 @@ CASAS = [
     {"k": "betaro", "n": "Betaro", "url": "https://betarobet.com/sports"},
     {"k": "trunfobet", "n": "Trunfo", "url": "https://trunfopt.com/sports"},
     {"k": "jogou", "n": "Jogou", "url": "https://jogou.io/esportes/odds"},   # 30/12 (dono)   # 30/12 (Soler: captcha não preenchia): Chrome comum   # 29/12: mesma plataforma da BR365   # 28/12: mercado normal das tips do Peixe
+    {"k": "chutedasorte", "n": "Chute da Sorte", "url": "https://br-chutedasorte.com/"},   # 31/12 (Victor): login com captcha (o cliente passa na janela)
     {"k": "thunderpick", "n": "Thunderpick", "url": "https://thunderpick.io/"},   # 29/12 (dono: autorizada): o cliente passa o Cloudflare/captcha na janela
     {"k": "captainsbet", "n": "Captainsbet", "url": "https://captainsbet.com/", "proxy": 1, "aprendendo": 1},   # 30/12 (dono)
     {"k": "apexium", "n": "Apexium", "url": "https://apexiumbet.com/", "aprendendo": 1},   # 30/12 (dono)
@@ -94,6 +95,7 @@ SITUACAO = {
     "br365": ("ok", "br365"),
     "trunfobet": ("ok", "trunfobet"), "trunfo": ("ok", "trunfobet"),   # 30/12 (dono): de volta para os clientes
     "jogou": ("ok", "jogou"),   # 30/12
+    "chutedasorte": ("ok", "chutedasorte"), "brchutedasorte": ("ok", "chutedasorte"),   # 31/12
     "bingoemcasa": ("fazer", "abre normal no robô: falta ensinar"), "oddsturbo": ("fazer", "abre normal no robô: falta ensinar"),
     "finta": ("fazer", "abre normal no robô: falta ensinar"), "betazo": ("fazer", "abre normal no robô: falta ensinar"),
     "legendz": ("fazer", "abre normal no robô: falta ensinar"), "magicmarkets": ("fazer", "abre normal no robô: falta ensinar"),

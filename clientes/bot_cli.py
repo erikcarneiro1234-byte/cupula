@@ -24,7 +24,8 @@ SUPORTE = ("💬 Dúvida, feedback ou viu algo diferente? Fale com o suporte no 
            "(https://t.me/Erikkkke). Atendemos pelo menos 15 horas por dia.")
 NOME = {"cocobet": "🥥 CocoBet", "botaficha": "🦅 Bota Ficha", "1win": "🟠 1win", "bullsw": "🐂 Bullsw", "copawin": "🏆 CopaWin",
         "br365": "🟣 BR365", "99play": "🟣 99play", "betou": "🔵 Betou", "ivibet": "🟢 Ivibet", "betako": "🟡 Betako",
-        "luckvolt": "🍀 LuckVolt", "cloudbet": "☁️ Cloudbet", "golazo": "🟦 Golazo", "kalshi": "🎲 Kalshi"}
+        "luckvolt": "🍀 LuckVolt", "cloudbet": "☁️ Cloudbet", "golazo": "🟦 Golazo", "kalshi": "🎲 Kalshi",
+        "chutedasorte": "🍀 Chute da Sorte"}
 
 
 def _token():

@@ -38,10 +38,12 @@ CANAL_TIPSTER = {-1002455542600: "aguas", -1003939908146: "girino", -10036805478
 CASA_RX = [(r"coco\s*bet", "cocobet"), (r"my\s*stake", "mystake"), (r"bota\s*ficha", "botaficha"), (r"bullsw", "bullsw"), (r"copa\s*win|wncopa", "copawin"),
            (r"\b1\s*win", "1win"), (r"betako", "betako"), (r"ivibet", "ivibet"), (r"betou", "betou"), (r"luck\s*volt", "luckvolt"),
            (r"cloudbet", "cloudbet"), (r"golazo|4casters", "golazo"), (r"kalshi", "kalshi"), (r"br\s*365", "br365"),
-           (r"velvet", "velvetspin"), (r"betaro", "betaro"), (r"trunfo", "trunfobet"), (r"99\s*play", "99play"), (r"jogou", "jogou")]   # 30/12   # 28/12: BR365 (mercado normal)
+           (r"velvet", "velvetspin"), (r"betaro", "betaro"), (r"trunfo", "trunfobet"), (r"99\s*play", "99play"), (r"jogou", "jogou"),
+           (r"chute\s*da\s*sorte", "chutedasorte")]   # 30/12   # 28/12: BR365 (mercado normal)
 NOME = {"mystake": "MyStake", "cocobet": "CocoBet", "botaficha": "Bota Ficha", "bullsw": "Bullsw", "copawin": "CopaWin", "1win": "1win", "betako": "Betako",
         "ivibet": "Ivibet", "betou": "Betou", "luckvolt": "LuckVolt", "cloudbet": "Cloudbet", "golazo": "Golazo", "kalshi": "Kalshi", "br365": "BR365",
-        "velvetspin": "Velvet", "betaro": "Betaro", "trunfobet": "Trunfo", "99play": "99play", "jogou": "Jogou"}
+        "velvetspin": "Velvet", "betaro": "Betaro", "trunfobet": "Trunfo", "99play": "99play", "jogou": "Jogou",
+        "chutedasorte": "Chute da Sorte"}
 
 
 def db():
@@ -899,7 +901,8 @@ def _proxima_conta(cli, casa, t, ok, res, pedido, feito):
 
 
 CASA_SITE = {"99play": "https://99play.io/sports", "betou": "https://betou.fun/sports", "br365": "https://br365.xyz/sports", "1win": "https://1win.com/pt",
-             "thunderpick": "https://thunderpick.io/", "ivibet": "https://ivibet.com/", "jogou": "https://jogou.io/esportes/odds"}
+             "thunderpick": "https://thunderpick.io/", "ivibet": "https://ivibet.com/", "jogou": "https://jogou.io/esportes/odds",
+             "chutedasorte": "https://br-chutedasorte.com/"}
 
 
 async def _na_mao(cli, casa, t, tk, limite=None):
