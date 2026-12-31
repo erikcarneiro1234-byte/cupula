@@ -1,5 +1,5 @@
 """31/12/2026 (Victor: "se o cara salvar e-mail e senha, o próprio bot pode fazer login na casa?"): login automático, só para
-quem quiser, conta por conta, e só nas casas SEM captcha/Cloudflare na entrada. Começou pela Betou, na conta do Victor.
+quem quiser, conta por conta, e só nas casas SEM captcha/Cloudflare na entrada. Começou pela Betou, na conta do Bika.
 
 - E-mail e senha ficam cifrados (Fernet) na tabela `logins` de clientes.db; a chave fica fora do banco (.chave_logins, 0600).
   O robô precisa abrir a senha para usar: quem tomar o servidor inteiro consegue ler. NUNCA pôr a senha em print, alerta,
@@ -20,20 +20,20 @@ DB = PASTA / "clientes.db"
 CHAVE = PASTA / ".chave_logins"
 
 # casa -> clientes que podem salvar o login (None = todos). Liberar casa/cliente novo = só mexer aqui.
-LIBERADO = {"betou": {3}}          # 31/12: teste só com o Victor (cliente 3)
+LIBERADO = {"betou": {5}}          # 31/12 (Victor: "prefiro que o Bika teste"): só o cliente 5
 HOSTS = {"betou": {"betou.fun", "bettou.com"}}   # betou.fun leva para bettou.com (visto em 31/12)
 URL = {"betou": "https://betou.fun/sports"}
 CAI_DE_NOVO_S = 600                # entrou e caiu em menos de 10 min: não fica entrando em círculo
 
 MOTIVO = {"senha": "a casa não aceitou o e-mail ou a senha", "captcha": "a casa pediu uma verificação de segurança",
-          "codigo": "a casa pediu um código de confirmação", "endereco": "a casa abriu em um endereço que eu não conheço e não digitei a senha",
+          "codigo": "a casa pediu o código de aparelho novo. Toque em Conectar, entre e digite o código uma vez; depois salve o login de novo, sem tocar em Desconectar", "endereco": "a casa abriu em um endereço que eu não conheço e não digitei a senha",
           "form": "não achei a tela de entrada da casa", "incerto": "não consegui confirmar se entrou",
           "caiu": "a casa derrubou a conta logo depois de entrar", "chave": "não consegui abrir o login salvo", "erro": "a página da casa deu erro"}
 
 _CAPTCHA = re.compile(r"verification failed|verifying you are human|just a moment|verifica[çc][ãa]o de seguran[çc]a|confirme que (?:voc[êe]|é) .{0,12}humano|n[ãa]o sou um rob[ôo]|captcha", re.I)
 _SENHA = re.compile(r"(?:senha|e-?mail|cpf|credenciais|usu[áa]rio|login|dados)[^\n]{0,40}(?:inv[áa]lid|incorret|errad|n[ãa]o (?:encontrad|confere|existe))"
                     r"|(?:inv[áa]lid|incorret)[^\n]{0,20}(?:senha|e-?mail|credenciais|usu[áa]rio)|invalid (?:credentials|password|email)", re.I)
-_CODIGO = re.compile(r"c[óo]digo (?:de (?:verifica|confirma|seguran|acesso)|enviad|recebid)|(?:digite|informe|insira) o c[óo]digo|duas etapas|dois fatores|\b2fa\b", re.I)
+_CODIGO = re.compile(r"enviamos [^\n]{0,20}c[óo]digo|c[óo]digo de \d|c[óo]digo (?:de (?:verifica|confirma|seguran|acesso)|enviad|recebid)|(?:digite|informe|insira) o c[óo]digo|duas etapas|dois fatores|\b2fa\b", re.I)
 
 
 def base(casa):
@@ -158,6 +158,10 @@ async def tentar(page, cid, casa, ler_saldo):
         return True, ""
     _marcar(cid, casa, "parado", MOTIVO[r])
     print(f"login {casa} do cliente {cid}: parei ({r})", flush=True)
+    try:      # não deixa o e-mail/senha digitados na página (o vigia tira foto da tela quando algo falha)
+        await page.goto("about:blank", timeout=10000)
+    except Exception:
+        pass
     return False, MOTIVO[r]
 
 

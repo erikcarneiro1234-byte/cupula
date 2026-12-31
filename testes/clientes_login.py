@@ -37,7 +37,7 @@ if (modo === "captcha0") document.body.insertAdjacentHTML("beforeend", "<p>Confi
 f.onsubmit = e => { e.preventDefault(); console.log("envio"); setTimeout(() => {
   if (modo === "ok" && f.email.value === "joao.teste@exemplo.com" && f.password.value === "S3nha-de-Mentira!") { s.hidden = false; abre.remove(); cx.remove(); }
   else if (modo === "senha") m.textContent = "E-mail ou senha inválidos";
-  else if (modo === "codigo") m.textContent = "Digite o código enviado para o seu e-mail";
+  else if (modo === "codigo") m.textContent = "Enviamos um código de 6 números para jo***@exemplo.com";
   else if (modo === "captcha") m.textContent = "Verification failed"; }, 700); };</script></body>"""
 rs = []
 
@@ -56,12 +56,14 @@ async def caso(br, modo, casa="betou", salvar=True, vezes=1):
         await r.fulfill(content_type="text/html; charset=utf-8", body=PAGINA % modo)
     await ctx.route("**/*", rota)
     if salvar:
-        LC.salvar(3, casa, EMAIL, SENHA)
+        LC.salvar(5, casa, EMAIL, SENHA)
     for _ in range(vezes):
-        r = await LC.tentar(page, 3, casa, ler_saldo)
+        r = await LC.tentar(page, 5, casa, ler_saldo)
+    if not r[0]:
+        igual(f"{modo}: não deixa nada na página", page.url, "about:blank")
     dig = await page.evaluate("[...document.querySelectorAll('input[type=password]')].some(i => i.value)")
     await ctx.close()
-    return r, len(envios), LC.ver(3).get(casa, {}).get("estado"), dig
+    return r, len(envios), LC.ver(5).get(casa, {}).get("estado"), dig
 
 
 async def main():
@@ -80,8 +82,8 @@ async def main():
         class Quebra:   # erro do Playwright traz o texto digitado: não pode ir para o registro
             async def goto(self, *a, **k):
                 raise RuntimeError(f'fill("{SENHA}")')
-        LC.salvar(3, "betou", EMAIL, SENHA)
-        igual("erro na página", await LC.tentar(Quebra(), 3, "betou", ler_saldo), (False, LC.MOTIVO["erro"]))
+        LC.salvar(5, "betou", EMAIL, SENHA)
+        igual("erro na página", await LC.tentar(Quebra(), 5, "betou", ler_saldo), (False, LC.MOTIVO["erro"]))
         await br.close()
 
     # nova tentativa do bilhete (apostador._com_login)
@@ -97,7 +99,7 @@ async def main():
         async def tentar(*a):
             return resp
         LCf.tentar = tentar; feitas.clear()
-        return await ns["_com_login"](None, {"id": 3}, "betou", r, de_novo), len(feitas)
+        return await ns["_com_login"](None, {"id": 5}, "betou", r, de_novo), len(feitas)
     igual("entrou: refaz o bilhete uma vez", await roda(fora, (True, "")), ((True, "apostou", 2.0, "R$ 50"), 1))
     igual("sem login salvo: como antes", await roda(fora, (None, "")), (fora, 0))
     r, n = await roda(fora, (False, "x")); igual("não entrou: não refaz e diz por quê", (r[0], n, "não está logada" in r[1] and "login salvo: x" in r[1]), (False, 0, True))
@@ -109,18 +111,18 @@ async def main():
 saida = io.StringIO()
 with contextlib.redirect_stdout(saida):
     asyncio.run(main())
-LC.salvar(3, "betou", EMAIL, SENHA)
+LC.salvar(5, "betou", EMAIL, SENHA)
 bruto = b"".join(f.read_bytes() for f in Path(TMP).iterdir())
 igual("nada em claro no disco", (SENHA.encode() in bruto, EMAIL.encode() in bruto), (False, False))
 igual("nada no registro", (SENHA in saida.getvalue(), EMAIL in saida.getvalue()), (False, False))
-igual("painel só recebe a situação", sorted(LC.ver(3)["betou"]), ["estado", "motivo", "quando"])
+igual("painel só recebe a situação", sorted(LC.ver(5)["betou"]), ["estado", "motivo", "quando"])
 igual("chave 0600", oct(LC.CHAVE.stat().st_mode & 0o777), "0o600")
-for cid, casa in ((5, "betou"), (3, "br365")):
+for cid, casa in ((3, "betou"), (4, "betou"), (5, "br365")):
     try:
         LC.salvar(cid, casa, EMAIL, SENHA); igual(f"trava {cid}/{casa}", "salvou", "erro")
     except ValueError:
         igual(f"trava {cid}/{casa}", 1, 1)
-LC.apagar(3, "betou"); igual("apagar", LC.ver(3), {})
+LC.apagar(5, "betou"); igual("apagar", LC.ver(5), {})
 for n, ok in rs:
     print("OK  " if ok else "ERRO", n)
 sys.exit(not all(ok for _, ok in rs))
