@@ -166,7 +166,7 @@ async def _ls(page):
 
 async def _nada(*a, **k):
     return None
-na = {"asyncio": asyncio, "PLAT": {"br365": types.SimpleNamespace(BASE="x")}, "_gs": lambda *a: None, "_ler_saldo_casa": _ls, "_r": lambda v: f"R$ {v:.2f}"}
+na = {"re": re, "asyncio": asyncio, "PLAT": {"br365": types.SimpleNamespace(BASE="x")}, "_gs": lambda *a: None, "_ler_saldo_casa": _ls, "_r": lambda v: f"R$ {v:.2f}"}
 exec(compile(ax, "apostador", "exec"), na)
 pag = types.SimpleNamespace(goto=_nada, wait_for_timeout=_nada)
 
