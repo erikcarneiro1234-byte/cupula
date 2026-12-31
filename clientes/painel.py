@@ -52,7 +52,7 @@ TECLADO_NUM = ("KP_0-0,KP_1-1,KP_2-2,KP_3-3,KP_4-4,KP_5-5,KP_6-6,KP_7-7,KP_8-8,K
 # captcha/reCAPTCHA recusa o navegador controlado pelo robô — 1win, 99play, Thunderpick); "pw": 1 = janela antiga pelo
 # Playwright (CocoBet/Bota Ficha guardam cookies de sessão que só ele lê). "proxy": 1 = a casa recusa o IP do servidor.
 CASAS = [
-    {"k": "betou", "n": "Betou", "url": "https://betou.fun/sports"},
+    {"k": "betou", "n": "Betou", "url": "https://betou.fun/sports", "sessao": 1},   # 31/12 (Bika: 3 vezes "não estava logada"): guarda os cookies antes de fechar e vê o que a janela mostrava
     {"k": "ivibet", "n": "Ivibet", "url": "https://ivibet.com/"},
     {"k": "betako", "n": "Betako", "url": "https://betako.space/"},   # 30/12: /esportes dá 403 (Cloudflare) para quem chega de fora; a página inicial abre   # 30/12: betako.io saiu do ar (Bika: DNS_PROBE_FINISHED_NXDOMAIN)
     {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook", "sessao": 1},
@@ -664,6 +664,35 @@ DUVIDA = {}   # (cliente, casa) -> quando a conferência caiu na verificação d
 BARROU_MSG = "a casa pediu uma verificação de segurança e não deixou entrar por aqui (não é a sua senha)"
 
 
+async def _na_tela(pg):
+    """-> (texto, tem botão de entrar?, tem sinal de conta logada?) da página aberta."""
+    txt = await pg.evaluate("document.body ? document.body.innerText : ''")
+    botoes = await pg.evaluate("""() => [...document.querySelectorAll('button,a,[role=button]')].filter(e => e.offsetParent !== null)
+                                   .map(e => (e.innerText || '').trim()).filter(t => t && t.length < 30)""")
+    return txt, any(_SAIU.match(b) for b in botoes), bool(_DENTRO.search(txt))
+
+
+async def olhar_janela(cid, casa):
+    """31/12 (Bika, Betou: 3 vezes "a conta não estava logada"): o que a janela mostrava no Terminei, antes de fechar.
+    -> True (logada) · False (sem login) · None (não deu para saber)."""
+    j = JANELAS.get((cid, casa))
+    if not j or not (j.get("ctx") or j.get("cdp")):
+        return None
+    try:
+        if j.get("ctx"):
+            pgs = j["ctx"].pages
+        else:   # Chrome comum: olha pela porta local só agora, depois que a pessoa já tocou em Terminei
+            br = await (await _playwright()).chromium.connect_over_cdp(f"http://127.0.0.1:{j['cdp']}", timeout=8000)
+            pgs = [pg for ctx in br.contexts for pg in ctx.pages]
+        vistos = [await asyncio.wait_for(_na_tela(pg), 5) for pg in pgs[-3:]]
+    except Exception as e:
+        print("painel: olhar_janela", casa, type(e).__name__, flush=True)
+        return None
+    if any(d and not s for _, s, d in vistos):
+        return True
+    return False if any(s and not d for _, s, d in vistos) else None
+
+
 async def conferir_login(cli, casa):
     """depois do Terminei: abre a sessão salva (sem mostrar) e vê se a conta está logada.
     -> (True, "") logada · (False, motivo) · ("?", "") não deu para saber (fica conectada)."""
@@ -697,15 +726,16 @@ async def conferir_login(cli, casa):
         pg = ctx.pages[0] if ctx.pages else await ctx.new_page()
         await pg.goto(CASA[base(casa)]["url"], wait_until="domcontentloaded", timeout=45000)
         await pg.wait_for_timeout(9000)
-        txt = await pg.evaluate("document.body ? document.body.innerText : ''")
+        txt, saiu, dentro = await _na_tela(pg)
+        for _ in range(5):   # 31/12: com proxy lento o botão de entrar aparece antes de a casa reconhecer a conta: espera até 15 s a mais
+            if dentro or not saiu:
+                break
+            await pg.wait_for_timeout(3000)
+            txt, saiu, dentro = await _na_tela(pg)
         if re.search(r"403 Forbidden|Access denied|Acesso negado", txt[:400], re.I):
             return False, "o site recusou a entrada (precisa de proxy)"
         if _BARROU.search(txt) and not _DENTRO.search(txt):
             return "barrou", BARROU_MSG
-        botoes = await pg.evaluate("""() => [...document.querySelectorAll('button,a,[role=button]')].filter(e => e.offsetParent !== null)
-                                       .map(e => (e.innerText || '').trim()).filter(t => t && t.length < 30)""")
-        saiu = any(_SAIU.match(b) for b in botoes)
-        dentro = bool(_DENTRO.search(txt))
         if dentro:   # cookies de sessão (CocoBet/Bota Ficha) que o robô repõe ao abrir a casa
             try:
                 cs = await ctx.cookies()
@@ -1004,8 +1034,10 @@ class H(BaseHTTPRequestHandler):
 
     def _janela_fim(self, cid, casa):
         # 30/12 (Soler: "Terminei" na 1win e na CopaWin sem ter logado): confere a sessão antes de dar como conectada
+        viu = em_loop(olhar_janela(cid, casa), 25)
         em_loop(fechar_janela(cid, casa, salvar=True))
-        ok, porque = em_loop(conferir_login(self._cli(), casa), 75)
+        ok, porque = em_loop(conferir_login(self._cli(), casa), 95)
+        print(f"painel: Terminei cliente {cid} {casa}: na janela={viu} · na conferência={ok}", flush=True)
         if ok == "barrou":
             # 31/12 (Bika, Thunderpick): a verificação apareceu na NOSSA conferência (outro navegador, depois de fechar a janela), não na tela
             # onde a pessoa entrou -> não dá para dizer que a casa barrou. Quem sabe é a pessoa: o painel pergunta se ela viu o saldo.
@@ -1017,8 +1049,13 @@ class H(BaseHTTPRequestHandler):
                 c.execute("insert into px_teste values(?,?,?,?)", (base(casa), 1 if proxy_pw(px_da(self._cli(), casa)) else 0, 1 if ok else 0, time.time()))
         if not ok:
             set_casa(cid, casa, estado="", quando=time.time())
+            if viu and "logada" in porque:   # entrou na janela e a sessão não ficou: não adianta mandar a pessoa entrar de novo
+                porque = "você entrou, mas a casa não manteve a conta conectada depois que a janela fechou (não é a sua senha)"
+                evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")
+                alerta(cid, nome_conta(casa), f"tentou conectar, mas {porque}")
+                return self._json({"erro": f"Não conectou a {nome_conta(casa)}: {porque}. O suporte já recebeu o aviso."}, 400)
             evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")
-            alerta(cid, nome_conta(casa), f"tentou conectar, mas {porque}")
+            alerta(cid, nome_conta(casa), f"tentou conectar, mas {porque}" + (" (na janela também estava sem login)" if viu is False else ""))
             return self._json({"erro": f"Não conectou a {nome_conta(casa)}: {porque}. Toque em Conectar e entre na conta de novo; "
                                        "toque em Terminei só quando aparecer o seu saldo."}, 400)
         set_casa(cid, casa, estado="ok", quando=time.time(), deslogada=0, bloqueada=0)

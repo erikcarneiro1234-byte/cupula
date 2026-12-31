@@ -17,7 +17,8 @@ class Cx:
     __exit__ = lambda s, *a: None
     execute = lambda s, q, a=(): DB.append(a)
 RESP = [None]
-ns = {"time": time, "DUVIDA": {}, "em_loop": lambda x, *a: x, "fechar_janela": lambda *a, **k: None, "conferir_login": lambda *a: RESP[0], "_trava": Cx(), "db": Cx,
+VIU = [None]
+ns = {"time": time, "DUVIDA": {}, "em_loop": lambda x, *a: x, "olhar_janela": lambda *a: VIU[0], "fechar_janela": lambda *a, **k: None, "conferir_login": lambda *a: RESP[0], "_trava": Cx(), "db": Cx,
       "base": lambda k: k, "proxy_pw": bool, "px_da": lambda *a: "", "set_casa": lambda cid, casa, **k: C.update(k), "evento": lambda c, t: EV.append(t),
       "alerta": lambda c, n, t: EV.append(t), "nome_conta": lambda k: k, "estado_cliente": lambda c: {"casas": []}, "n_conta": lambda k: 1}
 exec(compile(ast.Module([fim], []), "painel", "exec"), ns)
@@ -27,6 +28,8 @@ RESP[0] = ("barrou", "x"); r = ns["_janela_fim"](eu, 5, "thunderpick")
 rs.append(("verificação: pergunta, sem marcar bloqueio nem erro", r[0] == 200 and r[1]["duvida"] == "thunderpick" and "bloqueada" not in C and not EV and not DB and (5, "thunderpick") in ns["DUVIDA"]))
 RESP[0] = (False, "não logada"); r = ns["_janela_fim"](eu, 5, "x")
 rs.append(("sem login: erro como antes", r[0] == 400 and len(DB) == 1))
+VIU[0] = True; RESP[0] = (False, "a conta não estava logada (x)"); r = ns["_janela_fim"](eu, 5, "x"); VIU[0] = None
+rs.append(("entrou na janela e caiu: diz que não é a senha, não manda entrar de novo", r[0] == 400 and "não é a sua senha" in r[1]["erro"] and "Toque em Conectar" not in r[1]["erro"]))
 RESP[0] = (True, ""); r = ns["_janela_fim"](eu, 5, "x")
 rs.append(("logada: conecta", r[0] == 200 and C["estado"] == "ok" and "duvida" not in r[1]))
 for n, ok in rs:
