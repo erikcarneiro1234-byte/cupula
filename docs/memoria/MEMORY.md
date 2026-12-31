@@ -48,3 +48,4 @@
 - [Passagem para o Victor](passagem-victor.md) — 30/12 o Erik viajou; o Victor assumiu pelo Claude dele; estado de tudo nessa hora
 - [Login automático dos clientes](login-automatico-clientes.md) — robô entra com o login salvo; casas com/sem captcha (31/12)
 - [Vigia dos clientes](vigia-clientes.md) — aposta que não saiu na Cúpula Auto: nova tentativa sem dobrar, dúvida, defeitos juntos (clientes/vigia.py)
+- [Chute da Sorte](chute-da-sorte.md) — 31/12: casa nova dos clientes (autorizada, Victor); código do link x mercado, cuidados do bilhete
