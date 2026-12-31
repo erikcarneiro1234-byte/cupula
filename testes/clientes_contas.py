@@ -24,18 +24,23 @@ def db():
 with db() as c:
     c.execute("create table apostas(id integer primary key, cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg, unique(cliente, post))")
 
-A = types.SimpleNamespace(base=lambda k: str(k or "").split("~")[0], n_conta=lambda k: int(str(k).split("~")[1]) if "~" in str(k) else 1,
+A = types.SimpleNamespace(CLIQUE=__import__("contextvars").ContextVar("c"), foto=lambda *a: asyncio.sleep(0), base=lambda k: str(k or "").split("~")[0], n_conta=lambda k: int(str(k).split("~")[1]) if "~" in str(k) else 1,
                           nome=str, NOME={}, saldo_de=lambda *a: None, tem_so=lambda c, t: TEM.get(c))
 TEM = {}
 sys.path.insert(0, str(RAIZ / "clientes"))
 import filtros as FI   # noqa: E402
 import apelido as AP   # noqa: E402
-ns = {"re": re, "FI": FI, "AP": AP, "math": math, "time": time, "db": db, "A": A, "asyncio": asyncio, "sem_limite_dia": lambda c: False, "ja_hoje": lambda cid: ns["_ja"], "_ja": 0,
+import vigia as VG   # noqa: E402
+
+
+async def _sem_repetir(*a):   # (a nova tentativa tem o teste dela: clientes_vigia.py)
+    return None
+ns = {"_de_novo": _sem_repetir, "_ini_ts": lambda t: None, "VG": VG, "re": re, "FI": FI, "AP": AP, "math": math, "time": time, "db": db, "A": A, "asyncio": asyncio, "sem_limite_dia": lambda c: False, "ja_hoje": lambda cid: ns["_ja"], "_ja": 0,
       "unidade_de": lambda cf, tk: float(cf["unidade"]), "no_stop": lambda c: False, "Path": Path,
       "track_planilhar": lambda *a: TRACK.append((a[2], a[7])), "_top_sel": lambda *a: ("", ""),
       "TG": types.SimpleNamespace(TIPSTER={}, curtir=None), "saldo_depois": None, "_tarefa": lambda co: FILA.append(co)}
 arv = ast.parse((RAIZ / "clientes/robo_cli.py").read_text(encoding="utf-8"))
-quer = {"decidir", "_filtrar", "ja_tem", "ja_apostado", "_chave_linha", "justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "nomec", "_guardar_mail", "ja_tem_boost", "_casa_do_so", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
+quer = {"decidir", "em_duvida", "_filtrar", "ja_tem", "ja_apostado", "_chave_linha", "justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "nomec", "_guardar_mail", "ja_tem_boost", "_casa_do_so", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
 arv.body = [n for n in arv.body if getattr(n, "name", None) in quer or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in quer)]
 exec(compile(arv, "robo_cli", "exec"), ns)
 R = types.SimpleNamespace(**ns)
@@ -308,7 +313,7 @@ def coco(odds, apostas, saldos, corpo="R$ 10", slip="", justa=None):
         async def apostar(p, m):
             r = apostas[cont["a"]]; cont["a"] += 1
             return r
-    g = {"re": re, "asyncio": asyncio, "BF": M, "MS": M, "CB": M, "NOME": {}, "_gs": lambda *a: None, "_r": lambda v: f"R$ {v}", "ODD_ACIMA": 1.4, "ODD_MIN": 1.6, "CP": None}
+    g = {"clicou": lambda: None, "re": re, "asyncio": asyncio, "BF": M, "MS": M, "CB": M, "NOME": {}, "_gs": lambda *a: None, "_r": lambda v: f"R$ {v}", "ODD_ACIMA": 1.4, "ODD_MIN": 1.6, "CP": None}
     exec(compile(at, "apostador", "exec"), g)
     return asyncio.run(g["_coco"](Pg(), "cocobet", {"sels": [1, 2], "odd": 6.43, "justa": justa, "jogo": "", "pick": ""}, 25, True, justa or 6.43 * .98)), cont
 

@@ -16,7 +16,7 @@ FONTE = (RAIZ / "clientes" / "apostador.py").read_text(encoding="utf-8")
 arv = ast.parse(FONTE)
 QUER = {"_thunderpick", "_odd_ok", "_recusa"}
 arv.body = [n for n in arv.body if getattr(n, "name", None) in QUER or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) == "ODD_ACIMA") or str(getattr(n, "name", "")).startswith("_tp_")]
-ns = {"re": re, "json": json, "asyncio": asyncio, "CB": CB, "ODD_MIN": 1.6, "TP": "https://thunderpick.io.test", "_r": lambda v: f"R$ {v:.2f}",
+ns = {"clicou": lambda: None, "re": re, "json": json, "asyncio": asyncio, "CB": CB, "ODD_MIN": 1.6, "TP": "https://thunderpick.io.test", "_r": lambda v: f"R$ {v:.2f}",
       "_brl_por": lambda m: {"BRL": 1.0, "USDT": 5.0}[m],
       "P": types.SimpleNamespace(_odd_txt=lambda s: float(m.group()) if (m := re.search(r"\d+\.\d+", s or "")) else None)}
 exec(compile(arv, "apostador", "exec"), ns)

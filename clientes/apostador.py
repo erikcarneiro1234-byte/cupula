@@ -11,6 +11,7 @@ Um Chrome por (cliente, casa), aberto só quando precisa; fecha com 10 min parad
 import apelido as AP              # 31/12: começo do e-mail de cada conta
 import login_casa as LC        # 31/12 (Victor): entrar de novo com o login salvo
 import asyncio
+import contextvars
 import importlib.util
 import json
 import os
@@ -342,6 +343,7 @@ async def _jogou(page, t, brl, real, minimo, _de_novo=False):
     # escrita no bilhete e fazia o robô ignorar a recusa da casa -> só vale o texto que APARECEU depois do clique, e ele vai para o registro
     base_tx = set(await _jg_textos(page))
     novas = []
+    clicou()
     try:
         await botao.click(timeout=8000)
     except Exception:
@@ -570,6 +572,40 @@ def proxy_pw(v):
         return {"server": f"http://{pt[0]}:{pt[1]}", "username": pt[2], "password": pt[3]}
     u = urlparse(v if "://" in v else "http://" + v)
     return {"server": f"{u.scheme}://{u.hostname}:{u.port}", "username": unquote(u.username or ""), "password": unquote(u.password or "")}
+
+
+# 31/12 (vigia): a partir do clique em apostar, qualquer erro (página que caiu, por exemplo) é "CONFIRA NA CASA": nada de "não apostei",
+# de ALT nem de nova tentativa. O robo_cli põe um dicionário novo por ida; clicou() anota ANTES do clique.
+CLIQUE = contextvars.ContextVar("clique", default=None)
+
+
+def clicou():
+    d = CLIQUE.get()
+    if d is not None:
+        d["c"] = True
+
+
+async def foto(cli, casa, arq):
+    """foto da tela da casa logo depois do erro (só para o vigia; nunca atrapalha a aposta). -> caminho ou None."""
+    n = NAV.get((cli["id"], casa))
+    try:
+        if not n or n["page"].is_closed():
+            return None
+        arq.parent.mkdir(mode=0o700, exist_ok=True)
+        await asyncio.wait_for(n["page"].screenshot(path=str(arq), type="jpeg", quality=45, timeout=5000), 8)
+        os.chmod(arq, 0o600)
+        return str(arq)
+    except Exception as e:
+        print("vigia foto:", type(e).__name__, flush=True)
+        return None
+
+
+async def reabrir(cli, casa):
+    """a página caiu -> fecha o Chrome dessa conta (se ninguém está usando) para a nova tentativa abrir outro."""
+    k = (cli["id"], casa)
+    async with TRAVAS.setdefault(k, asyncio.Lock()):
+        if k in NAV and not NAV[k].get("ocupado"):
+            await fechar(k)
 
 
 def _chrome_vivo(pasta):
@@ -916,6 +952,7 @@ async def _coco(page, cs, t, brl, real, minimo):
     if not real:
         await M.limpar(page)
         return True, nota + f"🧪 TESTE: bilhete montado e conferido, {txt} @ {odd} — não apostei", odd, txt
+    clicou()
     ok, msg2 = await (M.apostar(page, minimo) if cs in ("cocobet", "mystake") else M.apostar(page))
     velho = "não consegui aceitar" in msg2   # aviso de odd nova com o bilhete ainda na odd velha
     if ok and cs in ("cocobet", "mystake") and getattr(M, "ULT_ODD", [None])[0]:
@@ -993,6 +1030,7 @@ async def _1win(page, t, brl, real, minimo):
     if not real:
         await W.limpar(page)
         return True, f"🧪 TESTE: cupom montado e conferido, {txt} @ {odd} — não apostei", odd, txt
+    clicou()
     ok, msg2 = await W.apostar(page)
     if not ok or "contei como feita" in msg2:
         for _ in range(4):
@@ -1039,6 +1077,7 @@ async def _bullsw(page, B, casa, t, brl, real, minimo):
     if not real:
         await B.limpar(page)
         return True, f"🧪 TESTE: bilhete montado e conferido, {txt} @ {odd} — não apostei", odd, txt
+    clicou()
     ok, msg2 = await B.apostar(page)
     if not ok or "contei como feita" in msg2:
         for _ in range(4):
@@ -1067,6 +1106,22 @@ async def _ler_e_anotar(page):
     SALDO_ANTES[id(page)] = r[0]
     return r
 P.ler_saldo = _ler_e_anotar
+
+
+# 31/12 (vigia): superodd (P.executar) clica lá dentro -> a marca entra pelo próprio botão de apostar
+_clicar_casa, _esperar_casa = P.clicar, P._esperar_resultado
+
+
+async def _clicar_marcando(page, loc, *a, **k):
+    if P.SEL["botao_apostar"] in repr(loc).replace('\\"', '"') or "Fazer Aposta" in repr(loc):
+        clicou()
+    return await _clicar_casa(page, loc, *a, **k)
+
+
+async def _esperar_marcando(*a, **k):
+    clicou()
+    return await _esperar_casa(*a, **k)
+P.clicar, P._esperar_resultado = _clicar_marcando, _esperar_marcando
 
 
 async def _entrou_pelo_saldo(page, casa, antes, brl, esperas=(12, 15, 25)):
@@ -1129,6 +1184,7 @@ async def _plat_apostar(page, M, casa, t, brl, real, minimo):
     if not real:
         await M.limpar(page)
         return True, f"🧪 TESTE: bilhete montado e conferido, {txt} @ {odd} — não apostei", odd, txt
+    clicou()
     r = await M.apostar(page, brl, odd)
     ok, msg2 = r.ok, (r.msg + (f" · ID {r.aposta_id}" if getattr(r, "aposta_id", None) else ""))
     if not ok and getattr(r, "tentou_apostar", False):
@@ -1311,6 +1367,7 @@ async def _plat_lateral(page, M, casa, t, brl, real, minimo):
         await P._limpar_bilhete(page)
         return True, f"🧪 TESTE: bilhete montado e conferido ({info}), {txt} @ {odd} — não apostei", odd, txt
     so = type("SO", (), {"casa": casa, "odd": odd})()
+    clicou()
     await P.clicar(page, page.locator(P.SEL["botao_apostar"]).first)
     r = await P._esperar_resultado(page, so, brl, odd, P.SLIP, P._limpar_bilhete)
     ok, msg = r.ok, r.msg
@@ -1508,6 +1565,7 @@ async def _ev_br365(page, casa, i, cf, real):
     if not real:
         await M.limpar(page)
         return True, f"🧪 TESTE: bilhete montado e conferido, {_r(brl)} ({u:g}u) @ {odd} — não apostei", odd, brl
+    clicou()
     r = await M.apostar(page, brl, odd)
     if not r.ok:
         await M.limpar(page)
@@ -1643,6 +1701,7 @@ async def _ev_bk(page, casa, i, cf, real):
     fim = time.time() + 60
     while not (await bt.count() and await bt.is_enabled()) and time.time() < fim:
         await page.wait_for_timeout(1000)
+    clicou()
     try:
         await bt.click(timeout=6000)
     except Exception:
@@ -1725,6 +1784,7 @@ async def _ev_bf(page, casa, i, cf, real):
     if not real:
         await BF.limpar(page)
         return True, f"🧪 TESTE: bilhete montado ({desc}), {_r(brl)} ({u:g}u) @ {odd} — não apostei", odd, brl
+    clicou()
     ok, msg2 = await BF.apostar(page)
     if not ok and "contei como feita" in msg2 and saldo is not None:   # como no robô do dono: confere pelo saldo
         await page.wait_for_timeout(15000)
@@ -1771,6 +1831,7 @@ async def _ev_ivi(page, casa, i, cf, real):
     if (ja := await IV.ja_apostei(page, linha)):
         await IV.limpar(page)
         return False, f"você já tem essa aposta hoje na Ivibet ({ja}) — não repeti", odd, brl
+    clicou()
     ok, msg = await IV.apostar(page, linha)
     if not ok and "contei como feita" in msg:
         return True, f"{_r(brl)} @ {odd} · ⚠️ {msg} — confira na casa", odd, brl
@@ -1836,6 +1897,7 @@ async def executar_ivi(cli, casa, i, brl, real, odd_min):
                     if (ja := await IV.ja_apostei(page, linha)):
                         await IV.limpar(page)
                         return False, f"você já tem essa aposta hoje na Ivibet ({ja}) — não repeti", odd, brl
+                    clicou()
                     ok, msg = await IV.apostar(page, linha)
                     if not ok and "contei como feita" in msg:
                         return True, f"{_r(brl)} @ {odd} · ⚠️ {msg} — confira na casa", odd, brl
@@ -1917,6 +1979,7 @@ async def _ev_plat(page, casa, i, cf, real):
         await page.wait_for_timeout(800)
         await P._limpar_bilhete(page)
         return True, f"🧪 TESTE: bilhete montado e conferido, {_r(brl)} ({u:g}u) @ {odd} — não apostei", odd, brl
+    clicou()
     await P.clicar(page, page.locator(P.SEL["botao_apostar"]).first)
     so = type("SO", (), {"casa": casa, "odd": odd})()
     r = await P._esperar_resultado(page, so, brl, odd, P.SLIP, P._limpar_bilhete)
@@ -2190,6 +2253,7 @@ async def _thunderpick(page, t, brl, real, minimo):
     if not real:
         await _tp_limpar(page)
         return True, f"🧪 TESTE: bilhete montado e conferido ({info}), {valor:.2f} {moeda} ≈ {txt} @ {odd} — não apostei", odd, txt
+    clicou()
     await botao.click()
     tentou = limitou = False
     for _ in range(21):

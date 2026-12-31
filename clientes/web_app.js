@@ -492,6 +492,10 @@ async function carregarAdm() {
 async function carregarProblemas() {
   let j; try { j = await api("/problemas"); } catch (e) { return; }
   const hm = q => new Date(q * 1000).toLocaleString("pt-BR", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"});
+  // 31/12 (vigia): o mesmo erro em vários jogos e clientes = uma linha só
+  $("defeitosCard").hidden = !(j.defeitos || []).length;
+  $("defeitos").innerHTML = (j.defeitos || []).map(d => `<div class="ap"><span class="suave" style="font-size:13px">${hm(d.ultima)}</span>
+    <div><b>${esc(d.casa || "?")}</b> · ${d.vezes}x<small>${esc(d.motivo)}</small></div><div></div></div>`).join("");
   $("problemas").innerHTML = (j.problemas || []).map(p => `<div class="ap"><span class="suave" style="font-size:13px">${hm(p.quando)}</span>
     <div><b>${esc(p.nome || "?")}</b> <span class="suave">(cliente ${p.cliente})</span>${p.casa ? ` · <b>${esc(p.casa)}</b>` : ""}<small>${esc(p.texto)}</small></div><div></div></div>`).join("")
     || `<p class="suave">Nenhum problema até agora.</p>`;

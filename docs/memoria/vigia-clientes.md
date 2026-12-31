@@ -1,0 +1,16 @@
+---
+name: vigia-clientes
+description: Cúpula Auto: vigia que resolve sozinho a aposta que não saiu (clientes/vigia.py), nova tentativa, dúvida e defeitos
+---
+31/12/2026, pedido do Victor ("vc não tem um vigia? pra ver o erro, ensinar a corrigir sozinho?").
+- `clientes/vigia.py` separa cada erro (`tipo`): dúvida, passageiro, cliente, mercado, defeito. Quem repete é `robo_cli._de_novo`.
+- **Marca do clique** (`apostador.CLIQUE`/`clicou()`): TODO clique em apostar tem `clicou()` na linha de cima (o teste confere). Depois dela,
+  qualquer erro vira "CONFIRA NA CASA": sem nova tentativa, sem ALT, sem próxima conta. Antes, página que caía depois do clique virava
+  "erro abrindo a casa... Não apostei" e podia ir para a ALT.
+- Passageiro (não abriu, não leu odd/saldo, bilhete vazio): fecha o Chrome se a página caiu e tenta de novo em 30 s e +90 s, relendo pausa,
+  filtro, limites, hora do jogo, aposta igual por outra tip e 👍 do cliente. Só no modo real e só se não foi para outra casa/conta.
+- Cliente (saldo/login): espera até 20 min ele resolver no painel e tenta uma vez.
+- Linha em dúvida conta como "já tem" (`em_duvida`): a mesma tip em outro grupo não aposta por cima.
+- Defeitos: tabela `defeitos` + foto em /opt/clientes/vigia_fotos (só no servidor; pode mostrar saldo). Painel: Problemas > Mais repetidos.
+  Lista: `/opt/robo/venv/bin/python /opt/clientes/vigia.py`; consertado: `vigia.py resolvido N`.
+- Mudança de código só com o ok do Victor. EV+ automático só ganhou a marca do clique (a lista já volta sozinha).

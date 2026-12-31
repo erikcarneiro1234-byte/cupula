@@ -32,6 +32,7 @@ import telegram_cli as TG       # 26/12 (dono): Telegram do próprio cliente -> 
 import ganhos as GA             # 30/12: lucro do cliente = Track dele
 import apelido as AP            # 31/12: começo do e-mail de cada conta
 import login_casa as LC         # 31/12 (Victor): login automático, só para quem salvar
+import vigia as VG              # 31/12 (Victor): separa e junta os erros das apostas
 import filtros as FI            # 30/12 (Victor): esportes e odd que o cliente escolheu em cada casa
 
 PASTA = Path(os.environ.get("CLIENTES_PASTA", "/opt/clientes"))
@@ -932,13 +933,24 @@ def _vigia_problemas():
             desde = max(_INICIO, time.time() - 6 * 3600)
             with db() as c:
                 er = [dict(r) for r in c.execute("select id, cliente, casa, jogo, pick, msg from apostas where status='erro' and quando>?", (desde,))]
+                # 31/12 (vigia): tip que o robô não soube ler também é problema -> 1 aviso por tip, não por cliente
+                nl = [dict(r) for r in c.execute("select min(id) id, cliente, casa, msg, post, tipster from apostas where status='sem_casa' and quando>?"
+                                                 " and msg like '%não consegui ler essa tip%' group by post", (desde,))]
+                VG.criar(c)
+                for a in nl:
+                    if not c.execute("select 1 from alertas where ref=?", (f"l{a['post']}",)).fetchone():   # (esta volta roda a cada 20 s: conta uma vez)
+                        VG.anotar(c, a["casa"], "não consegui ler essa tip", f"tip {a['post']}", a["tipster"] or "", a["id"])
                 dl = [dict(r) for r in c.execute("select cliente, casa, deslogada from casas where deslogada>?", (desde,))]
             for a in er:
-                if _NAO_E_PROBLEMA.search(a["msg"] or ""):
+                if _NAO_E_PROBLEMA.search(a["msg"] or "") or "🔁 tento de novo em" in (a["msg"] or ""):   # (ainda vai tentar: espera o fim)
                     continue
+                dv = VG.duvidosa(a["msg"])   # pode ter entrado = 1 aviso por jogo; o resto = 1 aviso a cada 6 h por cliente e motivo
                 alerta(a["cliente"], CASA.get(base(a["casa"] or ""), {}).get("n", a["casa"]),
                        f"aposta não saiu — {a['jogo'] or ''} · {a['pick'] or ''}: {a['msg'] or ''}",
-                       ref=f"a{a['cliente']}|{base(a['casa'] or '')}|{a['jogo']}|{re.sub(r'[0-9.,]+', '', a['msg'] or '')[:60]}")   # 30/12: várias contas da mesma casa na mesma aposta = 1 aviso
+                       ref=f"a{a['cliente']}|{base(a['casa'] or '')}|{a['jogo']}|{re.sub(r'[0-9.,]+', '', a['msg'] or '')[:60]}" if dv   # 30/12: várias contas da mesma casa na mesma aposta = 1 aviso
+                       else f"v{a['cliente']}|{VG.chave(a['casa'], a['msg'])}|{int(time.time() // 21600)}")
+            for a in nl:
+                alerta(a["cliente"], CASA.get(base(a["casa"] or ""), {}).get("n", a["casa"]), "o robô não conseguiu ler uma tip dessa casa (vale para todos os clientes do grupo)", ref=f"l{a['post']}")
             for x in dl:
                 alerta(x["cliente"], nome_conta(x["casa"]), "a sessão da casa caiu (deslogou): o robô pausou essa casa até o cliente tocar em Entrar de novo",
                        ref=f"d{x['cliente']}|{x['casa']}|{int(x['deslogada'])}")
@@ -951,6 +963,12 @@ def lista_problemas():
     with db() as c:
         return [dict(r) for r in c.execute("select a.quando, a.cliente, k.nome, a.casa, a.texto from alertas a left join clientes k on k.id=a.cliente"
                                            " order by a.quando desc limit 200")]
+
+
+def lista_defeitos():
+    with db() as c:
+        VG.criar(c)
+        return [{"casa": CASA.get(r[1], {}).get("n", r[1]), "motivo": r[2], "vezes": r[3], "ultima": r[5], "jogo": r[6]} for r in VG.abertos(c)]
 
 
 def lista_admin():
@@ -1054,7 +1072,7 @@ class H(BaseHTTPRequestHandler):
         if rota == "/adm" and cli["admin"]:
             return self._json(lista_admin())
         if rota == "/problemas" and cli["admin"]:
-            return self._json({"problemas": lista_problemas()})
+            return self._json({"problemas": lista_problemas(), "defeitos": lista_defeitos()})
         self._json({"erro": "não achei"}, 404)
 
     def do_POST(self):

@@ -37,7 +37,7 @@ RP = pegar("robo/br365_ponte.py", {"_link", "CASA_RE", "ler"}, {"re": re, "OW": 
 A = pegar("clientes/apostador.py", {"_plat", "PLAT", "_ler_plat", "_promo_id", "_ler_promo", "_ler_br365", "_executar", "_odd_ok", "PROMO_API", "_promo",
                                     "_plat_lateral", "_perna", "_lista_so", "TEM_SO", "_chave_so", "tem_so", "ver_clones", "_plat_apostar", "ODD_MIN", "ODD_ACIMA", "NOME", "base", "_sem", "_r"},
           {"re": re, "json": json, "time": time, "asyncio": asyncio, "importlib": importlib, "ROBO": RAIZ / "robo", "P": P, "OP": OP, "RP": RP, "urlsplit": urlsplit,
-           "_gs": lambda p, s: None, "_perna_original": lambda c, pr: ORIG[0]})
+           "clicou": lambda: None, "_gs": lambda p, s: None, "_perna_original": lambda c, pr: ORIG[0]})
 ORIG = [None]
 ler_betou = A._ler_plat(r"bett?ou(?:\.fun|\.com)?", r"bett?ou\.\w+/\S*?[?&]peixe=([\w.\-]+)")
 
@@ -134,7 +134,7 @@ rs += [("lê a superodd da Betou", bool(t) and t["_promo"] == {"id": "22490424",
        ("tip normal: como antes", "_promo" not in ler_betou(re.sub(r"🚦.*\n", "", post())))]
 
 pasta = Path(tempfile.mkdtemp())
-cx = sqlite3.connect(pasta / "b.db"); cx.execute("create table apostas(cliente, quando, post, tipster, jogo, pick, status, valor, casa)"); cx.commit()
+cx = sqlite3.connect(pasta / "b.db"); cx.execute("create table apostas(cliente, quando, post, tipster, jogo, pick, status, valor, casa, modo, msg)"); cx.commit()
 
 
 def db():
@@ -144,8 +144,8 @@ def db():
 
 (pasta / "so.json").write_text(json.dumps([{"msg_id": 7, "odd": 1.5, "link": "https://betou.fun/sports#/event/18349187"}]), encoding="utf-8")
 (pasta / "posts.json").write_text(json.dumps({"-1:9": {"texto": post(t=22484351, pick="Landry Shamet mais de 2,5 - Rebotes + Assistências")}}), encoding="utf-8")
-R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "ja_apostado", "unidade_de", "contas_de", "sem_limite_dia", "ja_hoje", "_chave_linha", "ja_tem", "_PAL_COMUNS", "_boost_de", "ja_tem_boost", "_casa_do_so"},
-          {"no_stop": lambda c: False, "FI": __import__("filtros"), "re": re, "json": json, "time": time, "A": types.SimpleNamespace(NOME=A.NOME, base=A.base, nome=lambda k: k, _sem=A._sem, n_conta=lambda k: 1, tem_so=lambda c, t: A.tem_so(c, t)), "CP": CP, "db": db, "math": __import__("math"),
+R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "ja_apostado", "unidade_de", "contas_de", "sem_limite_dia", "ja_hoje", "_chave_linha", "ja_tem", "_PAL_COMUNS", "_boost_de", "ja_tem_boost", "_casa_do_so", "em_duvida"},
+          {"VG": __import__("vigia"), "no_stop": lambda c: False, "FI": __import__("filtros"), "re": re, "json": json, "time": time, "A": types.SimpleNamespace(NOME=A.NOME, base=A.base, nome=lambda k: k, _sem=A._sem, n_conta=lambda k: 1, tem_so=lambda c, t: A.tem_so(c, t)), "CP": CP, "db": db, "math": __import__("math"),
            "MP": types.SimpleNamespace(ativo=lambda c: True), "SO_FEED": pasta / "so.json", "POSTS": pasta / "posts.json", "datetime": __import__("datetime").datetime,
            "BRT": __import__("datetime").timezone.utc})
 R.decidir.__globals__["A"].so_casa = lambda n: str(n or "").lower().replace(" ", "") or None
@@ -159,7 +159,7 @@ def dec(tx, cli=cli, **k):
 
 def linha(post_, pick, casa="betou"):
     with db() as c:
-        c.execute("delete from apostas"); c.execute("insert into apostas values(4,?,?,'x','Utah Jazz x NY Knicks',?,'feita',50,?)", (time.time(), post_, pick, casa))
+        c.execute("delete from apostas"); c.execute("insert into apostas(cliente, quando, post, tipster, jogo, pick, status, valor, casa) values(4,?,?,'x','Utah Jazz x NY Knicks',?,'feita',50,?)", (time.time(), post_, pick, casa))
 
 
 SH = post(t=22484351, pick="Landry Shamet mais de 2,5 - Rebotes + Assistências", pct="0,98")

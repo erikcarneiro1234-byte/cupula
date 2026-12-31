@@ -90,7 +90,7 @@ ver("recusa o que não faz sentido", falha({"casa": "zz"}) and falha({"casa": "b
 A = types.SimpleNamespace(base=lambda k: k.split("~")[0], NOME={}, n_conta=lambda k: 1)
 R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "ja_apostado", "unidade_de", "contas_de", "sem_limite_dia"},
           {"no_stop": lambda c: False, "re": re, "json": json, "A": A, "FI": FI, "CP": None, "MP": types.SimpleNamespace(ativo=lambda c: True), "math": __import__("math"),
-           "ja_tem": lambda *a, **k: False, "ja_tem_boost": lambda *a: False, "ja_hoje": lambda c: 0})
+           "ja_tem": lambda *a, **k: False, "ja_tem_boost": lambda *a: False, "em_duvida": lambda *a: False, "ja_hoje": lambda c: 0})
 cli = lambda **cf: {"id": 5, "admin": 0, "plano": "pro", "casas_ok": ["99play", "cocobet"], "casas_off": [], "casas": {}, "cfg": {"unidade": 50, "teto": 200, "lim_dia": 1000, "modo": "real", **cf}}
 t = lambda **k: {"jogo": "a x b", "pick": "x", "odd": 1.6, "u": 1, **k}
 d = lambda c, casa, tt: R.decidir(c, [(casa, tt)], None, "aguas")[0]

@@ -19,7 +19,7 @@ async def _txt(page, sel):
 P = types.SimpleNamespace(_txt=_txt, _odd_txt=lambda s: float(re.search(r"[\d.,]+", s).group(0).replace(".", "").replace(",", ".")) if re.search(r"\d", s) else None,
                           _fmt_valor=lambda v: f"{v:.2f}".replace(".", ","))
 P._odd_txt = lambda s: (lambda m: float(m.group(0).replace(",", ".")) if m else None)(re.search(r"\d+[.,]\d+", s or ""))
-ns = {"re": re, "asyncio": asyncio, "P": P, "_r": lambda v: f"R$ {v:.2f}".replace(".", ","), "_gs": lambda *a: None, "_odd_ok": lambda o, m, t: None if o and o >= m else "odd baixa"}
+ns = {"clicou": lambda: None, "re": re, "asyncio": asyncio, "P": P, "_r": lambda v: f"R$ {v:.2f}".replace(".", ","), "_gs": lambda *a: None, "_odd_ok": lambda o, m, t: None if o and o >= m else "odd baixa"}
 exec(compile(arv, "apostador", "exec"), ns)
 
 PAG = """<body><div>SALDO</div><div>R$ %(saldo)s</div><button class="sbo-odd" data-selection-id="7" data-odd="1.90" data-mercado="Total" data-rotulo="Menos" onclick="painel.innerHTML=molde.innerHTML;painel.hidden=false">1.90</button>

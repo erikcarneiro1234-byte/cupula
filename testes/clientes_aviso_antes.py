@@ -44,10 +44,18 @@ def db():
     yield types.SimpleNamespace(execute=lambda *a: None)
 
 
+sys.path.insert(0, str(RAIZ / "clientes"))
+import contextvars   # noqa: E402
+import vigia as VG   # noqa: E402
+VG.anotar = lambda *a, **k: None
+
+
+async def _nada(*a):
+    return None
 sys.modules["bot_cli"] = types.SimpleNamespace(avisar=lambda cid, txt: fez.append("aviso " + txt.split("\n")[0]) or 1)
 R = pegar("clientes/robo_cli.py", {"_TAREFAS", "_tarefa", "_rodar", "nomec"},
-          {"asyncio": asyncio, "re": re, "time": time, "json": json, "db": db, "_INCERTO": re.compile("CONFIRA"), "saldo_depois": saldo_depois,
-           "A": types.SimpleNamespace(executar=executar, nome=lambda c: "CocoBet", base=str), "_plano_alt": lambda *a: None, "_proxima_conta": lambda *a: None, "_lim_tip": lambda t: None, "FI": types.SimpleNamespace(odd_min=lambda *a: None), "texto_claro": lambda r, o=None: r, "_top_sel": lambda *a: ("", ""),
+          {"VG": VG, "_ini_ts": lambda t: None, "_de_novo": _nada, "asyncio": asyncio, "re": re, "time": time, "json": json, "db": db, "_INCERTO": re.compile("CONFIRA"), "saldo_depois": saldo_depois,
+           "A": types.SimpleNamespace(CLIQUE=contextvars.ContextVar("c"), foto=_nada, executar=executar, nome=lambda c: "CocoBet", base=str), "_plano_alt": lambda *a: None, "_proxima_conta": lambda *a: None, "_lim_tip": lambda t: None, "FI": types.SimpleNamespace(odd_min=lambda *a: None), "texto_claro": lambda r, o=None: r, "_top_sel": lambda *a: ("", ""),
            "TG": types.SimpleNamespace(curtir=curtir_preso, TIPSTER={}), "track_planilhar": lambda *a: fez.append("track")})
 erros = 0
 
