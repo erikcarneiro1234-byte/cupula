@@ -491,11 +491,8 @@ def valores_contas(cli, casa, total, limite=None):
 # 30/12 (Bika: "a Trunfo é clone da BR365 em superodds ... vou precisar de 15 contas, essas 5 que excede ele pega na Trunfo"):
 # 31/12 (Victor: "se vale 9% e tinha 4 contas na BR365, ele deveria poder passar o resto nos clones"): vale para a superodd do tópico
 # da Cúpula e para a dos canais do Peixe. A ordem é a ordem em que o que falta vai; casa que não tem a superodd é pulada.
-# Lista do Victor (31/12): 99play + Trunfobet; BR365 + Velvet + Betaro. Conferido nas listas públicas das casas às 10:40 do mesmo dia:
-# BR365 = Trunfobet (20 de 20 números iguais) e Velvet = Betaro (20 de 20); os outros pares, 0 -> a que bate vem primeiro.
-# 31/12 11:31 (Victor: "a Trunfo não espelha, não"): a 99play não tem clone; um grupo só: BR365 + Trunfobet + Velvet + Betaro.
-SO_CLONES = {"br365": ["trunfobet", "velvetspin", "betaro"], "trunfobet": ["br365", "velvetspin", "betaro"],
-             "velvetspin": ["betaro", "br365", "trunfobet"], "betaro": ["velvetspin", "br365", "trunfobet"]}
+# Lista do Victor (31/12 11:33): "Trunfo = br365 / 99 NADA / Betaro = velvet". Bate com as listas públicas das casas (20 de 20 iguais em cada par).
+SO_CLONES = {"br365": ["trunfobet"], "trunfobet": ["br365"], "velvetspin": ["betaro"], "betaro": ["velvetspin"]}
 
 
 def clones(casa):
