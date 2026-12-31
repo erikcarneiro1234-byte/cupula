@@ -1,6 +1,6 @@
 """31/12 (Bika, 1win): proxy que não chega na casa, clique na odd que trava e trava de reinício. Tudo de mentira: não abre casa nem proxy de verdade.
 Uso: python testes/clientes_proxy.py"""
-import ast, asyncio, re, sqlite3, subprocess, sys, tempfile, time, types
+import ast, asyncio, re, sqlite3, ssl, subprocess, sys, tempfile, time, types
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -15,6 +15,22 @@ pega = lambda *n: [x for x in arv.body if getattr(x, "name", "") in n or (isinst
 
 async def saude():
     recusa, conexoes = {"ruim.casa"}, []
+    d = tempfile.mkdtemp()
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", d + "/k", "-out", d + "/c", "-days", "2", "-subj", "/CN=casa"],
+                   check=True, capture_output=True)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(d + "/c", d + "/k")
+
+    async def site(r, w):
+        await r.read(1); w.close()
+    casa = await asyncio.start_server(site, "127.0.0.1", 0, ssl=ctx)
+
+    async def passa(r, w):
+        try:
+            while b := await r.read(4096):
+                w.write(b); await w.drain()
+        except OSError:
+            pass
+        w.close()
 
     async def lidar(r, w):
         cab = (await r.readuntil(b"\r\n\r\n")).decode()
@@ -23,7 +39,11 @@ async def saude():
         if host == "volta.casa" and sum(h == host for h, _ in conexoes) >= 3:
             recusa.discard(host)
         w.write(b"HTTP/1.1 424 Failed Dependency\r\n\r\n" if host in recusa else b"HTTP/1.1 200 OK\r\n\r\n")
-        await w.drain(); w.close()
+        await w.drain()
+        if host in recusa or host == "corta.casa":   # corta.casa: diz 200 e derruba (o proxy antigo do Bika, 31/12)
+            return w.close()
+        r2, w2 = await asyncio.open_connection("127.0.0.1", casa.sockets[0].getsockname()[1])
+        await asyncio.gather(passa(r, w2), passa(r2, w))
     srv = await asyncio.start_server(lidar, "127.0.0.1", 0)
     px = {"server": f"http://127.0.0.1:{srv.sockets[0].getsockname()[1]}", "username": "u", "password": "p"}
     fora = {"server": "http://127.0.0.1:1", "username": "u", "password": "p"}
@@ -33,13 +53,15 @@ async def saude():
     async def avisar(cid, casa):
         av.append((cid, casa))
     recusa.add("volta.casa")
-    alvos = [(5, "1win", px, "ruim.casa"), (5, "mystake", px, "boa.casa"), (5, "ivibet", px, "volta.casa"), (4, "1win", fora, "boa.casa"), (4, "betou", fora, "boa.casa")]
+    ok("casa abre pelo proxy", await PS.chega(px, "boa.casa", 5))
+    ok("proxy diz 200 e derruba: não abre", not await PS.chega(px, "corta.casa", 5))
+    alvos = [(5, "betou", px, "corta.casa"), (5, "1win", px, "ruim.casa"), (5, "mystake", px, "boa.casa"), (5, "ivibet", px, "volta.casa"), (4, "1win", fora, "boa.casa"), (4, "betou", fora, "boa.casa")]
     await PS.volta(alvos, avisar)
-    ok("avisa só a casa que o proxy recusa; proxy fora = um aviso só", sorted(av) == [(4, "*"), (5, "1win")])
+    ok("avisa só a casa que o proxy recusa; proxy fora = um aviso só", sorted(av) == [(4, "*"), (5, "1win"), (5, "betou")])
     ok("manda a senha do proxy", all(a for _, a in conexoes))
     await PS.volta(alvos, avisar)
-    ok("não repete o aviso", len(av) == 2)
-    srv.close()
+    ok("não repete o aviso", len(av) == 3)
+    srv.close(); casa.close()
 
 
 async def goto():
