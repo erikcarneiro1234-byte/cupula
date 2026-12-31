@@ -261,6 +261,14 @@ def ja_tem(cid, jogo, pick=None, dias=3):
     return any(_chave_linha(r["jogo"], r["pick"]) == _chave_linha(jogo, pick) for r in rs)
 
 
+def ja_apostado(cid, jogo, pick, dias=2):
+    """R$ que o cliente já tem nessa linha, somando todas as contas e casas."""
+    with db() as c:
+        rs = c.execute("select jogo, pick, valor from apostas where cliente=? and quando>? and status in ('teste','feita','fila')",
+                       (cid, time.time() - dias * 86400)).fetchall()
+    return round(sum(float(r["valor"] or 0) for r in rs if _chave_linha(r["jogo"], r["pick"]) == _chave_linha(jogo, pick)), 2)
+
+
 _PAL_COMUNS = {"mais", "menos", "pontos", "rebotes", "assistencias", "total", "jogador", "incluindo", "prorrogacao", "gols", "duplo", "fazer", "para",
                "chutes", "escanteios", "cartoes", "vencedor", "handicap", "tempo", "jogo", "time", "marcar"}
 
@@ -571,7 +579,7 @@ def decidir(cli, cands, tip, tk=None):
         if not total and (mj := re.search(r"j[áa] temos\s*(\d+(?:[.,]\d+)?)\s*(?:u|%)", txt, re.I)):
             total = round(float(mj.group(1).replace(",", ".")) + u, 2)
         if ja_tem(cli["id"], t["jogo"], t["pick"], dias=2) or t.get("_ref_ok"):
-            t = dict(t, nota=f"{'SOBRECARGA' if re.search(r'sobrecarga', txt, re.I) else 'APORTE'}: você já tinha a original, fui só na diferença")
+            t = dict(t, nota=f"{'SOBRECARGA' if re.search(r'sobrecarga', txt, re.I) else 'APORTE'}: você já tinha a original, fui só na diferença", _total_u=total)
         elif total and total > u:
             u = total
             t = dict(t, aporte=False, nota=f"era {'SOBRECARGA' if re.search(r'sobrecarga', txt, re.I) else 'APORTE'}, mas você não tinha a original: fui no valor cheio ({total:g}u)")
@@ -582,6 +590,14 @@ def decidir(cli, cands, tip, tk=None):
     if no_stop(cli):
         return "limite", 0, casa, f"🛑 você já perdeu R$ {perdeu_hoje(cli):.0f} hoje e pediu para parar em R$ {float(cf['stop']):.0f} (aba Valores)", None
     valor = round(min(u * unidade_de(cf, tk), float(cf["teto"])), 2)
+    if t.get("_total_u"):   # 30/12 (Bika, BR365 21:29: a diferença saiu em cada conta, e ele já tinha 10x a original): o total do
+        # aporte conta tudo o que já está nessa linha, em todas as contas -> só completa o que faltar, nunca mais que a diferença
+        ja = ja_apostado(cli["id"], t["jogo"], t["pick"])
+        falta = round(float(t["_total_u"]) * unidade_de(cf, tk) - ja, 2)
+        if falta < valor - 0.01:
+            valor = falta
+            if valor < PECA_MIN:
+                return "repetida", 0, casa, f"você já tem R$ {ja:.2f} nessa aposta, o total do aporte (somando as contas) — não apostei mais", None
     if valor < 1:   # 30/12: nunca vai à casa com valor zero
         return "erro", 0, casa, "o valor da aposta deu R$ 0 (confira a unidade e o máximo por aposta na aba Valores)", None
     # superodd: nunca passa do 🚦 do post em cada conta. Tip comum: o 🚦 só reparte entre as contas de quem tem mais de uma

@@ -31,7 +31,7 @@ ns = {"re": re, "math": math, "time": time, "db": db, "A": A, "asyncio": asyncio
       "track_planilhar": lambda *a: TRACK.append((a[2], a[7])), "_top_sel": lambda *a: ("", ""),
       "TG": types.SimpleNamespace(TIPSTER={}, curtir=None), "saldo_depois": None, "_tarefa": lambda co: FILA.append(co)}
 arv = ast.parse((RAIZ / "clientes/robo_cli.py").read_text(encoding="utf-8"))
-quer = {"justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "_so_clone", "SO_CLONE", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
+quer = {"decidir", "_filtrar", "ja_tem", "ja_apostado", "_chave_linha", "justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "_so_clone", "SO_CLONE", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
 arv.body = [n for n in arv.body if getattr(n, "name", None) in quer or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in quer)]
 exec(compile(arv, "robo_cli", "exec"), ns)
 R = types.SimpleNamespace(**ns)
@@ -139,6 +139,39 @@ f, l = rodar([(False, "a odd mudou para 1.5 — NÃO apostei", None)])
 ok("odd caiu: não sai tentando nas outras", len(f) == 1)
 f, l = rodar([(True, "🧪 TESTE", 50), (True, "🧪 TESTE", 50), (True, "🧪 TESTE", None)], modo="teste")
 ok("modo teste segue a mesma conta e não planilha", len(f) == 3 and not TRACK)
+
+# APORTE com várias contas (Bika, BR365 21:29: R$ 25 em cada conta)
+sys.path.insert(0, str(RAIZ / "clientes"))
+ns.update(FI=__import__("filtros"), MP=types.SimpleNamespace(ativo=lambda c: True), ja_tem_boost=lambda *a: False,
+          CP=types.SimpleNamespace(_total_aporte=lambda tx: float(m.group(1)) if (m := re.search(r"valeria ([\d.]+)%", tx)) else None))
+APO = lambda u, tot, jogo: {"jogo": jogo, "pick": "Poeltl mais de 24,5", "odd": 2.15, "u": u, "aporte": True, "_texto": f"APORTE valeria {tot}%", "_esp": ["nba"]}
+
+
+def tenho(jogo, *vals, status="feita"):
+    with db() as c:
+        for n_, v_ in enumerate(vals):
+            c.execute("insert into apostas(cliente, quando, post, casa, jogo, pick, u, valor, status) values(5,?,?,?,?,?,?,?,?)",
+                      (time.time(), f"{jogo}{n_}{status}", f"br365~{n_ + 1}", jogo, "Poeltl mais de 24,5", .61, v_, status))
+
+
+dec = lambda t: R.decidir(cli(), [("br365", t)], None, None)
+tenho("j1", 61)
+d = dec(APO(.25, .86, "j1"))
+ok("aporte de 0,25 em 10 contas: R$ 25 no total, em uma conta só", d[0] == "fila" and list(d[4]["_valores"].values()) == [25] and d[1] == 25, d[3])
+tenho("j2", *[61] * 10)
+d = dec(APO(.25, .86, "j2"))
+ok("já tem R$ 610 da original (10 contas): o aporte não aposta mais nada", d[0] == "repetida" and "610.00" in d[3], d[3])
+tenho("j3", 50, 21)
+d = dec(APO(.25, .86, "j3"))
+ok("já tem 71 em duas contas e o total é 86: só os 15 que faltam", list(d[4]["_valores"].values()) == [15], d[3])
+tenho("j4", 30)
+d = dec(APO(.25, .86, "j4"))
+ok("original entrou menor: o aporte continua só na diferença", d[1] == 25)
+tenho("j5", 61, status="erro")
+d = dec(APO(.25, .86, "j5"))
+ok("a original não entrou: vai no valor cheio, uma conta só", d[1] == 86 and len(d[4]["_valores"]) == 1, d[3])
+d = dec(dict(APO(1.5, 1.8, "j6"), _ref_ok=True, _limite=50))
+ok("aporte com limite de R$ 50: 50 + 50 + 50", list(d[4]["_valores"].values()) == [50, 50, 50], d[3])
 
 T = R.texto_claro
 ok("texto: caiu", T("❌ odd no bilhete 6.21 abaixo da odd da tip -2% 6.301 — não peguei", 6.43) == "❌ A odd caiu (era 6,43, agora 6,21). Não apostei.")

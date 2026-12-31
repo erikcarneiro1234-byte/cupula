@@ -23,3 +23,4 @@ de fora. Rodízio: começa pela conta há mais tempo parada. Conta sem saldo/des
 painel gravava "cheio" sozinho. Código: robo_cli.py repartir/valores_contas/rodizio/_proxima_conta; teste: testes/clientes_contas.py.
 Odd (Victor): vale a odd JUSTA da tip (>= justa aposta, abaixo nao, nos dois sentidos); sem justa, ate 2% abaixo da odd da tip.
 Filtro por limite (aba Filtros, `lim`): tip acima do limite ou sem limite escrito não é apostada. Motivos na tela: `texto_claro`.
+Aporte (30/12 21:29, Bika: R$ 25 em cada conta): a diferença também é um total só, e conta tudo o que já está na linha em todas as contas (`ja_apostado`).
