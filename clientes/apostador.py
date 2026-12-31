@@ -748,8 +748,8 @@ def _odd_ok(odd, minimo, t):
         return f"odd no bilhete {odd} muito acima da tip ({t['odd']}): parece outra linha — não apostei"
     if odd + 1e-9 < minimo:
         return f"odd no bilhete {odd} abaixo da {'justa' if t.get('justa') else 'odd da tip -2%'} {round(minimo, 3)} — não peguei"
-    if not t.get("_promo") and (t.get("n_sel") or len(t.get("sels") or [1])) == 1 and odd < ODD_MIN:   # (superodd não tem odd mínima)
-        return f"odd {odd} abaixo de 1,60 — não peguei"
+    if not t.get("_promo") and (t.get("n_sel") or len(t.get("sels") or [1])) == 1 and odd < (t.get("_min_cli") or ODD_MIN) - 1e-9:   # (superodd não tem odd mínima)
+        return (f"odd {odd} abaixo da sua mínima {t['_min_cli']:.2f}" if t.get("_min_cli") else f"odd {odd} abaixo de 1,60") + " — não peguei"
     return None
 
 

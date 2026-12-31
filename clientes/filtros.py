@@ -137,6 +137,14 @@ def avaliar(cf, casa, odd, esps, jogo="", liga="", limite=0):
     return acima, bool(acima)
 
 
+def odd_min(cf, casa, esps, jogo="", liga=""):
+    """30/12 (Bika: "meu min aqui é odd 1,49, pq não tá pegando?"): a odd mínima que o cliente pôs para o esporte nessa casa, ou None (vale a
+    do robô, 1,60)."""
+    ok = (regra(cf, casa) or {}).get("esp") or {}
+    vs = [(ok.get(e) or {}).get("min") for e in _com_nba(esps, jogo, liga)]
+    return max(vs) if vs and all(vs) else None
+
+
 def alertar(cf, casa, u):
     """o cliente pediu alerta de odd acima da máxima nessa casa e a tip vale mais que 1u?"""
     return bool((regra(cf, casa) or {}).get("alerta")) and float(u or 0) > ALERTA_U + 1e-9

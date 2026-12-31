@@ -258,7 +258,7 @@ function filtroDesenhar(e, forcar) {
   const cs = e.casas.filter(c => c.conta === 1 && !c.api), op = c => `<option value="${esc(c.k)}" ${c.k === fCasa ? "selected" : ""}>${esc(c.n)}${fs[c.k] ? " 🎯" : ""}</option>`;
   const lin = ([k, t]) => { const v = r.esp[k]; return `<div class="grupo" style="display:block">
       <label style="display:flex;align-items:center;gap:10px;cursor:pointer;min-height:44px"><input type="checkbox" data-esp="${esc(k)}" ${v ? "checked" : ""}> <b>${esc(t)}</b></label>
-      <div class="form" data-faixa="${esc(k)}" style="margin:4px 0 10px;grid-template-columns:1fr 1fr" ${v ? "" : "hidden"}><label class="campo">Odd mínima<input data-emin="${esc(k)}" type="text" inputmode="decimal" placeholder="sem mínima" value="${fOdd(v && v.min)}"></label>
+      <div class="form" data-faixa="${esc(k)}" style="margin:4px 0 10px;grid-template-columns:1fr 1fr" ${v ? "" : "hidden"}><label class="campo">Odd mínima<input data-emin="${esc(k)}" type="text" inputmode="decimal" placeholder="1,60 (padrão)" value="${fOdd(v && v.min)}"></label>
         <label class="campo">Odd máxima<input data-emax="${esc(k)}" type="text" inputmode="decimal" placeholder="sem máxima" value="${fOdd(v && v.max)}"></label></div></div>`; };
   b.dataset.casa = fCasa;
   b.innerHTML = `<label class="campo">1. Casa<select id="fCasa"><option value="">Escolha a casa</option><option value="*" ${fCasa === "*" ? "selected" : ""}>Todas as casas${fs["*"] ? " 🎯" : ""}</option>

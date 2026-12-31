@@ -26,7 +26,9 @@ with db() as c:
 
 A = types.SimpleNamespace(base=lambda k: str(k or "").split("~")[0], n_conta=lambda k: int(str(k).split("~")[1]) if "~" in str(k) else 1,
                           nome=str, NOME={}, saldo_de=lambda *a: None)
-ns = {"re": re, "math": math, "time": time, "db": db, "A": A, "asyncio": asyncio, "sem_limite_dia": lambda c: False, "ja_hoje": lambda cid: ns["_ja"], "_ja": 0,
+sys.path.insert(0, str(RAIZ / "clientes"))
+import filtros as FI   # noqa: E402
+ns = {"re": re, "FI": FI, "math": math, "time": time, "db": db, "A": A, "asyncio": asyncio, "sem_limite_dia": lambda c: False, "ja_hoje": lambda cid: ns["_ja"], "_ja": 0,
       "unidade_de": lambda cf, tk: float(cf["unidade"]), "no_stop": lambda c: False, "Path": Path,
       "track_planilhar": lambda *a: TRACK.append((a[2], a[7])), "_top_sel": lambda *a: ("", ""),
       "TG": types.SimpleNamespace(TIPSTER={}, curtir=None), "saldo_depois": None, "_tarefa": lambda co: FILA.append(co)}
@@ -141,8 +143,7 @@ f, l = rodar([(True, "🧪 TESTE", 50), (True, "🧪 TESTE", 50), (True, "🧪 T
 ok("modo teste segue a mesma conta e não planilha", len(f) == 3 and not TRACK)
 
 # APORTE com várias contas (Bika, BR365 21:29: R$ 25 em cada conta)
-sys.path.insert(0, str(RAIZ / "clientes"))
-ns.update(FI=__import__("filtros"), MP=types.SimpleNamespace(ativo=lambda c: True), ja_tem_boost=lambda *a: False,
+ns.update(MP=types.SimpleNamespace(ativo=lambda c: True), ja_tem_boost=lambda *a: False,
           CP=types.SimpleNamespace(_total_aporte=lambda tx: float(m.group(1)) if (m := re.search(r"valeria ([\d.]+)%", tx)) else None))
 APO = lambda u, tot, jogo: {"jogo": jogo, "pick": "Poeltl mais de 24,5", "odd": 2.15, "u": u, "aporte": True, "_texto": f"APORTE valeria {tot}%", "_esp": ["nba"]}
 
@@ -246,11 +247,31 @@ ok("aposta fechada: diz isso", "fechada" in r[1], r[1])
 r, c = coco([None, None], [], [100], corpo="x" * 500, slip="1\nA - B")
 ok("não deu para saber: 'não consegui confirmar a odd'", "Não consegui confirmar a odd" in T(r[1], 2), r[1])
 
-sys.path.insert(0, str(RAIZ / "clientes"))
-import filtros as FI   # noqa: E402
 ok("limite do post em reais", FI.limite_do_post("🚦 Limite da aposta: US$5,28 (R$30,00)") == 30 and FI.limite_do_post("🚦 Limite da aposta: R$ 1.200,00") == 1200)
 ok("limite só em dólar, ilegível ou ausente = não sei", all(FI.limite_do_post(x) is None for x in ("🚦 Limite da aposta: US$ 5,28", "🚦 Limite da aposta: US$??,00", "💰 R$ 50,00")))
 cf = {"filtros": FI.mudar({}, {"casa": "br365", "esp": {}, "lim": "50"}, ["br365"])}
 av = lambda lim: FI.avaliar(cf, "br365", 2, [None], limite=lim)[0]
 ok("filtro 50: pega 50, pula 999 e sem limite, não mexe no EV+", av(50) is None and "999" in av(999) and "não diz" in av(None) and av(0) is None, av(999))
+# Bika 21:42 (1win 1,51): a odd mínima do filtro vale no lugar do 1,60, a da casa em que a aposta vai
+g = {"re": re, "ODD_ACIMA": 1.4, "ODD_MIN": 1.6}
+exec(compile(ast.Module([x for x in at.body if x.name == "_odd_ok"], []), "a", "exec"), g)
+cf = {"filtros": {"1win": {"esp": {"futebol": {"min": 1.49, "max": 5}, "nba": {"min": None, "max": 2}}}, "botaficha": {"esp": {"futebol": {"min": 1.7, "max": None}}}}}
+mn = lambda casa, e="futebol": FI.odd_min(cf, casa, [e])
+vai = lambda odd, m, tip=1.51, **k: g["_odd_ok"](odd, k.get("justa") or tip * .98, dict(odd=tip, _min_cli=m, **k))
+ok("mínima 1,49 na 1win: 1,51 passa", mn("1win") == 1.49 and vai(1.51, mn("1win")) is None)
+ok("abaixo da mínima dele: não passa", "sua mínima 1.49" in vai(1.48, 1.49), vai(1.48, 1.49))
+ok("sem filtro, ou esporte sem mínima: segue 1,60", mn("betou") is None and mn("1win", "nba") is None and "1,60" in vai(1.51, None))
+ok("na ALT vale a mínima da casa da ALT", mn("botaficha") == 1.7 and "1.70" in vai(1.65, mn("botaficha"), tip=1.65))
+ok("a justa continua mandando", "justa" in vai(1.5, 1.49, justa=1.505))
+ok("texto da mínima", T("odd 1.48 abaixo da sua mínima 1.49 — não peguei", 1.51) == "❌ A odd está em 1,48, abaixo da sua mínima (1,49). Não apostei.", T("odd 1.51 abaixo de 1,60 — não peguei", 1.51))
+visto = []
+
+
+async def _ex(cl, casa, t, val, real):
+    visto.append(t.get("_min_cli"))
+    return True, "aceita", 1.51, val
+A.executar = _ex
+cc = cli(1, "1win"); cc["cfg"].update(cf)
+asyncio.run(R._rodar(cc, por("1win", "min", 50, "fila"), "1win", dict(jogo="A x B", pick="Menos", odd=1.51, u=.5, _esp=["futebol"], _tipster="x"), 50))
+ok("a mínima chega ao bilhete", visto == [1.49])
 print(f"{n} ok")

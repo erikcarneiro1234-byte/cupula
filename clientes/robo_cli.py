@@ -644,7 +644,9 @@ def texto_claro(res, odd_tip=None):
     if m:
         v = float(m.group(1) or m.group(2))
         if "abaixo de 1,60" in r:
-            return f"{nota}❌ A odd está em {f(v)}, abaixo de 1,60. Não apostei."
+            return f"{nota}❌ A odd está em {f(v)}, abaixo de 1,60. Não apostei (para aceitar menos, ponha a sua odd mínima na aba Filtros)."
+        if (mc := re.search(r"abaixo da sua mínima (\d+(?:\.\d+)?)", r)):
+            return f"{nota}❌ A odd está em {f(v)}, abaixo da sua mínima ({f(mc.group(1))}). Não apostei."
         if odd_tip and v < float(odd_tip) - 1e-9:
             j = re.search(r"abaixo da justa (\d+(?:\.\d+)?)", r)
             return f"{nota}❌ A odd caiu{' abaixo da justa' if j else ''} (era {f(odd_tip)}, agora {f(v)}{f', justa {f(j.group(1))}' if j else ''}). Não apostei."
@@ -764,6 +766,7 @@ async def _rodar(cli, aid, casa, t, valor):
     real = cli["cfg"]["modo"] == "real"
     t = {k: v for k, v in t.items() if k != "_valor_feito"}   # cópia: cada conta/ALT anota o próprio valor
     t["_aid"], pedido = aid, valor
+    t["_min_cli"] = FI.odd_min(cli["cfg"], A.base(casa), t.get("_esp"), t.get("jogo") or "", (t.get("_so") or {}).get("liga") or "")   # da casa desta ida (na ALT, a dela)
     try:
         if t.get("_so"):   # 30/12: superodd da Cúpula
             ok, res, odd, _ = await A.executar_so(cli, casa, t["_so"], valor, real)
