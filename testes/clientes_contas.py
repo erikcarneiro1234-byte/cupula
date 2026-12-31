@@ -194,6 +194,8 @@ async def _nao(*a):
     return False
 na["_entrou_pelo_saldo"] = _nao
 m = asyncio.run(na["_sem_recibo"](pag, "br365", r0, 283.57, 50))
+r = R._proxima_conta(cli(1), "br365~5", dict(_prox=["br365~3"], _aid=por("br365~5", "ai3", 39)), False, "o bilhete ficou com 2 seleções (montei 2 vezes) — não apostei", 39, 0)
+ok("bilhete com 2 seleções nas 2 vezes: vai para a próxima conta", r and r[1] == "br365~3" and r[3] == 39, r)
 r = R._proxima_conta(cli(1), "br365~9", dict(_prox=["br365~3"], _aid=por("br365~9", "ai2", 50)), False, "❌ " + m[1], 50, 0)
 ok("com certeza não entrou: os R$ 50 vão na próxima conta", r and r[1] == "br365~3" and r[3] == 50, m[1])
 

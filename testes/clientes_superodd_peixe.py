@@ -114,6 +114,12 @@ async def paginas():
         # 31/12: Betou com 0 seleções na 1ª ida, e a casa que só aceita uma parte (Victor: "aposta e avisa")
         VAZIA = "<script>{const W=altenarWSDK,g=W.toggleSelections;let n=0;W.toggleSelections=a=>{if(n++>=%d)g.call(W,a)}}</script>"
         await bilhete(b, "seleção não entrou no bilhete: põe de novo e aposta uma vez", True, "R$ 30", [TOWNS], t, js=VAZIA % 1)
+        # 31/12 (Bika, Spurs 1º tempo 12:59): o bilhete veio com 2 seleções -> limpa e monta de novo só com a da tip
+        DUAS = "<script>if(%s)addEventListener('load',()=>{const g=altenarWSDK.toggleSelections;altenarWSDK.toggleSelections=a=>{g.call(altenarWSDK,a);sessionStorage.v=1;c.insertAdjacentHTML('beforeend','<div class=BetSlipSelectionBox><i class=OddValue-sc-1>2.10</i></div>')}})</script>"
+        tb = A._ler_br365(post("Br365", "br365.xyz"))
+        await bilhete(b, "BR365 com 2 seleções na 1ª: monta de novo e aposta uma vez", True, "R$ 30", [TOWNS], tb, casa="br365", js=DUAS % "!sessionStorage.v")
+        await bilhete(b, "BR365 com 2 seleções sempre: não aposta", False, "montei 2 vezes", [TOWNS], tb, casa="br365", js=DUAS % "1")
+        await bilhete(b, "Betou com 2 seleções sempre: não aposta", False, "montei 2 vezes", [TOWNS], t, js=DUAS % "1")
         tl = dict(t)
         TETO = """<script>document.addEventListener('input',e=>{if(+e.target.value.replace(',','.')>10){document.getElementById('tot').innerText='R$ 10.00';e.target.dataset.v=10}},false);
         document.addEventListener('click',e=>{if(/Fazer aposta/.test(e.target.innerText)&&+document.querySelector('input').value.replace(',','.')>10)document.querySelector('input').value='10'},true)</script>"""

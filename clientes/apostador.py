@@ -1264,6 +1264,21 @@ async def conferir_erro(cli, casa, valor, desde):
     return r
 
 
+_limpar_barra_casa = P._limpar_barra
+
+
+async def _limpar_barra_vendo(page):
+    """31/12: bilhete com mais de uma seleção -> anota quais eram antes de limpar (para saber de onde veio a que sobra)."""
+    try:
+        if (q := await P._qtd_barra(page)) > 1:
+            tx = re.sub(r"\s+", " ", await P._txt(page, "[data-evox-betslip-engine]") or "")
+            print(f"bilhete com {q} seleções em {page.url[:80]}: {tx[:400]!r}", flush=True)
+    except Exception:
+        pass
+    return await _limpar_barra_casa(page)
+P._limpar_barra = _limpar_barra_vendo
+
+
 async def _entrou_pelo_saldo(page, casa, antes, brl, esperas=(12, 15, 25)):
     """31/12 (Bika, BR365 conta 9: "Aposta feita" não veio, a aposta não entrou e o robô deixou R$ 50 de fora): sem a confirmação, abre a
     casa de novo e lê o saldo 3 vezes em ~1 min (a conta está reservada: o robô não aposta mais nada nela enquanto isso).
@@ -1304,6 +1319,12 @@ async def _sem_recibo(page, casa, r, antes, brl):
 async def _plat_apostar(page, M, casa, t, brl, real, minimo):
     txt = _r(brl)
     ok, msg, odd = await M.abrir(page, t["jogo"], t["pick"])
+    if not ok and re.match(r"o bilhete ficou com \d+ sele", msg):   # 31/12 (Bika, Spurs 12:59: 2 seleções): nada foi clicado ainda -> já limpou, monta de novo uma vez
+        print(f"{casa}: {msg}; monto de novo só com a da tip", flush=True)
+        await page.goto("about:blank")   # página nova: some o que o site ainda ia devolver ao bilhete
+        ok, msg, odd = await M.abrir(page, t["jogo"], t["pick"])
+        if not ok and re.match(r"o bilhete ficou com \d+ sele", msg):
+            msg = msg.replace(" — limpei", " (montei 2 vezes) — não apostei")
     info = msg
     if ok and (e := _odd_ok(odd, minimo, t)):
         ok, msg = False, e
@@ -1472,8 +1493,8 @@ async def _plat_lateral(page, M, casa, t, brl, real, minimo):
             break
         await page.wait_for_timeout(500)
     q = await P._qtd_selecoes(page)
-    if q == 0:   # 31/12 (Bika, Betou, Igor Jesus 12:31: 0 seleções): nada foi clicado ainda -> põe a seleção de novo, uma vez
-        print(f"{casa}: a seleção não entrou no bilhete ({info}), ponho de novo", flush=True)
+    if q != 1:   # 31/12 (Bika, Betou, Igor Jesus 12:31: 0 seleções; BR365, Spurs: 2): nada foi clicado ainda -> põe a seleção de novo, uma vez
+        print(f"{casa}: o bilhete ficou com {q} seleções ({info}), monto de novo só com a da tip", flush=True)
         await P._limpar_bilhete(page)
         ok, msg = await M.por_no_bilhete(page, ev, mk, o)
         if not ok:
@@ -1488,7 +1509,7 @@ async def _plat_lateral(page, M, casa, t, brl, real, minimo):
     if q != 1:
         await P._limpar_bilhete(page)
         return False, ("a casa não deixou pôr essa aposta no bilhete (tentei 2 vezes) — não apostei" if q == 0
-                       else f"o bilhete ficou com {q} seleções — limpei"), None, txt
+                       else f"o bilhete ficou com {q} seleções (montei 2 vezes) — não apostei"), None, txt
     menos = ""
     odd = P._odd_txt(await page.locator(P.SEL["slip_odd"]).first.inner_text())
     area = M.chave(await P._txt(page, P.SLIP))

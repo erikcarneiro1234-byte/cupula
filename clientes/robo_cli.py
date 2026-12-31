@@ -838,7 +838,7 @@ def _proxima_conta(cli, casa, t, ok, res, pedido, feito):
             prox[:] = [k for k in prox if A.base(k) not in sem]
             if not prox:
                 return None
-        elif _INCERTO.search(res or "") or not re.search(r"💸|não está logad|deslogad|não entrou: .*saldo continuou igual", res or "", re.I):
+        elif _INCERTO.search(res or "") or not re.search(r"💸|não está logad|deslogad|não entrou: .*saldo continuou igual|montei 2 vezes|tentei 2 vezes\)", res or "", re.I):
             return None
         v, t2, nota = pedido, dict(t), f"a {nomec(cli, casa)} não deu ({str(res)[:60]})"
     if v < PECA_MIN:
