@@ -149,6 +149,8 @@ def ligados(todos=False):
 
 async def conferir(A, cli, casa):
     EST["olhou"] = EST.get("olhou", 0) + 1
+    if EST.get("tira"):
+        A.NAV.pop((5, "x"))
     if EST.get("no_meio"):
         EST["no_meio"]()
     return EST["viu"], ""
@@ -183,7 +185,7 @@ async def dorme(s):
     await asyncio.sleep(0)
 
 
-Afake = types.SimpleNamespace(base=Falso.base, NAV={}, entrar_agora=entrar_agora)
+Afake = types.SimpleNamespace(base=Falso.base, NAV={}, entrar_agora=entrar_agora, aquecer=lambda clis: EST.update(aqueceu=len(clis)))
 aio = types.SimpleNamespace(**{k: getattr(asyncio, k) for k in ("to_thread", "wait_for")}, sleep=dorme)
 ns = {"re": re, "VG": VG, "time": time, "json": json, "db": db, "A": Afake, "asyncio": aio, "datetime": datetime, "timedelta": timedelta, "timezone": timezone,
       "nomec": lambda c, k: k, "MP": types.SimpleNamespace(ativo=lambda c: True), "TG": types.SimpleNamespace(reagiu=reagiu), "clientes_ligados": ligados, "decidir": decidir,
@@ -250,6 +252,12 @@ async def robo():
     zera(viu="deslogada", login=False); casa()
     await R._sessao_uma()
     ok("login salvo não deu: avisa", len(AVISOS) == 1)
+    zera(viu="logada", tira=True); casa(); Afake.NAV[(5, "x")] = {}
+    await R._sessao_uma()
+    ok("fechou um navegador aquecido para conferir: reabre", EST.get("aqueceu") == 1)
+    zera(viu="logada"); casa()
+    await R._sessao_uma()
+    ok("não fechou nenhum: não mexe", "aqueceu" not in EST)
     zera(viu="deslogada", modo="teste"); casa()
     ok("modo teste: não confere", await R._sessao_uma() is None)
     zera(viu="deslogada"); casa()

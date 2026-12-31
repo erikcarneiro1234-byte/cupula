@@ -1100,7 +1100,10 @@ async def _sessao_uma():
     if not fila:
         return None
     _, casa, cli = min(fila, key=lambda x: x[0])
+    abertos = set(A.NAV)
     viu, det = await SE.conferir(A, cli, casa)
+    if abertos - set(A.NAV):   # no limite de navegadores, a conferência fechou um aquecido: reabre já (a próxima tip não espera o Chrome)
+        _tarefa(A.aquecer(clientes_ligados(todos=True)))
     if viu == "ocupada":
         return viu
     with db() as c:
