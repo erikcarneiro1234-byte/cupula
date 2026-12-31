@@ -850,7 +850,14 @@ async function terminei() {
   if (!casa) return;
   // 30/12: o painel confere se a conta ficou logada antes de dar a casa como conectada
   const card = document.querySelector(`[data-con="${casa}"]`); if (card) { card.disabled = true; card.textContent = "Conferindo o login…"; }
-  try { EU = await api("/janela_fim", {casa}); tudo(); } catch (e) { alert(e.message); try { EU = await api("/eu"); tudo(); } catch (_) {} }
+  try {
+    EU = await api("/janela_fim", {casa}); tudo();
+    if (EU.duvida) {   // 31/12 (Bika, Thunderpick): a verificação caiu na nossa conferência; quem sabe se entrou é a pessoa
+      if (confirm(`Não consegui conferir a ${EU.duvida} por aqui, porque a casa pediu uma verificação.\n\nVocê viu o SEU SALDO na janela antes de tocar em Terminei?\n\nOK = sim, vi o saldo\nCancelar = não, a verificação travou`)) EU = await api("/janela_sim", {casa});
+      else EU = await api("/janela_barrou", {casa});
+      tudo();
+    }
+  } catch (e) { alert(e.message); try { EU = await api("/eu"); tudo(); } catch (_) {} }
 }
 
 function alertar(t) { $("salvo").textContent = t; }

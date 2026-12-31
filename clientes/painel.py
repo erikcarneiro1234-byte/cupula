@@ -659,6 +659,7 @@ def px_da(cli, casa):
 # 30/12 (Bika, 99play: Cloudflare "Verification failed" na janela): a casa barrou a entrada. O painel NÃO tenta passar: explica
 # que não é a senha e o robô passa a avisar as tips dessa casa com o link, para o cliente apostar na mão
 _BARROU = re.compile(r"verification failed|verifying you are human|just a moment|verifica[çc][ãa]o de seguran[çc]a|confirme que (?:voc[êe]|é) .{0,12}humano", re.I)
+DUVIDA = {}   # (cliente, casa) -> quando a conferência caiu na verificação da casa (31/12)
 BARROU_MSG = "a casa pediu uma verificação de segurança e não deixou entrar por aqui (não é a sua senha)"
 
 
@@ -699,7 +700,7 @@ async def conferir_login(cli, casa):
         if re.search(r"403 Forbidden|Access denied|Acesso negado", txt[:400], re.I):
             return False, "o site recusou a entrada (precisa de proxy)"
         if _BARROU.search(txt) and not _DENTRO.search(txt):
-            return False, BARROU_MSG
+            return "barrou", BARROU_MSG
         botoes = await pg.evaluate("""() => [...document.querySelectorAll('button,a,[role=button]')].filter(e => e.offsetParent !== null)
                                        .map(e => (e.innerText || '').trim()).filter(t => t && t.length < 30)""")
         saiu = any(_SAIU.match(b) for b in botoes)
@@ -987,13 +988,17 @@ class H(BaseHTTPRequestHandler):
         # 30/12 (Soler: "Terminei" na 1win e na CopaWin sem ter logado): confere a sessão antes de dar como conectada
         em_loop(fechar_janela(cid, casa, salvar=True))
         ok, porque = em_loop(conferir_login(self._cli(), casa), 75)
+        if ok == "barrou":
+            # 31/12 (Bika, Thunderpick): a verificação apareceu na NOSSA conferência (outro navegador, depois de fechar a janela), não na tela
+            # onde a pessoa entrou -> não dá para dizer que a casa barrou. Quem sabe é a pessoa: o painel pergunta se ela viu o saldo.
+            DUVIDA[(cid, casa)] = time.time()
+            set_casa(cid, casa, estado="", quando=time.time())
+            return self._json({**estado_cliente(self._cli()), "duvida": nome_conta(casa)})
         if ok is True or ok is False:
             with _trava, db() as c:
                 c.execute("insert into px_teste values(?,?,?,?)", (base(casa), 1 if proxy_pw(px_da(self._cli(), casa)) else 0, 1 if ok else 0, time.time()))
         if not ok:
-            set_casa(cid, casa, estado="", quando=time.time(), **({"bloqueada": time.time()} if porque == BARROU_MSG else {}))
-            if porque == BARROU_MSG and n_conta(casa) == 1 and proxy_pw(px_da(self._cli(), casa)) and not CASA[base(casa)].get("proxy"):
-                porque += ". Essa casa está abrindo pelo seu proxy: desmarque \"abrir pelo meu proxy\" no cartão dela (vale só para ela; as outras casas continuam no proxy) e tente mais uma vez"
+            set_casa(cid, casa, estado="", quando=time.time())
             evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")
             alerta(cid, nome_conta(casa), f"tentou conectar, mas {porque}")
             return self._json({"erro": f"Não conectou a {nome_conta(casa)}: {porque}. Toque em Conectar e entre na conta de novo; "
@@ -1208,7 +1213,7 @@ class H(BaseHTTPRequestHandler):
                 set_casa(cid, casa, ativa=1 if q.get("on") else 0)
                 evento(cid, f"{'ligou' if q.get('on') else 'desligou'} a {nome_conta(casa)}")
                 return self._json(estado_cliente(self._cli()))
-            if rota in ("/janela", "/janela_fim", "/desconectar", "/janela_fechar", "/janela_barrou"):
+            if rota in ("/janela_sim", "/janela", "/janela_fim", "/desconectar", "/janela_fechar", "/janela_barrou"):
                 casa = str(q.get("casa") or "")
                 lib = casas_do(cid).get(base(casa), {}).get("liberada") or cli["admin"]
                 if not chave_ok(casa) or not lib or CASA[base(casa)].get("api") or (n_conta(casa) > 1 and casa not in casas_do(cid)):
@@ -1228,6 +1233,12 @@ class H(BaseHTTPRequestHandler):
                         alerta(cid, nome_conta(casa), f"a janela de login não abriu: {e}" + (" (com proxy)" if proxy_pw(px_da(cli, casa)) else ""))
                         raise
                     return self._json({"token": tok, "cel": bool((JANELAS.get((cid, casa)) or {}).get("cel"))})
+                if rota == "/janela_sim":   # 31/12: a conferência não deu, mas a pessoa viu o saldo dela na janela (vale só logo depois do Terminei)
+                    if time.time() - DUVIDA.pop((cid, casa), 0) > 1800:
+                        return self._json({"erro": "toque em Conectar e entre na casa de novo"}, 400)
+                    set_casa(cid, casa, estado="ok", quando=time.time(), deslogada=0, bloqueada=0)
+                    evento(cid, f"conectou a {nome_conta(casa)} (viu o saldo na janela; o painel não conseguiu conferir)")
+                    return self._json(estado_cliente(self._cli()))
                 if rota == "/janela_barrou":   # 30/12: o cliente diz que a casa mostrou a verificação e não deixou entrar
                     em_loop(fechar_janela(cid, casa, salvar=False))
                     set_casa(cid, casa, bloqueada=time.time())
