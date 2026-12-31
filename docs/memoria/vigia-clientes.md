@@ -30,3 +30,9 @@ description: Cúpula Auto: vigia que resolve sozinho a aposta que não saiu (cli
 - 1ª leitura de verdade (31/12, 14:15-15:42): "logada" reconhecida em 11 casas. CocoBet, MyStake e Thunderpick davam sempre "?" (o "R$" fica separado do número; na
   Thunderpick o botão é "Wallet"): `JS` passou a ler pedaços pequenos inteiros. Quando der "?", `casas.sessao` e o registro trazem a `pista` (o que havia no topo, números = 9).
 - `_mesmo_jogo` (robo_cli): "USC" x "USC Trojans" passava como outro jogo na trava do EV+ (Soler, Ole Miss -6.5 na Ivibet e de novo na 1win). Siglas de 3 letras contam.
+
+## Proxy por casa (31/12, Victor: proxy novo do Bika só na 1win e na 99play)
+- `casas.proxy` agora vale também na conta principal: próprio da casa > principal do cliente (`px_da` no painel, `px_texto` no robô; têm que dar o mesmo).
+  Conta a mais sem proxy próprio segue a rede da conta principal daquela casa. Salvar proxy próprio liga o proxy da casa (`sem_proxy=0`).
+- Painel, cartão do cliente: "Salvar como proxy principal", ou marcar as casas e "Salvar nas marcadas" / "Tirar das marcadas". Responde se conectou. Clicar fora não salva mais.
+- O robô reabre só os navegadores que mudaram (`.fechar`). O proxy trocado fica em `px_antigos` (clientes.db). Teste: testes/clientes_salvar_proxy.py.

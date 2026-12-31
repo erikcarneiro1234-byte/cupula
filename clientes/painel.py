@@ -649,15 +649,14 @@ _DENTRO = re.compile(r"\b(depositar|dep[oó]sito|deposit|saldo|balance|wallet|ca
 def px_da(cli, casa):
     """30/12 (dono: "o cliente escolher em qual casa e qual conta ele quer usar o proxy"): conta a mais = o proxy dela;
     conta principal = o proxy do cliente, a não ser que ele tenha desligado o proxy nessa casa (casa que exige proxy: sempre)."""
-    cs = casas_do(cli["id"])
-    r = cs.get(casa, {})
+    r = casas_do(cli["id"]).get(casa, {})
     if n_conta(casa) > 1:
         if base(casa) in MULTI_LIVRE and not proxy_pw(r.get("proxy")):   # 30/12: conta a mais = mesma rede da conta principal
-            return None if cs.get(base(casa), {}).get("sem_proxy") else cli.get("proxy")
+            return px_da(cli, base(casa))
         return r.get("proxy")
     if r.get("sem_proxy") and not CASA[base(casa)].get("proxy"):
         return None
-    return cli.get("proxy")
+    return r["proxy"] if proxy_pw(r.get("proxy")) else cli.get("proxy")   # 31/12: o proxy próprio da casa vem antes do principal
 
 
 # 30/12 (Bika, 99play: Cloudflare "Verification failed" na janela): a casa barrou a entrada. O painel NÃO tenta passar: explica
@@ -839,7 +838,7 @@ def estado_cliente(cli):
                           "deslogada": bool(r.get("deslogada")), "barrou": bool(r.get("bloqueada")) and est != "ok",
                           "usa_px": bool(proxy_pw(px_da(cli, k))), "px_obrig": bool(c.get("proxy")), "px_info": px_info(c["k"]),
                           "px": True if n_conta(k) == 1 or base(k) in MULTI_LIVRE else bool(proxy_pw(r.get("proxy"))), "contas": 1 + len(extras),
-                          "precisa_px": bool(c.get("proxy")) and not proxy_pw(cli.get("proxy") if n_conta(k) == 1 else r.get("proxy"))})
+                          "precisa_px": bool(c.get("proxy")) and not proxy_pw(px_da(cli, k) if n_conta(k) == 1 else r.get("proxy"))})
     return {"nome": cli["nome"], "admin": cli["admin"], "plano": PLANOS.get(cli["plano"], (cli["plano"], 0))[0],
             "pago_ate": cli["pago_ate"], "proxy": bool(cli["proxy"]), "casas": casas, "bot": bool(cli.get("tg_chat")), "track": bool(track_de(cli)), "tg_passo": TG.passo(cli["id"]),
             "grupos": [{**g, "on": bool(json.loads(cli["grupos"] or "{}").get(g["k"])) and not g.get("breve")} for g in GRUPOS],
@@ -1006,41 +1005,51 @@ def lista_defeitos():
         return [{"casa": CASA.get(r[1], {}).get("n", r[1]), "motivo": r[2], "vezes": r[3], "ultima": r[5], "jogo": r[6]} for r in VG.abertos(c)]
 
 
-def _guardar_px(c, cid, todas):
-    """guarda os proxies que vão ser trocados (tabela px_antigos, só no servidor), para dar para voltar."""
+def _guardar_px(c, cid, casas=()):
+    """guarda o proxy que vai ser trocado (tabela px_antigos, só no servidor), para dar para voltar. casas vazio = o principal."""
     c.execute("create table if not exists px_antigos(quando real, cliente integer, casa text, proxy text)")
-    c.execute("insert into px_antigos select ?, id, '', proxy from clientes where id=? and coalesce(proxy, '')<>''", (time.time(), cid))
-    if todas:
-        c.execute("insert into px_antigos select ?, cliente, casa, proxy from casas where cliente=? and casa like '%~%' and coalesce(proxy, '')<>''", (time.time(), cid))
+    if not casas:
+        c.execute("insert into px_antigos select ?, id, '', proxy from clientes where id=? and coalesce(proxy, '')<>''", (time.time(), cid))
+    for k in casas:
+        c.execute("insert into px_antigos select ?, cliente, casa, proxy from casas where cliente=? and casa=? and coalesce(proxy, '')<>''", (time.time(), cid, k))
 
 
-def proxy_trocado(cid, todas=False):
-    """31/12 (Victor, proxy do Bika): salvou o proxy do cliente -> o robô reabre os navegadores dele (o Chrome aberto segue no proxy antigo;
-    ele espera a aposta em andamento acabar) e testa se o novo conecta. -> texto para o painel, sem o proxy."""
-    with db() as c:
-        px = proxy_pw(c.execute("select proxy from clientes where id=?", (cid,)).fetchone()["proxy"])
-    evento(cid, "proxy trocado " + ("em todas as contas" if todas else "na conta principal"))
+def proxy_trocado(cid, px, casas=()):
+    """31/12 (Victor, proxy do Bika): salvou o proxy (px; None = tirou o próprio) -> o robô reabre os navegadores que mudaram (o Chrome aberto
+    segue no antigo; ele espera a aposta em andamento acabar) e testa se o novo conecta nas casas. -> texto para o painel, sem o proxy."""
     cs = casas_do(cid)
-    onde = f"✓ Salvo na conta principal e em mais {sum('~' in k for k in cs)} contas" if todas else "✓ Salvo"
-    fora = [nome_conta(k) for k, r in cs.items() if r.get("sem_proxy") and "~" not in k]
-    resto = (f" Com o proxy desligado, não vão usar: {', '.join(fora)}." if fora else "") + " Se alguma casa pedir login, é por causa do endereço novo."
-    for casa in cs:
+    proprio = lambda k: bool(proxy_pw((cs.get(k) or {}).get("proxy")))
+    if casas:   # as marcadas e as contas a mais que seguem a rede delas
+        mudou = set(casas) | {k for k in cs if "~" in k and base(k) in casas and base(k) in MULTI_LIVRE and not proprio(k)}
+        nomes = ", ".join(nome_conta(k) for k in casas)
+    else:
+        mudou = {k for k in cs if not proprio(k) and not ("~" in k and proprio(base(k)))}
+    evento(cid, ("proxy próprio " + ("salvo" if px else "tirado") + f": {nomes}") if casas else "proxy principal trocado")
+    for casa in mudou:
         if (perfil(cid, casa) / ".robo").exists():
             (perfil(cid, casa) / ".fechar").write_text("1")
+    login = " Se a casa pedir login, é por causa do endereço novo."
+    if not px:
+        return f"✓ {nomes}: voltou para o proxy principal.{login}"
+    if casas:
+        onde, testar = f"✓ Salvo só em: {nomes}", list(dict.fromkeys(base(k) for k in casas))[:6]
+    else:
+        so = [nome_conta(k) for k in cs if "~" not in k and proprio(k)]
+        onde, testar = "✓ Salvo como principal" + (f" (não muda {', '.join(so)}, que têm proxy próprio)" if so else ""), [k for k in ("1win", "bullsw") if k in mudou]
     if not px["server"].startswith("http://"):
-        return f"{onde}. Não testei: não é proxy http.{resto}"
+        return f"{onde}. Não testei: não é proxy http.{login}"
 
     async def testa():
-        return await asyncio.gather(*(PS.chega(px, h, 15) for h in (PS.NEUTRO, "1win.com", "bullsw.com")))
+        return await asyncio.gather(*(PS.chega(px, h, 15) for h in [PS.NEUTRO] + [urlparse(CASA[k]["url"]).hostname for k in testar]))
     try:
         net, *abre = em_loop(testa(), 40)
     except Exception as e:
         print("teste do proxy:", type(e).__name__, flush=True)   # (sem o texto do erro: pode trazer o proxy)
-        return f"{onde}. Não consegui testar agora.{resto}"
+        return f"{onde}. Não consegui testar agora.{login}"
     if not net and not any(abre):
-        return "⚠️ Salvo, mas o proxy não conectou no teste. Confira se copiou inteiro."
-    ruins = [n for n, bom in zip(("1win", "Bullsw"), abre) if not bom]
-    return f"{onde} e conectando." + (f" ⚠️ Mas ele não abre a {' nem a '.join(ruins)}." if ruins else "") + resto
+        return f"⚠️ {onde[2:]}, mas o proxy não conectou no teste. Confira se copiou inteiro."
+    ruins = [CASA[k]["n"] for k, bom in zip(testar, abre) if not bom]
+    return f"{onde}. O proxy conecta" + (f", ⚠️ mas não abre: {', '.join(ruins)}." if ruins else " ✓.") + login
 
 
 def lista_admin():
@@ -1511,6 +1520,17 @@ class H(BaseHTTPRequestHandler):
                     if MP.ativo(cl) and cl.get("pago_ate"):
                         dar_proxy(i)
                 return self._json(lista_admin())
+            if rota == "/adm/casas_proxy":   # 31/12 (Victor: "só quero colocar a 1win e a 99play"): proxy só nas casas marcadas; vazio = tira
+                ks, v = list(dict.fromkeys(str(k) for k in (q.get("casas") or []))), str(q.get("proxy") or "").strip()
+                if not ks or any(not chave_ok(k) or (n_conta(k) > 1 and k not in casas_do(alvo)) for k in ks):
+                    return self._json({"erro": "marque pelo menos uma casa"}, 400)
+                if v and not proxy_pw(v):
+                    return self._json({"erro": "proxy inválido: use host:porta:usuário:senha"}, 400)
+                with _trava, db() as c:
+                    _guardar_px(c, alvo, ks)
+                for k in ks:
+                    set_casa(alvo, k, proxy=v[:300], **({"sem_proxy": 0} if v else {}))
+                return self._json(dict(lista_admin(), px_msg=proxy_trocado(alvo, proxy_pw(v), ks)))
             if rota == "/adm/conta_proxy":   # 30/12: o dono cadastra o proxy que o cliente mandou para a conta a mais
                 k = str(q.get("casa") or "")
                 if not chave_ok(k) or n_conta(k) < 2 or k not in casas_do(alvo):
@@ -1531,14 +1551,12 @@ class H(BaseHTTPRequestHandler):
                     if str(q.get("proxy") or "").strip() and not proxy_pw(str(q["proxy"])):
                         return self._json({"erro": "proxy inválido: use host:porta:usuário:senha"}, 400)
                     if str(q.get("proxy") or "").strip():
-                        _guardar_px(c, alvo, bool(q.get("todas")))
-                        if q.get("todas"):   # 31/12 (Victor: "coloca um negócio pra aplicar em todos"): as contas a mais também
-                            c.execute("update casas set proxy=? where cliente=? and casa like '%~%'", (str(q["proxy"]).strip()[:300], alvo))
+                        _guardar_px(c, alvo)
                     for k in ("nome", "telegram", "plano", "pago_ate", "proxy"):
                         if k in q:
                             c.execute(f"update clientes set {k}=? where id=?", (str(q[k])[:300], alvo))
                 if str(q.get("proxy") or "").strip():
-                    return self._json(dict(lista_admin(), px_msg=proxy_trocado(alvo, bool(q.get("todas")))))
+                    return self._json(dict(lista_admin(), px_msg=proxy_trocado(alvo, proxy_pw(str(q["proxy"])))))
                 return self._json(lista_admin())
             return self._json({"erro": "não achei"}, 404)
         except Exception as e:

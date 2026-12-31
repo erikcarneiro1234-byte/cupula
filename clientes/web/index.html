@@ -865,6 +865,9 @@ function alertar(t) { $("salvo").textContent = t; }
 
 // ---------------- admin
 const PXMSG = {};   // o que deu no último "Salvar proxy" de cada cliente
+const PXSEL = {};   // casas marcadas para receber o proxy colado, por cliente
+const pxCasas = c => Object.keys(c.casas || {}).filter(k => c.casas[k].lib || c.casas[k].estado === "ok" || c.casas[k].px || k.includes("~"));
+const pxNome = k => ((ADM.casas.find(q => q.k === k.split("~")[0]) || {}).n || k) + (k.includes("~") ? " " + k.split("~")[1] : "");
 async function carregarAdm() {
   try { ADM = await api("/adm"); } catch (e) { return; }
   const pl = ADM.planos;
@@ -878,10 +881,13 @@ async function carregarAdm() {
       <label class="campo">Pago até<input type="date" data-ed="pago_ate" data-id="${c.id}" value="${esc(c.pago_ate || "")}"></label>
       <label class="campo">Proxy do cliente ${c.proxy ? '<span class="tag t-ok">cadastrado</span>' : '<span class="tag t-av">sem proxy</span>'}
         <input type="password" autocomplete="off" data-pxp="${c.id}" placeholder="cole o novo aqui (host:porta:usuário:senha)"></label>
-      <button class="b b2" data-pxpsalvar="${c.id}" style="align-self:end">Salvar proxy</button>
-      ${Object.keys(c.casas || {}).some(k => k.includes("~")) ? `<button class="b b2" data-pxpsalvar="${c.id}" data-todas="1" style="align-self:end">Salvar em todas as contas</button>` : ""}
-      <p data-pxpmsg="${c.id}" class="suave" style="font-size:14px;margin:0;align-self:center">${esc(PXMSG[c.id] || "")}</p>
+      <button class="b b2" data-pxpsalvar="${c.id}" style="align-self:end">Salvar como proxy principal</button>
     </div>
+    <p class="suave" style="font-size:13px;margin-bottom:6px">Ou use só em algumas casas: cole o proxy acima, marque e salve (🌐 = já tem proxy próprio)</p>
+    <div class="chips">${pxCasas(c).map(k => `<button class="chip ${(PXSEL[c.id] || new Set()).has(k) ? "on" : "off"}" data-pxk="${k}" data-pxde="${c.id}">${esc(pxNome(k))}${c.casas[k].px ? " 🌐" : ""}</button>`).join("")}</div>
+    <div class="linha" style="margin:10px 0"><button class="b b2" data-pxkmarcar="${c.id}">Marcar todas</button>
+      <button class="b b2" data-pxksalvar="${c.id}">Salvar nas marcadas</button><button class="b b2" data-pxksalvar="${c.id}" data-tirar="1">Tirar das marcadas</button></div>
+    <p data-pxpmsg="${c.id}" class="suave" style="font-size:14px;margin:0 0 10px">${esc(PXMSG[c.id] || "")}</p>
     <p class="suave" style="font-size:13px;margin-bottom:6px">Casas liberadas (toque para trocar)</p>
     <div class="chips">${ADM.casas.map(k => { const x = (c.casas || {})[k.k] || {};
       return `<button class="chip ${x.lib ? "on" : "off"}" data-cli="${c.id}" data-casa="${k.k}" data-lib="${x.lib ? 0 : 1}">${esc(k.n)}${x.estado === "ok" ? " ✓" : ""}</button>`; }).join("")}</div>
@@ -931,13 +937,18 @@ document.addEventListener("click", async e => {
       if (nm !== null) { EU = await api("/conta_apelido", {casa: t.dataset.apel, nome: nm}); tudo(); }
       return; }
     if (t.dataset.tirar && confirm("Tirar essa conta do robô? A sessão dela é apagada.")) { EU = await api("/conta_remover", {casa: t.dataset.tirar}); tudo(); }
-    if (t.dataset.pxpsalvar) {   // 31/12 (Victor: "faz um botão pra salvar"): salva, testa e diz o que deu
-      const id = t.dataset.pxpsalvar, i = document.querySelector(`input[data-pxp="${id}"]`), m = document.querySelector(`[data-pxpmsg="${id}"]`);
-      if (!i.value.trim()) { m.textContent = "Cole o proxy no campo antes de salvar."; return; }
-      const todas = !!t.dataset.todas, extras = Object.keys((ADM.clientes.find(c => c.id === +id) || {}).casas || {}).filter(k => k.includes("~")).length;
-      if (todas && !confirm(`Usar esse proxy na conta principal e nas ${extras} contas a mais desse cliente?`)) return;
-      t.disabled = true; m.textContent = "Salvando e testando…";
-      try { PXMSG[id] = (await api("/adm/editar", {id: +id, proxy: i.value.trim(), todas})).px_msg || "✓ Salvo."; await carregarAdm(); }
+    if (t.dataset.pxk) { const s = PXSEL[t.dataset.pxde] = PXSEL[t.dataset.pxde] || new Set(), k = t.dataset.pxk, on = !s.has(k);
+      s[on ? "add" : "delete"](k); t.classList.toggle("on", on); t.classList.toggle("off", !on); return; }
+    if (t.dataset.pxkmarcar) { const id = t.dataset.pxkmarcar, bs = [...document.querySelectorAll(`[data-pxde="${id}"]`)], on = !bs.every(b => b.classList.contains("on"));
+      PXSEL[id] = new Set(on ? bs.map(b => b.dataset.pxk) : []); bs.forEach(b => { b.classList.toggle("on", on); b.classList.toggle("off", !on); }); return; }
+    if (t.dataset.pxpsalvar || t.dataset.pxksalvar) {   // 31/12 (Victor: "faz um botão pra salvar"): salva, testa e diz o que deu
+      const so = !!t.dataset.pxksalvar, tirar = !!t.dataset.tirar, id = t.dataset.pxpsalvar || t.dataset.pxksalvar, casas = [...(PXSEL[id] || [])],
+        i = document.querySelector(`input[data-pxp="${id}"]`), m = document.querySelector(`[data-pxpmsg="${id}"]`), v = i.value.trim();
+      if (!v && !tirar) { m.textContent = "Cole o proxy no campo antes de salvar."; return; }
+      if (so && !casas.length) { m.textContent = "Marque pelo menos uma casa."; return; }
+      t.disabled = true; m.textContent = tirar ? "Tirando…" : "Salvando e testando…";
+      try { PXMSG[id] = (await api(so ? "/adm/casas_proxy" : "/adm/editar", so ? {id: +id, casas, proxy: tirar ? "" : v} : {id: +id, proxy: v})).px_msg || "✓ Salvo.";
+        delete PXSEL[id]; await carregarAdm(); }
       catch (x) { m.textContent = "❌ Não salvou: " + x.message; } finally { t.disabled = false; }
       return; }
     if (t.dataset.pxsalvar) { const i = document.querySelector(`input[data-px="${t.dataset.pxsalvar}"]`);

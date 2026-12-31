@@ -775,14 +775,20 @@ async def fechar(k):
     (perfil(*k) / ".robo").unlink(missing_ok=True)
 
 
+def px_texto(cli, casa):
+    """o proxy (como foi colado) dessa conta nessa casa, ou None. 31/12 (Victor: proxy novo do Bika só na 1win e na 99play): o proxy próprio
+    da casa vem antes do principal do cliente. Conta a mais: o dela; sem ele, a mesma rede da conta principal (só nas casas que deixam)."""
+    meu = (cli.get("contas_px") or {}).get(casa)
+    if n_conta(casa) > 1:
+        return meu if proxy_pw(meu) or base(casa) not in MULTI_LIVRE else px_texto(cli, base(casa))
+    if casa in (cli.get("sem_px") or ()):   # 30/12: o cliente pode desligar o proxy por casa
+        return None
+    return meu if proxy_pw(meu) else cli.get("proxy")
+
+
 def px_de(cli, casa):
     """o proxy que essa conta usa nessa casa ({"server", ...}), ou None."""
-    pxv = None if casa in (cli.get("sem_px") or ()) else cli.get("proxy")
-    if n_conta(casa) > 1 and base(casa) in MULTI_LIVRE and not proxy_pw((cli.get("contas_px") or {}).get(casa)):
-        pxv = None if base(casa) in (cli.get("sem_px") or ()) else cli.get("proxy")
-    elif n_conta(casa) > 1:
-        pxv = (cli.get("contas_px") or {}).get(casa)
-    return proxy_pw(pxv)
+    return proxy_pw(px_texto(cli, casa))
 
 
 async def pagina(cli, casa):
@@ -815,13 +821,9 @@ async def pagina(cli, casa):
     for f in ("SingletonLock", "SingletonSocket", "SingletonCookie", ".fechar"):
         (pasta / f).unlink(missing_ok=True)
     extra = {}
-    pxv = None if casa in (cli.get("sem_px") or ()) else cli.get("proxy")   # 30/12: o cliente pode desligar o proxy por casa
-    if n_conta(casa) > 1 and base(casa) in MULTI_LIVRE and not proxy_pw((cli.get("contas_px") or {}).get(casa)):
-        pxv = None if base(casa) in (cli.get("sem_px") or ()) else cli.get("proxy")   # 30/12: mesma rede da conta principal
-    elif n_conta(casa) > 1:   # 30/12: conta a mais = proxy próprio dela (o cliente manda); sem ele não abre
-        pxv = (cli.get("contas_px") or {}).get(casa)
-        if not proxy_pw(pxv):
-            raise RuntimeError(f"a {nome(casa)} ainda não tem proxy próprio")
+    pxv = px_texto(cli, casa)
+    if n_conta(casa) > 1 and base(casa) not in MULTI_LIVRE and not proxy_pw(pxv):   # 30/12: conta a mais = proxy próprio dela; sem ele não abre
+        raise RuntimeError(f"a {nome(casa)} ainda não tem proxy próprio")
     if px := proxy_pw(pxv):
         extra["proxy"] = await _px_local(px)
     p = await _playwright()

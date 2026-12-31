@@ -222,7 +222,7 @@ def clientes_ligados(todos=False):
         meu = cs.get(x["id"], {})
         lib = lambda k: (meu.get(A.base(k), {}).get("liberada") or x["admin"])
         # 30/12: contas a mais ("betou~2") só entram com o proxy delas cadastrado
-        x["contas_px"] = {k: v.get("proxy") for k, v in meu.items() if "~" in k}
+        x["contas_px"] = {k: v.get("proxy") for k, v in meu.items() if "~" in k or v.get("proxy")}   # 31/12: a conta principal também pode ter proxy só daquela casa
         x["sem_px"] = {k for k, v in meu.items() if v.get("sem_proxy") and "~" not in k}   # 30/12: casa que o cliente abre sem o proxy
         x["casas_ok"] = {k for k, v in meu.items()
                          if v.get("estado") == "ok" and lib(k) and v.get("ativa", 1) != 0 and ("~" not in k or A.base(k) in A.MULTI_LIVRE or A.proxy_pw(v.get("proxy")))}
