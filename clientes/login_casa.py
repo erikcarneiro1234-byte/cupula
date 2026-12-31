@@ -1,0 +1,220 @@
+"""31/12/2026 (Victor: "se o cara salvar e-mail e senha, o próprio bot pode fazer login na casa?"): login automático, só para
+quem quiser, conta por conta, e só nas casas SEM captcha/Cloudflare na entrada. Começou pela Betou, na conta do Victor.
+
+- E-mail e senha ficam cifrados (Fernet) na tabela `logins` de clientes.db; a chave fica fora do banco (.chave_logins, 0600).
+  O robô precisa abrir a senha para usar: quem tomar o servidor inteiro consegue ler. NUNCA pôr a senha em print, alerta,
+  evento, resposta do painel ou texto de exceção (o erro do Playwright traz o que foi digitado: aqui só sai o TIPO do erro).
+- Uma tentativa só: não entrou (senha errada, captcha, código ou não deu para confirmar) -> "parado" até o cliente salvar de novo.
+- Só digita em https e no endereço conhecido da casa (HOSTS). Captcha/verificação: para e chama o cliente, nunca tenta passar."""
+import asyncio
+import json
+import os
+import re
+import sqlite3
+import time
+from pathlib import Path
+from urllib.parse import urlparse
+
+PASTA = Path(os.environ.get("CLIENTES_PASTA", "/opt/clientes"))
+DB = PASTA / "clientes.db"
+CHAVE = PASTA / ".chave_logins"
+
+# casa -> clientes que podem salvar o login (None = todos). Liberar casa/cliente novo = só mexer aqui.
+LIBERADO = {"betou": {3}}          # 31/12: teste só com o Victor (cliente 3)
+HOSTS = {"betou": {"betou.fun", "bettou.com"}}   # betou.fun leva para bettou.com (visto em 31/12)
+URL = {"betou": "https://betou.fun/sports"}
+CAI_DE_NOVO_S = 600                # entrou e caiu em menos de 10 min: não fica entrando em círculo
+
+MOTIVO = {"senha": "a casa não aceitou o e-mail ou a senha", "captcha": "a casa pediu uma verificação de segurança",
+          "codigo": "a casa pediu um código de confirmação", "endereco": "a casa abriu em um endereço que eu não conheço e não digitei a senha",
+          "form": "não achei a tela de entrada da casa", "incerto": "não consegui confirmar se entrou",
+          "caiu": "a casa derrubou a conta logo depois de entrar", "chave": "não consegui abrir o login salvo", "erro": "a página da casa deu erro"}
+
+_CAPTCHA = re.compile(r"verification failed|verifying you are human|just a moment|verifica[çc][ãa]o de seguran[çc]a|confirme que (?:voc[êe]|é) .{0,12}humano|n[ãa]o sou um rob[ôo]|captcha", re.I)
+_SENHA = re.compile(r"(?:senha|e-?mail|cpf|credenciais|usu[áa]rio|login|dados)[^\n]{0,40}(?:inv[áa]lid|incorret|errad|n[ãa]o (?:encontrad|confere|existe))"
+                    r"|(?:inv[áa]lid|incorret)[^\n]{0,20}(?:senha|e-?mail|credenciais|usu[áa]rio)|invalid (?:credentials|password|email)", re.I)
+_CODIGO = re.compile(r"c[óo]digo (?:de (?:verifica|confirma|seguran|acesso)|enviad|recebid)|(?:digite|informe|insira) o c[óo]digo|duas etapas|dois fatores|\b2fa\b", re.I)
+
+
+def base(casa):
+    return casa.split("~")[0]
+
+
+def pode(cid, casa):
+    return base(casa) in LIBERADO and (LIBERADO[base(casa)] is None or int(cid) in LIBERADO[base(casa)])
+
+
+def _db():
+    c = sqlite3.connect(DB, timeout=20)
+    c.row_factory = sqlite3.Row
+    c.execute("pragma secure_delete=on")     # apagar = zerar o pedaço do arquivo
+    c.execute("create table if not exists logins(cliente integer, casa text, dado blob, estado text, motivo text, quando real, primary key(cliente, casa))")
+    return c
+
+
+def _fernet():
+    from cryptography.fernet import Fernet
+    if not CHAVE.exists():
+        try:   # O_EXCL: painel e robô criando juntos -> só um cria. Escreve antes num temporário para ninguém ler pela metade
+            tmp = CHAVE.with_name(f"{CHAVE.name}.{os.getpid()}")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            os.write(fd, Fernet.generate_key())
+            os.close(fd)
+            try:
+                os.link(tmp, CHAVE)
+            finally:
+                os.unlink(tmp)
+        except FileExistsError:
+            pass
+    return Fernet(CHAVE.read_bytes())
+
+
+def salvar(cid, casa, email, senha):
+    """guarda cifrado e pede ao robô para entrar agora (é o teste do login)."""
+    email, senha = str(email or "").strip(), str(senha or "")
+    if not pode(cid, casa):
+        raise ValueError("essa casa ainda não tem login automático")
+    if not (3 <= len(email) <= 120 and 1 <= len(senha) <= 200):
+        raise ValueError("preencha o e-mail e a senha")
+    dado = _fernet().encrypt(json.dumps([int(cid), casa, email, senha]).encode())
+    with _db() as c:
+        c.execute("insert or replace into logins values(?,?,?,?,?,?)", (cid, casa, dado, "pedido", "", time.time()))
+
+
+def apagar(cid, casa):
+    with _db() as c:
+        return c.execute("delete from logins where cliente=? and casa=?", (cid, casa)).rowcount
+
+
+def ver(cid):
+    """para o painel: {casa: {estado, motivo, quando}} — nunca o e-mail nem a senha."""
+    with _db() as c:
+        return {r["casa"]: {"estado": r["estado"], "motivo": r["motivo"], "quando": r["quando"]}
+                for r in c.execute("select casa, estado, motivo, quando from logins where cliente=?", (cid,))}
+
+
+def pedidos():
+    with _db() as c:
+        return [(r["cliente"], r["casa"]) for r in c.execute("select cliente, casa from logins where estado='pedido'")]
+
+
+def _marcar(cid, casa, estado, motivo="", quando=None):
+    with _db() as c:
+        c.execute("update logins set estado=?, motivo=?, quando=? where cliente=? and casa=?", (estado, motivo, time.time() if quando is None else quando, cid, casa))
+
+
+def reiniciou():
+    """o robô caiu no meio de um login: não sei se entrou -> não tenta de novo sozinho."""
+    with _db() as c:
+        c.execute("update logins set estado='parado', motivo=? where estado='entrando'", (MOTIVO["incerto"],))
+
+
+def _pegar(cid, casa):
+    """reserva a única tentativa -> (email, senha), ou (None, motivo) quando não é para tentar ('' = sem login salvo)."""
+    if not pode(cid, casa):
+        return None, ""
+    with _db() as c:
+        r = c.execute("select * from logins where cliente=? and casa=?", (cid, casa)).fetchone()
+        if not r:
+            return None, ""
+        if r["estado"] not in ("pedido", "ok"):   # parado, ou 'entrando' de um robô que caiu no meio
+            return None, r["motivo"] or MOTIVO["incerto"]
+        if r["estado"] == "ok" and time.time() - r["quando"] < CAI_DE_NOVO_S:
+            c.execute("update logins set estado='parado', motivo=?, quando=? where cliente=? and casa=?", (MOTIVO["caiu"], time.time(), cid, casa))
+            return None, MOTIVO["caiu"]
+        if c.execute("update logins set estado='entrando', quando=? where cliente=? and casa=? and estado=?",
+                     (time.time(), cid, casa, r["estado"])).rowcount != 1:
+            return None, MOTIVO["incerto"]
+    try:
+        d = json.loads(_fernet().decrypt(r["dado"]))
+        assert d[0] == int(cid) and d[1] == casa      # login de outra conta trocado no banco não serve
+        return (d[2], d[3]), ""
+    except Exception:
+        _marcar(cid, casa, "parado", MOTIVO["chave"])
+        return None, MOTIVO["chave"]
+
+
+async def tentar(page, cid, casa, ler_saldo):
+    """-> (True, "") entrou · (False, motivo) não entrou · (None, "") não há login salvo. ler_saldo = P.ler_saldo (saldo, logada)."""
+    par, porque = _pegar(cid, casa)
+    if not par:
+        return (False if porque else None), porque
+    try:
+        r = await _entrar(page, base(casa), par[0], par[1], ler_saldo)
+    except asyncio.CancelledError:      # passou do tempo do bilhete
+        _marcar(cid, casa, "parado", MOTIVO["incerto"])
+        raise
+    except Exception as e:      # NUNCA imprimir e: traz o texto digitado
+        print(f"login {casa} do cliente {cid}: erro {type(e).__name__}", flush=True)
+        r = "erro"
+    finally:
+        par = None
+    if r == "ja":                       # estava dentro (a leitura do saldo falhou): não conta como entrada
+        _marcar(cid, casa, "ok", quando=0)
+        return True, ""
+    if r == "ok":
+        _marcar(cid, casa, "ok")
+        print(f"login {casa} do cliente {cid}: entrou", flush=True)
+        return True, ""
+    _marcar(cid, casa, "parado", MOTIVO[r])
+    print(f"login {casa} do cliente {cid}: parei ({r})", flush=True)
+    return False, MOTIVO[r]
+
+
+def _endereco_ok(url, casa):
+    u = urlparse(url)
+    return u.scheme == "https" and (u.hostname or "").removeprefix("www.") in HOSTS[casa]
+
+
+async def _texto(page):
+    return await page.evaluate("document.body ? document.body.innerText : ''")
+
+
+async def _captcha(page):
+    return bool(_CAPTCHA.search((await _texto(page))[:6000])) or await page.evaluate(
+        """() => [...document.querySelectorAll('iframe')].some(f => /captcha|turnstile|challenges\\.cloudflare/i.test(f.src) && f.getBoundingClientRect().height > 20)""")
+
+
+async def _entrar(page, casa, email, senha, ler_saldo):
+    await page.goto(URL[casa], wait_until="domcontentloaded", timeout=45000)
+    await page.wait_for_timeout(4000)
+    if (await ler_saldo(page))[0] is not None:
+        return "ja"
+    if await _captcha(page):
+        return "captcha"
+    # a página tem também o cadastro, com outros campos de e-mail/senha: vale o form com SÓ usuário + 1 senha "current-password"
+    form = page.locator("form", has=page.locator('input[type=password][autocomplete="current-password"]')).first
+    if not await form.is_visible():                    # a Betou deixa a tela pronta e escondida até tocar em Entrar
+        await page.get_by_role("button", name=re.compile(r"^\s*(entrar|login)\s*$", re.I)).first.click(timeout=8000)
+        try:
+            await form.wait_for(state="visible", timeout=8000)
+        except Exception:
+            return "form"
+    usuario, campo = form.locator('input[name=email], input[autocomplete="username"]'), form.locator("input[type=password]")
+    if await usuario.count() != 1 or await campo.count() != 1:
+        return "form"
+    if not _endereco_ok(page.url, casa):
+        return "endereco"
+    await usuario.fill(email, timeout=8000)
+    await campo.fill(senha, timeout=8000)
+    antes = await _texto(page)
+    await campo.press("Enter", timeout=8000)           # uma vez só
+    for _ in range(12):
+        await page.wait_for_timeout(1000)
+        if (await page.evaluate(_JS_SALDO)):
+            return "ok"
+        txt = await _texto(page)
+        if await _captcha(page):
+            return "captcha"
+        novo = "\n".join(x for x in txt.split("\n") if x not in antes)   # só o que apareceu depois do Enter
+        if _CODIGO.search(novo):
+            return "codigo"
+        if _SENHA.search(novo):
+            return "senha"
+    return "ok" if (await ler_saldo(page))[0] is not None else "incerto"
+
+
+# saldo "R$ 1.234,56" no topo da página (mesma leitura do robo/casas/plataforma.py, sem esperar)
+_JS_SALDO = r"""() => [...document.querySelectorAll('body *')].some(e => { const r = e.getBoundingClientRect();
+  return e.children.length <= 3 && r.width > 0 && r.height > 0 && r.top >= 0 && r.top < 90 &&
+    /^(?:saldo)?\s*R\$\s*\d[\d.]*,\d{2}$/i.test((e.textContent || '').replace(/\u00a0/g, ' ').trim()); })"""

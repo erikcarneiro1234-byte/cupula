@@ -9,6 +9,7 @@ PROXY DELE, usando os mesmos módulos de casa do robô do dono (/opt/robo/casas)
 Um Chrome por (cliente, casa), aberto só quando precisa; fecha com 10 min parado ou quando o painel pede a casa
 (arquivo .fechar no perfil)."""
 import apelido as AP              # 31/12: começo do e-mail de cada conta
+import login_casa as LC        # 31/12 (Victor): entrar de novo com o login salvo
 import asyncio
 import importlib.util
 import json
@@ -701,6 +702,39 @@ def _r(v):
     return f"R$ {v:.2f}".replace(".", ",")
 
 
+_SAIU_DA_CONTA = re.compile(r"não está logada.*não apostei", re.I | re.S)
+
+
+async def _com_login(page, cli, casa, r, de_novo):
+    """31/12 (Victor): a casa disse que a conta saiu (sempre ANTES de clicar em apostar) e o cliente salvou o login ->
+    entra uma vez e refaz o bilhete uma vez. Sem login salvo, ou se não entrou, devolve o resultado de antes."""
+    if r[0] or not _SAIU_DA_CONTA.search(str(r[1] or "")) or not LC.pode(cli["id"], casa):
+        return r
+    ok, porque = await LC.tentar(page, cli["id"], casa, P.ler_saldo)
+    if ok:
+        return await de_novo()
+    return r if ok is None else (r[0], f"{r[1]} (tentei entrar com o login salvo: {porque})", *r[2:])
+
+
+async def entrar_agora(cli, casa):
+    """o cliente salvou o login no painel -> o robô entra agora (já serve de teste). -> (ok, motivo)."""
+    k = (cli["id"], casa)
+    async with LIMITE:
+        async with TRAVAS.setdefault(k, asyncio.Lock()):
+            perfil(*k).mkdir(parents=True, exist_ok=True)
+            page = await pagina(cli, casa)
+            NAV[k]["ocupado"] = True
+            try:
+                r = await LC.tentar(page, cli["id"], casa, P.ler_saldo)
+                if r[0]:
+                    await _guardar_cookies(cli["id"], casa, NAV[k]["ctx"])
+                return r
+            finally:
+                if k in NAV:
+                    NAV[k]["ocupado"] = False
+                    NAV[k]["uso"] = time.time()
+
+
 async def executar(cli, casa, t, brl, real):
     """-> (ok, texto, odd, valor_txt). ok=True em TESTE = bilhete montado e conferido (e limpo)."""
     k = (cli["id"], casa)
@@ -709,7 +743,8 @@ async def executar(cli, casa, t, brl, real):
             page = await pagina(cli, casa)
             NAV[k]["ocupado"] = True
             try:
-                return await asyncio.wait_for(_executar(page, base(casa), t, brl, real), 420)
+                faz = lambda: _executar(page, base(casa), t, brl, real)
+                return await asyncio.wait_for(_com_login(page, cli, casa, await asyncio.wait_for(faz(), 420), faz), 420)
             except asyncio.TimeoutError:
                 return False, "travou no bilhete por 7 min e parei" + (" — CONFIRA NA CASA (pode ter entrado)" if real else ""), None, _r(brl)
             finally:
@@ -1327,7 +1362,8 @@ async def executar_ev(cli, casa, i, cf, real):
             try:
                 b = base(casa)
                 f = {"botaficha": _ev_bf, "ivibet": _ev_ivi, "br365": _ev_br365, "1win": _ev_1win, "betako": _ev_bk, "jogou": _ev_jg}.get(b, _ev_plat)
-                return await asyncio.wait_for(f(page, b, i, cf, real), 300)
+                faz = lambda: f(page, b, i, cf, real)
+                return await asyncio.wait_for(_com_login(page, cli, casa, await asyncio.wait_for(faz(), 300), faz), 300)
             except asyncio.TimeoutError:
                 return False, "travou no bilhete por 5 min e parei" + (" — CONFIRA NA CASA (pode ter entrado)" if real else ""), None, 0
             finally:

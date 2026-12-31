@@ -31,6 +31,7 @@ import pagamento as MP          # 26/12 (dono): Mercado Pago
 import telegram_cli as TG       # 26/12 (dono): Telegram do próprio cliente -> grupos dele
 import ganhos as GA             # 30/12: lucro do cliente = Track dele
 import apelido as AP            # 31/12: começo do e-mail de cada conta
+import login_casa as LC         # 31/12 (Victor): login automático, só para quem salvar
 import filtros as FI            # 30/12 (Victor): esportes e odd que o cliente escolheu em cada casa
 
 PASTA = Path(os.environ.get("CLIENTES_PASTA", "/opt/clientes"))
@@ -783,7 +784,7 @@ def px_info(casa):
 
 def estado_cliente(cli):
     cs = casas_do(cli["id"])
-    casas = []
+    casas, lgs = [], LC.ver(cli["id"])
     for c in CASAS:
         r = cs.get(c["k"], {})
         if not (r.get("liberada") or cli["admin"]):
@@ -794,7 +795,7 @@ def estado_cliente(cli):
             est = r.get("estado") or ""
             if (cli["id"], k) in JANELAS:
                 est = "janela"
-            casas.append({"k": k, "n": nome_conta(k), "mail": r.get("apelido_meu") or r.get("apelido") or "", "logo": c["n"], "conta": n_conta(k), "api": c.get("api", 0), "apr": c.get("aprendendo", 0), "estado": est,
+            casas.append({"k": k, "lg_pode": LC.pode(cli["id"], k), "lg": lgs.get(k), "n": nome_conta(k), "mail": r.get("apelido_meu") or r.get("apelido") or "", "logo": c["n"], "conta": n_conta(k), "api": c.get("api", 0), "apr": c.get("aprendendo", 0), "estado": est,
                           "quando": r.get("quando"), "ativa": r.get("ativa", 1) != 0,
                           "saldo": r.get("saldo"), "saldo_moeda": r.get("saldo_moeda") or "R$", "saldo_t": r.get("saldo_t"),
                           "sem_saldo": time.time() - float(r.get("sem_saldo") or 0) < 2 * 3600,
@@ -1153,7 +1154,30 @@ class H(BaseHTTPRequestHandler):
                 (perfil(cid, k).parent / f"cookies_{k}.json").unlink(missing_ok=True)
                 with _trava, db() as c:
                     c.execute("delete from casas where cliente=? and casa=?", (cid, k))
+                LC.apagar(cid, k)
                 evento(cid, f"tirou a {nome_conta(k)}")
+                return self._json(estado_cliente(self._cli()))
+            if rota in ("/login_salvar", "/login_apagar"):   # 31/12 (Victor): nunca devolver nem registrar o que veio em q
+                casa = str(q.get("casa") or "")
+                lib = casas_do(cid).get(base(casa), {}).get("liberada") or cli["admin"]
+                if not chave_ok(casa) or not lib or (n_conta(casa) > 1 and casa not in casas_do(cid)):
+                    return self._json({"erro": "casa não liberada"}, 403)
+                if rota == "/login_apagar":
+                    if LC.apagar(cid, casa):
+                        evento(cid, f"apagou o login salvo da {nome_conta(casa)}")
+                    return self._json(estado_cliente(self._cli()))
+                if (cid, casa) in JANELAS:
+                    return self._json({"erro": "feche a janela dessa casa antes de salvar o login"}, 400)
+                lc = limites(cli)[1]
+                feitas = {base(k) for k, v in casas_do(cid).items() if v.get("estado") == "ok"}
+                if lc and base(casa) not in feitas and len(feitas) >= lc:
+                    return self._json({"erro": f"o seu plano conecta até {lc} casas"}, 403)
+                try:
+                    LC.salvar(cid, casa, q.get("email"), q.get("senha"))
+                except ValueError as e:      # textos nossos, sem o que foi digitado
+                    return self._json({"erro": str(e)}, 400)
+                set_casa(cid, casa, quando=time.time())
+                evento(cid, f"salvou o login da {nome_conta(casa)} (cifrado)")
                 return self._json(estado_cliente(self._cli()))
             if rota == "/conta_apelido":   # 31/12 (Victor): o cliente põe/corrige o nome da conta (vazio = o que o robô leu)
                 casa = str(q.get("casa") or "")
@@ -1227,6 +1251,7 @@ class H(BaseHTTPRequestHandler):
                 em_loop(fechar_janela(cid, casa, salvar=False))
                 shutil.rmtree(perfil(cid, casa), ignore_errors=True)
                 (perfil(cid, casa).parent / f"cookies_{casa}.json").unlink(missing_ok=True)
+                LC.apagar(cid, casa)      # desconectou = o login salvo também some
                 set_casa(cid, casa, estado="", quando=time.time(), bloqueada=0, apelido=None, apelido_meu=None)
                 evento(cid, f"desconectou a {nome_conta(casa)}")
                 return self._json(estado_cliente(self._cli()))

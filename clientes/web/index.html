@@ -239,7 +239,7 @@ input[type=time],input[type=number]{font:16px var(--fb)!important;padding:11px 1
 
   <section id="s-casas" hidden>
     <div class="linha"><h2>Suas casas</h2><span class="suave" id="contaCasas"></span></div>
-    <p class="suave" style="margin-bottom:16px">Toque em <b>Conectar</b> e entre na sua conta na janela do robô. A gente guarda só a sessão — nunca a sua senha.</p>
+    <p class="suave" style="margin-bottom:16px">Toque em <b>Conectar</b> e entre na sua conta na janela do robô. <span id="fraseSenha">A gente guarda só a sessão — nunca a sua senha.</span></p>
     <div class="grade" id="gradeCasas"></div>
   </section>
 
@@ -444,6 +444,31 @@ function contasAviso(e) {   // 30/12 (Bika: 0,65% entrou em 10 contas): mostra q
     ? `⚠️ Cada tip sai repetida: com ${n} contas, uma tip de R$ ${u} vira R$ ${u * n} no total (até o seu máximo por aposta, somando as contas).`
     : `O valor da tip é o total. Exemplo: tip de R$ 120 com limite de R$ 50 por conta vai em 3 contas (50 + 50 + 20).`;
 }
+// 31/12 (Victor): e-mail e senha salvos (cifrados no servidor; a página nunca recebe de volta) -> o robô entra sozinho quando a conta cai
+const lgAberto = new Set();
+function lgHtml(c) {
+  if (!c.lg_pode) return "";
+  const g = c.lg, st = 'style="font-size:13px;margin:8px 0 0"';
+  if (lgAberto.has(c.k)) return `<form data-lgform="${c.k}" style="display:grid;gap:8px;margin-top:10px">
+    <label class="campo">E-mail da ${esc(c.n)}<input type="text" name="email" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+    <label class="campo">Senha da ${esc(c.n)}<input type="password" name="senha" autocomplete="new-password" required></label>
+    <p class="suave" style="font-size:13px;margin:0">Fica criptografada e só o robô usa, para entrar nesta casa. Se a casa recusar, ele tenta uma vez só e avisa você. Dá para apagar quando quiser.</p>
+    <div style="display:flex;gap:8px"><button class="b b1" type="submit">Salvar e entrar</button><button class="b b3" type="button" data-lgcancela="${c.k}">Cancelar</button></div></form>`;
+  if (!g) return `<button class="b b3" data-lgabre="${c.k}" style="margin-top:8px;width:100%">🔐 Deixar o robô entrar sozinho</button>`;
+  const txt = g.estado === "ok" ? "🔐 Login salvo: se a conta cair, o robô entra de novo." : g.estado === "parado" ? `⚠️ O robô não entrou: ${esc(g.motivo)}. Ele parou de tentar.` : "🔐 Entrando na sua conta… leva até 1 minuto.";
+  return `<p class="suave" ${st}>${txt}</p><div style="display:flex;gap:8px;margin-top:6px">${g.estado === "ok" || g.estado === "parado" ? `<button class="b b3" data-lgabre="${c.k}">${g.estado === "ok" ? "Trocar login" : "Salvar de novo"}</button>` : ""}<button class="b b3" data-lgapaga="${c.k}">Apagar login</button></div>`;
+}
+document.addEventListener("submit", async ev => {
+  const f = ev.target, k = f.dataset && f.dataset.lgform; if (!k) return;
+  ev.preventDefault();
+  const corpo = {casa: k, email: f.email.value, senha: f.senha.value}; f.senha.value = "";
+  try { EU = await api("/login_salvar", corpo); lgAberto.delete(k); tudo(); } catch (e) { alert(e.message); }
+});
+setInterval(async () => {   // enquanto o robô está entrando, o cartão se atualiza sozinho
+  if (!EU || document.hidden || lgAberto.size || !EU.casas.some(c => c.lg && /pedido|entrando/.test(c.lg.estado))) return;
+  try { EU = await api("/eu"); tudo(); } catch (e) {}
+}, 5000);
+
 function tudo() {
   const e = EU, nc = new Set(e.casas.filter(c => c.estado === "ok").map(c => c.k.split("~")[0])).size, ng = e.tg_grupos.length + e.grupos.filter(g => g.on).length;
   $("quem").textContent = e.nome + (e.admin ? " · dono" : "");
@@ -463,6 +488,7 @@ function tudo() {
     (!e.ativo && e.plano_k !== "teste" ? `<br><b style="color:#e07a5f">Assinatura vencida: o robô está parado.</b>` : "");
   const p = [["Assinatura" + (e.ativo ? "" : " (vencida)"), e.ativo], ["Ligar o Telegram", !!e.telegram], [`Conectar casas (${nc} conectadas)`, nc > 0], [`Escolher grupos (${ng} ligados)`, ng > 0]];
   $("passos").innerHTML = p.map(([t, ok], i) => `<div class="passo ${ok ? "ok" : ""}"><i>${ok ? "✓" : i + 1}</i><span>${esc(t)}</span></div>`).join("");
+  if (e.casas.some(c => c.lg_pode)) $("fraseSenha").textContent = "A gente guarda só a sessão. A senha, só se você pedir para o robô entrar sozinho.";
   $("contaCasas").textContent = nc + " de " + e.casas.filter(c => c.conta === 1).length + " conectadas";
   // 30/12 (Soler): as casas ligadas em cima, as desligadas depois e as não conectadas embaixo (contas a mais junto da casa)
   const _rk = c => c.estado === "ok" ? (c.ativa === false ? 1 : 0) : 2, _pri = {};
@@ -490,7 +516,7 @@ function tudo() {
     // 30/12 (dono): o cliente escolhe em quais casas usa o proxy dele (as que exigem ficam sempre com ele)
     const pxl = c.conta === 1 && !c.api ? (EU.proxy ? `<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0 0" class="suave"><input type="checkbox" data-pxcasa="${c.k}" ${c.usa_px ? "checked" : ""} ${c.px_obrig ? "disabled" : ""}> 🌐 abrir pelo meu proxy <b>(só esta casa)</b>${c.px_obrig ? " (obrigatório nessa casa)" : ""}</label>` : "")
       + `<small class="suave" style="display:block;font-size:12px;margin:2px 0 6px">${esc(c.px_info || "")}</small>` : "";
-    return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${c.contas > 1 ? `<small class="suave">👤 ${c.mail ? `<b>${esc(c.mail)}</b>` : "qual conta é essa?"} <button data-apel="${c.k}" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;font:inherit;cursor:pointer">${c.mail ? "mudar" : "dar um nome"}</button></small><br>` : ""}${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}${s === "ok" && c.saldo != null ? `<br><small class="suave">🏦 Saldo: ${esc(c.saldo_moeda)} ${(+c.saldo).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2})} · ${new Date(c.saldo_t * 1000).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}</small>` : ""}</div>${sw}</div><div>${tag}${s === "ok" && c.sem_saldo ? ` <span class="tag t-av">💸 pausada: sem saldo</span>` : ""}${c.apr ? ` <span class="tag t-az">🧪 o robô ainda está aprendendo: não aposta aqui ainda</span>` : ""}${s === "ok" && c.deslogada ? ` <span class="tag t-av">🔑 saiu da conta: toque em Entrar de novo</span>` : ""}</div>${s === "ok" && c.sem_saldo ? `<button class="b b1" data-depositei="${c.k}">Já depositei</button>` : ""}${pxl}${bt}</div>`;
+    return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${c.contas > 1 ? `<small class="suave">👤 ${c.mail ? `<b>${esc(c.mail)}</b>` : "qual conta é essa?"} <button data-apel="${c.k}" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;font:inherit;cursor:pointer">${c.mail ? "mudar" : "dar um nome"}</button></small><br>` : ""}${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}${s === "ok" && c.saldo != null ? `<br><small class="suave">🏦 Saldo: ${esc(c.saldo_moeda)} ${(+c.saldo).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2})} · ${new Date(c.saldo_t * 1000).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}</small>` : ""}</div>${sw}</div><div>${tag}${s === "ok" && c.sem_saldo ? ` <span class="tag t-av">💸 pausada: sem saldo</span>` : ""}${c.apr ? ` <span class="tag t-az">🧪 o robô ainda está aprendendo: não aposta aqui ainda</span>` : ""}${s === "ok" && c.deslogada ? ` <span class="tag t-av">🔑 saiu da conta: toque em Entrar de novo</span>` : ""}</div>${s === "ok" && c.sem_saldo ? `<button class="b b1" data-depositei="${c.k}">Já depositei</button>` : ""}${pxl}${bt}${lgHtml(c)}</div>`;
   }).join("") : `<p class="suave">Nenhuma casa liberada ainda — fale com a Cúpula.</p>`;
   cupDesenhar();
   $("listaGrupos").innerHTML = e.grupos.map(g => `<div class="grupo"><div><h3>${esc(g.n)}</h3><p class="suave" style="font-size:14px">${esc(g.d)}</p></div>
@@ -879,6 +905,9 @@ document.addEventListener("click", async e => {
   try {
     if (t.id === "botLigar") { const r = await api("/bot_link", {}); window.open(r.url, "_blank"); return; }
     if (t.dataset.con) abrirJanela(t.dataset.con);
+    if (t.dataset.lgabre) { lgAberto.add(t.dataset.lgabre); tudo(); }
+    if (t.dataset.lgcancela) { lgAberto.delete(t.dataset.lgcancela); tudo(); }
+    if (t.dataset.lgapaga && confirm("Apagar o e-mail e a senha salvos dessa casa?")) { EU = await api("/login_apagar", {casa: t.dataset.lgapaga}); tudo(); }
     if (t.dataset.des) { EU = await api("/desconectar", {casa: t.dataset.des}); tudo(); }
     if (t.dataset.nova) { EU = await api("/conta_nova", {casa: t.dataset.nova}); tudo(); }
     if (t.dataset.apel) {   // 31/12 (Victor): qual conta é a "conta 2" (o robô lê o começo do e-mail; aqui o cliente corrige)

@@ -22,6 +22,7 @@ import apelido as AP              # 31/12: começo do e-mail de cada conta nos a
 import filtros as FI              # 30/12: esportes e odd que o cliente escolheu em cada casa
 import apostador as A          # 29/12: aposta de verdade com a sessão do cliente
 from apostador import CP
+import login_casa as LC           # 31/12: login automático (só quem salvou, só casa sem captcha)
 import asyncio
 
 PASTA = Path("/opt/clientes")
@@ -1508,6 +1509,47 @@ async def _rodar_ev(cli, aid, casa, i):
         print("aviso bot ev:", repr(e)[:120], flush=True)
 
 
+async def _login_pedido(cid, casa):
+    """31/12: o cliente salvou e-mail e senha no painel -> entra agora, marca a casa e avisa no Telegram dele."""
+    cli = next((x for x in clientes_ligados(todos=True) if x["id"] == cid), None)
+    if not cli:
+        return
+    try:
+        ok, porque = await A.entrar_agora(cli, casa)
+    except Exception as e:   # (nunca o texto do erro)
+        print(f"login {casa} do cliente {cid}: não abriu ({type(e).__name__})", flush=True)
+        ok, porque = False, LC.MOTIVO["erro"]
+        LC._marcar(cid, casa, "parado", porque)
+    if ok is None:
+        return
+    n = nomec(cli, casa)
+    with db() as c:
+        if ok:
+            c.execute("update casas set estado='ok', quando=?, deslogada=0, bloqueada=0 where cliente=? and casa=?", (time.time(), cid, casa))
+        c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)",
+                  (time.time(), cid, f"🔐 {n}: " + ("o robô entrou com o login salvo" if ok else f"o robô não entrou com o login salvo ({porque})")))
+    try:
+        import bot_cli
+        await asyncio.to_thread(bot_cli.avisar, cid, f"🔐 <b>{n}</b>: " + ("entrei na sua conta com o login salvo. Se ela cair, eu entro de novo sozinho."
+                                if ok else f"não entrei com o login salvo: {porque}. Tentei uma vez só e parei. Abra o painel (aba Casas) para corrigir ou toque em <b>Conectar</b>."))
+    except Exception as e:
+        print("aviso login:", type(e).__name__, flush=True)
+
+
+async def _laco_login():
+    fazendo = set()
+    LC.reiniciou()
+    while True:
+        try:
+            for k in LC.pedidos():
+                if k not in fazendo:
+                    fazendo.add(k)
+                    _tarefa(_login_pedido(*k)).add_done_callback(lambda _, k=k: fazendo.discard(k))
+        except Exception as e:
+            print("laço login:", type(e).__name__, flush=True)
+        await asyncio.sleep(5)
+
+
 async def main():
     criar()
     try:
@@ -1522,6 +1564,7 @@ async def main():
     with db() as c:   # o que ficou na fila quando o serviço caiu: não sei se entrou
         c.execute("update apostas set status='erro', msg='o robô reiniciou no meio — confira na casa' where status='fila'")
     _tarefa(A.faxina())
+    _tarefa(_laco_login())
     print("robô dos clientes ligado (aposta com a sessão de cada cliente; teste/real pelo painel)", flush=True)
     while True:
         try:

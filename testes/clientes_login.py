@@ -1,0 +1,126 @@
+"""31/12: login automático (clientes/login_casa.py) numa Betou DE MENTIRA (mesmo form da casa, servido pelo próprio teste; nada sai
+para a internet). Uso: python testes/clientes_login.py   (precisa de playwright e cryptography)"""
+import ast
+import asyncio
+import contextlib
+import io
+import os
+import re
+import sys
+import tempfile
+import types
+from pathlib import Path
+
+TMP = tempfile.mkdtemp()
+os.environ["CLIENTES_PASTA"] = TMP
+RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAIZ / "clientes"))
+import login_casa as LC
+
+
+def pegar(arq, nomes, ns):
+    arv = ast.parse((RAIZ / arq).read_text(encoding="utf-8"))
+    arv.body = [n for n in arv.body if getattr(n, "name", None) in nomes or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in nomes)]
+    exec(compile(arv, arq, "exec"), ns)
+    return ns
+
+
+ler_saldo = pegar("robo/casas/plataforma.py", {"JS_SALDO", "ler_saldo"}, {"Page": object})["ler_saldo"]
+EMAIL, SENHA = "joao.teste@exemplo.com", "S3nha-de-Mentira!"
+
+PAGINA = """<body><header><span id=s hidden>R$ 1.234,56</span><button type=button id=abre onclick="cx.style.visibility='visible'">Entrar</button></header>
+<div id=cx style="visibility:hidden"><form id=f novalidate><h2>Entrar</h2><input type=text name=email autocomplete=username>
+<input type=password name=password autocomplete=current-password><button type=button>Mostrar</button><button type=submit>Entrar</button><p id=m></p></form></div>
+<div style="visibility:hidden"><form><input name=cpf><input type=email name=email><input type=password name=password autocomplete=new-password><button>Criar</button></form></div>
+<script>let n = 0; const modo = "%s"; if (modo === "ja") { s.hidden = false; abre.hidden = true; }
+if (modo === "captcha0") document.body.insertAdjacentHTML("beforeend", "<p>Confirme que você é humano</p>");
+f.onsubmit = e => { e.preventDefault(); console.log("envio"); setTimeout(() => {
+  if (modo === "ok" && f.email.value === "joao.teste@exemplo.com" && f.password.value === "S3nha-de-Mentira!") { s.hidden = false; abre.remove(); cx.remove(); }
+  else if (modo === "senha") m.textContent = "E-mail ou senha inválidos";
+  else if (modo === "codigo") m.textContent = "Digite o código enviado para o seu e-mail";
+  else if (modo === "captcha") m.textContent = "Verification failed"; }, 700); };</script></body>"""
+rs = []
+
+
+def igual(nome, a, b):
+    rs.append((nome + ("" if a == b else f"  -> {a!r} != {b!r}"), a == b))
+
+
+async def caso(br, modo, casa="betou", salvar=True, vezes=1):
+    ctx = await br.new_context(); page = await ctx.new_page(); envios = []
+    page.on("console", lambda m: envios.append(1) if m.text == "envio" else None)
+
+    async def rota(r):
+        if modo == "outro" and "betou.fun" in r.request.url:
+            return await r.fulfill(content_type="text/html", body="<script>location.replace('https://betou-falsa.example/')</script>")
+        await r.fulfill(content_type="text/html; charset=utf-8", body=PAGINA % modo)
+    await ctx.route("**/*", rota)
+    if salvar:
+        LC.salvar(3, casa, EMAIL, SENHA)
+    for _ in range(vezes):
+        r = await LC.tentar(page, 3, casa, ler_saldo)
+    dig = await page.evaluate("[...document.querySelectorAll('input[type=password]')].some(i => i.value)")
+    await ctx.close()
+    return r, len(envios), LC.ver(3).get(casa, {}).get("estado"), dig
+
+
+async def main():
+    from playwright.async_api import async_playwright
+    async with async_playwright() as p:
+        br = await p.chromium.launch(executable_path=os.environ.get("CHROME") or None, args=["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND"])
+        igual("entra e fica ok", (await caso(br, "ok"))[:3], ((True, ""), 1, "ok"))
+        igual("caiu logo depois: não entra em círculo", (await caso(br, "ok", salvar=False))[:3], ((False, LC.MOTIVO["caiu"]), 0, "parado"))
+        igual("já estava dentro", (await caso(br, "ja"))[:3], ((True, ""), 0, "ok"))
+        for m in ("senha", "codigo", "captcha"):   # a 2ª chamada não envia nada
+            igual(f"{m}: um envio só", (await caso(br, m, vezes=2))[:3], ((False, LC.MOTIVO[m]), 1, "parado"))
+        igual("casa muda: um envio só", (await caso(br, "nada", vezes=2))[:3], ((False, LC.MOTIVO["incerto"]), 1, "parado"))
+        igual("captcha antes: não digita", await caso(br, "captcha0"), ((False, LC.MOTIVO["captcha"]), 0, "parado", False))
+        igual("endereço estranho: não digita", await caso(br, "outro"), ((False, LC.MOTIVO["endereco"]), 0, "parado", False))
+
+        class Quebra:   # erro do Playwright traz o texto digitado: não pode ir para o registro
+            async def goto(self, *a, **k):
+                raise RuntimeError(f'fill("{SENHA}")')
+        LC.salvar(3, "betou", EMAIL, SENHA)
+        igual("erro na página", await LC.tentar(Quebra(), 3, "betou", ler_saldo), (False, LC.MOTIVO["erro"]))
+        await br.close()
+
+    # nova tentativa do bilhete (apostador._com_login)
+    LCf = types.SimpleNamespace(pode=lambda c, k: True)
+    ns = pegar("clientes/apostador.py", {"_SAIU_DA_CONTA", "_com_login"}, {"re": re, "LC": LCf, "P": types.SimpleNamespace(ler_saldo=None)})
+    feitas = []
+
+    async def de_novo():
+        feitas.append(1); return (True, "apostou", 2.0, "R$ 50")
+    fora = (False, "a Betou não está logada (conecte de novo no painel) — não apostei", 2.0, "R$ 50")
+
+    async def roda(r, resp):
+        async def tentar(*a):
+            return resp
+        LCf.tentar = tentar; feitas.clear()
+        return await ns["_com_login"](None, {"id": 3}, "betou", r, de_novo), len(feitas)
+    igual("entrou: refaz o bilhete uma vez", await roda(fora, (True, "")), ((True, "apostou", 2.0, "R$ 50"), 1))
+    igual("sem login salvo: como antes", await roda(fora, (None, "")), (fora, 0))
+    r, n = await roda(fora, (False, "x")); igual("não entrou: não refaz e diz por quê", (r[0], n, "não está logada" in r[1] and "login salvo: x" in r[1]), (False, 0, True))
+    for txt in ("travou no bilhete por 7 min e parei — CONFIRA NA CASA (pode ter entrado)", "a aposta não entrou: a casa não respondeu"):
+        igual("outro erro nunca refaz: " + txt[:22], (await roda((False, txt, 2.0, ""), (True, "")))[1], 0)
+    igual("aposta feita nunca refaz", (await roda((True, "ok", 2.0, ""), (True, "")))[1], 0)
+
+
+saida = io.StringIO()
+with contextlib.redirect_stdout(saida):
+    asyncio.run(main())
+LC.salvar(3, "betou", EMAIL, SENHA)
+bruto = b"".join(f.read_bytes() for f in Path(TMP).iterdir())
+igual("nada em claro no disco", (SENHA.encode() in bruto, EMAIL.encode() in bruto), (False, False))
+igual("nada no registro", (SENHA in saida.getvalue(), EMAIL in saida.getvalue()), (False, False))
+igual("painel só recebe a situação", sorted(LC.ver(3)["betou"]), ["estado", "motivo", "quando"])
+igual("chave 0600", oct(LC.CHAVE.stat().st_mode & 0o777), "0o600")
+for cid, casa in ((5, "betou"), (3, "br365")):
+    try:
+        LC.salvar(cid, casa, EMAIL, SENHA); igual(f"trava {cid}/{casa}", "salvou", "erro")
+    except ValueError:
+        igual(f"trava {cid}/{casa}", 1, 1)
+LC.apagar(3, "betou"); igual("apagar", LC.ver(3), {})
+for n, ok in rs:
+    print("OK  " if ok else "ERRO", n)
+sys.exit(not all(ok for _, ok in rs))

@@ -46,3 +46,4 @@
 - [Várias contas por casa (cliente)](multi-contas-cliente.md) — 29/12: cliente conecta N contas na mesma casa; permitido pelas casas
 - [Erro de cliente na hora](feedback-erro-cliente-na-hora.md) — erro novo de cliente: avisar "estou resolvendo", corrigir, avisar o cliente e o dono/Victor
 - [Passagem para o Victor](passagem-victor.md) — 30/12 o Erik viajou; o Victor assumiu pelo Claude dele; estado de tudo nessa hora
+- [Login automático dos clientes](login-automatico-clientes.md) — robô entra com o login salvo; casas com/sem captcha (31/12)
