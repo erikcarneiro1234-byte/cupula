@@ -502,6 +502,11 @@ def clones(casa):
     return SO_CLONES.get(A.base(casa or ""), [])
 
 
+def clones_com(casa, t):
+    """clones que têm essa superodd (ou que não deu para conferir)."""
+    return [c for c in clones(casa) if A.tem_so(c, t) is not False]
+
+
 def nas_clones(cli, casa, t, tk=None):
     """superodd: o que não coube nas contas da casa (limite por conta) vai nas contas das casas clones, até fechar o MESMO total da tip.
     -> t com _contas/_valores/_prox das duas casas (as contas que sobram ficam na reserva: conta sem saldo -> a próxima)."""
@@ -512,7 +517,7 @@ def nas_clones(cli, casa, t, tk=None):
     falta = round(float(t["_total_brl"]) - sum(vals.values()), 2)
     if not sem_limite_dia(cli):
         falta = min(falta, float(cf["lim_dia"]) - ja_hoje(cli["id"]) - sum(vals.values()))
-    for clone in clones(casa):
+    for clone in [c for c in clones_com(t.get("_casa_so") or casa, t) if c != A.base(casa)]:
         contas = rodizio(cli["id"], contas_de(cli, clone))
         if not contas or (so and clone not in so) or not _filtrar(cf, [(clone, t)])[0]:   # (o grupo e o filtro do cliente valem na clone)
             continue
@@ -596,7 +601,7 @@ def decidir(cli, cands, tip, tk=None):
     # 31/12: superodd dos canais do Peixe: sem a casa dela ligada, vai na clone (como já era na do tópico da Cúpula)
     tem = {c for c, _ in cands}
     cands = [(c, dict(x, _casa_so=c) if x.get("_promo") else x) for c, x in cands]
-    cands = cands + [(k, x) for c, x in cands if x.get("_promo") for k in clones(c) if k not in tem]
+    cands = cands + [(k, x) for c, x in cands if x.get("_promo") for k in clones_com(c, x) if k not in tem]
     # 30/12 (dono): CocoBet e MyStake (clones). auto = a casa da tip e, sem ela, a outra; cada = tip da MyStake só na MyStake,
     # da CocoBet só na CocoBet (PADRÃO); cocobet/mystake = todas as tips das duas só nessa casa
     # 30/12 (Victor): "quero que o cliente tenha a opção de ativar isso ou não" — ALT de tip cuja casa o robô não faz; padrão desligado
@@ -991,6 +996,9 @@ async def volta(est):
             t["_texto"] = texto
             t["_esp"] = FI.esportes_do_post(texto)
             t["_lim"] = FI.limite_do_post(texto)
+        for c, t in cands:
+            if t.get("_promo") and clones(c):
+                await A.ver_clones(c, clones(c), t)
         canal = int(p["canal"])
         for cli in CL:
             if canal not in cli["canais"] and CANAL_TIPSTER[canal] not in cli["tipsters"]:
@@ -1275,14 +1283,16 @@ async def volta_so(est):
         vs[mid] = time.time()
         casa_so = A.so_casa(d.get("casa"))
         pick = f"{d.get('lado') or ''} - {d.get('mercado') or ''}"
-        t = {"jogo": d.get("jogo") or "", "pick": pick, "odd": d.get("odd"), "u": float(d["vale_pct"]), "_so": d, "_esp": [FI.esporte_da_so(d)]}
+        t = {"jogo": d.get("jogo") or "", "pick": pick, "odd": d.get("odd"), "u": float(d["vale_pct"]), "_so": d, "_casa_so": casa_so, "_esp": [FI.esporte_da_so(d)]}
+        if casa_so and CL:
+            await A.ver_clones(casa_so, clones(casa_so), t)
         for cli in CL:
             casa = casa_so   # (decidir devolve a casa escolhida: cada cliente começa da casa da superodd)
             if not casa:
                 st, valor, msg, t2 = "sem_casa", 0, f"{d.get('casa')}: o robô ainda não aposta superodd nessa casa", None
             else:
                 # (a clone entra como 2ª opção: sem a casa da superodd conectada, vai inteira na clone)
-                st, valor, casa, msg, t2 = decidir(cli, [(casa, t)] + [(k, t) for k in clones(casa)], None, "superodds")
+                st, valor, casa, msg, t2 = decidir(cli, [(casa, t)] + [(k, t) for k in clones_com(casa, t)], None, "superodds")
             contas = (t2 or {}).get("_contas") or [casa]
             for nconta, conta in enumerate(contas):
                 valor = ((t2 or {}).get("_valores") or {}).get(conta, valor)

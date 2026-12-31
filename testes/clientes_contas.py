@@ -25,7 +25,8 @@ with db() as c:
     c.execute("create table apostas(id integer primary key, cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg, unique(cliente, post))")
 
 A = types.SimpleNamespace(base=lambda k: str(k or "").split("~")[0], n_conta=lambda k: int(str(k).split("~")[1]) if "~" in str(k) else 1,
-                          nome=str, NOME={}, saldo_de=lambda *a: None)
+                          nome=str, NOME={}, saldo_de=lambda *a: None, tem_so=lambda c, t: TEM.get(c))
+TEM = {}
 sys.path.insert(0, str(RAIZ / "clientes"))
 import filtros as FI   # noqa: E402
 import apelido as AP   # noqa: E402
@@ -34,7 +35,7 @@ ns = {"re": re, "FI": FI, "AP": AP, "math": math, "time": time, "db": db, "A": A
       "track_planilhar": lambda *a: TRACK.append((a[2], a[7])), "_top_sel": lambda *a: ("", ""),
       "TG": types.SimpleNamespace(TIPSTER={}, curtir=None), "saldo_depois": None, "_tarefa": lambda co: FILA.append(co)}
 arv = ast.parse((RAIZ / "clientes/robo_cli.py").read_text(encoding="utf-8"))
-quer = {"decidir", "_filtrar", "ja_tem", "ja_apostado", "_chave_linha", "justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_CLONES", "clones", "nas_clones", "nomec", "_guardar_mail", "ja_tem_boost", "_casa_do_so", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
+quer = {"decidir", "_filtrar", "ja_tem", "ja_apostado", "_chave_linha", "justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "nomec", "_guardar_mail", "ja_tem_boost", "_casa_do_so", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
 arv.body = [n for n in arv.body if getattr(n, "name", None) in quer or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in quer)]
 exec(compile(arv, "robo_cli", "exec"), ns)
 R = types.SimpleNamespace(**ns)
@@ -98,7 +99,7 @@ ns["ja_tem_boost"], boost_real = (lambda cid, t: None), ns["ja_tem_boost"]
 def dois(q1, q2, casa="br365", clone="trunfobet", **cf):
     cc = cli(q1, casa, **cf)
     cc["casas_ok"] |= {clone} | {f"{clone}~{i}" for i in range(2, q2 + 1)}
-    cc["casas_barradas"] = set()
+    cc["casas_barradas"] = cc["casas_off"] = set()
     return cc
 
 
@@ -130,6 +131,12 @@ st, pc, _, t2 = dec(cc)
 ok("sem conta na casa da tip vai toda na clone", pc == {"trunfobet": 400} and t2["_casa_so"] == "br365", pc)
 ok("filtro do cliente na clone é respeitado", dec(dois(4, 4, filtros={"trunfobet": {"esp": {"nba": {}}}}))[1].get("trunfobet", 0) == 0)
 ok("máximo por aposta vale para a soma", sum(dec(dict(dois(4, 4), cfg=dict(dois(4, 4)["cfg"], teto=250)))[1].values()) == 250)
+TEM.update(trunfobet=False, velvetspin=False)
+ok("a clone não tem a superodd: nem tenta lá", dec(dois(4, 4))[1] == {"br365": 200})
+cc = dois(1, 6, "99play", "trunfobet")
+cc["casas_ok"] -= {"99play"}
+ok("casa da tip não conectada e a clone não tem: sem tentativa", dec(cc, "99play")[0] == "sem_casa")
+TEM.clear()
 t = dict(sup())
 t.pop("_promo")
 ok("tip comum não usa clone", dec(dois(2, 4), t=t)[1] == {"br365": 100})

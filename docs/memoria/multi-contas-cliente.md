@@ -33,3 +33,5 @@ postada depois pela clone não é apostada de novo.
 **Sem recibo (Bika, Al Ittihad, conta 9 da BR365: faltaram R$ 50):** casas da plataforma da BR365 → lê o saldo 3x em ~1 min: caiu exatamente o valor =
 entrou; 3 leituras iguais = não entrou e o valor vai para a próxima conta; qualquer outra coisa = "CONFIRA NA CASA", sem repetir (`_entrou_pelo_saldo`).
 **Nome da conta nos avisos:** "99play · joao.silva" (só o que vem antes do @; clientes/apelido.py lê das respostas da casa logada; o cliente pode mudar no cartão da casa).
+31/12 11:11: 3 superodds da 99play não existiam na Trunfo nem na BR365 e viraram 24+ tentativas (o Bika não tem a 99play conectada). Agora `ver_clones` olha a
+lista pública das casas ANTES e só manda para a clone que tem a mesma superodd (se não der para ver, tenta como antes).

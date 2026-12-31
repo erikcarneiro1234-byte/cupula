@@ -1077,17 +1077,58 @@ def _perna(d):
     return re.sub(r"\s+", " ", _sem(f"{lg.get('label') or ''} | {lg.get('market') or ''}").replace(",", ".")).strip()
 
 
-def _perna_original(casa, pr):
-    """31/12: a superodd na lista pública da casa da tip (sem login) -> seleção + mercado, ou None."""
+def _lista_so(casa, ev):
+    """superodds do jogo na lista pública da casa (sem login); None = a casa não respondeu."""
     try:
         import requests
         cam, integ = PROMO_API[casa]
-        r = requests.get(f"{PLAT[casa].BASE}{cam}/api/v2/promotions", params={k: v for k, v in (("integration", integ), ("eventId", pr["ev"])) if v},
-                         headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
-        d = next(d for d in r.json()["data"] if str(d.get("id")) == str(pr["id"]) and len(d.get("legs") or []) == 1)
-        return _perna(d)
+        r = requests.get(f"{PLAT[casa].BASE}{cam}/api/v2/promotions", params={k: v for k, v in (("integration", integ), ("eventId", ev)) if v},
+                         headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
+        d = r.json()["data"] if r.status_code == 200 else None
+        return [x for x in d if len(x.get("legs") or []) == 1] if isinstance(d, list) else None
     except Exception:
         return None
+
+
+def _perna_original(casa, pr):
+    """31/12: a superodd na lista pública da casa da tip -> seleção + mercado, ou None."""
+    return next((_perna(d) for d in _lista_so(casa, pr["ev"]) or [] if str(d.get("id")) == str(pr.get("id"))), None)
+
+
+TEM_SO = {}   # (casa clone, jogo, número ou seleção) -> (quando, True/False)
+
+
+def _chave_so(t):
+    pr, so = t.get("_promo") or {}, t.get("_so") or {}
+    ev = pr.get("ev") or next(iter(re.findall(r"/event/(\d+)", so.get("link") or "")), None)
+    return ev, str(pr.get("id") or f"{so.get('lado')}|{so.get('mercado')}")
+
+
+def tem_so(clone, t):
+    """True/False = a casa clone tem/não tem essa superodd (visto há menos de 2 min por ver_clones); None = não sei."""
+    r = TEM_SO.get((base(clone), *_chave_so(t)))
+    return r[1] if r and time.time() - r[0] < 120 else None
+
+
+async def ver_clones(casa, casas, t):
+    """31/12 (Bika: superodd que só a 99play tinha virou 24 tentativas na Trunfo e na BR365): antes de mandar o que falta para as clones,
+    olha a lista pública delas. Só diz "não tem" quando viu a superodd na casa da tip e ela não está na clone."""
+    ev, num = _chave_so(t)
+    if not ev or not casas or base(casa) not in PROMO_API:
+        return
+    ls = await asyncio.gather(*(asyncio.to_thread(_lista_so, c, ev) for c in [base(casa)] + list(casas)))
+    odd, so = float(t.get("odd") or 0), t.get("_so") or {}
+    if t.get("_promo"):
+        orig = [d for d in ls[0] or [] if str(d.get("id")) == num]
+    else:
+        x = type("SO", (), {"lado": so.get("lado") or "", "mercado": so.get("mercado") or ""})()
+        orig = [d for d in ls[0] or [] if abs(float(d.get("price") or 0) - odd) < 0.011 and P._mesma_aposta(d["legs"][0].get("label") or "", d["legs"][0].get("market") or "", x)]
+    if len(orig) != 1:
+        return
+    for c, l in zip(casas, ls[1:]):
+        if l is not None:
+            TEM_SO[(c, ev, num)] = (time.time(), any(str(d.get("id")) == str(orig[0].get("id")) or _perna(d) == _perna(orig[0]) for d in l))
+    print(f"superodd da {NOME[base(casa)]} nas clones: " + ", ".join(f"{NOME[c]} {({True: 'tem', False: 'não tem', None: '?'})[tem_so(c, t)]}" for c in casas), flush=True)
 
 
 async def _promo(page, casa, t, brl, real, minimo):
