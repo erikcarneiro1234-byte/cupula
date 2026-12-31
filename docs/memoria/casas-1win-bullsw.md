@@ -26,6 +26,6 @@ parceria direta com a 1win ("a direção liberou essa automação"), assim como 
 - Aviso de saldos (bot._saldos) agora inclui Golazo e Cloudbet (pela API da Cúpula), 1win e Bullsw. Bet25 não (Cloudflare). CopaWin também.
 Ligado a [[aposta-auto-chimpa]] e [[bot-superodds-pc]].
 - 31/12 (Crewe (0) HT do Bika, "não achei home"): o link da Bullsw/CopaWin (`?peixe=w.`) omite o "l" quando a linha do Handicap Asiático é 0
-  (os outros 7 links de handicap com lado traziam a linha). `cartao` completa `home_0`/`away_0`, o botão aceita home_0/home_0.0/home_-0/"home" com 0
+  (os outros 7 traziam). `_linha_zero` no apostador dos clientes usa uma cópia do módulo (o robô do dono fica igual): completa `home_0`/`away_0`, o botão aceita home_0/home_0.0/home_-0/"home" com 0
   escrito, e o robô dos clientes só segue se a tip também diz "(0)". O nome real do botão de linha 0 ainda não foi visto (só com conta logada):
   se falhar, o registro mostra em "tem" as seleções que a página tinha.

@@ -60,6 +60,34 @@ def _mystake():
 MS = _mystake()
 
 
+def _linha_zero(mod):
+    """31/12 (Crewe (0) do Bika): o gerador do link da Bullsw/CopaWin some com a linha do Handicap Asiático quando ela é 0 -> cópia do
+    módulo só para os clientes (o robô e o leitor do dono seguem com o original): completa a linha e aceita os jeitos de escrever 0
+    (home_0, home_0.0, home_-0, ou "home" com o 0 no botão). Quem confere se a tip diz "(0)" é o _bullsw."""
+    src = Path(mod.__file__).read_text(encoding="utf-8")
+    trocas = (('''            return f"j{mj.group(1)}|{x['n']}|{sel}"''',
+               '''            sel += "_0" if sel in ("home", "away") and re.match(r"Handicap Asi[áa]tico", x["n"]) else ""
+            return f"j{mj.group(1)}|{x['n']}|{sel}"'''),
+              ("  const acha = () => [", r"""  const z = sel.match(/^(home|away)_0$/), zero = (b, v) => z && (new RegExp('^' + z[1] + '_[+-]?0(\\.0+)?$').test(v || '')
+      || (v === z[1] && /(^|[^\d.,])[+-]?0([.,]0+)?(?![\d.,])/.test(b.innerText || '')));
+  const acha = () => ["""),
+              (".includes(sel));", ".some(v => v === sel || zero(b, v)));"),
+              ("return {n: bs.length};", "return {n: bs.length, tem: [...document.querySelectorAll('button.odd-btn')].filter(b => b.getAttribute('data-market-name') === nome)"
+                                         ".slice(0, 12).map(b => b.getAttribute('data-selection'))};"),
+              ('''    if r.get("n") != 1:\n''', '''    if r.get("n") != 1:\n        print("não achei no jogo:", URL, nome, sel, r, flush=True)\n'''))
+    for velho, novo in trocas:
+        if src.count(velho) != 1:   # o arquivo do dono mudou: fica o original (e o teste clientes_bullsw_linha0 acusa)
+            print(f"linha 0: {mod.__name__} mudou, uso o original", flush=True)
+            return mod
+        src = src.replace(velho, novo)
+    m = importlib.util.module_from_spec(importlib.util.spec_from_file_location(mod.__name__.split(".")[-1] + "_clientes", mod.__file__))
+    exec(compile(src, mod.__file__ + " (clientes)", "exec"), m.__dict__)
+    return m
+
+
+BU, CW = _linha_zero(BU), _linha_zero(CW)
+
+
 def _recusa(nome_casa, msg):
     """30/12 (Thunderpick do Soler: "not enough balance to place a bet"): recusa por falta de saldo vira 💸 (pausa a casa e
     avisa o cliente, como as outras faltas de saldo); o resto continua ❌."""

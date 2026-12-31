@@ -3,6 +3,7 @@ Uso: python testes/clientes_bullsw_linha0.py [caminho do chromium]"""
 import ast
 import asyncio
 import base64
+import importlib.util
 import json
 import re
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "robo"))
-from casas import bullsw as BU, copawin as CW   # noqa: E402
+from casas import bullsw as BU0, copawin as CW0   # noqa: E402
 
 n = 0
 
@@ -23,9 +24,18 @@ def ok(nome, cond, extra=""):
     assert cond, (nome, extra)
 
 
+arv0 = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
+arv0.body = [x for x in arv0.body if getattr(x, "name", None) == "_linha_zero"]
+ns0 = {"Path": Path, "importlib": importlib}
+exec(compile(arv0, "ap", "exec"), ns0)
+BU, CW = ns0["_linha_zero"](BU0), ns0["_linha_zero"](CW0)
+ok("cópia só para os clientes, com todas as trocas", BU is not BU0 and CW is not CW0 and BU.URL == BU0.URL and CW.URL == CW0.URL)
+
 HT = "Handicap Asiático (1º Tempo)"
 link = lambda **x: "https://bullsw.com/match/21417039?peixe=w." + base64.urlsafe_b64encode(json.dumps([x]).encode()).decode().rstrip("=")
 real = "https://bullsw.com/match/21417039?peixe=w.W3sibiI6IkhhbmRpY2FwIEFzacOhdGljbyAoMcK6IFRlbXBvKSIsIm0iOiJhc2lhbmhhbmRpY2FwZmlyc3RoYWxmIiwiayI6ImhvbWUiLCJvIjoxLjgxfV0"
+for B in (BU0, CW0):
+    ok("o módulo do dono não mudou", B.cartao(real) == f"j21417039|{HT}|home" and "zero" not in B.JS_JOGO)
 for B in (BU, CW):
     ok("link de verdade da Crewe -> linha 0", B.cartao(real) == f"j21417039|{HT}|home_0", B.cartao(real))
     ok("linha escrita continua igual", B.cartao(link(n=HT, k="home", l=-0.5)).endswith("|home_-0.5") and B.cartao(link(n=HT, k="away", l=0)).endswith("|away_0"))
