@@ -12,6 +12,7 @@ import math
 import re
 import sqlite3
 import time
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -54,6 +55,7 @@ def criar():
         c.execute("""create table if not exists apostas(id integer primary key, cliente integer, quando real, post text, tipster text,
                      casa text, jogo text, pick text, odd real, u real, valor real, modo text, status text, msg text,
                      unique(cliente, post))""")
+        c.execute("create table if not exists conferindo(aid integer primary key, cliente integer, casa text, dados text, quando real)")   # 31/12: apostas em dúvida que o robô está conferindo
         for col in ("resultado text", "lucro real"):
             try:
                 c.execute(f"alter table apostas add column {col}")
@@ -397,6 +399,27 @@ def track_planilhar(cli, aid, casa, jogo, mercado, aposta, odd, valor, inicio, t
         print(f"cliente {cli['id']} Track: pedi a aposta {aid} ({nova['casa']} {aposta})", flush=True)
     except Exception as e:
         print(f"cliente {cli['id']} Track falhou: {e!r}"[:200], flush=True)
+
+
+def _ja_no_track(cli, casa, t, odd, valor):
+    """31/12 (Bika, Harris 14:18): enquanto o robô conferia, o cliente mandou o print e a aposta já foi para o Track -> não põe a segunda linha.
+    (casa, odd e valor iguais, criada depois da tip, e o mesmo jogo ou jogador)."""
+    try:
+        u, desde = track_do(cli), float(t.get("_t1") or time.time() - 3600) - 60
+        limpa = lambda x: re.sub(r"[^a-z0-9 ]", " ", unicodedata.normalize("NFD", str(x or "").lower()).encode("ascii", "ignore").decode())
+        nome_casa = limpa(A.nome(A.base(casa))).replace(" ", "")
+        ps = {p for p in limpa(f"{t.get('jogo')} {t.get('pick')}").split() if len(p) >= 4} - _PAL_COMUNS
+        for b in (json.loads(TRACK.read_text(encoding="utf-8")).get("apostas") or {}).values():
+            if b.get("usuario") != u or b.get("excluida") or str(b.get("ev_id") or "").startswith("cli") or not b.get("odd") or not b.get("valor"):
+                continue
+            if datetime.fromisoformat(b["criada"]).timestamp() < desde or nome_casa not in limpa(b.get("casa")).replace(" ", ""):
+                continue
+            if abs(float(b["odd"]) - float(odd or 0)) < 0.011 and abs(float(b["valor"]) - float(valor)) <= max(0.5, 0.02 * float(valor)) \
+                    and ps & set(limpa(f"{b.get('jogo')} {b.get('mercado')} {b.get('aposta')}").split()):
+                return True
+    except Exception as e:
+        print("já no Track?", repr(e)[:150], flush=True)
+    return False
 
 
 def nomec(cli, casa):
@@ -1219,14 +1242,28 @@ async def _rodar(cli, aid, casa, t, valor):
             mt, ap = _top_sel("tip", t.get("pick"))
         track_planilhar(cli, aid, casa, t.get("jogo") or "", mt, ap, odd or t.get("odd"), valor,
                         (t.get("_ivi") or {}).get("inicio") or t.get("inicio"), TG.TIPSTER.get(t.get("_tipster"), t.get("_tipster") or "Cúpula Auto"))
+    # 31/12 (Victor): em dúvida -> o aviso já diz que o robô está conferindo; o resultado vem respondendo esse aviso
+    duvida = _duvidosa(ok, real, res)
+    sd_antes = A.saldo_de(cli["id"], casa) if duvida else None
+    if sd_antes and sd_antes[2] < t0:   # saldo de outra hora não prova nada
+        sd_antes = None
+    if duvida:
+        with db() as c:
+            c.execute("update apostas set msg='⏳ estou conferindo na casa se entrou · ' || msg where id=?", (aid,))
+        try:   # já guarda: se o aviso demorar e o robô reiniciar, a conferência não se perde
+            _conferir_guarda(cli, aid, casa, t, valor, odd, None, sd_antes)
+        except Exception as e:
+            print("guardar conferência:", repr(e)[:150], flush=True)
+    mid_aviso = None
     # 30/12 (Bika: "pegou e não avisou"): o aviso sai ANTES do 👍 (o Telegram do cliente pode demorar ou cair)
     try:   # 29/12: aviso no @Cupulauto_bot do cliente
         import bot_cli
         import html as H
         f2 = lambda v: f"{float(v):.2f}".replace(".", ",") if v else "—"
-        cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{nomec(cli, casa)}</b> · {TG.TIPSTER.get(t.get('_tipster'), t.get('_tipster') or '')}"
+        cab = ("✅" if ok and real else "🧪" if ok else "⏳" if duvida else "❌") + f" <b>{nomec(cli, casa)}</b> · {TG.TIPSTER.get(t.get('_tipster'), t.get('_tipster') or '')}"
         mid_aviso = None if t.get("_muda") or (novo_em and t["_tent"]) else await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join([cab, f"🆚 {H.escape(t.get('jogo') or '')}", f"📌 {H.escape(t.get('pick') or '')}",
                                 f"🏷️ {f2(odd or t.get('odd'))} · 💰 R$ {f2(valor)}" + (f" · 🚦 limite R$ {f2(_lim_tip(t))}" if _lim_tip(t) else ""),
+                                TXT_CONFERINDO if duvida else
                                 H.escape(res if ok else texto_claro(res, t.get("odd")))] + ([sx] if sx else []) +
                                 ([f"↪️ Vou tentar na <b>{nomec(cli, alt_task[1])}</b>"] if alt_task else []) +
                                 ([f"↪️ Faltam R$ {f2(resto_task[3])}: vou pôr na <b>{nomec(cli, resto_task[1])}</b>"] if resto_task else []) +
@@ -1234,10 +1271,14 @@ async def _rodar(cli, aid, casa, t, valor):
                                 (["🔁 Se você resolver em até 20 min, eu tento essa de novo sozinho. Se for pegar na mão, dê 👍 no post para eu não repetir."] if depois else []) +
                                 ([f"✔️ Entrou na {t['_tent'] + 1}ª tentativa."] if ok and t.get("_tent") else []) +
                                 ([f"Tentei {t['_tent'] + 1} vezes."] if not ok and t.get("_tent") and not novo_em and not depois else [])))
-        if real and not ok and _INCERTO.search(res or "") and not re.search(r"n[aã]o entrou", res or "", re.I):
-            _tarefa(_conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso))
     except Exception as e:
         print("aviso bot:", repr(e)[:120], flush=True)
+    if duvida:   # (mesmo que o aviso não saia)
+        try:
+            _conferir_guarda(cli, aid, casa, t, valor, odd, mid_aviso, sd_antes)
+        except Exception as e:
+            print("guardar conferência:", repr(e)[:150], flush=True)
+        _tarefa(_conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso, sd_antes))
     if alt_task or resto_task:
         _tarefa(_rodar(cli, *(alt_task or resto_task)))
     if novo_em:
@@ -1246,7 +1287,7 @@ async def _rodar(cli, aid, casa, t, valor):
         _tarefa(_de_novo(cli, aid, casa, dict(t, _tent=t["_tent"] + 1, _esperou=True), pedido))
     # 29/12 (dono): 👍 automático pela conta do cliente no post da tip, igual ao do dono; 30/12 (dono: "quando você NÃO PEGAR A
     # APOSTA, precisa dar deslike na bet"): não entrou no real -> 👎 no post
-    if real and t.get("_post") and not alt_task and not novo_em and not depois:   # (indo para a ALT: o 👍/👎 fica para o resultado da ALT)
+    if real and t.get("_post") and not alt_task and not novo_em and not depois and not duvida:   # (indo para a ALT: o 👍/👎 fica para o resultado da ALT)
         emo = "👍" if ok else "👎"
         try:
             canal, mid = str(t["_post"]).rsplit(":", 1)
@@ -1257,36 +1298,97 @@ async def _rodar(cli, aid, casa, t, valor):
                 c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cli["id"], f"não consegui dar o {emo} no post da tip ({e!r})"[:200]))
 
 
-async def _conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso):
-    """30/12 (dono): aposta "CONFIRA NA CASA" -> 40 s e 2 min depois o robô olha na casa; se entrou: marca feita, põe no Track,
-    dá o 👍 e responde o aviso dizendo que pegou."""
+TXT_CONFERINDO = "A casa não respondeu na hora. Estou conferindo na sua conta e te aviso em alguns minutos se entrou. Não aposte essa na mão agora, para não dobrar."
+CONFERE_EM = (15, 60, 150, 300)   # s depois do aviso; a última é a que decide "não deu para saber"
+_GUARDA_T = ("jogo", "pick", "odd", "inicio", "_post", "_tipster", "_ivi", "_tpg", "_jg_antes", "_t1")
+
+
+def _duvidosa(ok, real, res):
+    return real and not ok and bool(_INCERTO.search(res or "")) and not re.search(r"n[aã]o entrou", res or "", re.I)
+
+
+def _conferir_guarda(cli, aid, casa, t, valor, odd, mid_aviso, sd):
+    """31/12: a conferência fica no banco -> se o robô reiniciar no meio, ele continua ao ligar."""
+    d = {"t": {k: t.get(k) for k in _GUARDA_T}, "valor": valor, "odd": odd, "mid": mid_aviso, "sd": sd}
+    with db() as c:
+        c.execute("insert or replace into conferindo(aid, cliente, casa, dados, quando) values(?,?,?,?,?)",
+                  (aid, cli["id"], casa, json.dumps(d, ensure_ascii=False, default=str), time.time()))
+
+
+def _conferir_retoma():
+    with db() as c:
+        rs = [dict(r) for r in c.execute("select * from conferindo")]
+    cs = {x["id"]: x for x in clientes_ligados(todos=True)} if rs else {}
+    for r in rs:
+        if r["cliente"] not in cs:   # cliente desligado: a linha continua "confira na casa" no painel
+            with db() as c:
+                c.execute("delete from conferindo where aid=?", (r["aid"],))
+            continue
+        d = json.loads(r["dados"])
+        print(f"cliente {r['cliente']} {r['casa']}: continuo a conferir a aposta {r['aid']} depois de reiniciar", flush=True)
+        _tarefa(_conferir_depois(cs[r["cliente"]], r["aid"], r["casa"], d["t"], d["valor"], d["odd"], d["mid"], d["sd"]))
+
+
+async def _conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso, sd=None):
+    """30/12 (dono): aposta em dúvida -> o robô olha na casa. 31/12 (Victor: "qdo for dnv, da vc o ok e avisa o cliente"): confere sozinho,
+    em todas as casas que dão para ler, e responde o aviso com o resultado: entrou (marca feita, Track, 👍), não entrou (👎), e só pede para o
+    cliente conferir quando não deu mesmo para saber. Nunca aposta de novo."""
+    import html as H
     import bot_cli
-    for espera in (40, 80):
+    r, nao = None, 0
+    for espera in CONFERE_EM:
         await asyncio.sleep(espera)
         try:
-            r = await A.conferir_depois(cli, casa, t, valor)
+            with db() as c:   # o saldo só prova alguma coisa se nenhuma outra aposta passou por essa conta depois
+                outra = c.execute("select 1 from apostas where cliente=? and casa=? and id<>? and modo='real' and quando>?", (cli["id"], casa, aid, (sd or [0, "", 0])[2])).fetchone()
+            r = await A.conferir_depois(cli, casa, t, valor, sd, not outra)
         except Exception as e:
             print(f"cliente {cli['id']} conferir {casa}:", repr(e)[:150], flush=True)
-            r = False
-        if r is None:
-            return
+            r = None
         if r:
-            with db() as c:
-                c.execute("update apostas set status='feita', msg=? where id=?", (f"✅ entrou (conferi na {A.nome(casa)} depois do aviso)", aid))
-            print(f"cliente {cli['id']} {A.nome(casa)}: conferi depois — ENTROU (aposta {aid})", flush=True)
-            mt, ap = _top_sel("tip", t.get("pick"))
-            track_planilhar(cli, aid, casa, t.get("jogo") or "", mt, ap, odd or t.get("odd"), valor, t.get("inicio"),
-                            TG.TIPSTER.get(t.get("_tipster"), t.get("_tipster") or "Cúpula Auto"))
-            if t.get("_post"):
-                try:
-                    canal, mid = str(t["_post"]).rsplit(":", 1)
-                    await TG.curtir(cli["id"], canal, mid, "👍")
-                except Exception as e:
-                    print(f"cliente {cli['id']} 👍:", repr(e)[:150], flush=True)
-            await asyncio.to_thread(bot_cli.avisar, cli["id"],
-                f"✅ <b>Entrou!</b> Conferi na {nomec(cli, casa)}: a aposta está nas suas apostas em aberto (R$ {valor:.2f}). Já pus no Track.",
-                False, mid_aviso)
+            break
+        nao = nao + 1 if r is False else 0
+        if nao >= 2:   # duas leituras seguidas, com mais de 1 min entre elas
+            break
+    r = True if r else False if nao >= 2 else None
+    with db() as c:
+        c.execute("delete from conferindo where aid=?", (aid,))
+        ap = c.execute("select status, msg from apostas where id=?", (aid,)).fetchone()
+        if ap and ap["status"] == "feita":   # alguém já marcou: não põe no Track nem avisa de novo
             return
+        velha = re.sub(r"^⏳ .*? · ", "", (ap["msg"] if ap else "") or "")
+        if r:
+            c.execute("update apostas set status='feita', msg=? where id=?", (f"✅ entrou (conferi na {A.nome(casa)})", aid))
+        elif r is False:
+            c.execute("update apostas set msg=? where id=?", (f"❌ não entrou: conferi na {A.nome(casa)} e nada foi apostado", aid))
+        else:
+            c.execute("update apostas set msg=? where id=?", (velha, aid))
+    print(f"cliente {cli['id']} {A.nome(casa)}: conferi a aposta {aid} — {'ENTROU' if r else 'NÃO entrou' if r is False else 'não deu para saber'}", flush=True)
+    if r and _ja_no_track(cli, casa, t, odd or t.get("odd"), valor):
+        print(f"cliente {cli['id']} Track: a aposta {aid} já estava lá pelo print", flush=True)
+    elif r:
+        if t.get("_ivi"):
+            mt, sl = (t["_ivi"].get("aposta_top") or ""), (t["_ivi"].get("aposta_sel") or "")
+        else:
+            mt, sl = _top_sel("tip", t.get("pick"))
+        track_planilhar(cli, aid, casa, t.get("jogo") or "", mt, sl, odd or t.get("odd"), valor, (t.get("_ivi") or {}).get("inicio") or t.get("inicio"),
+                        TG.TIPSTER.get(t.get("_tipster"), t.get("_tipster") or "Cúpula Auto"))
+    f2 = lambda v: f"{float(v):.2f}".replace(".", ",") if v else "—"
+    n = nomec(cli, casa)
+    linhas = f"🆚 {H.escape(t.get('jogo') or '')}\n📌 {H.escape(t.get('pick') or '')}\n🏷️ {f2(odd or t.get('odd'))} · 💰 R$ {f2(valor)}"
+    txt = (f"✅ <b>Entrou!</b> Conferi na sua conta da {n}.\n{linhas}\nJá pus no Track." if r else
+           f"❌ <b>Não entrou.</b> Conferi na sua conta da {n} e nada foi apostado.\n{linhas}\nSe ainda quiser, pode pegar na mão." if r is False else
+           f"⚠️ <b>Não consegui confirmar na {n}.</b> Olhe nas suas apostas em aberto se essa entrou:\n{linhas}")
+    try:
+        await asyncio.to_thread(bot_cli.avisar, cli["id"], txt, False, mid_aviso)
+    except Exception as e:
+        print("aviso conferi:", repr(e)[:120], flush=True)
+    if t.get("_post") and r is not None:
+        try:
+            canal, mid = str(t["_post"]).rsplit(":", 1)
+            await TG.curtir(cli["id"], canal, mid, "👍" if r else "👎")
+        except Exception as e:
+            print(f"cliente {cli['id']} 👍/👎:", repr(e)[:150], flush=True)
 
 
 ESPERA_LINK = 600     # o link (ABRIR TIP) às vezes chega depois do post
@@ -1826,7 +1928,7 @@ async def volta_ev(est):
 
 
 async def _rodar_ev(cli, aid, casa, i):
-    cf, real = cli["cfg"], cli["cfg"]["modo"] == "real"
+    cf, real, t0 = cli["cfg"], cli["cfg"]["modo"] == "real", time.time()
     try:
         A.CLIQUE.set(marca := {"c": False})
         ok, res, odd, valor = await A.executar_ev(cli, casa, i, cf, real)
@@ -1843,6 +1945,23 @@ async def _rodar_ev(cli, aid, casa, i):
                         valor, i.get("inicio"), "AutoTracker EV+")
     if not ok and not real:
         return                                        # no teste, só avisa o que montou
+    if _duvidosa(ok, real, res) and valor:   # 31/12 (Victor): confere sozinho e responde o aviso, como nas tips
+        try:
+            import bot_cli
+            import html as H
+            sd = A.saldo_de(cli["id"], casa)
+            t = {"jogo": i.get("jogo"), "pick": i.get("mercado"), "odd": i.get("odd"), "inicio": i.get("inicio"), "_tipster": "AutoTracker EV+", "_t1": t0,
+                 "_ivi": {"aposta_top": i.get("aposta_top"), "aposta_sel": i.get("aposta_sel"), "inicio": i.get("inicio")}}
+            sd = sd if sd and sd[2] >= t0 else None
+            with db() as c:
+                c.execute("update apostas set msg='⏳ estou conferindo na casa se entrou · ' || msg where id=?", (aid,))
+            mid = await asyncio.to_thread(bot_cli.avisar, cli["id"], f"⏳ <b>{nomec(cli, casa)}</b> · ⚡ EV+ automático\n🆚 {H.escape(i.get('jogo') or '')}\n"
+                                          f"📌 {H.escape(i.get('mercado') or '')}\n{TXT_CONFERINDO}")
+            _conferir_guarda(cli, aid, casa, t, valor, odd, mid, sd)
+            _tarefa(_conferir_depois(cli, aid, casa, t, valor, odd, mid, sd))
+            return
+        except Exception as e:
+            print("conferir EV+:", repr(e)[:150], flush=True)
     try:
         import bot_cli
         import html as H
@@ -1955,6 +2074,7 @@ async def main():
     VG.faxina_fotos()
     with db() as c:   # o que ficou na fila quando o serviço caiu: não sei se entrou
         c.execute("update apostas set status='erro', msg='o robô reiniciou no meio — confira na casa' where status='fila'")
+    _conferir_retoma()
     _tarefa(A.faxina())
     _tarefa(_laco_login())
     _tarefa(_laco_proxy())

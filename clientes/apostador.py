@@ -426,6 +426,7 @@ async def _jogou(page, t, brl, real, minimo, _de_novo=False):
         await _jg_limpar(page)
         return False, f"💸 saldo insuficiente na Jogou: R$ {sd:.2f}, a aposta precisa de R$ {brl:.2f} — não apostei", odd, txt
     antes, _ = await _jg_abertas(page.context)
+    t["_jg_antes"] = antes
     for _ in range(50):
         try:
             if await botao.is_enabled() and (await botao.get_attribute("data-carregando") or "0") == "0":
@@ -1283,6 +1284,10 @@ async def _saldo_agora(page, casa):
         await page.goto(M.BASE.split("/prematch")[0].split("/jogo/")[0], wait_until="domcontentloaded", timeout=40000)
         await page.wait_for_timeout(5000)
         v = await M.saldo(page)
+    elif casa == "jogou":
+        await page.goto(JG + "/esportes", wait_until="domcontentloaded", timeout=40000)
+        await page.wait_for_timeout(3000)
+        v = await _jg_saldo(page)
     elif casa == "1win":
         await page.goto(W.BASE + "/betting", wait_until="domcontentloaded", timeout=40000)
         await page.wait_for_timeout(5000)
@@ -1297,13 +1302,20 @@ async def _saldo_agora(page, casa):
     return v, v is not None
 
 
-async def conferir_erro(cli, casa, valor, desde):
+async def conferir_erro(cli, casa, valor, desde, sd=None):
     """31/12 (Victor: "sempre que recarregar ele tem que tentar de novo"): a página caiu DEPOIS do clique em apostar -> abre a casa de novo e
     compara com o saldo lido antes do clique. True = entrou (caiu exatamente o valor); False = com certeza não entrou (3 leituras iguais);
     None = não dá para saber (continua "CONFIRA NA CASA", sem repetir)."""
-    b, k, sd = base(casa), (cli["id"], casa), saldo_de(cli["id"], casa)
-    if not (b in PLAT or b in ("cocobet", "mystake", "botaficha", "1win", "bullsw", "copawin")) or not sd or sd[2] < desde:
+    b, k, sd = base(casa), (cli["id"], casa), sd or saldo_de(cli["id"], casa)
+    if not (b in PLAT or b in ("cocobet", "mystake", "botaficha", "1win", "bullsw", "copawin", "jogou")) or not sd or sd[2] < desde:
         return None
+    folga = 0.011
+    if str(sd[1]) not in ("R$", "BRL"):   # 31/12: carteira em dólar (1win): o saldo cai em dólar
+        try:
+            valor = float(valor) / await asyncio.to_thread(_brl_por, "USD" if "US" in str(sd[1]) else str(sd[1]))
+            folga = max(0.05, valor * 0.02)
+        except Exception:
+            return None
     uso = (NAV.get(k) or {}).get("uso")
 
     async def olha():
@@ -1314,7 +1326,7 @@ async def conferir_erro(cli, casa, valor, desde):
             page = await pagina(cli, casa)
             NAV[k]["ocupado"] = True
             try:
-                return await _entrou_pelo_saldo(page, b, float(sd[0]), float(valor))
+                return await _entrou_pelo_saldo(page, b, float(sd[0]), float(valor), folga=folga)
             finally:
                 if k in NAV:
                     NAV[k].update(ocupado=False, uso=time.time())
@@ -1342,7 +1354,7 @@ async def _limpar_barra_vendo(page):
 P._limpar_barra = _limpar_barra_vendo
 
 
-async def _entrou_pelo_saldo(page, casa, antes, brl, esperas=(12, 15, 25)):
+async def _entrou_pelo_saldo(page, casa, antes, brl, esperas=(12, 15, 25), folga=0.011):
     """31/12 (Bika, BR365 conta 9: "Aposta feita" não veio, a aposta não entrou e o robô deixou R$ 50 de fora): sem a confirmação, abre a
     casa de novo e lê o saldo 3 vezes em ~1 min (a conta está reservada: o robô não aposta mais nada nela enquanto isso).
     True = caiu exatamente o valor da aposta; False = as 3 leituras iguais ao saldo de antes; None = qualquer outra coisa (não dá para saber)."""
@@ -1357,7 +1369,7 @@ async def _entrou_pelo_saldo(page, casa, antes, brl, esperas=(12, 15, 25)):
             continue
         if v is None or not logada:
             continue
-        if abs(antes - v - brl) < 0.011:
+        if abs(antes - v - brl) < folga:
             _gs(page, antes)
             return True
         if abs(antes - v) >= 0.011:
@@ -2551,11 +2563,18 @@ async def _thunderpick(page, t, brl, real, minimo):
     if not real:
         await _tp_limpar(page)
         return True, f"🧪 TESTE: bilhete montado e conferido ({info}), {valor:.2f} {moeda} ≈ {txt} @ {odd} — não apostei", odd, txt
+    # 31/12 (Bika, Harris 69 reais 14:18: entrou e o robô disse "não confirmou"): guarda as apostas em aberto de ANTES do clique; a que
+    # aparecer depois, com a mesma seleção, é esta. É essa lista que diz se entrou, não a mensagem do bilhete (que nem sempre vem)
+    ab = await _tp_lista(page)
+    g = t["_tpg"] = {"antes": None if ab is None else [_tp_wid(w) for w in ab], "sel": s["id"], "nome": s.get("name"), "odds": [x for x in {odd, odd_bil} if x]}
     clicou()
     await botao.click()
     tentou = limitou = False
-    for _ in range(21):
+    for seg in range(21):
         await page.wait_for_timeout(1000)
+        if seg % 4 == 3 and await _tp_situacao(page, g):
+            await _tp_limpar(page)
+            return True, f"✅ {valor:.2f} {moeda} ≈ {txt} @ {odd_bil or odd} · {info} (conferi nas apostas em aberto)", odd_bil or odd, txt
         msg = (await _tp_txt(page, '[data-testid="bet-slip-summary-message"]') + " " + await _tp_txt(page, "aside")).lower()
         if re.search(r"bet (was )?(placed|accepted)|aposta (feita|aceita|realizada)|success", msg):
             return True, f"✅ {valor:.2f} {moeda} ≈ {txt} @ {odd_bil or odd} · {info}", odd_bil or odd, txt
@@ -2587,6 +2606,7 @@ async def _thunderpick(page, t, brl, real, minimo):
             if "resolve errors" in msg and not tentou and nova and nova != odd_bil and not _odd_ok(nova, minimo, t):
                 tentou = True
                 odd_bil = nova
+                g["odds"].append(nova)
                 try:
                     await botao.click(timeout=6000)
                     continue
@@ -2602,17 +2622,83 @@ async def _thunderpick(page, t, brl, real, minimo):
             return False, _recusa("Thunderpick", (msg + " · " + det[:120]).strip()), odd, txt
     # 30/12 (Bika, KooKoo x Jokerit: entrou, mas o robô disse "não confirmou"): a Thunderpick nem sempre mostra a mensagem;
     # confere pelas apostas em aberto (o jogo e o valor aparecem lá)
-    if await _tp_entrou(page, t, valor):
+    if await _tp_situacao(page, g) or (g["antes"] is None and await _tp_entrou(page, t, valor)):
         await _tp_limpar(page)
         return True, f"✅ {valor:.2f} {moeda} ≈ {txt} @ {odd_bil or odd} · {info} (conferi nas apostas em aberto)", odd_bil or odd, txt
     return False, "a Thunderpick não confirmou em 20 s — CONFIRA NA CASA (pode ter entrado)", odd, txt
 
 
+async def _tp_lista(page, abrir=False):
+    """31/12 (Victor: "qdo for dnv, da vc o ok e avisa o cliente"): apostas em aberto da conta, pela mesma lista que o site lê. Só leitura.
+    -> lista (pode ser vazia) ou None (não li). abrir=True: se a leitura direta falhar, abre a página de apostas em aberto e lê a dela."""
+    def tira(r):
+        for _ in range(3):
+            if isinstance(r, dict) and isinstance(r.get("wagers"), list):
+                return [w for w in r["wagers"] if isinstance(w, dict)]
+            r = r.get("data") if isinstance(r, dict) else None
+        return None
+    try:
+        r = tira(await page.evaluate("async () => { const r = await fetch('/api/wagers/v2/pending', {credentials: 'include'}); return r.ok ? await r.json() : null }"))
+        if r is not None or not abrir:
+            return r
+        async with page.expect_response(lambda x: "wagers/v2/pending" in x.url, timeout=25000) as e:
+            await page.goto(TP + "/profile/open-bets", wait_until="domcontentloaded", timeout=40000)
+        x = await e.value
+        return tira(await x.json()) if x.ok else None
+    except Exception as e:
+        print("Thunderpick, apostas em aberto:", repr(e)[:150], flush=True)
+        return None
+
+
+def _tp_wid(w):
+    return f"{w.get('wagerType')}:{w.get('wagerId') or w.get('id')}"
+
+
+def _tp_bate(w, g):
+    """essa aposta em aberto (nova desde o clique) é a que o robô acabou de fazer? Mesmo número de seleção, ou o mesmo nome E a mesma odd."""
+    def anda(x, ch=""):
+        if isinstance(x, dict):
+            for c, v in x.items():
+                yield from anda(v, c)
+        elif isinstance(x, list):
+            for v in x:
+                yield from anda(v, ch)
+        else:
+            yield ch.lower(), str(x)
+    vs = list(anda(w))
+    nums = {v for c, v in vs if "selection" in c and c.endswith("id")}
+    if str(g.get("sel")) in nums:
+        return True
+    try:
+        od = float(w.get("odds") or 0)
+    except (TypeError, ValueError):
+        return False
+    junto = " ".join(v for _, v in vs).lower()
+    ps = [p for p in re.split(r"[^\w.]+", str(g.get("nome") or "").lower()) if p]
+    return bool(ps) and all(p in junto for p in ps) and any(abs(od / d - float(o)) < 0.006 for d in (1, 100, 1000) for o in g.get("odds") or [])
+
+
+async def _tp_situacao(page, g, abrir=False):
+    """True = a aposta nova apareceu nas apostas em aberto; False = li a lista e não há aposta nova nenhuma; None = não dá para dizer."""
+    if not g or g.get("antes") is None:
+        return None
+    ws = await _tp_lista(page, abrir)
+    if ws is None:
+        return None
+    novas = [w for w in ws if _tp_wid(w) not in g["antes"]]
+    if any(_tp_bate(w, g) for w in novas):
+        return True
+    if novas:
+        print("Thunderpick: aposta nova que não reconheci:", json.dumps(novas[0], ensure_ascii=False)[:600], flush=True)
+        return None
+    return False
+
+
 async def _tp_entrou(page, t, valor):
-    """30/12: a aposta aparece nas apostas em aberto da Thunderpick? (jogo + valor). Só lê a página; nunca clica em apostar."""
+    """30/12: a aposta aparece no texto das apostas em aberto da Thunderpick? (jogo + valor + odd). Só lê a página; nunca clica em apostar."""
     times = [x.strip() for x in re.split(r"\s+x\s+|\s+vs\.?\s+|\s+-\s+", t.get("jogo") or "") if len(x.strip()) >= 3]
     chave = [re.sub(r"\W+", " ", x).split()[0].lower() for x in times if re.sub(r"\W+", " ", x).split()]
-    vtxt = f"{valor:.2f}"
+    odds = [f"{float(o):.2f}" for o in ((t.get("_tpg") or {}).get("odds") or [t.get("odd")]) if o]
     for nome in ("My Bets", "My bets", "Minhas apostas", "Open", "Abertas"):
         for _ in range(2):
             try:
@@ -2622,14 +2708,12 @@ async def _tp_entrou(page, t, valor):
             # 30/12 (Bika, Durant 54,50 -> a casa mostrou 54.53 BRL): valor perto (±2%), não exato
             low = corpo.lower()
             if chave and all(k in low for k in chave[:2]):
-                for mm in re.finditer(r"(\d{1,6}[.,]\d{2})\s*(?:brl|r\$)?", low):
-                    try:
-                        n = float(mm.group(1).replace(",", "."))
-                    except ValueError:
-                        continue
+                for mm in re.finditer(r"(\d{1,6}[.,]\d{2})\s*(?:brl|r\$)", low):
+                    n = float(mm.group(1).replace(",", "."))
                     if abs(n - valor) <= max(0.30, 0.02 * valor):
                         perto = low[max(0, mm.start() - 700): mm.end() + 200]
-                        if all(k in perto for k in chave[:2]):
+                        # 31/12: a odd também, no pedaço mais perto (outra aposta do mesmo jogo, com o mesmo valor, não é prova)
+                        if all(k in perto for k in chave[:2]) and any(o in low[max(0, mm.start() - 250): mm.end() + 120] for o in odds):
                             return True
             try:
                 await page.get_by_text(nome, exact=True).first.click(timeout=2000)
@@ -2639,25 +2723,36 @@ async def _tp_entrou(page, t, valor):
     return False
 
 
-async def conferir_depois(cli, casa, t, valor):
-    """30/12 (dono: "faz o bot avisar que pegou a bet respondendo a mensagem de aviso"): aposta que ficou "CONFIRA NA CASA" ->
-    olha de novo na casa se ela entrou. True = entrou, False = não achei, None = essa casa ainda não sabe conferir."""
-    if casa.split("~")[0] not in ("thunderpick", "jogou"):
+async def conferir_depois(cli, casa, t, valor, sd=None, sozinha=True):
+    """30/12 (dono: "faz o bot avisar que pegou a bet respondendo a mensagem de aviso"): aposta que ficou em dúvida -> olha de novo na casa.
+    31/12 (Victor): em todas as casas que dão para ler. 1º as apostas em aberto (Thunderpick e Jogou), senão o saldo lido antes do clique
+    (sd), que só vale se nada mais passou por essa conta desde então (sozinha). True = entrou, False = não entrou, None = não dá para saber."""
+    b, k = base(casa), (cli["id"], casa)
+    if b in ("thunderpick", "jogou"):
+        async with TRAVAS.setdefault(k, asyncio.Lock()):
+            page = await pagina(cli, casa)
+            NAV[k]["ocupado"] = True
+            try:
+                if b == "jogou":
+                    n, txt = await _jg_abertas(page.context)
+                    times = [x.strip() for x in re.split(r"\s+x\s+", t.get("jogo") or "") if len(x.strip()) >= 3]
+                    antes = t.get("_jg_antes")
+                    if n is not None and antes is not None:
+                        if n > antes and times and all(x.split()[0].lower() in txt.lower() for x in times):
+                            return True
+                        if n == antes:
+                            return False
+                else:
+                    if "thunderpick.io" not in page.url:
+                        await page.goto(TP + "/sports", wait_until="domcontentloaded", timeout=60000)
+                        await page.wait_for_timeout(4000)
+                    r = await _tp_situacao(page, t.get("_tpg"), abrir=True)
+                    if r is not None:
+                        return r
+                    return True if await _tp_entrou(page, t, valor) else None
+            finally:
+                if k in NAV:
+                    NAV[k].update(ocupado=False, uso=time.time())
+    if not sd or not sozinha:
         return None
-    k = (cli["id"], casa)
-    if casa.split("~")[0] == "jogou":
-        page = await pagina(cli, casa)
-        n, txt = await _jg_abertas(page.context)
-        times = [x.strip() for x in re.split(r"\s+x\s+", t.get("jogo") or "") if len(x.strip()) >= 3]
-        return bool(n and times and all(x.split()[0].lower() in txt.lower() for x in times))
-    async with TRAVAS.setdefault(k, asyncio.Lock()):
-        page = await pagina(cli, casa)
-        NAV[k]["ocupado"] = True
-        try:
-            if "thunderpick.io" not in page.url:
-                await _goto_teimoso(page, TP)
-                await page.wait_for_timeout(4000)
-            return await _tp_entrou(page, t, valor)
-        finally:
-            NAV[k]["ocupado"] = False
-            NAV[k]["t"] = time.time()
+    return await conferir_erro(cli, casa, valor, 0, sd)

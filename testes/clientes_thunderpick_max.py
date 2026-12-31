@@ -110,4 +110,5 @@ async def main():
     print(f"{sum(rs)} de {len(rs)}")
     sys.exit(0 if all(rs) else 1)
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
