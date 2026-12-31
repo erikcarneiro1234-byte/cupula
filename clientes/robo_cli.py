@@ -1828,6 +1828,14 @@ def _top_sel(tipster, pick):
     return p, p
 
 
+def _mesmo_jogo(a, b):
+    """31/12 (Soler: Ole Miss -6.5 na Ivibet e de novo na 1win): "USC" x "USC Trojans" passava como outro jogo, porque o mesmo_jogo do dono
+    só olha palavras de 4 letras para cima. Repete a conta com as siglas (2 e 3 letras) esticadas. Serve só para NÃO repetir aposta."""
+    import ev_autotracker as EVA
+    estica = lambda s: re.sub(r"\b[A-Za-z]{3}\b", lambda m: m.group(0) * 2, s or "")
+    return EVA.mesmo_jogo(a, b) or EVA.mesmo_jogo(estica(a), estica(b))
+
+
 def ev_trava(cid, i, u0):
     """30/12 (dono: "pegou 2 linhas que são 1 depois da outra. Precisa ser EXATAMENTE IGUAL O MEU FILTRO"): as travas do robô
     do dono (ev_autotracker: trava_dupla, _regra_mercado e teto_estoura), com as apostas DESTE cliente das últimas 36 h
@@ -1848,7 +1856,7 @@ def ev_trava(cid, i, u0):
     jg = EVA._jogador(top)
     no_merc, u_jog = [], 0.0
     for r in rs:
-        if not (f(r["jogo"]) == f(jogo) or EVA.mesmo_jogo(r["jogo"], jogo)):
+        if not (f(r["jogo"]) == f(jogo) or _mesmo_jogo(r["jogo"], jogo)):
             continue
         t2, s2 = _top_sel(r["tipster"], r["pick"])
         if f(t2) == f(top) and f(s2) == f(sel):

@@ -31,6 +31,8 @@ def ok(nome, cond, extra=""):
 # ------------------------------------------------ 1) a página
 CAB = "<body style='margin:0'><div id=h style='height:60px'>%s</div><div style='margin-top:300px'>Deposite R$ 50,00 e ganhe <button>Entrar</button></div>"
 FORA, DENTRO = CAB % "<button>Entrar</button><button>Cadastre-se</button>", CAB % "<span>R$ 112,50</span><button>Depositar</button>"
+COCO = CAB % "<div><span>R$</span> <span>345.25</span></div>"
+THUNDER = CAB % "<div><div><i>R$</i></div><span>9,999.99</span><svg></svg></div><button>Wallet</button>"
 LENTA = FORA + "<script>setTimeout(()=>{h.innerHTML='<span>R$ 5,00</span>'},2500)</script>"
 CF = "<body><h1>Just a moment...</h1><button>Entrar</button>"
 VAZIA = "<body>carregando"
@@ -86,13 +88,16 @@ async def paginas():
             PAG.update(html=html, idas=0)
             A = Falso(ctx)
             return (await SE.conferir(A, cli, "casa"))[0], A
-        for nome, html, quer in (("dentro", DENTRO, "logada"), ("fora", FORA, "deslogada"), ("mostra Entrar e só depois reconhece a conta", LENTA, "logada"),
+        for nome, html, quer in (("dentro", DENTRO, "logada"), ("fora", FORA, "deslogada"), ("CocoBet: R$ separado do número", COCO, "logada"), ("Thunderpick: Wallet", THUNDER, "logada"), ("mostra Entrar e só depois reconhece a conta", LENTA, "logada"),
                                  ("verificação de segurança", CF, "?"), ("não terminou de carregar", VAZIA, "?"), ("não abriu", "cai", "nao_abriu")):
             r, A = await ve(html)
             ok(f"{nome} -> {quer}", r == quer, r)
             ok("  ... abri só para olhar: fechei", A.fechou == 1 and not A.NAV)
             if quer == "deslogada":
                 ok("  ... conferiu duas vezes", PAG["idas"] == 2, PAG["idas"])
+        PAG["html"] = CAB % "<span>BRL</span><span>12.34 pts</span><span>fulano@x.com 1.23</span>"
+        r = await SE.conferir(Falso(ctx), cli, "casa")
+        ok("não sei: o registro diz o que viu, sem número nem e-mail", r[0] == "?" and "BRL" in r[1] and "99.99" in r[1] and "@" not in r[1] and "12" not in r[1], r)
         # navegador que já estava aberto continua aberto, em branco
         A = Falso(ctx)
         await A.pagina(cli, "casa")

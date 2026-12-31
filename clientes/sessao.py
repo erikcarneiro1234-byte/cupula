@@ -20,10 +20,12 @@ URL = {"betou": "https://betou.fun/sports", "ivibet": "https://ivibet.com/", "co
 JS = r"""() => { const v = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top >= 0 && r.top < 150; };
   const tx = e => (e.innerText || '').replace(/\u00a0/g, ' ').trim();
   return {botoes: [...document.querySelectorAll('button,a,[role=button]')].filter(v).map(tx).filter(t => t && t.length < 30),
-          topo: [...document.querySelectorAll('body *')].filter(e => e.children.length === 0 && v(e)).map(tx).filter(t => t && t.length < 40),
+          // (até 4 pedaços dentro: na CocoBet/MyStake/Thunderpick o "R$" fica separado do número)
+          topo: [...document.querySelectorAll('body *')].filter(e => e.querySelectorAll('*').length <= 4 && v(e)).map(tx).filter(t => t && t.length < 40),
           corpo: (document.body ? document.body.innerText : '').slice(0, 3000)}; }"""
 _FORA = re.compile(r"^(entrar|login|log in|fazer login|iniciar sess[aã]o|sign in)$", re.I)
-_DENTRO = re.compile(r"^(?:saldo\s*:?\s*)?(?:R\$|BRL|USDC?|USDT|US\$)\s*\d[\d.,]*$|^\d[\d.,]*\s*(?:BRL|USDT|USDC)$|^(?:depositar|dep[oó]sito|sair|minha conta|meu perfil|saldo)$|\bID\s?:?\s?\d{6,}", re.I)
+_DENTRO = re.compile(r"^(?:saldo\s*:?\s*)?(?:R\$|BRL|USDC?|USDT|US\$)\s*\d[\d.,]*$|^\d[\d.,]*\s*(?:BRL|USDT|USDC)$|^(?:depositar|dep[oó]sito|deposit|wallet|carteira|sair|minha conta|meu perfil|saldo)$|\bID\s?:?\s?\d{6,}", re.I)
+_PISTA = re.compile(r"R\$|BRL|USD|\d[.,]\d\d\b|entrar|log ?in|deposit|wallet|carteira|saldo|sair", re.I)
 _PAROU = re.compile(r"verification failed|verifying you are human|just a moment|verifica[çc][ãa]o de seguran[çc]a|403 forbidden|access denied|acesso negado", re.I)
 _REDE = re.compile(r"net::ERR_\w+|Timeout", re.I)
 
@@ -35,6 +37,14 @@ def julga(d):
     fora = any(_FORA.match(b) for b in d.get("botoes") or ())
     dentro = any(_DENTRO.search(t) for t in d.get("topo") or ())
     return "?" if fora == dentro else "logada" if dentro else "deslogada"
+
+
+def pista(d):
+    """para o registro quando deu "?": o que parecia saldo/botão no topo (números trocados por 9), para ensinar a casa."""
+    if _PAROU.search((d or {}).get("corpo") or ""):
+        return "verificação de segurança"
+    vs = dict.fromkeys(re.sub(r"\s+", " ", re.sub(r"\d", "9", x)) for x in [*(d or {}).get("botoes", ()), *(d or {}).get("topo", ())] if _PISTA.search(x) and "@" not in x)
+    return " | ".join(list(vs)[:8]) or "nada no topo"
 
 
 async def _olhar(page, url):
@@ -77,7 +87,9 @@ async def conferir(A, cli, casa):
             r = await _olhar(page, URL[A.base(casa)])
             if r == "deslogada":   # confere outra vez, do zero, antes de incomodar o cliente
                 r = await _olhar(page, URL[A.base(casa)])
-            return r
+            if r == "?":
+                return r, pista(await page.evaluate(JS))
+            return r, ""
         tk = asyncio.create_task(vai())
         fim = time.time() + 150
         try:
@@ -85,7 +97,7 @@ async def conferir(A, cli, casa):
                 await asyncio.wait({tk}, timeout=0.3)
                 if not tk.done() and (esperam() or time.time() > fim):   # quem espera passa na frente
                     return "ocupada", ""
-            return tk.result(), ""
+            return tk.result()
         except Exception as e:
             m = _REDE.search(str(e))
             return ("nao_abriu", m.group(0)) if m else ("?", type(e).__name__)

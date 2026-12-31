@@ -27,3 +27,6 @@ description: Cúpula Auto: vigia que resolve sozinho a aposta que não saiu (cli
 - `_deslogou` = pausa + UM aviso por queda; `desl_aviso` guarda quando avisou. Pausa vencida (2 h) e ainda fora = renova calado.
 - `_tip_espera`: tip que chega com a casa pausada (🔑 ou 💸) espera até 20 min; resolveu, passa por `decidir` inteiro de novo (repetida, limite, 👍, jogo começado).
 - Casa nova: acrescentar o endereço em `sessao.URL`. Ensaio sem conta: testes/ensaio_sessao.py. Testes: testes/clientes_sessao.py.
+- 1ª leitura de verdade (31/12, 14:15-15:42): "logada" reconhecida em 11 casas. CocoBet, MyStake e Thunderpick davam sempre "?" (o "R$" fica separado do número; na
+  Thunderpick o botão é "Wallet"): `JS` passou a ler pedaços pequenos inteiros. Quando der "?", `casas.sessao` e o registro trazem a `pista` (o que havia no topo, números = 9).
+- `_mesmo_jogo` (robo_cli): "USC" x "USC Trojans" passava como outro jogo na trava do EV+ (Soler, Ole Miss -6.5 na Ivibet e de novo na 1win). Siglas de 3 letras contam.
