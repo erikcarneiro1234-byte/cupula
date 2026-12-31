@@ -12,8 +12,10 @@ import apelido as AP              # 31/12: começo do e-mail de cada conta
 import login_casa as LC        # 31/12 (Victor): entrar de novo com o login salvo
 import asyncio
 import contextvars
+import functools
 import importlib.util
 import json
+import math
 import os
 import re
 import subprocess
@@ -246,6 +248,73 @@ async def _jg_textos(page):
     return [l for l in (re.sub(r"\s+", " ", x).strip() for x in tx.splitlines()) if l]
 
 
+_RE_MAX = re.compile(r"(?:limite|m[áa]x(?:im[oa])?|max(?:imum)?)\b\.?[^\d\n%]{0,40}?(\d[\d.,]*)(?!\s*(?:%|sele|\d))", re.I)
+
+
+def _max_da_casa(msg):
+    """valor máximo que a casa escreveu ao recusar ("limite de R$ 30,00", "(máx R$ 30.00)") -> número, ou None. Mínimo, odd e recusa
+    incerta ("CONFIRA NA CASA") não valem."""
+    m = str(msg or "")
+    if re.search(r"confira na casa|pode ter entrado|💸|m[íi]nim|\bodds?\b", m, re.I) or not (g := _RE_MAX.search(m)):
+        return None
+    n = g.group(1).rstrip(".,")
+    if "," in n and "." in n:
+        n = n.replace(".", "").replace(",", ".") if n.rfind(",") > n.rfind(".") else n.replace(",", "")
+    elif re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", n):
+        n = re.sub(r"[.,]", "", n)
+    try:
+        return float(n.replace(",", "."))
+    except ValueError:
+        return None
+
+
+def _cortou(total, brl):
+    """a casa trocou sozinha o valor do bilhete pelo máximo dela (Betou 30/12: pus 62,50 e ficou 10,00)? -> True. Número que é só o
+    começo do que foi digitado (39 -> 3) é digitação pela metade, não limite."""
+    if not total or not 1 <= total < brl - 0.009:
+        return False
+    d = lambda v: f"{v:.2f}".replace(".", "").rstrip("0")
+    return not d(brl).startswith(d(total))
+
+
+async def _digita_de_novo(page, campo, brl):
+    """o bilhete mostra menos que o pedido: limite da casa ou digitação pela metade? Escreve outra vez; o que ficar é o que a casa aceita."""
+    await P.clicar(page, campo)
+    await campo.fill("")
+    await campo.type(P._fmt_valor(brl), delay=60)
+    await page.wait_for_timeout(1500)
+    return P._odd_txt(await P._txt(page, P.SEL["slip_total"]))
+
+
+def _aceita_menos(f):
+    """31/12 (Victor: "o limite é X e passa só Y: em vez de recuar o bot deve apostar e avisar"): a casa recusou com certeza e disse o máximo
+    dela -> aposta de novo, uma vez, com o máximo (nunca acima do pedido; odd, saldo e seleção conferidos outra vez). O que falta vai
+    para a próxima conta/clone pelo _proxima_conta, que lê o _valor_feito."""
+    @functools.wraps(f)
+    async def g(page, *a):
+        *antes, t, brl, real, minimo = a
+        r = await f(page, *a)
+        mx = None if r[0] or not real else _max_da_casa(r[1])
+        if mx and f.__name__ in ("_coco", "_1win", "_bullsw") and "NÃO aceitou (saldo" not in r[1]:
+            return r   # nessas o texto da recusa sozinho não prova: só vai de novo se o saldo mostrou que não entrou
+        if not mx:
+            return r
+        if u := re.match(r"US\$ (\d+(?:\.\d+)?)", str(r[3] or "")):   # carteira em dólar: o máximo também é em dólar
+            mx = mx * brl / float(u.group(1)) if float(u.group(1)) else 0
+        mx = math.floor(mx * 100 + 1e-6) / 100
+        if not 1 <= mx < brl - 0.009:
+            return r
+        print(f"a casa só aceita {_r(mx)} de {_r(brl)} ({str(r[1])[:120]}): vou com o máximo dela", flush=True)
+        t["_valor_feito"] = mx
+        nao_entrou()
+        ok, msg, odd, txt = await f(page, *antes, t, mx, real, minimo)
+        if ok:
+            msg = f"{msg} (a casa só aceitou {_r(mx)} de {_r(brl)}: faltaram {_r(brl - mx)})"
+        return ok, msg, odd, txt
+    return g
+
+
+@_aceita_menos
 async def _jogou(page, t, brl, real, minimo, _de_novo=False):
     txt = _r(brl)
     sel = t.get("jg") or {}
@@ -358,6 +427,12 @@ async def _jogou(page, t, brl, real, minimo, _de_novo=False):
             return True, f"✅ {txt} @ {odd} · {info}", odd, txt
         if re.search(r"saldo insuficiente|recusad|\berro\b|limite|máxim|odd mudou|indispon|suspens|n[ãa]o (?:foi )?poss[íi]vel", msg):
             print(f"Jogou recusou (saldo {sd}, valor {brl}): {msg[:300]}", flush=True)
+            if _max_da_casa(msg):   # 31/12: vai de novo com o máximo da casa -> antes, prova que esta não entrou
+                await page.wait_for_timeout(4000)
+                dp, _ = await _jg_abertas(page.context)
+                if antes is None or dp != antes:
+                    return (True, f"✅ {txt} @ {odd} · {info} (conferida em Minhas apostas: {dp} em aberto)", odd, txt) if antes is not None and dp and dp > antes \
+                        else (False, f"{_recusa('Jogou', msg)} — não consegui conferir. CONFIRA NA CASA", odd, txt)
             await _jg_limpar(page)
             return False, _recusa("Jogou", msg), odd, txt
     depois, _ = await _jg_abertas(page.context)
@@ -380,7 +455,7 @@ async def _jogou(page, t, brl, real, minimo, _de_novo=False):
         if sd is not None and sd2 is not None and sd - sd2 >= brl * 0.5:
             return False, "cliquei em Confirmar, a aposta não apareceu em Minhas apostas, mas o saldo caiu. CONFIRA NA CASA (pode ter entrado)", odd, txt
         if not _de_novo and depois2 == antes and sd is not None and sd2 is not None and abs(sd - sd2) < 0.011:
-            return await _jogou(page, t, brl, real, minimo, True)   # com certeza não entrou: monta de novo uma vez (confere odd e saldo outra vez)
+            return await _jogou.__wrapped__(page, t, brl, real, minimo, True)   # com certeza não entrou: monta de novo uma vez (confere odd e saldo outra vez)
         return False, "cliquei em Confirmar, mas a aposta não apareceu em Minhas apostas — não entrou" + (f" (a casa mostrou: {viu})" if viu else "") + (f". Saldo lá: {_r(sd2)}" if sd2 is not None else ""), odd, txt
     return False, "a Jogou não confirmou em 20 s — CONFIRA NA CASA (pode ter entrado)", odd, txt
 
@@ -583,6 +658,13 @@ def clicou():
     d = CLIQUE.get()
     if d is not None:
         d["c"] = True
+
+
+def nao_entrou():
+    """a casa recusou com certeza e o robô vai montar outro bilhete (valor menor) -> a marca volta ao começo."""
+    d = CLIQUE.get()
+    if d is not None:
+        d["c"] = False
 
 
 async def foto(cli, casa, arq):
@@ -881,6 +963,7 @@ async def _porque_sem_odd(page, M, cs):
     return "não li a odd total no bilhete"
 
 
+@_aceita_menos
 async def _coco(page, cs, t, brl, real, minimo):
     M = BF if cs == "botaficha" else MS if cs == "mystake" else CB
     sels, nota = t["sels"], ""
@@ -986,12 +1069,13 @@ async def _coco(page, cs, t, brl, real, minimo):
     # provou que NÃO entrou -> monta de novo (vem a odd de agora, que passa pelo mesmo mínimo) e tenta mais 1 vez só
     if not ok and velho and saldo is not None and "a casa NÃO aceitou" in msg2 and not t.get("_saldo0"):
         print(f"{cs}: odd velha no bilhete ({odd}), não entrou -> monto de novo com a odd de agora", flush=True)
-        return await _coco(page, cs, dict(t, _saldo0=saldo), brl, real, minimo)
+        return await _coco.__wrapped__(page, cs, dict(t, _saldo0=saldo), brl, real, minimo)
     if not ok:
         await M.limpar(page)
     return ok, nota + (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg2, odd, txt
 
 
+@_aceita_menos
 async def _1win(page, t, brl, real, minimo):
     # 30/12 (Soler e Bika: "não li o saldo da carteira"): a carteira do dono é em USDC, a dos clientes pode ser em REAIS
     # (BRL 650,89) -> carteira em reais = aposta em reais (sem cotação); em dólar = valor / cotação do dia, como antes
@@ -1052,6 +1136,7 @@ async def _1win(page, t, brl, real, minimo):
     return ok, (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg2, odd, txt
 
 
+@_aceita_menos
 async def _bullsw(page, B, casa, t, brl, real, minimo):
     txt = _r(brl)
     ok, msg, odd, info, _ = await B.abrir(page, t["link"])
@@ -1153,14 +1238,16 @@ async def _entrou_pelo_saldo(page, casa, antes, brl, esperas=(12, 15, 25)):
 async def _sem_recibo(page, casa, r, antes, brl):
     """aposta clicada sem 'Aposta feita' -> (ok, texto) depois de olhar o saldo."""
     e = await _entrou_pelo_saldo(page, casa, antes, brl)
-    print(f"{casa}: sem recibo, pelo saldo entrou = {e}", flush=True)
+    viu = re.sub(r"\s+", " ", str(r.msg or "").split("O que apareceu:")[-1]).strip()
+    print(f"{casa}: sem recibo (R$ {brl:.2f}), pelo saldo entrou = {e}; a casa mostrou: {viu[:400]!r}", flush=True)
     if e:
         return True, f"a casa aceitou (conferi pelo saldo: caiu {_r(brl)})"
     if e is False:
-        return False, f"a aposta não entrou: a casa não respondeu e o saldo continuou igual ({_r(antes)})"
+        return False, f"a aposta não entrou: a casa não respondeu e o saldo continuou igual ({_r(antes)})" + (f". Ela mostrou: {m.group(0)[:80]}" if (m := re.search(r"[^.|]{0,40}m[íi]nim[^.|]{0,60}", viu, re.I)) else "")
     return False, r.msg
 
 
+@_aceita_menos
 async def _plat_apostar(page, M, casa, t, brl, real, minimo):
     txt = _r(brl)
     ok, msg, odd = await M.abrir(page, t["jogo"], t["pick"])
@@ -1314,6 +1401,7 @@ async def _promo(page, casa, t, brl, real, minimo):
     return await f(page, M, casa, t, brl, real, minimo)
 
 
+@_aceita_menos
 async def _plat_lateral(page, M, casa, t, brl, real, minimo):
     """99play/Betou: acha a seleção como na BR365 (API da plataforma) e usa o bilhete lateral (o mesmo das superodds)."""
     txt = _r(brl)
@@ -1331,9 +1419,24 @@ async def _plat_lateral(page, M, casa, t, brl, real, minimo):
             break
         await page.wait_for_timeout(500)
     q = await P._qtd_selecoes(page)
+    if q == 0:   # 31/12 (Bika, Betou, Igor Jesus 12:31: 0 seleções): nada foi clicado ainda -> põe a seleção de novo, uma vez
+        print(f"{casa}: a seleção não entrou no bilhete ({info}), ponho de novo", flush=True)
+        await P._limpar_bilhete(page)
+        ok, msg = await M.por_no_bilhete(page, ev, mk, o)
+        if not ok:
+            return False, msg, None, txt
+        await page.wait_for_timeout(1500)
+        await P._abrir_bilhete(page)
+        for _ in range(30):
+            if await P._qtd_selecoes(page) >= 1:
+                break
+            await page.wait_for_timeout(500)
+        q = await P._qtd_selecoes(page)
     if q != 1:
         await P._limpar_bilhete(page)
-        return False, f"o bilhete ficou com {q} seleções — limpei", None, txt
+        return False, ("a casa não deixou pôr essa aposta no bilhete (tentei 2 vezes) — não apostei" if q == 0
+                       else f"o bilhete ficou com {q} seleções — limpei"), None, txt
+    menos = ""
     odd = P._odd_txt(await page.locator(P.SEL["slip_odd"]).first.inner_text())
     area = M.chave(await P._txt(page, P.SLIP))
     msg = None
@@ -1358,6 +1461,13 @@ async def _plat_lateral(page, M, casa, t, brl, real, minimo):
         await campo.type(P._fmt_valor(brl), delay=40)
         await page.wait_for_timeout(600)
         total = P._odd_txt(await P._txt(page, P.SEL["slip_total"]))
+        if total and 1 <= total < brl - 0.009:   # 31/12 (Victor: "se passa só Y, aposta e avisa"): escreve de novo e vai com o máximo da casa
+            antes, total = total, await _digita_de_novo(page, campo, brl)
+            if total == antes:
+                print(f"{casa}: a casa só aceita {_r(total)} de {_r(brl)} (o bilhete trocou o valor)", flush=True)
+                menos = f" (a casa só aceitou {_r(total)} de {_r(brl)}: faltaram {_r(brl - total)})"
+                brl = t["_valor_feito"] = total
+                txt = _r(brl)
         if total is None or abs(total - brl) > 0.01:
             msg = f"o bilhete mostra valor {total} e eu pus {brl:.2f} — não apostei"
     if msg:
@@ -1375,7 +1485,7 @@ async def _plat_lateral(page, M, casa, t, brl, real, minimo):
         ok, msg = await _sem_recibo(page, casa, r, saldo, brl)
     if not ok:
         await P._limpar_bilhete(page)
-    return ok, (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg + (f" · ID {r.aposta_id}" if getattr(r, "aposta_id", None) else ""), odd, txt
+    return ok, (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg + (f" · ID {r.aposta_id}" if getattr(r, "aposta_id", None) else "") + (menos if ok else ""), odd, txt
 
 
 # ------------------------------------------------------------------ 29/12 (dono): EV+ automático do Elite
@@ -1406,10 +1516,15 @@ async def executar_so(cli, casa, d, brl, real):
             try:
                 r = await asyncio.wait_for(P.executar(page, so, SO_URL[base(casa)], "real" if real else "teste", brl), 300)
                 ev = re.search(r"/event/(\d+)", so.link or "")
+                if real and not r.ok and not r.tentou_apostar and (mv := re.match(r"valor no bilhete \(([\d.]+)\) diferente do pedido", r.msg)) and _cortou(float(mv.group(1)), brl):
+                    print(f"{casa}: a casa só aceita {mv.group(1)} de {brl} (superodd)", flush=True)   # 31/12: vai com o máximo dela
+                    r = await asyncio.wait_for(P.executar(page, so, SO_URL[base(casa)], "real", float(mv.group(1))), 300)
                 if not r.ok and not r.tentou_apostar and ev and base(casa) in PLAT and re.match(r"super odd não encontrada|não achei a seção", r.msg):
                     # 30/12 (Soler, Betou: 5 "super odd não encontrada" com ela no ar): os cards da página não mostram todas -> API da casa
                     t = {"jogo": so.jogo, "pick": d.get("lado") or "", "odd": so.odd, "justa": so.justa, "_promo": {"ev": ev.group(1), "so": so}}
-                    return await asyncio.wait_for(_executar(page, base(casa), t, brl, real), 300)
+                    rp = await asyncio.wait_for(_executar(page, base(casa), t, brl, real), 300)
+                    d["_valor_feito"] = t.get("_valor_feito")
+                    return rp
                 if real and not r.ok and r.tentou_apostar and base(casa) in PLAT:
                     r.ok, r.msg = await asyncio.wait_for(_sem_recibo(page, base(casa), r, SALDO_ANTES.get(id(page)), brl), 120)
                     if "saldo continuou igual" in r.msg:
@@ -1417,6 +1532,9 @@ async def executar_so(cli, casa, d, brl, real):
                 msg = r.msg if r.ok or not r.tentou_apostar else r.msg + " — CONFIRA NA CASA (pode ter entrado)"
                 if r.ok and not real:
                     msg = "🧪 TESTE: " + msg
+                if r.ok and real and 0 < (r.valor or 0) < brl - 0.009:   # 31/12: a casa só aceitou uma parte -> Track, aviso e próxima conta com o valor certo
+                    d["_valor_feito"] = r.valor
+                    msg += f" (a casa só aceitou {_r(r.valor)} de {_r(brl)}: faltaram {_r(brl - r.valor)})"
                 return r.ok, msg, so.odd, _r(brl)
             except asyncio.TimeoutError:
                 return False, "travou no bilhete por 5 min e parei" + (" — CONFIRA NA CASA (pode ter entrado)" if real else ""), None, _r(brl)
@@ -1511,7 +1629,7 @@ async def _ev_1win(page, casa, i, cf, real):
     ok, msg, odd, txt = await _1win(page, t, brl, real, _ev_minimo(i, cf))
     if ok and odd and odd > float(cf.get("ev_odd_max", 100)) + 1e-9 and not real:
         return False, f"odd {odd} acima da sua odd máxima — não peguei", odd, brl
-    return ok, msg, odd, brl
+    return ok, msg, odd, (t.get("_valor_feito") or brl) if ok else brl
 
 
 async def _ev_br365(page, casa, i, cf, real):
@@ -1598,7 +1716,7 @@ async def _ev_jg(page, casa, i, cf, real):
     ev = str(b.get("ev") or re.sub(r"\D", "", i["url"].rstrip("/").split("/")[-1]))
     t = {"jg": {"e": ev, "s": str(b["sid"]), "o": odd}, "pick": pick, "jogo": i.get("jogo") or "", "odd": odd}
     ok, msg, odd2, _ = await _jogou(page, t, brl, real, minimo)
-    return ok, msg, odd2, brl
+    return ok, msg, odd2, (t.get("_valor_feito") or brl) if ok else brl
 
 
 async def _ev_bk(page, casa, i, cf, real):
@@ -1970,10 +2088,14 @@ async def _ev_plat(page, casa, i, cf, real):
         if total is not None:
             break
         await page.wait_for_timeout(800)
+    menos = ""
+    if total and 1 <= total < brl - 0.009:   # 31/12 (Victor): a casa só aceita uma parte -> vai com ela e avisa (era "limitou esse jogo ... pulei")
+        antes, total = total, await _digita_de_novo(page, campo, brl)
+        if total == antes:
+            menos = f" (a casa só aceitou {_r(total)} de {_r(brl)}: faltaram {_r(brl - total)})"
+            u, brl = round(u * total / brl, 2), total
     if total is None or abs(total - brl) > 0.01:
         await P._limpar_bilhete(page)
-        if total is not None and total < brl:
-            return False, f"🚫 a {n} limitou esse jogo a {_r(total)} (pedi {_r(brl)}) — pulei", odd, brl
         return False, f"o bilhete mostra valor {total} e eu pus {brl:.2f} — não apostei", odd, brl
     if not real:
         await page.wait_for_timeout(800)
@@ -1985,7 +2107,7 @@ async def _ev_plat(page, casa, i, cf, real):
     r = await P._esperar_resultado(page, so, brl, odd, P.SLIP, P._limpar_bilhete)
     if not r.ok:
         await P._limpar_bilhete(page)
-    return r.ok, (f"✅ {_r(brl)} ({u:g}u) @ {odd}" + (f" · ID {r.aposta_id}" if getattr(r, "aposta_id", None) else "")) if r.ok else "❌ " + r.msg, odd, brl
+    return r.ok, (f"✅ {_r(brl)} ({u:g}u) @ {odd}" + (f" · ID {r.aposta_id}" if getattr(r, "aposta_id", None) else "") + menos) if r.ok else "❌ " + r.msg, odd, brl
 
 
 async def aquecer(clis):

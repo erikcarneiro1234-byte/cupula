@@ -2,6 +2,8 @@
 mentira. Não abre casa nenhuma, sem banco e sem Telegram. Uso: python testes/clientes_superodd_peixe.py [chromium]"""
 import ast
 import asyncio
+import functools
+import math
 import base64
 import importlib.util
 import json
@@ -35,9 +37,9 @@ CP = pegar("robo/coco_ponte.py", {"unidades", "_unid_canal", "_total_aporte", "_
 OP = pegar("robo/onewin_ponte.py", {"ler"}, {"re": re, "CP": CP, "CASA_RE": "1win", "_link_1win": None})
 RP = pegar("robo/br365_ponte.py", {"_link", "CASA_RE", "ler"}, {"re": re, "OW": OP})
 A = pegar("clientes/apostador.py", {"_plat", "PLAT", "_ler_plat", "_promo_id", "_ler_promo", "_ler_br365", "_executar", "_odd_ok", "PROMO_API", "_promo",
-                                    "_plat_lateral", "_perna", "_lista_so", "TEM_SO", "_chave_so", "tem_so", "ver_clones", "_plat_apostar", "ODD_MIN", "ODD_ACIMA", "NOME", "base", "_sem", "_r"},
+                                    "_digita_de_novo", "_cortou", "_RE_MAX", "_max_da_casa", "_aceita_menos", "_plat_lateral", "_perna", "_lista_so", "TEM_SO", "_chave_so", "tem_so", "ver_clones", "_plat_apostar", "ODD_MIN", "ODD_ACIMA", "NOME", "base", "_sem", "_r"},
           {"re": re, "json": json, "time": time, "asyncio": asyncio, "importlib": importlib, "ROBO": RAIZ / "robo", "P": P, "OP": OP, "RP": RP, "urlsplit": urlsplit,
-           "clicou": lambda: None, "_gs": lambda p, s: None, "_perna_original": lambda c, pr: ORIG[0]})
+           "functools": functools, "math": math, "clicou": lambda: None, "nao_entrou": lambda: None, "_gs": lambda p, s: None, "_perna_original": lambda c, pr: ORIG[0]})
 ORIG = [None]
 ler_betou = A._ler_plat(r"bett?ou(?:\.fun|\.com)?", r"bett?ou\.\w+/\S*?[?&]peixe=([\w.\-]+)")
 
@@ -73,18 +75,18 @@ barra.innerHTML=`<button onclick="postas.push(document.querySelector('input').va
 rs = []
 
 
-async def bilhete(b, nome, quer_ok, quer, itens, t, odd="o", valor=30.0, real=True, casa="betou"):
+async def bilhete(b, nome, quer_ok, quer, itens, t, odd="o", valor=30.0, real=True, casa="betou", js="", fica=None):
     pg = await b.new_page(); pedidos = []
 
     async def rota(r):
         if "/promotions" in r.request.url:
             pedidos.append(r.request.url)
             return await r.fulfill(json={"data": itens})
-        await r.fulfill(content_type="text/html; charset=utf-8", body=(BARRA if casa == "br365" else HTML) % ("${s.price}" if odd == "o" else odd))
+        await r.fulfill(content_type="text/html; charset=utf-8", body=(BARRA if casa == "br365" else HTML) % ("${s.price}" if odd == "o" else odd) + js)
     await pg.route("**/*", rota)
     ok, msg, o, _ = await A._executar(pg, casa, t, valor, real)
     f = await pg.evaluate("window.postas")
-    certo = ok == quer_ok and quer in msg and len(f) == (1 if quer_ok and real else 0) and all(num(x) == valor for x in f)
+    certo = ok == quer_ok and quer in msg and len(f) == (1 if quer_ok and real else 0) and all(num(x) == (fica or valor) for x in f)
     rs.append((nome, certo))
     if not certo:
         print("   ", ok, msg, o, f, pedidos)
@@ -109,6 +111,14 @@ async def paginas():
         await bilhete(b, "odd caiu na lista", False, "não peguei", [dict(TOWNS, price=1.3)], t)
         await bilhete(b, "bilhete sem o turbo (1.20)", False, "não peguei", [TOWNS], t, odd="1.20")
         await bilhete(b, "múltipla: não arrisca", False, "mais de uma seleção", [dict(TOWNS, legs=TOWNS["legs"] * 2)], t)
+        # 31/12: Betou com 0 seleções na 1ª ida, e a casa que só aceita uma parte (Victor: "aposta e avisa")
+        VAZIA = "<script>{const W=altenarWSDK,g=W.toggleSelections;let n=0;W.toggleSelections=a=>{if(n++>=%d)g.call(W,a)}}</script>"
+        await bilhete(b, "seleção não entrou no bilhete: põe de novo e aposta uma vez", True, "R$ 30", [TOWNS], t, js=VAZIA % 1)
+        tl = dict(t)
+        TETO = """<script>document.addEventListener('input',e=>{if(+e.target.value.replace(',','.')>10){document.getElementById('tot').innerText='R$ 10.00';e.target.dataset.v=10}},false);
+        document.addEventListener('click',e=>{if(/Fazer aposta/.test(e.target.innerText)&&+document.querySelector('input').value.replace(',','.')>10)document.querySelector('input').value='10'},true)</script>"""
+        await bilhete(b, "a casa só aceita R$ 10: aposta R$ 10 e avisa quanto faltou", True, "faltaram R$ 20,00", [TOWNS], tl, js=TETO, fica=10.0)
+        rs.append(("o valor feito vai para o Track", tl.get("_valor_feito") == 10.0))
         await bilhete(b, "sem saldo", False, "saldo", [TOWNS], t, valor=500.0)
         await bilhete(b, "BR365 (barra): aposta uma vez", True, "R$ 30", [TOWNS], A._ler_br365(post("Br365", "br365.xyz")), casa="br365")
         tc = dict(A._ler_br365(post("Br365", "br365.xyz")), _casa_so="br365")   # o número na clone é outro
@@ -144,7 +154,7 @@ def db():
 
 (pasta / "so.json").write_text(json.dumps([{"msg_id": 7, "odd": 1.5, "link": "https://betou.fun/sports#/event/18349187"}]), encoding="utf-8")
 (pasta / "posts.json").write_text(json.dumps({"-1:9": {"texto": post(t=22484351, pick="Landry Shamet mais de 2,5 - Rebotes + Assistências")}}), encoding="utf-8")
-R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "ja_apostado", "unidade_de", "contas_de", "sem_limite_dia", "ja_hoje", "_chave_linha", "ja_tem", "_PAL_COMUNS", "_boost_de", "ja_tem_boost", "_casa_do_so", "em_duvida"},
+R = pegar("clientes/robo_cli.py", {"decidir", "em_duvida", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "junta_sobra", "SOBRA_MIN", "texto_falta", "_avisa_falta", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "ja_apostado", "unidade_de", "contas_de", "sem_limite_dia", "ja_hoje", "_chave_linha", "ja_tem", "_PAL_COMUNS", "_boost_de", "ja_tem_boost", "_casa_do_so"},
           {"VG": __import__("vigia"), "no_stop": lambda c: False, "FI": __import__("filtros"), "re": re, "json": json, "time": time, "A": types.SimpleNamespace(NOME=A.NOME, base=A.base, nome=lambda k: k, _sem=A._sem, n_conta=lambda k: 1, tem_so=lambda c, t: A.tem_so(c, t)), "CP": CP, "db": db, "math": __import__("math"),
            "MP": types.SimpleNamespace(ativo=lambda c: True), "SO_FEED": pasta / "so.json", "POSTS": pasta / "posts.json", "datetime": __import__("datetime").datetime,
            "BRT": __import__("datetime").timezone.utc})

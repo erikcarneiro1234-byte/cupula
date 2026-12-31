@@ -28,7 +28,7 @@ _PARADO = re.compile(r"🛡️|verifica[çc][aã]o|confirma[çc][aã]o de idade|
 _MERCADO = re.compile(r"abaixo d|acima da sua|odd (?:mudou|caiu)|suspens|n[aã]o est[aá] mais|saiu da|encerr|esgot|fechou|limit|🚫|"
                       r"j[aá] tem essa aposta|a superodd est[aá] @|super odd n[aã]o encontrada|n[aã]o achei a se[çc][aã]o", re.I)
 _PASSAGEIRO = re.compile(r"^erro abrindo a casa|n[aã]o li o saldo|n[aã]o consegui ler o saldo|n[aã]o li a odd (?:do|no|total)|bilhete n[aã]o abriu|"
-                         r"n[aã]o consegui (?:escrever o valor|p[oô]r no bilhete|ler os mercados|ler o 'Ganhos)|bilhete tinha sele[çc][oõ]es antigas|"
+                         r"n[aã]o deixou p[oô]r|n[aã]o consegui (?:escrever o valor|p[oô]r no bilhete|ler os mercados|ler o 'Ganhos)|bilhete tinha sele[çc][oõ]es antigas|"
                          r"cupom tinha sele[çc][oõ]es antigas|(?:bilhete|cupom) ficou com|n[aã]o abriu (?:os mercados|a lista)|n[aã]o achei o campo d|"
                          r"abriu sem mercados|janela de conex[aã]o|sem a cota[çc][aã]o do d[óo]lar|ficou desligado por 25 s", re.I)
 

@@ -210,6 +210,35 @@ txt = (RAIZ / "clientes/apostador.py").read_text(encoding="utf-8").replace("\r\n
 falta = [i + 1 for i, l in enumerate(txt) if re.search(r"await \(?(?:M|W|B|BF|IV)\.apostar\(|P\.SEL\[\"botao_apostar\"\]\)\.first\)", l) and "clicou()" not in txt[i - 1]]
 ok("clicou() antes de todo clique em apostar", not falta, falta)
 
+# a casa recusou pelo limite (clicou) e a ida com o valor menor cai antes do clique: a marca foi zerada; se cair depois, fica
+pa = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
+pa.body = [x for x in pa.body if getattr(x, "name", None) in {"clicou", "nao_entrou", "_aceita_menos", "_max_da_casa"} or (isinstance(x, ast.Assign) and getattr(x.targets[0], "id", None) in {"_RE_MAX", "CLIQUE"})]
+na = {"re": re, "math": math, "functools": __import__("functools"), "contextvars": contextvars, "_r": lambda v: f"R$ {v:.2f}"}
+exec(compile(pa, "apostador", "exec"), na)
+
+
+def limite(clica2):
+    d, v = {"c": False}, []
+
+    async def _plat_lateral(page, t, brl, real, minimo):
+        v.append(brl)
+        if len(v) == 1 or clica2:
+            na["clicou"]()
+        if len(v) == 2:
+            raise RuntimeError("caiu")
+        return False, "a casa recusou: valor acima do limite dela (máx R$ 30.00)", 2.0, ""
+
+    async def vai():
+        na["CLIQUE"].set(d)
+        try:
+            await na["_aceita_menos"](_plat_lateral)(None, {}, 50, True, 1.9)
+        except RuntimeError:
+            pass
+    asyncio.run(vai())
+    return d["c"], v
+ok("valor menor caiu antes do clique: sem marca", limite(False) == (False, [50, 30]), limite(False))
+ok("valor menor caiu depois do clique: com marca", limite(True) == (True, [50, 30]), limite(True))
+
 # painel: avisos e contagem (duas voltas do vigia = o mesmo número)
 pv = ast.parse((RAIZ / "clientes/painel.py").read_text(encoding="utf-8"))
 pv.body = [x for x in pv.body if getattr(x, "name", None) in {"_vigia_problemas", "lista_defeitos"} or (isinstance(x, ast.Assign) and getattr(x.targets[0], "id", None) == "_NAO_E_PROBLEMA")]

@@ -40,7 +40,7 @@ ns = {"_de_novo": _sem_repetir, "_ini_ts": lambda t: None, "VG": VG, "re": re, "
       "track_planilhar": lambda *a: TRACK.append((a[2], a[7])), "_top_sel": lambda *a: ("", ""),
       "TG": types.SimpleNamespace(TIPSTER={}, curtir=None), "saldo_depois": None, "_tarefa": lambda co: FILA.append(co)}
 arv = ast.parse((RAIZ / "clientes/robo_cli.py").read_text(encoding="utf-8"))
-quer = {"decidir", "em_duvida", "_filtrar", "ja_tem", "ja_apostado", "_chave_linha", "justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "nomec", "_guardar_mail", "ja_tem_boost", "_casa_do_so", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
+quer = {"em_duvida", "decidir", "_filtrar", "ja_tem", "ja_apostado", "_chave_linha", "justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "junta_sobra", "SOBRA_MIN", "texto_falta", "_avisa_falta", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "nomec", "_guardar_mail", "ja_tem_boost", "_casa_do_so", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
 arv.body = [n for n in arv.body if getattr(n, "name", None) in quer or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in quer)]
 exec(compile(arv, "robo_cli", "exec"), ns)
 R = types.SimpleNamespace(**ns)
@@ -70,7 +70,12 @@ ok("Bika: R$ 61 em 10 contas vai em UMA", list(v.values()) == [61], v)
 ok("120 com limite 50 = 50 + 50 + 20", list(R.valores_contas(cli(), "br365", 120, 50).values()) == [50, 50, 20])
 ok("150 com limite 50 = 3 contas", list(R.valores_contas(cli(), "br365", 150, 50).values()) == [50, 50, 50])
 ok("900 com limite 50 e 10 contas = 500 (nunca passa do limite)", sum(R.valores_contas(cli(), "br365", 900, 50).values()) == 500)
-ok("sobra de R$ 2 fica de fora", list(R.valores_contas(cli(), "br365", 102, 50).values()) == [50, 50])
+# 31/12 (Bika, BR365: 50+50+50+10 e os R$ 10 não entraram): a sobra pequena se junta com um pedaço da conta anterior
+ok("160 com limite 50 = 50 + 50 + 40 + 20", list(R.valores_contas(cli(), "br365", 160, 50).values()) == [50, 50, 40, 20])
+ok("sobra de R$ 2 não some: 50 + 32 + 20", list(R.valores_contas(cli(), "br365", 102, 50).values()) == [50, 32, 20])
+ok("limite pequeno: nunca passa dele", list(R.valores_contas(cli(), "br365", 35, 30).values()) == [17.5, 17.5])
+ok("coube tudo: sem aviso", R.texto_falta({"_total_brl": 160, "_valores": {"br365": 160}}) is None)
+ok("não coube: avisa quanto falta", "Ficam faltando R$ 400,00" in (R.texto_falta({"_total_brl": 900, "_limite": 50, "jogo": "A x B", "_valores": {f"br365~{i}": 50 for i in range(10)}}) or ""))
 ok("config antiga 'cheio' de fábrica não conta como escolha", len(R.valores_contas(cli(contas_valor="cheio"), "br365", 61)) == 1)
 ok("config antiga 'dividir' também não pica", len(R.valores_contas(cli(contas_valor="dividir"), "br365", 61)) == 1)
 v = R.valores_contas(cli(contas_modo="cheio"), "br365", 61)
@@ -166,7 +171,7 @@ async def _ls(page):
 
 async def _nada(*a, **k):
     return None
-na = {"asyncio": asyncio, "PLAT": {"br365": types.SimpleNamespace(BASE="x")}, "_gs": lambda *a: None, "_ler_saldo_casa": _ls, "_r": lambda v: f"R$ {v:.2f}"}
+na = {"re": re, "asyncio": asyncio, "PLAT": {"br365": types.SimpleNamespace(BASE="x")}, "_gs": lambda *a: None, "_ler_saldo_casa": _ls, "_r": lambda v: f"R$ {v:.2f}"}
 exec(compile(ax, "apostador", "exec"), na)
 pag = types.SimpleNamespace(goto=_nada, wait_for_timeout=_nada)
 
@@ -286,7 +291,7 @@ ok("texto: CONFIRA NA CASA continua", "CONFIRA NA CASA" in T("a odd mudou para 6
 
 # aviso de odd nova com o bilhete na odd velha: monta de novo 1 vez, só com o saldo provando que não entrou
 at = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
-at.body = [x for x in at.body if getattr(x, "name", None) in {"_coco", "_odd_ok", "_porque_sem_odd"}]
+at.body = [x for x in at.body if getattr(x, "name", None) in {"_coco", "_odd_ok", "_porque_sem_odd", "_max_da_casa", "_aceita_menos"} or getattr(getattr(x, "targets", [None])[0], "id", None) == "_RE_MAX"]
 
 
 def coco(odds, apostas, saldos, corpo="R$ 10", slip="", justa=None):
@@ -313,7 +318,7 @@ def coco(odds, apostas, saldos, corpo="R$ 10", slip="", justa=None):
         async def apostar(p, m):
             r = apostas[cont["a"]]; cont["a"] += 1
             return r
-    g = {"clicou": lambda: None, "re": re, "asyncio": asyncio, "BF": M, "MS": M, "CB": M, "NOME": {}, "_gs": lambda *a: None, "_r": lambda v: f"R$ {v}", "ODD_ACIMA": 1.4, "ODD_MIN": 1.6, "CP": None}
+    g = {"clicou": lambda: None, "nao_entrou": lambda: None, "functools": __import__("functools"), "math": math, "re": re, "asyncio": asyncio, "BF": M, "MS": M, "CB": M, "NOME": {}, "_gs": lambda *a: None, "_r": lambda v: f"R$ {v}", "ODD_ACIMA": 1.4, "ODD_MIN": 1.6, "CP": None}
     exec(compile(at, "apostador", "exec"), g)
     return asyncio.run(g["_coco"](Pg(), "cocobet", {"sels": [1, 2], "odd": 6.43, "justa": justa, "jogo": "", "pick": ""}, 25, True, justa or 6.43 * .98)), cont
 
@@ -357,7 +362,7 @@ av = lambda lim: FI.avaliar(cf, "br365", 2, [None], limite=lim)[0]
 ok("filtro 50: pega 50, pula 999 e sem limite, não mexe no EV+", av(50) is None and "999" in av(999) and "não diz" in av(None) and av(0) is None, av(999))
 # Bika 21:42 (1win 1,51): a odd mínima do filtro vale no lugar do 1,60, a da casa em que a aposta vai
 g = {"re": re, "ODD_ACIMA": 1.4, "ODD_MIN": 1.6}
-exec(compile(ast.Module([x for x in at.body if x.name == "_odd_ok"], []), "a", "exec"), g)
+exec(compile(ast.Module([x for x in at.body if getattr(x, "name", None) == "_odd_ok"], []), "a", "exec"), g)
 cf = {"filtros": {"1win": {"esp": {"futebol": {"min": 1.49, "max": 5}, "nba": {"min": None, "max": 2}}}, "botaficha": {"esp": {"futebol": {"min": 1.7, "max": None}}}}}
 mn = lambda casa, e="futebol": FI.odd_min(cf, casa, [e])
 vai = lambda odd, m, tip=1.51, **k: g["_odd_ok"](odd, k.get("justa") or tip * .98, dict(odd=tip, _min_cli=m, **k))

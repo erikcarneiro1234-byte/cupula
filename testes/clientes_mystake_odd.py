@@ -16,8 +16,8 @@ CB = importlib.util.module_from_spec(sp)
 sp.loader.exec_module(CB)
 FONTE = (RAIZ / "clientes" / "apostador.py").read_text(encoding="utf-8")
 arv = ast.parse(FONTE)
-arv.body = [n for n in arv.body if getattr(n, "name", None) in {"_mystake", "_coco", "_odd_ok", "_gs"}]
-ns = {"clicou": lambda: None, "re": re, "asyncio": asyncio, "time": time, "CB": CB, "BF": None, "Path": Path, "importlib": importlib, "ODD_MIN": 1.6, "ODD_ACIMA": 1.4,
+arv.body = [n for n in arv.body if getattr(n, "name", None) in {"_mystake", "_coco", "_odd_ok", "_gs", "_max_da_casa", "_aceita_menos"} or getattr(getattr(n, "targets", [None])[0], "id", None) == "_RE_MAX"]
+ns = {"clicou": lambda: None, "nao_entrou": lambda: None, "functools": __import__("functools"), "math": __import__("math"), "re": re, "asyncio": asyncio, "time": time, "CB": CB, "BF": None, "Path": Path, "importlib": importlib, "ODD_MIN": 1.6, "ODD_ACIMA": 1.4,
       "SALDO_PAG": {}, "NOME": {}, "CP": types.SimpleNamespace(dolar=lambda: 5.0), "_r": lambda v: f"R$ {v:.2f}"}
 exec(compile(arv, "apostador", "exec"), ns)
 MS = ns["MS"] = ns["_mystake"]()
