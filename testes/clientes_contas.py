@@ -121,7 +121,7 @@ st, pc, _, t2 = dec(dois(4, 10))
 ok("nunca passa do total (sobram contas na clone)", sum(pc.values()) == 400 and len(t2["_prox"]) == 6, pc)
 ok("cabe na própria casa: não vai na clone", dec(dois(8, 4))[1] == {"br365": 400})
 ok("sem a Trunfobet, tenta na Velvet", dec(dois(4, 4, clone="velvetspin"))[1] == {"br365": 200, "velvetspin": 200})
-ok("99play completa na Trunfobet", dec(dois(4, 4, "99play", "trunfobet"), "99play")[1] == {"99play": 200, "trunfobet": 200})
+ok("a 99play não tem clone", dec(dois(4, 4, "99play", "trunfobet"), "99play")[1] == {"99play": 200})
 cc = dois(2, 2, clone="velvetspin")
 cc["casas_ok"] |= {"betaro", "betaro~2", "betaro~3", "betaro~4"}
 ok("BR365, depois Velvet, depois Betaro", dec(cc)[1] == {"br365": 100, "velvetspin": 100, "betaro": 200})
@@ -133,9 +133,9 @@ ok("filtro do cliente na clone é respeitado", dec(dois(4, 4, filtros={"trunfobe
 ok("máximo por aposta vale para a soma", sum(dec(dict(dois(4, 4), cfg=dict(dois(4, 4)["cfg"], teto=250)))[1].values()) == 250)
 TEM.update(trunfobet=False, velvetspin=False)
 ok("a clone não tem a superodd: nem tenta lá", dec(dois(4, 4))[1] == {"br365": 200})
-cc = dois(1, 6, "99play", "trunfobet")
-cc["casas_ok"] -= {"99play"}
-ok("casa da tip não conectada e a clone não tem: sem tentativa", dec(cc, "99play")[0] == "sem_casa")
+cc = dois(1, 6)
+cc["casas_ok"] -= {"br365"}
+ok("casa da tip não conectada e a clone não tem: sem tentativa", dec(cc)[0] == "sem_casa")
 TEM.clear()
 t = dict(sup())
 t.pop("_promo")

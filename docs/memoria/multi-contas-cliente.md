@@ -35,3 +35,4 @@ entrou; 3 leituras iguais = não entrou e o valor vai para a próxima conta; qua
 **Nome da conta nos avisos:** "99play · joao.silva" (só o que vem antes do @; clientes/apelido.py lê das respostas da casa logada; o cliente pode mudar no cartão da casa).
 31/12 11:11: 3 superodds da 99play não existiam na Trunfo nem na BR365 e viraram 24+ tentativas (o Bika não tem a 99play conectada). Agora `ver_clones` olha a
 lista pública das casas ANTES e só manda para a clone que tem a mesma superodd (se não der para ver, tenta como antes).
+31/12 11:31 (Victor): a Trunfobet NÃO é clone da 99play (tirada de `SO_CLONES`). Trunfobet = BR365 continua (20 de 20 iguais).
