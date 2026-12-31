@@ -1171,6 +1171,9 @@ async def _1win(page, t, brl, real, minimo):
 @_aceita_menos
 async def _bullsw(page, B, casa, t, brl, real, minimo):
     txt = _r(brl)
+    # 31/12: link de handicap sem a linha = 0 (ver cartao). Só vale se a tip também diz (0)
+    if re.search(r"\|Handicap[^|]*\|(?:home|away)_0$", B.cartao(t["link"]) or "") and not re.search(r"\(\s*[+-]?0(?:[.,]0+)?\s*\)", t.get("pick") or ""):
+        return False, "o link não diz a linha do handicap e a tip não diz (0) — não apostei", None, txt
     ok, msg, odd, info, _ = await B.abrir(page, t["link"])
     if ok and (e := _odd_ok(odd, minimo, t)):
         ok, msg = False, e

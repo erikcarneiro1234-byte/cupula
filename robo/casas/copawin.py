@@ -26,6 +26,8 @@ def cartao(url):
         if mj and len(ss) == 1 and len(d) == 1:
             x = ss[0]
             sel = str(x["k"]) + (f"_{float(x['l']):g}" if x.get("l") not in (None, "") else "")
+            if sel in ("home", "away") and re.match(r"Handicap Asi[áa]tico", x["n"]):
+                sel += "_0"   # 31/12 (Crewe (0) do Bika): o gerador do link some com a linha quando ela é 0
             return f"j{mj.group(1)}|{x['n']}|{sel}"
         return None
     except Exception:
@@ -36,15 +38,19 @@ JS_JOGO = r"""async ([nome, sel]) => {
   const sl = ms => new Promise(r => setTimeout(r, ms));
   // 27/12 (cartões do Man United x Sunderland): link novo traz a seleção pelo NOME ("Menos de 5"); o botão é
   // data-selection="opt_Menos de 5" / data-selection-name="Menos de 5"
+  // 31/12: linha 0 pode vir como home_0, home_0.0, home_-0 ou só "home" com o 0 escrito no botão
+  const z = sel.match(/^(home|away)_0$/), zero = (b, v) => z && (new RegExp('^' + z[1] + '_[+-]?0(\\.0+)?$').test(v || '')
+      || (v === z[1] && /(^|[^\d.,])[+-]?0([.,]0+)?(?![\d.,])/.test(b.innerText || '')));
   const acha = () => [...document.querySelectorAll('button.odd-btn')].filter(b => b.getAttribute('data-market-name') === nome
       && [b.getAttribute('data-selection'), String(b.getAttribute('data-selection') || '').replace(/^opt_/, ''),
-          b.getAttribute('data-selection-name')].includes(sel));
+          b.getAttribute('data-selection-name')].some(v => v === sel || zero(b, v)));
   if (!acha().length) {
     const h = [...document.querySelectorAll('button.mkt-acc-header')].find(e => ((e.querySelector('.mkt-acc-title') || {}).innerText || '').trim() === nome);
     if (h && !/\bopen\b/.test(h.parentElement.className || '')) { h.click(); await sl(2500); }
   }
   const bs = acha();
-  if (bs.length !== 1) return {n: bs.length};
+  if (bs.length !== 1) return {n: bs.length, tem: [...document.querySelectorAll('button.odd-btn')].filter(b => b.getAttribute('data-market-name') === nome)
+      .slice(0, 12).map(b => b.getAttribute('data-selection'))};
   bs[0].scrollIntoView({block: 'center'}); bs[0].setAttribute('data-bot-alvo', '1');
   return {n: 1, odd: bs[0].getAttribute('data-odds'), txt: (bs[0].innerText || '').replace(/\n/g, ' ')}; }"""
 
@@ -65,6 +71,7 @@ async def abrir_jogo(page, chave):
     if not r.get("n") and re.search(r"crie sua conta para ver todos os mercados", (await page.evaluate("document.body.innerText.slice(0,3000)")).lower()):
         return False, "a CopaWin/Bullsw está deslogada (a página esconde os mercados de quem não entrou)", None, info, None   # 28/12 (Al Ahly não sofre gol)
     if r.get("n") != 1:
+        print("copawin jogo:", nome, sel, r)
         return False, (f"não achei {sel.replace('_', ' ')} em \"{nome}\" na página do jogo da CopaWin" if not r.get("n")
                        else f"achei {r.get('n')} botões para {sel} em \"{nome}\""), None, info, None
     odd_pag = num_br(r.get("odd") or "")
