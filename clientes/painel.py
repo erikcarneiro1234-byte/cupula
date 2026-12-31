@@ -674,7 +674,7 @@ async def _na_tela(pg):
 
 async def olhar_janela(cid, casa):
     """31/12 (Bika, Betou: 3 vezes "a conta não estava logada"): o que a janela mostrava no Terminei, antes de fechar.
-    -> True (logada) · False (sem login) · None (não deu para saber)."""
+    -> True (logada) · "codigo" (a casa ainda pedia o código) · False (sem login) · None (não deu para saber)."""
     j = JANELAS.get((cid, casa))
     if not j or not (j.get("ctx") or j.get("cdp")):
         return None
@@ -690,6 +690,8 @@ async def olhar_janela(cid, casa):
         return None
     if any(d and not s for _, s, d in vistos):
         return True
+    if any(LC._CODIGO.search(t) and not d for t, _, d in vistos):
+        return "codigo"
     return False if any(s and not d for _, s, d in vistos) else None
 
 
@@ -1049,6 +1051,12 @@ class H(BaseHTTPRequestHandler):
                 c.execute("insert into px_teste values(?,?,?,?)", (base(casa), 1 if proxy_pw(px_da(self._cli(), casa)) else 0, 1 if ok else 0, time.time()))
         if not ok:
             set_casa(cid, casa, estado="", quando=time.time())
+            if viu == "codigo" and "logada" in porque:
+                porque = "a casa ainda estava pedindo o código de confirmação quando a janela fechou"
+                evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")
+                alerta(cid, nome_conta(casa), f"tentou conectar, mas {porque}")
+                return self._json({"erro": f"Não conectou a {nome_conta(casa)}: {porque}. Toque em Conectar, entre, digite o código "
+                                           "e só toque em Terminei quando aparecer o seu saldo."}, 400)
             if viu and "logada" in porque:   # entrou na janela e a sessão não ficou: não adianta mandar a pessoa entrar de novo
                 porque = "você entrou, mas a casa não manteve a conta conectada depois que a janela fechou (não é a sua senha)"
                 evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")

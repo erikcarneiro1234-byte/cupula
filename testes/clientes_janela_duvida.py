@@ -28,6 +28,8 @@ RESP[0] = ("barrou", "x"); r = ns["_janela_fim"](eu, 5, "thunderpick")
 rs.append(("verificação: pergunta, sem marcar bloqueio nem erro", r[0] == 200 and r[1]["duvida"] == "thunderpick" and "bloqueada" not in C and not EV and not DB and (5, "thunderpick") in ns["DUVIDA"]))
 RESP[0] = (False, "não logada"); r = ns["_janela_fim"](eu, 5, "x")
 rs.append(("sem login: erro como antes", r[0] == 400 and len(DB) == 1))
+VIU[0] = "codigo"; RESP[0] = (False, "a conta não estava logada (x)"); r = ns["_janela_fim"](eu, 5, "x")
+rs.append(("parou no código: diz para digitar o código", r[0] == 400 and "digite o código" in r[1]["erro"]))
 VIU[0] = True; RESP[0] = (False, "a conta não estava logada (x)"); r = ns["_janela_fim"](eu, 5, "x"); VIU[0] = None
 rs.append(("entrou na janela e caiu: diz que não é a senha, não manda entrar de novo", r[0] == 400 and "não é a sua senha" in r[1]["erro"] and "Toque em Conectar" not in r[1]["erro"]))
 RESP[0] = (True, ""); r = ns["_janela_fim"](eu, 5, "x")
