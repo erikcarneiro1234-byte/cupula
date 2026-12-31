@@ -24,6 +24,7 @@ import filtros as FI              # 30/12: esportes e odd que o cliente escolheu
 import apostador as A          # 29/12: aposta de verdade com a sessão do cliente
 from apostador import CP
 import vigia as VG                # 31/12: o que fazer com a aposta que não saiu
+import sessao as SE               # 31/12: a conta continua logada? (antes de chegar a tip)
 import login_casa as LC           # 31/12: login automático (só quem salvou, só casa sem captcha)
 import asyncio
 
@@ -62,7 +63,7 @@ def criar():
             c.execute("alter table casas add column ativa integer default 1")
         except sqlite3.OperationalError:
             pass
-        for col in ("saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "bloqueada real", "sem_proxy integer default 0", "apelido text", "apelido_meu text"):   # 30/12: aviso de saldo / sessão / proxy por casa
+        for col in ("saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "bloqueada real", "sem_proxy integer default 0", "apelido text", "apelido_meu text", "sessao text", "sessao_t real", "sessao_ok real", "desl_aviso real"):   # 30/12: aviso de saldo / sessão / proxy por casa
             try:
                 c.execute(f"alter table casas add column {col}")
             except Exception:
@@ -420,6 +421,27 @@ async def _guardar_mail(cli, casa):
         print("apelido da conta:", repr(e)[:120], flush=True)
 
 
+async def _deslogou(cli, casa, porque):
+    """a conta saiu da casa -> pausa e avisa UMA vez (31/12: se já estava avisada e o cliente não entrou, só renova a pausa, calado)."""
+    agora = time.time()
+    with db() as c:
+        r = c.execute("select deslogada from casas where cliente=? and casa=?", (cli["id"], casa)).fetchone()
+        novo = not (r and r["deslogada"])
+        c.execute("update casas set deslogada=?, desl_aviso=case when ? then ? else desl_aviso end where cliente=? and casa=?", (agora, novo, agora, cli["id"], casa))
+        if novo:
+            c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (agora, cli["id"], f"🔑 {nomec(cli, casa)}: a sessão caiu (pausada até entrar de novo)"))
+    if not novo:
+        return
+    try:
+        import bot_cli
+        await asyncio.to_thread(bot_cli.avisar, cli["id"],
+            f"🔑 <b>A {nomec(cli, casa)} saiu da sua conta</b>\n{porque}\n\nPausei essa casa. Abra o painel (aba Casas), toque em "
+            f"<b>Entrar de novo</b> na {nomec(cli, casa)} e entre na conta — o robô volta a apostar nela na hora.",
+            datetime.now(BRT).hour < 8)   # de madrugada chega sem som
+    except Exception as e:
+        print("aviso sessão:", repr(e)[:120], flush=True)
+
+
 async def saldo_depois(cli, casa, ok, real, valor, res):
     """30/12: depois de cada bilhete -> guarda o último saldo lido da conta (painel), põe a linha 🏦 no aviso e, se faltou
     saldo (💸), pausa a casa e avisa o cliente (uma vez por pausa). -> texto extra para o aviso ('' se nada)."""
@@ -436,16 +458,7 @@ async def saldo_depois(cli, casa, ok, real, valor, res):
         antes = " (antes da aposta)" if real and not ok and _INCERTO.search(res or "") else ""   # 30/12: não deu para ler depois
         extra = f"🏦 Saldo na {nomec(cli, casa)}{antes}: {moeda} {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
     if not ok and real and re.search(r"não está logad|deslogad", res or "", re.I):
-        with db() as c:
-            c.execute("update casas set deslogada=? where cliente=? and casa=?", (time.time(), cli["id"], casa))
-            c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cli["id"], f"🔑 {nomec(cli, casa)}: a sessão caiu (pausada até entrar de novo)"))
-        try:
-            import bot_cli
-            await asyncio.to_thread(bot_cli.avisar, cli["id"],
-                f"🔑 <b>A {nomec(cli, casa)} saiu da sua conta</b>\n{res}\n\nPausei essa casa. Abra o painel (aba Casas), toque em "
-                f"<b>Entrar de novo</b> na {nomec(cli, casa)} e entre na conta — o robô volta a apostar nela na hora.")
-        except Exception as e:
-            print("aviso sessão:", repr(e)[:120], flush=True)
+        await _deslogou(cli, casa, res)
     if "💸" in (res or "") and real:
         with db() as c:
             c.execute("update casas set sem_saldo=? where cliente=? and casa=?", (time.time(), cli["id"], casa))
@@ -994,6 +1007,135 @@ async def _de_novo(cli, aid, casa, t, valor, espera=None):
     await _rodar(novo, aid, casa, t, valor)
 
 
+_AVISO_ESPERA = {}   # (cliente, casa) -> quando avisei que tem tip esperando
+
+
+async def _tip_espera(cli, aid, lista, tip, tk, extra=None):
+    """31/12: a tip chegou com a casa pausada (saiu da conta ou sem saldo). O cliente tem 20 min para resolver no painel; resolveu, a tip
+    passa por TODAS as regras de novo (decidir) e vai. lista = [(casa, t)] como no decidir."""
+    if cli["cfg"].get("modo") != "real" or not lista:
+        return
+    import bot_cli
+    import html as H
+    extra, chegou, t0 = dict(extra or {}), time.time(), lista[0][1]
+    casas, post = {c for c, _ in lista}, extra.get("_post")
+    minha = next((k for c, _ in lista for k in sorted(set(cli.get("casas_deslogadas") or ()) | set(cli.get("casas_sem_saldo") or ())) if A.base(k) == c), lista[0][0])
+    with db() as c:
+        antes = c.execute("select msg from apostas where id=?", (aid,)).fetchone()["msg"]
+        c.execute("update apostas set msg=? where id=?", (f"{antes} · 🔁 se você resolver em até 20 min, eu pego essa"[:400], aid))
+
+    async def fim(msg):
+        with db() as c:
+            c.execute("update apostas set msg=? where id=? and status='sem_casa'", (msg[:400], aid))
+        if post:
+            await _deslike(cli, *str(post).rsplit(":", 1))
+    if chegou - _AVISO_ESPERA.get((cli["id"], minha), 0) > VG.ESPERA_CLIENTE:   # várias tips na mesma pausa = um aviso
+        _AVISO_ESPERA[(cli["id"], minha)] = chegou
+        await asyncio.to_thread(bot_cli.avisar, cli["id"], f"⏳ <b>Chegou tip na {nomec(cli, minha)}</b>\n🆚 {H.escape(t0.get('jogo') or '')}\n📌 {H.escape(t0.get('pick') or '')}\n"
+                                f"Ela está pausada ({'sem saldo' if str(antes).startswith('💸') else 'saiu da conta'}). Se você resolver no painel em até 20 min, eu pego essa e as outras que chegarem. "
+                                "Se for pegar na mão, dê 👍 no post para eu não repetir.")
+    while True:
+        await asyncio.sleep(10)
+        novo = await asyncio.to_thread(lambda: next((x for x in clientes_ligados(todos=True) if x["id"] == cli["id"]), None))
+        if not novo or time.time() - chegou > VG.ESPERA_CLIENTE:
+            return await fim(antes)
+        if casas & {A.base(k) for k in novo["casas_ok"]}:
+            break
+    try:
+        if post and await asyncio.wait_for(TG.reagiu(cli["id"], *str(post).rsplit(":", 1)), 30):
+            post = None
+            return await fim("você deu 👍 no post, então entendi que pegou na mão")
+    except Exception as e:
+        print(f"cliente {cli['id']} 👍 antes da tip que esperava:", repr(e)[:120], flush=True)
+    novo = next((x for x in clientes_ligados(todos=True) if x["id"] == cli["id"]), None)
+    ini = _ini_ts(t0)
+    if not novo or (ini and chegou < ini <= time.time()):
+        return await fim(f"{antes} · quando você resolveu, o jogo já tinha começado")
+    # daqui até gravar 'fila' não tem espera: nenhuma outra tip entra no meio
+    st, valor, casa, msg, t = decidir(novo, lista, tip, tk)
+    if st != "fila":
+        return await fim(f"{antes} · tentei depois: {msg}")
+    contas, idas = t["_contas"], []
+    if len(contas) > 1:
+        extra = {k: v for k, v in extra.items() if k not in ("_cands", "_tipobj", "_k")}
+    with db() as c:
+        r = c.execute("select * from apostas where id=?", (aid,)).fetchone()
+        for n, conta in enumerate(contas):
+            v = t["_valores"].get(conta, valor)
+            if not n:
+                c.execute("update apostas set status='fila', casa=?, valor=?, u=?, msg=? where id=?", (conta, v, t.get("u"), f"🔁 {msg}", aid))
+                idas.append((aid, conta, v))
+            else:
+                cur = c.execute("insert or ignore into apostas(cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg)"
+                                " values(?,?,?,?,?,?,?,?,?,?,?,?,?)", (cli["id"], time.time(), f"{r['post']}~{n + 1}", r["tipster"], conta, r["jogo"], r["pick"],
+                                                                       r["odd"], t.get("u"), v, novo["cfg"]["modo"], "fila", msg))
+                if cur.rowcount:
+                    idas.append((cur.lastrowid, conta, v))
+    print(f"cliente {cli['id']} tip que esperava a casa ({aid}): {msg}", flush=True)
+    _tarefa(_avisa_falta(novo, t))
+    for n, (i, conta, v) in enumerate(idas):
+        _tarefa(_rodar(novo, i, conta, dict(t, _tipster=tk, _t1=chegou, **dict(extra, _post=post if not n else None)), v))
+
+
+async def _sessao_uma():
+    """31/12: confere UMA conta (a que está há mais tempo sem prova de que continua logada). -> o que viu, ou None se não era hora."""
+    agora, fila = time.time(), []
+    if any(n.get("ocupado") for n in A.NAV.values()):
+        return None
+    with db() as c:
+        cs = {(r["cliente"], r["casa"]): dict(r) for r in c.execute("select * from casas")}
+        if c.execute("select 1 from apostas where status='fila' limit 1").fetchone():
+            return None
+    for cli in clientes_ligados(todos=True):
+        if cli["cfg"].get("modo") != "real" or cli["cfg"].get("pausado") or not MP.ativo(cli):
+            continue
+        for casa in cli["casas_ok"]:
+            r = cs.get((cli["id"], casa)) or {}
+            if A.base(casa) not in SE.URL:
+                continue
+            # saldo lido numa aposta ou login feito no painel também provam que está logada
+            t = max(float(r.get(k) or 0) for k in (("sessao_t",) if r.get("deslogada") else ("sessao_t", "saldo_t", "quando")))
+            if agora - t > SE.A_CADA * (1 + (cli["id"] * 7 + sum(map(ord, casa))) % 30 / 100):
+                fila.append((t, casa, cli))
+    if not fila:
+        return None
+    _, casa, cli = min(fila, key=lambda x: x[0])
+    viu, det = await SE.conferir(A, cli, casa)
+    if viu == "ocupada":
+        return viu
+    with db() as c:
+        c.execute("update casas set sessao=?, sessao_t=? where cliente=? and casa=?", (f"{viu} {det}".strip(), time.time(), cli["id"], casa))
+        if viu == "logada":
+            c.execute("update casas set deslogada=0, sessao_ok=? where cliente=? and casa=?", (time.time(), cli["id"], casa))
+        # só acredito em "deslogada" na casa em que essa conferência já reconheceu alguma conta logada (a de qualquer cliente):
+        # casa que mude a página não pode pausar a conta de quem está dentro
+        provada = any(r["sessao_ok"] and A.base(r["casa"]) == A.base(casa) for r in c.execute("select casa, sessao_ok from casas"))
+        antes = (cs.get((cli["id"], casa)) or {}).get("quando")
+        mudou = c.execute("select quando from casas where cliente=? and casa=?", (cli["id"], casa)).fetchone()["quando"] != antes   # entrou pelo painel agora
+    if viu != "logada":
+        print(f"sessão: cliente {cli['id']} {casa}: {viu} {det}", flush=True)
+    if viu == "deslogada" and provada and not mudou:
+        try:   # tem login salvo: entra sozinho, e o cliente nem precisa saber
+            if LC.pode(cli["id"], casa) and (await A.entrar_agora(cli, casa))[0]:
+                return "entrou"
+        except Exception as e:   # (nunca o texto do erro: pode ter o que foi digitado)
+            print(f"sessão: login {casa} do cliente {cli['id']}: {type(e).__name__}", flush=True)
+        r = next((x for x in clientes_ligados(todos=True) if x["id"] == cli["id"]), None)
+        if r and casa in r["casas_ok"]:
+            await _deslogou(cli, casa, "Percebi na conferência, antes de chegar uma tip.")
+    return viu
+
+
+async def _laco_sessao():
+    await asyncio.sleep(120)
+    while True:
+        try:
+            await _sessao_uma()
+        except Exception as e:
+            print("laço sessão:", repr(e)[:150], flush=True)
+        await asyncio.sleep(30)
+
+
 async def _rodar(cli, aid, casa, t, valor):
     real = cli["cfg"]["modo"] == "real"
     t = {k: v for k, v in t.items() if k != "_valor_feito"}   # cópia: cada conta/ALT anota o próprio valor
@@ -1220,8 +1362,10 @@ async def volta(est):
                 print(f"cliente {cli['id']} {k} {conta}: {msg}", flush=True)
                 # 30/12 (dono): o robô queria pegar, mas não deu (limite, sem saldo, saiu da conta) -> 👎 no post (real)
                 if (aid and not nconta and canal in cli["canais"] and cli["cfg"].get("modo") == "real"
-                        and (st == "limite" or str(msg).startswith(("💸", "🔑")))):
+                        and st == "limite"):
                     _tarefa(_deslike(cli, canal, p["id"]))
+                if aid and not nconta and st == "sem_casa" and str(msg).startswith(("💸", "🔑")):   # 31/12: espera o cliente (o 👎 fica para o fim)
+                    _tarefa(_tip_espera(cli, aid, cands, tip, CANAL_TIPSTER[canal], {"_post": k if canal in cli["canais"] else None, "_cands": cands, "_tipobj": tip, "_k": k}))
                 if aid and st == "filtro" and (t or {}).get("_alerta"):
                     _tarefa(_na_mao(cli, conta, t, CANAL_TIPSTER[canal], t.get("_limite")))
                 if aid and not nconta and str(msg).startswith("🛡️"):
@@ -1315,6 +1459,8 @@ async def volta_ivi(est):
                                      conta or "ivibet", t["jogo"], t["pick"], t["odd"], t["u"], valor, cli["cfg"]["modo"], st, msg))
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} Stake→Ivibet {p.get('chave')} {conta}: {msg}", flush=True)
+                if aid and not nconta and st == "sem_casa" and str(msg).startswith(("💸", "🔑")):
+                    _tarefa(_tip_espera(cli, aid, [("ivibet", t)], None, grupo))
                 if st == "fila" and aid and not nconta:
                     _tarefa(_avisa_falta(cli, t2))
                 if st == "fila" and aid:
@@ -1443,6 +1589,8 @@ async def volta_cupula(est):
                     _tarefa(_na_mao(cli, conta, t2, t["tipster"]))
                 if aid and not nconta and str(msg).startswith("🛡️"):
                     _tarefa(_na_mao(cli, casa, tt, t["tipster"]))
+                if aid and not nconta and st == "sem_casa" and str(msg).startswith(("💸", "🔑")):
+                    _tarefa(_tip_espera(cli, aid, [(casa, dict(tt))], None, t["tipster"]))
                 if st == "fila" and aid and not nconta:
                     _tarefa(_avisa_falta(cli, t2))
                 if st == "fila" and aid:
@@ -1501,6 +1649,8 @@ async def volta_so(est):
                     _tarefa(_na_mao(cli, conta, t2, "superodds", d.get("limite")))
                 if aid and not nconta and str(msg).startswith("🛡️"):
                     _tarefa(_na_mao(cli, next((k for k in [casa_so] + clones(casa_so) if k in cli["casas_barradas"]), casa_so), t, "superodds", d.get("limite")))
+                if aid and not nconta and st == "sem_casa" and str(msg).startswith(("💸", "🔑")):
+                    _tarefa(_tip_espera(cli, aid, [(casa_so, t)] + [(k, t) for k in clones_com(casa_so, t)], None, "superodds"))
                 if st == "fila" and aid and not nconta:
                     _tarefa(_avisa_falta(cli, t2))
                 if st == "fila" and aid:
@@ -1798,13 +1948,14 @@ async def main():
             pass
     with db() as c:   # 31/12: esperava a nova tentativa (não tinha clicado) quando o serviço caiu
         VG.criar(c)
-        c.execute("update apostas set msg=substr(msg, 1, instr(msg, ' · 🔁') - 1) || ' · o robô reiniciou antes de tentar de novo' where status='erro' and msg like '% · 🔁%'")
+        c.execute("update apostas set msg=substr(msg, 1, instr(msg, ' · 🔁') - 1) || ' · o robô reiniciou antes de tentar de novo' where status in ('erro', 'sem_casa') and msg like '% · 🔁%'")
     VG.faxina_fotos()
     with db() as c:   # o que ficou na fila quando o serviço caiu: não sei se entrou
         c.execute("update apostas set status='erro', msg='o robô reiniciou no meio — confira na casa' where status='fila'")
     _tarefa(A.faxina())
     _tarefa(_laco_login())
     _tarefa(_laco_proxy())
+    _tarefa(_laco_sessao())
     print("robô dos clientes ligado (aposta com a sessão de cada cliente; teste/real pelo painel)", flush=True)
     while True:
         try:

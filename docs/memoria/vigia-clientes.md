@@ -16,3 +16,14 @@ description: Cúpula Auto: vigia que resolve sozinho a aposta que não saiu (cli
 - Mudança de código só com o ok do Victor. EV+ automático só ganhou a marca do clique (a lista já volta sozinha).
 - 31/12 (Victor: "sempre que recarregar ele tem que tentar de novo"): página caiu DEPOIS do clique -> `apostador.conferir_erro` abre a casa de novo e lê o saldo 3 vezes. Caiu o valor = feita; igual = tenta mais uma vez só (`_recarregou`); dúvida (outra tip usou a conta, saldo de antes velho, Thunderpick/Jogou/Ivibet) = CONFIRA, sem repetir.
 - 31/12 (Bika, 1win 12:28 e 13:41): o proxy dele recusava a 1win por minutos (CONNECT 424) com o resto normal. `clientes/px_saude.py` confere de 5 em 5 min se o proxy chega nas casas ligadas (4 falhas seguidas = avisa, 1 vez a cada 6 h). Clique na odd travado na 1win: repete na mesma página (`_ja_aberta`). Proxy fora: 5 idas em vez de 9. `pode_reiniciar.sh` espera quem tem nova tentativa marcada. Teste: testes/clientes_proxy.py.
+
+## Conta deslogada percebida antes da tip (31/12, pedido do Victor; clientes/sessao.py)
+- `_laco_sessao` (robo_cli) confere UMA conta por vez, cada uma a cada ~40 min (até 30% a mais), só modo real, casa ligada e nenhuma aposta
+  andando ou na fila. Saldo lido numa aposta ou login no painel contam como prova e adiam a conferência. Abre a página inicial da casa e olha só o
+  topo: botão Entrar x saldo/Depositar. Se uma aposta (trava da conta) ou a janela do painel esperar, larga na hora e deixa a página em branco
+  (sem isso a aposta pegava ERR_ABORTED da ida cancelada).
+- "deslogada" só com duas aberturas seguidas dizendo o mesmo e só na casa em que a conferência já reconheceu alguma conta logada (`casas.sessao_ok`):
+  se a casa mudar a página, ela não pausa ninguém. "?" e "nao_abriu" não avisam (proxy = px_saude). Com login salvo, tenta entrar antes de avisar.
+- `_deslogou` = pausa + UM aviso por queda; `desl_aviso` guarda quando avisou. Pausa vencida (2 h) e ainda fora = renova calado.
+- `_tip_espera`: tip que chega com a casa pausada (🔑 ou 💸) espera até 20 min; resolveu, passa por `decidir` inteiro de novo (repetida, limite, 👍, jogo começado).
+- Casa nova: acrescentar o endereço em `sessao.URL`. Ensaio sem conta: testes/ensaio_sessao.py. Testes: testes/clientes_sessao.py.

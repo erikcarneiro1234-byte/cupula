@@ -300,7 +300,7 @@ ok("valor menor caiu depois do clique: com marca", limite(True) == (True, [50, 3
 pv = ast.parse((RAIZ / "clientes/painel.py").read_text(encoding="utf-8"))
 pv.body = [x for x in pv.body if getattr(x, "name", None) in {"_vigia_problemas", "lista_defeitos"} or (isinstance(x, ast.Assign) and getattr(x.targets[0], "id", None) == "_NAO_E_PROBLEMA")]
 with db() as c:
-    c.executescript("delete from apostas; delete from defeitos; create table casas(cliente, casa, deslogada); create table alertas(quando, cliente, casa, texto, ref unique)")
+    c.executescript("delete from apostas; delete from defeitos; create table casas(cliente, casa, deslogada, desl_aviso); create table alertas(quando, cliente, casa, texto, ref unique)")
     for i, (cl, post, st, msg) in enumerate([(5, "1:1", "sem_casa", "1win: não consegui ler essa tip — não apostei"), (4, "1:1", "sem_casa", "1win: não consegui ler essa tip — não apostei"),
                                              (5, "1:2", "sem_casa", "1win: não consegui ler essa tip — não apostei"), (5, "1:3", "erro", "❌ x · 🔁 tento de novo em 30 s"),
                                              (5, "1:4", "erro", "❌ não achei o botão de Gols 1 : Mais"), (5, "1:5", "erro", "❌ não achei o botão de Gols 2 : Mais"), (5, "1:6", "erro", VG.CAIU), (5, "1:7", "erro", VG.CAIU)]):

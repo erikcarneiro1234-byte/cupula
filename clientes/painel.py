@@ -213,7 +213,7 @@ def criar_banco():
             c.execute("alter table casas add column proxy text")
         except Exception:
             pass
-        for col in ("ativa integer default 1", "saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "bloqueada real", "sem_proxy integer default 0", "apelido text", "apelido_meu text"):   # 30/12: saldo / sessão / proxy por casa
+        for col in ("ativa integer default 1", "saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "bloqueada real", "sem_proxy integer default 0", "desl_aviso real", "apelido text", "apelido_meu text"):   # 30/12: saldo / sessão / proxy por casa
             try:
                 c.execute(f"alter table casas add column {col}")
             except Exception:
@@ -972,7 +972,7 @@ def _vigia_problemas():
                 for a in nl:
                     if not c.execute("select 1 from alertas where ref=?", (f"l{a['post']}",)).fetchone():   # (esta volta roda a cada 20 s: conta uma vez)
                         VG.anotar(c, a["casa"], "não consegui ler essa tip", f"tip {a['post']}", a["tipster"] or "", a["id"])
-                dl = [dict(r) for r in c.execute("select cliente, casa, deslogada from casas where deslogada>?", (desde,))]
+                dl = [dict(r) for r in c.execute("select cliente, casa, coalesce(desl_aviso, deslogada) deslogada from casas where deslogada>?", (desde,))]
             for a in er:
                 if _NAO_E_PROBLEMA.search(a["msg"] or "") or "🔁 tento de novo em" in (a["msg"] or ""):   # (ainda vai tentar: espera o fim)
                     continue
