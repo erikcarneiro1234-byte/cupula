@@ -1508,6 +1508,11 @@ IVI_TOPICO = {"Chimpa Chasing", "Cobaias do Chimpa"}   # 30/12: tópicos da Cúp
 IVI_GRUPO = {"Peixe Águas": "aguas", "Peixe Girino": "girino", "Caçador Futebol": "cacador", "Caçador American Dream": "cacador_ad"}
 
 
+def _porque_menor(casa, odd_tip, odd, u):
+    f = lambda v: f"{float(v):.2f}".replace(".", ",")
+    return f"na {casa} a odd era {f(odd_tip)}, na Ivibet é {f(odd)}: com odd menor, a calculadora do Peixe manda ir em {f(u)}%"
+
+
 async def volta_ivi(est):
     try:
         fs = sorted(IVI_FILA.glob("*"), key=lambda f: f.name)[-60:] + sorted(IVI_MENOR.glob("*.json"), key=lambda f: f.name)[-60:]
@@ -1558,8 +1563,9 @@ async def volta_ivi(est):
             else:
                 st, valor, casa, msg, t2 = decidir(cli, [("ivibet", t)], None, grupo)
                 if st == "fila":
-                    msg = msg.replace("⏳ indo na Ivibet", f"⏳ {tip.get('casa') or 'Stake'} @{odd_stake:g} → indo na Ivibet"
-                                      + (f" (paga menos, mas acima da justa {p.get('justa')}: valor da calculadora do Peixe)" if p.get("menor") else ""))
+                    msg = re.sub(r"(?i)^⏳ indo na ivibet", lambda m: f"⏳ {tip.get('casa') or 'Stake'} @{odd_stake:g} → indo na Ivibet", msg)
+                    if p.get("menor"):   # 31/12 (Bika: "pq ele pegou com stake menor?"): vai no recibo, não só no registro
+                        t2 = dict(t2, nota=(f"{t2['nota']} · " if t2.get("nota") else "") + _porque_menor(tip.get("casa") or "Stake", odd_stake, t["odd"], t["u"]))
             contas = (t2 or {}).get("_contas") or [casa]
             for nconta, conta in enumerate(contas):
                 valor = ((t2 or {}).get("_valores") or {}).get(conta, valor)
