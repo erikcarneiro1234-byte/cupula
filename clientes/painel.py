@@ -30,6 +30,7 @@ _sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pagamento as MP          # 26/12 (dono): Mercado Pago
 import telegram_cli as TG       # 26/12 (dono): Telegram do próprio cliente -> grupos dele
 import ganhos as GA             # 30/12: lucro do cliente = Track dele
+import apelido as AP            # 31/12: começo do e-mail de cada conta
 import filtros as FI            # 30/12 (Victor): esportes e odd que o cliente escolheu em cada casa
 
 PASTA = Path(os.environ.get("CLIENTES_PASTA", "/opt/clientes"))
@@ -210,7 +211,7 @@ def criar_banco():
             c.execute("alter table casas add column proxy text")
         except Exception:
             pass
-        for col in ("ativa integer default 1", "saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "bloqueada real", "sem_proxy integer default 0"):   # 30/12: saldo / sessão / proxy por casa
+        for col in ("ativa integer default 1", "saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "bloqueada real", "sem_proxy integer default 0", "apelido text", "apelido_meu text"):   # 30/12: saldo / sessão / proxy por casa
             try:
                 c.execute(f"alter table casas add column {col}")
             except Exception:
@@ -688,6 +689,8 @@ async def conferir_login(cli, casa):
                     await ctx.add_cookies(faltam)
             except Exception as e:
                 print("painel: cookies (restaurar)", repr(e)[:120])
+        achado = {}
+        AP.escutar(ctx, achado)
         pg = ctx.pages[0] if ctx.pages else await ctx.new_page()
         await pg.goto(CASA[base(casa)]["url"], wait_until="domcontentloaded", timeout=45000)
         await pg.wait_for_timeout(9000)
@@ -708,6 +711,8 @@ async def conferir_login(cli, casa):
                 os.chmod(arq, 0o600)
             except Exception:
                 pass
+        if not saiu or dentro:   # 31/12: de quem é essa conta (só o começo do e-mail, para os avisos)
+            set_casa(cli["id"], casa, apelido=await AP.da_pagina(pg, achado))
         if saiu and not dentro:
             return False, "a conta não estava logada (apareceu o botão de entrar)"
         return (True, "") if dentro else ("?", "")
@@ -789,7 +794,7 @@ def estado_cliente(cli):
             est = r.get("estado") or ""
             if (cli["id"], k) in JANELAS:
                 est = "janela"
-            casas.append({"k": k, "n": nome_conta(k), "logo": c["n"], "conta": n_conta(k), "api": c.get("api", 0), "apr": c.get("aprendendo", 0), "estado": est,
+            casas.append({"k": k, "n": nome_conta(k), "mail": r.get("apelido_meu") or r.get("apelido") or "", "logo": c["n"], "conta": n_conta(k), "api": c.get("api", 0), "apr": c.get("aprendendo", 0), "estado": est,
                           "quando": r.get("quando"), "ativa": r.get("ativa", 1) != 0,
                           "saldo": r.get("saldo"), "saldo_moeda": r.get("saldo_moeda") or "R$", "saldo_t": r.get("saldo_t"),
                           "sem_saldo": time.time() - float(r.get("sem_saldo") or 0) < 2 * 3600,
@@ -1150,6 +1155,12 @@ class H(BaseHTTPRequestHandler):
                     c.execute("delete from casas where cliente=? and casa=?", (cid, k))
                 evento(cid, f"tirou a {nome_conta(k)}")
                 return self._json(estado_cliente(self._cli()))
+            if rota == "/conta_apelido":   # 31/12 (Victor): o cliente põe/corrige o nome da conta (vazio = o que o robô leu)
+                casa = str(q.get("casa") or "")
+                if not chave_ok(casa) or casa not in casas_do(cid):
+                    return self._json({"erro": "casa?"}, 400)
+                set_casa(cid, casa, apelido_meu=AP.limpo(q.get("nome")) or None)
+                return self._json(estado_cliente(self._cli()))
             if rota == "/casa_saldo_ok":   # 30/12: "Já depositei" -> a casa pausada por saldo volta na hora
                 casa = str(q.get("casa") or "")
                 if not chave_ok(casa):
@@ -1216,7 +1227,7 @@ class H(BaseHTTPRequestHandler):
                 em_loop(fechar_janela(cid, casa, salvar=False))
                 shutil.rmtree(perfil(cid, casa), ignore_errors=True)
                 (perfil(cid, casa).parent / f"cookies_{casa}.json").unlink(missing_ok=True)
-                set_casa(cid, casa, estado="", quando=time.time(), bloqueada=0)
+                set_casa(cid, casa, estado="", quando=time.time(), bloqueada=0, apelido=None, apelido_meu=None)
                 evento(cid, f"desconectou a {nome_conta(casa)}")
                 return self._json(estado_cliente(self._cli()))
             if rota == "/grupos":

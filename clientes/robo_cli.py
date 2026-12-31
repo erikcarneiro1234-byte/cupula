@@ -18,6 +18,7 @@ from pathlib import Path
 import pagamento as MP
 import telegram_cli as TG
 import ganhos as GA               # 30/12: lucro do cliente = Track dele
+import apelido as AP              # 31/12: começo do e-mail de cada conta nos avisos
 import filtros as FI              # 30/12: esportes e odd que o cliente escolheu em cada casa
 import apostador as A          # 29/12: aposta de verdade com a sessão do cliente
 from apostador import CP
@@ -58,7 +59,7 @@ def criar():
             c.execute("alter table casas add column ativa integer default 1")
         except sqlite3.OperationalError:
             pass
-        for col in ("saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "bloqueada real", "sem_proxy integer default 0"):   # 30/12: aviso de saldo / sessão / proxy por casa
+        for col in ("saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "bloqueada real", "sem_proxy integer default 0", "apelido text", "apelido_meu text"):   # 30/12: aviso de saldo / sessão / proxy por casa
             try:
                 c.execute(f"alter table casas add column {col}")
             except Exception:
@@ -281,6 +282,12 @@ def _boost_de(x, texto=None):
     return (ev.group(1) if ev else None), float(x.get("odd") or 0), nums, {w for w in re.findall(r"[a-z]{4,}", s)} - _PAL_COMUNS
 
 
+def _casa_do_so(r):
+    """casa que o post do tópico Superodds anunciou (a aposta pode ter ido na clone)."""
+    d = next((x for x in (json.loads(SO_FEED.read_text(encoding="utf-8")) if SO_FEED.exists() else []) if f"so:{x.get('msg_id')}" == str(r["post"]).split("~")[0]), None)
+    return A.so_casa((d or {}).get("casa")) or A.base(r["casa"])
+
+
 def ja_tem_boost(cid, t):
     """30/12: a mesma superodd chega pelo tópico Superodds e pelo Águas -> não aposta duas vezes. Superodd x superodd do
     tópico (Velvet e Betaro, por exemplo) segue como era: cada casa é uma aposta."""
@@ -288,10 +295,12 @@ def ja_tem_boost(cid, t):
     if not ev:
         return False
     with db() as c:
-        rs = [dict(r) for r in c.execute("select post, tipster, pick from apostas where cliente=? and quando>? and status in ('teste','feita','fila')",
+        rs = [dict(r) for r in c.execute("select post, tipster, pick, casa from apostas where cliente=? and quando>? and status in ('teste','feita','fila')",
                                          (cid, time.time() - 2 * 86400))]
     if t.get("_so"):
-        rs = [r for r in rs if not str(r["post"]).startswith("so:")]
+        # 31/12: ... menos nas clones: a da BR365 já completa na Trunfo, então a mesma postada pela Trunfo não vai de novo
+        irmas = clones(A.so_casa(t["_so"].get("casa")))
+        rs = [r for r in rs if not str(r["post"]).startswith("so:") or _casa_do_so(r) in irmas]
     if not rs:
         return False
     ler = lambda p, vazio: json.loads(p.read_text(encoding="utf-8")) if p.exists() else vazio
@@ -377,11 +386,35 @@ def track_planilhar(cli, aid, casa, jogo, mercado, aposta, odd, valor, inicio, t
         print(f"cliente {cli['id']} Track falhou: {e!r}"[:200], flush=True)
 
 
+def nomec(cli, casa):
+    """31/12 (Victor: "ele não vai saber qual é a conta 2 para depositar"): "99play · joao.silva" para quem tem mais de uma conta na casa."""
+    try:
+        with db() as c:
+            rs = {r["casa"]: dict(r) for r in c.execute("select * from casas where cliente=?", (cli["id"],)) if A.base(r["casa"]) == A.base(casa)}
+        return AP.nome_conta(A.nome(casa), A.nome(A.base(casa)), rs.get(casa), len(rs) > 1)
+    except Exception:
+        return A.nome(casa)
+
+
+async def _guardar_mail(cli, casa):
+    """conta sem o começo do e-mail guardado: lê da página aberta (uma vez; depois fica no banco)."""
+    try:
+        with db() as c:
+            r = c.execute("select apelido from casas where cliente=? and casa=?", (cli["id"], casa)).fetchone()
+        if r and not r[0] and (m := await A.mail_de(cli["id"], casa)):
+            with db() as c:
+                c.execute("update casas set apelido=? where cliente=? and casa=?", (m, cli["id"], casa))
+    except Exception as e:
+        print("apelido da conta:", repr(e)[:120], flush=True)
+
+
 async def saldo_depois(cli, casa, ok, real, valor, res):
     """30/12: depois de cada bilhete -> guarda o último saldo lido da conta (painel), põe a linha 🏦 no aviso e, se faltou
     saldo (💸), pausa a casa e avisa o cliente (uma vez por pausa). -> texto extra para o aviso ('' se nada)."""
     sd = A.saldo_de(cli["id"], casa)
     extra = ""
+    if not re.search(r"não está logad|deslogad", res or "", re.I):
+        await _guardar_mail(cli, casa)
     if sd:
         v, moeda, quando = sd
         if ok and real and valor and moeda == "R$" and not re.search(r"saldo caiu|saldo R\$", res or ""):
@@ -389,26 +422,26 @@ async def saldo_depois(cli, casa, ok, real, valor, res):
         with db() as c:
             c.execute("update casas set saldo=?, saldo_moeda=?, saldo_t=? where cliente=? and casa=?", (v, moeda, time.time(), cli["id"], casa))
         antes = " (antes da aposta)" if real and not ok and _INCERTO.search(res or "") else ""   # 30/12: não deu para ler depois
-        extra = f"🏦 Saldo na {A.nome(casa)}{antes}: {moeda} {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        extra = f"🏦 Saldo na {nomec(cli, casa)}{antes}: {moeda} {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
     if not ok and real and re.search(r"não está logad|deslogad", res or "", re.I):
         with db() as c:
             c.execute("update casas set deslogada=? where cliente=? and casa=?", (time.time(), cli["id"], casa))
-            c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cli["id"], f"🔑 {A.nome(casa)}: a sessão caiu (pausada até entrar de novo)"))
+            c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cli["id"], f"🔑 {nomec(cli, casa)}: a sessão caiu (pausada até entrar de novo)"))
         try:
             import bot_cli
             await asyncio.to_thread(bot_cli.avisar, cli["id"],
-                f"🔑 <b>A {A.nome(casa)} saiu da sua conta</b>\n{res}\n\nPausei essa casa. Abra o painel (aba Casas), toque em "
-                f"<b>Entrar de novo</b> na {A.nome(casa)} e entre na conta — o robô volta a apostar nela na hora.")
+                f"🔑 <b>A {nomec(cli, casa)} saiu da sua conta</b>\n{res}\n\nPausei essa casa. Abra o painel (aba Casas), toque em "
+                f"<b>Entrar de novo</b> na {nomec(cli, casa)} e entre na conta — o robô volta a apostar nela na hora.")
         except Exception as e:
             print("aviso sessão:", repr(e)[:120], flush=True)
     if "💸" in (res or "") and real:
         with db() as c:
             c.execute("update casas set sem_saldo=? where cliente=? and casa=?", (time.time(), cli["id"], casa))
-            c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cli["id"], f"💸 {A.nome(casa)} pausada por falta de saldo"))
+            c.execute("insert into eventos(quando, cliente, texto) values(?,?,?)", (time.time(), cli["id"], f"💸 {nomec(cli, casa)} pausada por falta de saldo"))
         try:
             import bot_cli
             await asyncio.to_thread(bot_cli.avisar, cli["id"],
-                f"💸 <b>Sem saldo na {A.nome(casa)}</b>\n{res}\n\nPausei essa casa para não perder as próximas tips tentando. "
+                f"💸 <b>Sem saldo na {nomec(cli, casa)}</b>\n{res}\n\nPausei essa casa para não perder as próximas tips tentando. "
                 f"Deposite e toque em <b>Já depositei</b> no painel (aba Casas) — ou ela volta sozinha em {SEM_SALDO_H} h.")
         except Exception as e:
             print("aviso saldo:", repr(e)[:120], flush=True)
@@ -453,6 +486,40 @@ def valores_contas(cli, casa, total, limite=None):
         v = math.floor(min(float(total), float(limite or 1e9), float(cf["teto"]) / len(contas)) * 100) / 100
         return {k: v for k in contas}
     return repartir(total, contas, limite)
+
+
+# 30/12 (Bika: "a Trunfo é clone da BR365 em superodds ... vou precisar de 15 contas, essas 5 que excede ele pega na Trunfo"):
+# 31/12 (Victor: "se vale 9% e tinha 4 contas na BR365, ele deveria poder passar o resto nos clones"): vale para a superodd do tópico
+# da Cúpula e para a dos canais do Peixe. Casa nova = pôr no grupo (a ordem é a ordem em que o que falta vai).
+SO_FAMILIAS = [("99play", "trunfobet"), ("br365", "velvetspin", "betaro")]   # lista do Victor (31/12)
+
+
+def clones(casa):
+    """casas com a MESMA superodd, sem a própria."""
+    return next(([c for c in f if c != A.base(casa or "")] for f in SO_FAMILIAS if A.base(casa or "") in f), [])
+
+
+def nas_clones(cli, casa, t, tk=None):
+    """superodd: o que não coube nas contas da casa (limite por conta) vai nas contas das casas clones, até fechar o MESMO total da tip.
+    -> t com _contas/_valores/_prox das duas casas (as contas que sobram ficam na reserva: conta sem saldo -> a próxima)."""
+    cf, limite = cli["cfg"], t.get("_limite") or (t.get("_so") or {}).get("limite")
+    if not limite or cf.get("contas_modo") == "cheio":
+        return t
+    vals, so = dict(t["_valores"]), (cf.get("casas_grupo") or {}).get(str(tk or ""))
+    falta = round(float(t["_total_brl"]) - sum(vals.values()), 2)
+    if not sem_limite_dia(cli):
+        falta = min(falta, float(cf["lim_dia"]) - ja_hoje(cli["id"]) - sum(vals.values()))
+    for clone in clones(casa):
+        contas = rodizio(cli["id"], contas_de(cli, clone))
+        if not contas or (so and clone not in so) or not _filtrar(cf, [(clone, t)])[0]:   # (o grupo e o filtro do cliente valem na clone)
+            continue
+        mais = repartir(falta, contas, limite) if falta >= PECA_MIN else {}
+        if mais:
+            print(f"cliente {cli['id']} superodd: faltavam R$ {falta:.2f} na {A.nome(casa)} -> {len(mais)} conta(s) na {A.nome(clone)} (clone)", flush=True)
+        vals.update(mais)
+        falta = round(falta - sum(mais.values()), 2)
+        t["_prox"].extend(k for k in contas if k not in mais)
+    return dict(t, _contas=list(vals), _valores=vals, _sem_so=set())   # _sem_so: casas onde ela não está (dividido entre as contas)
 
 
 def sem_limite_dia(cli):
@@ -523,6 +590,10 @@ def decidir(cli, cands, tip, tk=None):
     if not MP.ativo(cli):
         return "parado", 0, casa0, "assinatura vencida — o robô está parado", None
     cf = cli["cfg"]
+    # 31/12: superodd dos canais do Peixe: sem a casa dela ligada, vai na clone (como já era na do tópico da Cúpula)
+    tem = {c for c, _ in cands}
+    cands = [(c, dict(x, _casa_so=c) if x.get("_promo") else x) for c, x in cands]
+    cands = cands + [(k, x) for c, x in cands if x.get("_promo") for k in clones(c) if k not in tem]
     # 30/12 (dono): CocoBet e MyStake (clones). auto = a casa da tip e, sem ela, a outra; cada = tip da MyStake só na MyStake,
     # da CocoBet só na CocoBet (PADRÃO); cocobet/mystake = todas as tips das duas só nessa casa
     # 30/12 (Victor): "quero que o cliente tenha a opção de ativar isso ou não" — ALT de tip cuja casa o robô não faz; padrão desligado
@@ -602,17 +673,22 @@ def decidir(cli, cands, tip, tk=None):
         return "erro", 0, casa, "o valor da aposta deu R$ 0 (confira a unidade e o máximo por aposta na aba Valores)", None
     # superodd: nunca passa do 🚦 do post em cada conta. Tip comum: o 🚦 só reparte entre as contas de quem tem mais de uma
     vals = valores_contas(cli, casa, valor, _lim_tip(t) if len(contas_de(cli, casa)) > 1 else t.get("_limite") or (t.get("_so") or {}).get("limite"))
+    t = dict(t, u=u, _valores=vals, _total_brl=valor,   # _prox: contas livres (lista dividida entre as tarefas da mesma tip)
+             _prox=[] if cf.get("contas_modo") == "cheio" else [k for k in rodizio(cli["id"], contas_de(cli, casa)) if k not in vals])
+    if vals and (t.get("_promo") or t.get("_so")):
+        t = nas_clones(cli, casa, t, tk)
+        vals = t["_valores"]
     contas, soma = list(vals), round(sum(vals.values()), 2)
     if soma < 1:
         return "erro", 0, casa, "o valor da aposta deu R$ 0 (confira os limites na aba Valores)", None
     valor = vals[contas[0]]
     if not sem_limite_dia(cli) and ja_hoje(cli["id"]) + soma > float(cf["lim_dia"]):
         return "limite", 0, casa, f"passaria do seu limite do dia (R$ {float(cf['lim_dia']):.0f})", None
-    t = dict(t, u=u, _contas=contas, _valores=vals,   # _prox: contas livres (lista dividida entre as tarefas da mesma tip)
-             _prox=[] if cf.get("contas_modo") == "cheio" else [k for k in rodizio(cli["id"], contas_de(cli, casa)) if k not in vals])
+    t = dict(t, _contas=contas)
     alt = " (ALT)" if t.get("alt") or t.get("_alt") or casa != cands[0][0] else ""
     nc = f" em {len(contas)} contas ({' + '.join(f'{v:g}' for v in vals.values())})" if len(contas) > 1 else ""
-    return "fila", valor, casa, f"⏳ indo na {A.NOME.get(casa, casa)}{alt}{nc}: R$ {soma:.2f} ({u:g}u) @ {t.get('odd') or '?'}" + (f" · 🚦 limite R$ {_lim_tip(t):g}" if _lim_tip(t) else ""), t
+    onde = " + ".join(dict.fromkeys(A.NOME.get(A.base(k), k) for k in contas))   # (superodd: casa + clone)
+    return "fila", valor, casa, f"⏳ indo na {onde}{alt}{nc}: R$ {soma:.2f} ({u:g}u) @ {t.get('odd') or '?'}" + (f" · 🚦 limite R$ {_lim_tip(t):g}" if _lim_tip(t) else ""), t
 
 
 # 30/12 (dono: "se a casa principal deu algum problema, e tiver disponível alguma ALT em casa que o cliente tem registrado, ele
@@ -697,11 +773,17 @@ def _proxima_conta(cli, casa, t, ok, res, pedido, feito):
     if ok:
         v = round(pedido - feito, 2)
         t2 = {k: x for k, x in t.items() if k not in ("_cands", "_post")}   # (o resto não vai para a ALT nem mexe no 👍)
-        nota = f"faltavam R$ {v:.2f}: a {A.nome(casa)} só aceitou R$ {feito:.2f}"
+        nota = f"faltavam R$ {v:.2f}: a {nomec(cli, casa)} só aceitou R$ {feito:.2f}"
     else:
-        if _INCERTO.search(res or "") or not re.search(r"💸|não está logad|deslogad", res or "", re.I):
+        sem = t.get("_sem_so")
+        if sem is not None and not _INCERTO.search(res or "") and re.search(r"superodd não está mais na casa|super odd não encontrada|não achei a seção", res or "", re.I):
+            sem.add(A.base(casa))   # 31/12: a superodd não está nessa casa -> só as contas das clones
+            prox[:] = [k for k in prox if A.base(k) not in sem]
+            if not prox:
+                return None
+        elif _INCERTO.search(res or "") or not re.search(r"💸|não está logad|deslogad", res or "", re.I):
             return None
-        v, t2, nota = pedido, dict(t), f"a {A.nome(casa)} não deu ({str(res)[:60]})"
+        v, t2, nota = pedido, dict(t), f"a {nomec(cli, casa)} não deu ({str(res)[:60]})"
     if v < PECA_MIN:
         return None
     conta = prox.pop(0)
@@ -712,7 +794,7 @@ def _proxima_conta(cli, casa, t, ok, res, pedido, feito):
         cur = c.execute("insert or ignore into apostas(cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg)"
                         " values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (cli["id"], time.time(), f"{str(r[0]).split('~')[0]}~c{t.get('_aid')}", t.get("_tipster"), conta, t.get("jogo") or "",
-                         t.get("pick") or "", t.get("odd"), r[1], v, cli["cfg"]["modo"], "fila", f"↪️ indo na {A.nome(conta)}: R$ {v:.2f} ({nota})"))
+                         t.get("pick") or "", t.get("odd"), r[1], v, cli["cfg"]["modo"], "fila", f"↪️ indo na {nomec(cli, conta)}: R$ {v:.2f} ({nota})"))
         aid = cur.lastrowid if cur.rowcount else None
     if not aid:
         return None
@@ -808,12 +890,12 @@ async def _rodar(cli, aid, casa, t, valor):
         import bot_cli
         import html as H
         f2 = lambda v: f"{float(v):.2f}".replace(".", ",") if v else "—"
-        cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{A.nome(casa)}</b> · {TG.TIPSTER.get(t.get('_tipster'), t.get('_tipster') or '')}"
+        cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{nomec(cli, casa)}</b> · {TG.TIPSTER.get(t.get('_tipster'), t.get('_tipster') or '')}"
         mid_aviso = await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join([cab, f"🆚 {H.escape(t.get('jogo') or '')}", f"📌 {H.escape(t.get('pick') or '')}",
                                 f"🏷️ {f2(odd or t.get('odd'))} · 💰 R$ {f2(valor)}" + (f" · 🚦 limite R$ {f2(_lim_tip(t))}" if _lim_tip(t) else ""),
                                 H.escape(res if ok else texto_claro(res, t.get("odd")))] + ([sx] if sx else []) +
-                                ([f"↪️ Vou tentar na <b>{A.nome(alt_task[1])}</b>"] if alt_task else []) +
-                                ([f"↪️ Faltam R$ {f2(resto_task[3])}: vou pôr na <b>{A.nome(resto_task[1])}</b>"] if resto_task else [])))
+                                ([f"↪️ Vou tentar na <b>{nomec(cli, alt_task[1])}</b>"] if alt_task else []) +
+                                ([f"↪️ Faltam R$ {f2(resto_task[3])}: vou pôr na <b>{nomec(cli, resto_task[1])}</b>"] if resto_task else [])))
         if real and not ok and _INCERTO.search(res or "") and not re.search(r"n[aã]o entrou", res or "", re.I):
             _tarefa(_conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso))
     except Exception as e:
@@ -860,7 +942,7 @@ async def _conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso):
                 except Exception as e:
                     print(f"cliente {cli['id']} 👍:", repr(e)[:150], flush=True)
             await asyncio.to_thread(bot_cli.avisar, cli["id"],
-                f"✅ <b>Entrou!</b> Conferi na {A.nome(casa)}: a aposta está nas suas apostas em aberto (R$ {valor:.2f}). Já pus no Track.",
+                f"✅ <b>Entrou!</b> Conferi na {nomec(cli, casa)}: a aposta está nas suas apostas em aberto (R$ {valor:.2f}). Já pus no Track.",
                 False, mid_aviso)
             return
 
@@ -1162,30 +1244,6 @@ async def volta_cupula(est):
     est["ct_vistos"] = {a: b for a, b in vs.items() if b > agora - 3 * 86400}
 
 
-# 30/12 (Bika: "a Trunfo é clone da BR365 em superodds ... vou precisar de 15 contas, essas 5 que excede ele pega na Trunfo"):
-# as superodds da BR365 são as mesmas da Trunfo, e as da Velvet as mesmas da Betaro (mesmo jogo, mesmo id na plataforma).
-# Se o valor da superodd (Vale% x unidade) passa do limite x contas da casa, o que sobra vai nas contas da casa clone,
-# cada uma até o limite. Sem sobra, nada muda.
-SO_CLONE = {"br365": "trunfobet", "trunfobet": "br365", "velvetspin": "betaro", "betaro": "velvetspin"}
-
-
-def _so_clone(cli, casa, vals, u, limite):
-    """o que falta da superodd (total - o que já vai nas contas da casa) nas contas da casa clone, cada uma até o limite -> {conta: valor}."""
-    clone, cf = SO_CLONE.get(A.base(casa or "")), cli["cfg"]
-    if not clone or not limite or float(limite) <= 0:
-        return {}
-    ja = sum(vals.values())
-    falta = round(min(float(u or 0) * unidade_de(cf, "superodds"), float(cf["teto"])) - ja, 2)
-    if not sem_limite_dia(cli):
-        falta = min(falta, float(cf["lim_dia"]) - ja_hoje(cli["id"]) - ja)
-    if falta < PECA_MIN:
-        return {}
-    mais = repartir(falta, rodizio(cli["id"], contas_de(cli, clone)), limite)
-    if mais:
-        print(f"cliente {cli['id']} superodd: {len(vals)} conta(s) na {A.nome(casa)} não bastam — +{len(mais)} na {A.nome(clone)} (clone)", flush=True)
-    return mais
-
-
 async def volta_so(est):
     try:
         L = json.loads(SO_FEED.read_text(encoding="utf-8"))
@@ -1220,13 +1278,8 @@ async def volta_so(est):
                 st, valor, msg, t2 = "sem_casa", 0, f"{d.get('casa')}: o robô ainda não aposta superodd nessa casa", None
             else:
                 # (a clone entra como 2ª opção: sem a casa da superodd conectada, vai inteira na clone)
-                st, valor, casa, msg, t2 = decidir(cli, [(casa, t)] + ([(SO_CLONE[casa], t)] if casa in SO_CLONE else []), None, "superodds")
+                st, valor, casa, msg, t2 = decidir(cli, [(casa, t)] + [(k, t) for k in clones(casa)], None, "superodds")
             contas = (t2 or {}).get("_contas") or [casa]
-            if st == "fila" and _filtrar(cli["cfg"], [(SO_CLONE.get(A.base(casa), casa), t)])[0]:   # (o filtro da casa clone também vale)
-                mais = _so_clone(cli, casa, t2["_valores"], t["u"], d.get("limite"))
-                if mais:
-                    t2 = dict(t2, _valores={**t2["_valores"], **mais})
-                    contas = contas + list(mais)
             for nconta, conta in enumerate(contas):
                 valor = ((t2 or {}).get("_valores") or {}).get(conta, valor)
                 with db() as c:
@@ -1239,7 +1292,7 @@ async def volta_so(est):
                 if aid and st == "filtro" and (t2 or {}).get("_alerta"):
                     _tarefa(_na_mao(cli, conta, t2, "superodds", d.get("limite")))
                 if aid and not nconta and str(msg).startswith("🛡️"):
-                    _tarefa(_na_mao(cli, casa_so if casa_so in cli["casas_barradas"] else SO_CLONE[casa_so], t, "superodds", d.get("limite")))
+                    _tarefa(_na_mao(cli, next((k for k in [casa_so] + clones(casa_so) if k in cli["casas_barradas"]), casa_so), t, "superodds", d.get("limite")))
                 if st == "fila" and aid:
                     _tarefa(_rodar(cli, aid, conta, dict(t2, _tipster="superodds", _post=None), valor))
 
@@ -1399,7 +1452,7 @@ async def volta_ev(est):
                                     " values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                     (cli["id"], time.time(), "ev:" + str(i.get("id")) + (f"~{nconta + 1}" if nconta else ""), "ev", conta,
                                      jogo, pick, i.get("odd"), round(u0 * vc / valor0, 3) if valor0 else u0, vc, cf["modo"], "fila",
-                                     f"⏳ EV+ {i.get('ev', 0) * 100:.1f}% indo na {A.nome(conta)}: @ {i.get('odd')} (justa {i.get('justa')})"))
+                                     f"⏳ EV+ {i.get('ev', 0) * 100:.1f}% indo na {nomec(cli, conta)}: @ {i.get('odd')} (justa {i.get('justa')})"))
                     aid = cur.lastrowid if cur.rowcount else None
                 if not aid:
                     continue
@@ -1430,7 +1483,7 @@ async def _rodar_ev(cli, aid, casa, i):
         import bot_cli
         import html as H
         f2 = lambda v: f"{float(v):.2f}".replace(".", ",") if v else "—"
-        cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{A.nome(casa)}</b> · ⚡ EV+ automático"
+        cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{nomec(cli, casa)}</b> · ⚡ EV+ automático"
         try:   # 30/12 (dono: "a liquidez da pina aparecer para os clientes também, igual aparece no meu")
             import ev_autotracker as EVA
             liq = EVA.txt_liq(i)

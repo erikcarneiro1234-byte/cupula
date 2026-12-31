@@ -8,6 +8,7 @@ PROXY DELE, usando os mesmos módulos de casa do robô do dono (/opt/robo/casas)
   simples >= 1,60), saldo e valor; TESTE = limpa sem apostar; REAL = aposta e confere pelo saldo se entrou.
 Um Chrome por (cliente, casa), aberto só quando precisa; fecha com 10 min parado ou quando o painel pede a casa
 (arquivo .fechar no perfil)."""
+import apelido as AP              # 31/12: começo do e-mail de cada conta
 import asyncio
 import importlib.util
 import json
@@ -629,6 +630,8 @@ async def pagina(cli, casa):
                 await ctx.add_cookies(faltam)
     except Exception as e:
         print("cookies (restaurar):", repr(e)[:120], flush=True)
+    achado = {}
+    AP.escutar(ctx, achado)
     page = ctx.pages[0] if ctx.pages else await ctx.new_page()
     for g in ctx.pages[1:]:
         try:
@@ -637,7 +640,7 @@ async def pagina(cli, casa):
             pass
     (pasta / ".robo").write_text(str(os.getpid()))
     _goto_teimoso(page)
-    NAV[k] = {"ctx": ctx, "page": page, "uso": time.time()}
+    NAV[k] = {"ctx": ctx, "page": page, "uso": time.time(), "achado": achado}
     return page
 
 
@@ -1018,6 +1021,25 @@ PROMO_API = {"betou": ("/sports-native-api", "apuesterapido5"), "br365": ("/spor
              "99play": ("/sports-native-api", None)}
 
 
+def _perna(d):
+    """seleção + mercado da superodd, para comparar entre casas ("1,5" = "1.5")."""
+    lg = d["legs"][0]
+    return re.sub(r"\s+", " ", _sem(f"{lg.get('label') or ''} | {lg.get('market') or ''}").replace(",", ".")).strip()
+
+
+def _perna_original(casa, pr):
+    """31/12: a superodd na lista pública da casa da tip (sem login) -> seleção + mercado, ou None."""
+    try:
+        import requests
+        cam, integ = PROMO_API[casa]
+        r = requests.get(f"{PLAT[casa].BASE}{cam}/api/v2/promotions", params={k: v for k, v in (("integration", integ), ("eventId", pr["ev"])) if v},
+                         headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
+        d = next(d for d in r.json()["data"] if str(d.get("id")) == str(pr["id"]) and len(d.get("legs") or []) == 1)
+        return _perna(d)
+    except Exception:
+        return None
+
+
 async def _promo(page, casa, t, brl, real, minimo):
     from urllib.parse import urlencode
     pr, base_url = t["_promo"], PLAT[casa].BASE
@@ -1035,6 +1057,11 @@ async def _promo(page, casa, t, brl, real, minimo):
             return None, None, None, "a casa não abriu a lista de superodds — não apostei"
         if pr.get("id"):
             ds = [d for d in itens if str(d.get("id")) == pr["id"]]
+            if not ds and pr.get("ev") and base(t.get("_casa_so") or casa) != casa:   # 31/12: na casa clone o número da superodd pode ser outro:
+                orig = await asyncio.to_thread(_perna_original, base(t["_casa_so"]), pr)   # mesmo jogo, mesma odd e a mesma seleção (só se for uma)
+                so = type("SO", (), {"lado": t.get("pick") or "", "mercado": ""})()
+                ds = [d for d in itens if len(d.get("legs") or []) == 1 and abs(float(d.get("price") or 0) - t["odd"]) < 0.011
+                      and (_perna(d) == orig if orig else P._mesma_aposta(d["legs"][0].get("label") or "", d["legs"][0].get("market") or "", so))]
         else:
             ds = [d for d in itens if len(d.get("legs") or []) == 1 and abs(float(d.get("price") or 0) - t["odd"]) < 0.011
                   and P._mesma_aposta(d["legs"][0].get("label") or "", d["legs"][0].get("market") or "", pr["so"])]
@@ -1602,6 +1629,12 @@ def saldo_de(cid, casa):
     if p is not None and id(p) in SALDO_PAG:
         SALDOS[(cid, casa)] = SALDO_PAG.pop(id(p))
     return SALDOS.get((cid, casa))
+
+
+async def mail_de(cid, casa):
+    """31/12: começo do e-mail da conta aberta no robô, ou None."""
+    n = NAV.get((cid, casa)) or {}
+    return await AP.da_pagina(n["page"], n.get("achado")) if n.get("page") is not None else None
 
 
 async def executar_ivi(cli, casa, i, brl, real, odd_min):

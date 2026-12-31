@@ -28,12 +28,13 @@ A = types.SimpleNamespace(base=lambda k: str(k or "").split("~")[0], n_conta=lam
                           nome=str, NOME={}, saldo_de=lambda *a: None)
 sys.path.insert(0, str(RAIZ / "clientes"))
 import filtros as FI   # noqa: E402
-ns = {"re": re, "FI": FI, "math": math, "time": time, "db": db, "A": A, "asyncio": asyncio, "sem_limite_dia": lambda c: False, "ja_hoje": lambda cid: ns["_ja"], "_ja": 0,
+import apelido as AP   # noqa: E402
+ns = {"re": re, "FI": FI, "AP": AP, "math": math, "time": time, "db": db, "A": A, "asyncio": asyncio, "sem_limite_dia": lambda c: False, "ja_hoje": lambda cid: ns["_ja"], "_ja": 0,
       "unidade_de": lambda cf, tk: float(cf["unidade"]), "no_stop": lambda c: False, "Path": Path,
       "track_planilhar": lambda *a: TRACK.append((a[2], a[7])), "_top_sel": lambda *a: ("", ""),
       "TG": types.SimpleNamespace(TIPSTER={}, curtir=None), "saldo_depois": None, "_tarefa": lambda co: FILA.append(co)}
 arv = ast.parse((RAIZ / "clientes/robo_cli.py").read_text(encoding="utf-8"))
-quer = {"decidir", "_filtrar", "ja_tem", "ja_apostado", "_chave_linha", "justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "_so_clone", "SO_CLONE", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
+quer = {"decidir", "_filtrar", "ja_tem", "ja_apostado", "_chave_linha", "justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_FAMILIAS", "clones", "nas_clones", "nomec", "_guardar_mail", "ja_tem_boost", "_casa_do_so", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
 arv.body = [n for n in arv.body if getattr(n, "name", None) in quer or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in quer)]
 exec(compile(arv, "robo_cli", "exec"), ns)
 R = types.SimpleNamespace(**ns)
@@ -89,16 +90,69 @@ ok("rodízio: a próxima tip vai na conta parada há mais tempo", list(R.valores
 por("br365~3", "p3", quando=300)
 ok("rodízio dá a volta", list(R.valores_contas(cli(3), "br365", 61)) == ["br365"])
 
-c1 = cli(2, "trunfobet")
-c1["casas_ok"] |= {"velvetspin"}
-clone = next((k for k in R.SO_CLONE), None)
-if clone:
-    cc = cli(2, clone)
-    cc["casas_ok"] |= {R.SO_CLONE[clone]}
-    vals = R.valores_contas(cc, clone, 120, 50)
-    m = R._so_clone(cc, clone, vals, 1.2, 50)
-    ok("superodd: a casa clone só completa os R$ 20 que faltam", sum(vals.values()) == 100 and list(m.values()) == [20], m)
-    ok("superodd fechada na própria casa não vai na clone", R._so_clone(cc, clone, R.valores_contas(cc, clone, 100, 50), 1.0, 50) == {})
+# 31/12 (Victor): o que falta da superodd vai nas casas clones, nunca passando do total da tip
+ns["MP"] = types.SimpleNamespace(ativo=lambda c: True)
+ns["ja_tem_boost"], boost_real = (lambda cid, t: None), ns["ja_tem_boost"]
+
+
+def dois(q1, q2, casa="br365", clone="velvetspin", **cf):
+    cc = cli(q1, casa, **cf)
+    cc["casas_ok"] |= {clone} | {f"{clone}~{i}" for i in range(2, q2 + 1)}
+    cc["casas_barradas"] = set()
+    return cc
+
+
+def sup(u=4, limite=50, **mais):
+    return dict(jogo="Al Ittihad x Al Hilal", pick="Al Ittihad", odd=1.6, u=u, _promo={"id": "1", "ev": "9"}, _limite=limite, **mais)
+
+
+def dec(cc, casa="br365", t=None, tk="aguas"):
+    st, v, cs, msg, t2 = R.decidir(cc, [(casa, t or sup())], None, tk)
+    por_casa = {}
+    for k, x in ((t2 or {}).get("_valores") or {}).items():
+        por_casa[A.base(k)] = por_casa.get(A.base(k), 0) + x
+    return st, por_casa, msg, t2
+
+
+st, pc, msg, t2 = dec(dois(4, 4))
+ok("R$ 400, limite 50, 4 + 4 contas = 200 na casa e 200 na clone", st == "fila" and pc == {"br365": 200, "velvetspin": 200} and len(t2["_contas"]) == 8, msg)
+st, pc, _, t2 = dec(dois(4, 10))
+ok("nunca passa do total (sobram contas na clone)", sum(pc.values()) == 400 and len(t2["_prox"]) == 6, pc)
+ok("cabe na própria casa: não vai na clone", dec(dois(8, 4))[1] == {"br365": 400})
+ok("a Trunfobet não é clone da BR365 na lista do Victor", dec(dois(4, 4, clone="trunfobet"))[1] == {"br365": 200})
+ok("99play completa na Trunfobet", dec(dois(4, 4, "99play", "trunfobet"), "99play")[1] == {"99play": 200, "trunfobet": 200})
+cc = dois(2, 2)
+cc["casas_ok"] |= {"betaro", "betaro~2", "betaro~3", "betaro~4"}
+ok("BR365, depois Velvet, depois Betaro", dec(cc)[1] == {"br365": 100, "velvetspin": 100, "betaro": 200})
+cc = dois(1, 8)
+cc["casas_ok"] -= {"br365"}
+st, pc, _, t2 = dec(cc)
+ok("sem conta na casa da tip vai toda na clone", pc == {"velvetspin": 400} and t2["_casa_so"] == "br365", pc)
+ok("filtro do cliente na clone é respeitado", dec(dois(4, 4, filtros={"velvetspin": {"esp": {"nba": {}}}}))[1].get("velvetspin", 0) == 0)
+ok("máximo por aposta vale para a soma", sum(dec(dict(dois(4, 4), cfg=dict(dois(4, 4)["cfg"], teto=250)))[1].values()) == 250)
+t = dict(sup())
+t.pop("_promo")
+ok("tip comum não usa clone", dec(dois(2, 4), t=t)[1] == {"br365": 100})
+ok("grupo com casas escolhidas: só nelas", dec(dois(4, 4, casas_grupo={"aguas": ["br365"]}))[1] == {"br365": 200})
+ns["ja_tem_boost"] = boost_real
+
+# a superodd não está na clone: as contas dela saem da fila e vai para a próxima clone
+px = ["velvetspin~2", "betaro", "betaro~2"]
+aid = por("velvetspin", "sem1", 50, "fila")
+r = R._proxima_conta(cli(1), "velvetspin", dict(sup(), _prox=px, _aid=aid, _sem_so=set()), False, "essa superodd não está mais na casa — não apostei", 50, 0)
+ok("sem a superodd na Velvet, vai na Betaro", r and r[1] == "betaro" and px == ["betaro~2"], r and r[1])
+ok("tip que não é superodd não troca de casa por isso", R._proxima_conta(cli(1), "velvetspin", dict(_prox=["betaro"], _aid=aid), False, "essa superodd não está mais na casa", 50, 0) is None)
+
+# 31/12: começo do e-mail
+ok("e-mail lido do texto da casa", AP.do_texto('{"id":1,"email":"joao.silva@gmail.com"}') == "joao.silva")
+ok("e-mail do suporte não conta", AP.do_texto('"email":"suporte@99play.io"') is None and AP.do_texto('"email":""') is None)
+ok("e-mail inteiro colado fica só o começo", AP.limpo("joao.silva@gmail.com") == "joao.silva")
+with db() as c:
+    c.execute("create table casas(cliente, casa, apelido, apelido_meu)")
+    c.executemany("insert into casas values(5,?,?,?)", [("99play", "maria", None), ("99play~2", "joao.silva", None), ("99play~3", None, None), ("betou", "ana", None)])
+c5 = {"id": 5}
+ok("aviso com o começo do e-mail", R.nomec(c5, "99play~2") == "99play · joao.silva" and R.nomec(c5, "99play") == "99play · maria")
+ok("conta sem e-mail lido continua com o número; casa de uma conta só, sem nada", R.nomec(c5, "99play~3") == "99play~3" and R.nomec(c5, "betou") == "betou")
 
 
 def rodar(respostas, valor=120, contas=3, modo="real", **mais):

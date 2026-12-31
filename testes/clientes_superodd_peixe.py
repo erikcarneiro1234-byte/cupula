@@ -35,9 +35,10 @@ CP = pegar("robo/coco_ponte.py", {"unidades", "_unid_canal", "_total_aporte", "_
 OP = pegar("robo/onewin_ponte.py", {"ler"}, {"re": re, "CP": CP, "CASA_RE": "1win", "_link_1win": None})
 RP = pegar("robo/br365_ponte.py", {"_link", "CASA_RE", "ler"}, {"re": re, "OW": OP})
 A = pegar("clientes/apostador.py", {"_plat", "PLAT", "_ler_plat", "_promo_id", "_ler_promo", "_ler_br365", "_executar", "_odd_ok", "PROMO_API", "_promo",
-                                    "_plat_lateral", "_plat_apostar", "ODD_MIN", "ODD_ACIMA", "NOME", "base", "_sem", "_r"},
+                                    "_plat_lateral", "_perna", "_plat_apostar", "ODD_MIN", "ODD_ACIMA", "NOME", "base", "_sem", "_r"},
           {"re": re, "json": json, "asyncio": asyncio, "importlib": importlib, "ROBO": RAIZ / "robo", "P": P, "OP": OP, "RP": RP, "urlsplit": urlsplit,
-           "_gs": lambda p, s: None})
+           "_gs": lambda p, s: None, "_perna_original": lambda c, pr: ORIG[0]})
+ORIG = [None]
 ler_betou = A._ler_plat(r"bett?ou(?:\.fun|\.com)?", r"bett?ou\.\w+/\S*?[?&]peixe=([\w.\-]+)")
 
 
@@ -110,6 +111,13 @@ async def paginas():
         await bilhete(b, "múltipla: não arrisca", False, "mais de uma seleção", [dict(TOWNS, legs=TOWNS["legs"] * 2)], t)
         await bilhete(b, "sem saldo", False, "saldo", [TOWNS], t, valor=500.0)
         await bilhete(b, "BR365 (barra): aposta uma vez", True, "R$ 30", [TOWNS], A._ler_br365(post("Br365", "br365.xyz")), casa="br365")
+        tc = dict(A._ler_br365(post("Br365", "br365.xyz")), _casa_so="br365")   # o número na clone é outro
+        outro = lambda x, i, **k: dict(x, id=i, **k)
+        await bilhete(b, "clone, sem ver a original e com nome diferente: na dúvida não pega", False, "não está mais na casa", [outro(TOWNS, 2)], tc, casa="velvetspin")
+        ORIG[0] = A._perna(TOWNS)
+        await bilhete(b, "clone com outro número: acha a mesma seleção", True, "R$ 30", [outro(SHAMET, 1), outro(TOWNS, 2)], tc, casa="velvetspin")
+        await bilhete(b, "clone com outra odd: não pega", False, "não está mais na casa", [outro(TOWNS, 2, price=1.7)], tc, casa="velvetspin")
+        await bilhete(b, "na própria casa só o número vale", False, "não está mais na casa", [outro(TOWNS, 2)], dict(tc, _casa_so="br365"), casa="br365")
         so = parser_msg.SuperOdd(casa="Betou", jogo="Utah Jazz x NY Knicks", liga="NBA", mercado="Reb.-Ast (incluindo Prorrogação)", lado="Landry Shamet (NYK) mais 2,5", odd=1.5)
         await bilhete(b, "superodd do tópico, achada pelo jogo", True, "R$ 30", [TOWNS, SHAMET],
                       {"jogo": so.jogo, "pick": so.lado, "odd": 1.5, "justa": 1.349, "_promo": {"ev": "18349187", "so": so}})
@@ -126,7 +134,7 @@ rs += [("lê a superodd da Betou", bool(t) and t["_promo"] == {"id": "22490424",
        ("tip normal: como antes", "_promo" not in ler_betou(re.sub(r"🚦.*\n", "", post())))]
 
 pasta = Path(tempfile.mkdtemp())
-cx = sqlite3.connect(pasta / "b.db"); cx.execute("create table apostas(cliente, quando, post, tipster, jogo, pick, status, valor)"); cx.commit()
+cx = sqlite3.connect(pasta / "b.db"); cx.execute("create table apostas(cliente, quando, post, tipster, jogo, pick, status, valor, casa)"); cx.commit()
 
 
 def db():
@@ -136,10 +144,11 @@ def db():
 
 (pasta / "so.json").write_text(json.dumps([{"msg_id": 7, "odd": 1.5, "link": "https://betou.fun/sports#/event/18349187"}]), encoding="utf-8")
 (pasta / "posts.json").write_text(json.dumps({"-1:9": {"texto": post(t=22484351, pick="Landry Shamet mais de 2,5 - Rebotes + Assistências")}}), encoding="utf-8")
-R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "valores_contas", "ja_apostado", "unidade_de", "contas_de", "sem_limite_dia", "ja_hoje", "_chave_linha", "ja_tem", "_PAL_COMUNS", "_boost_de", "ja_tem_boost"},
+R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_FAMILIAS", "clones", "nas_clones", "ja_apostado", "unidade_de", "contas_de", "sem_limite_dia", "ja_hoje", "_chave_linha", "ja_tem", "_PAL_COMUNS", "_boost_de", "ja_tem_boost", "_casa_do_so"},
           {"no_stop": lambda c: False, "FI": __import__("filtros"), "re": re, "json": json, "time": time, "A": types.SimpleNamespace(NOME=A.NOME, base=A.base, nome=lambda k: k, _sem=A._sem, n_conta=lambda k: 1), "CP": CP, "db": db, "math": __import__("math"),
            "MP": types.SimpleNamespace(ativo=lambda c: True), "SO_FEED": pasta / "so.json", "POSTS": pasta / "posts.json", "datetime": __import__("datetime").datetime,
            "BRT": __import__("datetime").timezone.utc})
+R.decidir.__globals__["A"].so_casa = lambda n: str(n or "").lower().replace(" ", "") or None
 cli = {"id": 4, "casas_ok": {"betou"}, "casas_off": set(), "cfg": {"unidade": 50, "teto": 250, "lim_dia": 1e9, "modo": "real"}}
 
 
@@ -148,9 +157,9 @@ def dec(tx, cli=cli, **k):
     return R.decidir(cli, [("betou", dict(t, **k))], None, "aguas")
 
 
-def linha(post_, pick):
+def linha(post_, pick, casa="betou"):
     with db() as c:
-        c.execute("delete from apostas"); c.execute("insert into apostas values(4,?,?,'x','Utah Jazz x NY Knicks',?,'feita',50)", (time.time(), post_, pick))
+        c.execute("delete from apostas"); c.execute("insert into apostas values(4,?,?,'x','Utah Jazz x NY Knicks',?,'feita',50,?)", (time.time(), post_, pick, casa))
 
 
 SH = post(t=22484351, pick="Landry Shamet mais de 2,5 - Rebotes + Assistências", pct="0,98")
@@ -165,6 +174,11 @@ SO = {"jogo": "Utah Jazz x NY Knicks", "pick": "Landry Shamet (NYK) mais 2,5 - R
 rs.append(("já veio pelo Águas: o tópico não repete", R.decidir(cli, [("betou", SO)], None, "superodds")[0] == "repetida"))
 linha("so:7", "Landry Shamet mais 2,5 - RA")
 rs.append(("tópico x tópico: como antes", R.decidir(cli, [("betou", SO)], None, "superodds")[0] == "fila"))
+SV = dict(SO, _so={"link": "https://x/#/event/18349187", "casa": "Betaro"})
+linha("so:7", "Landry Shamet mais 2,5 - RA", "velvetspin")
+rs.append(("a mesma superodd já foi pela clone: não vai de novo", R.decidir(dict(cli, casas_ok={"betaro"}), [("betaro", SV)], None, "superodds")[0] == "repetida"))
+linha("so:7", "Landry Shamet mais 2,5 - RA", "99play")
+rs.append(("a mesma numa casa que não é clone: é outra aposta", R.decidir(dict(cli, casas_ok={"betaro"}), [("betaro", SV)], None, "superodds")[0] == "fila"))
 rs.append(("não leu a tip: aviso certo", "não consegui ler" in R.decidir(cli, [], {"casa": "betou", "casa_txt": "betou.fun"}, "aguas")[3]))
 asyncio.run(paginas())
 for n, ok in rs:
