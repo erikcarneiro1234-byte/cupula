@@ -256,7 +256,7 @@ async def apostar(page, t, brl, real, minimo, A):
     except Exception:
         return False, "a página do jogo da Chute da Sorte não carregou — não apostei", a["odd"], txt
     await page.evaluate("() => { const b = document.querySelector('.cookie-notice-only'); if (b) b.click(); }")   # aviso de cookies: só os necessários
-    antes = await _conta(page, 12 if real else 3)
+    antes = t["_ch_antes"] = await _conta(page, 12 if real else 3)
     if real and not antes["saldo"]:
         return False, FORA_CONTA if antes["fora"] else "não li o saldo na Chute da Sorte — não apostei", a["odd"], txt
     saldo = reais(antes["saldo"])

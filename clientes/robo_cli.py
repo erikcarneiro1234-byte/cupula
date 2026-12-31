@@ -1303,7 +1303,7 @@ async def _rodar(cli, aid, casa, t, valor):
 
 TXT_CONFERINDO = "A casa não respondeu na hora. Estou conferindo na sua conta e te aviso em alguns minutos se entrou. Não aposte essa na mão agora, para não dobrar."
 CONFERE_EM = (15, 60, 150, 300)   # s depois do aviso; a última é a que decide "não deu para saber"
-_GUARDA_T = ("jogo", "pick", "odd", "inicio", "_post", "_tipster", "_ivi", "_tpg", "_jg_antes", "_t1")
+_GUARDA_T = ("jogo", "pick", "odd", "inicio", "_post", "_tipster", "_ivi", "_tpg", "_jg_antes", "_ch_antes", "_t1")
 
 
 def _duvidosa(ok, real, res):

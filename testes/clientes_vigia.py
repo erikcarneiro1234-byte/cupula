@@ -63,7 +63,7 @@ ok("o mesmo defeito em outro jogo = a mesma chave", VG.chave("betou~2", "❌ o b
 
 # ------------------------------------------------ o caminho inteiro
 arv = ast.parse((RAIZ / "clientes/robo_cli.py").read_text(encoding="utf-8"))
-quer = {"ja_tem", "em_duvida", "ja_apostado", "ja_hoje", "_chave_linha", "texto_claro", "_lim_tip", "_rodar", "_INCERTO", "_plano_alt", "_filtrar", "_desistir", "_outra_igual", "_porque_nao", "_ini_ts", "_de_novo", "BRT"}
+quer = {"ja_tem", "em_duvida", "ja_apostado", "ja_hoje", "_chave_linha", "texto_claro", "_lim_tip", "_rodar", "_INCERTO", "_duvidosa", "TXT_CONFERINDO", "_plano_alt", "_filtrar", "_desistir", "_outra_igual", "_porque_nao", "_ini_ts", "_de_novo", "BRT"}
 arv.body = [x for x in arv.body if getattr(x, "name", None) in quer or (isinstance(x, ast.Assign) and getattr(x.targets[0], "id", None) in quer)]
 AVISOS, FEZ, EMO, FILA, REABRIU, ALTS = [], [], [], [], [], []
 sys.modules["bot_cli"] = types.SimpleNamespace(avisar=lambda cid, txt, *a: AVISOS.append(txt) or 1)
@@ -108,8 +108,9 @@ async def reabrir(cli, casa):
     REABRIU.append(casa)
 
 
-A = types.SimpleNamespace(CLIQUE=CLIQUE, base=lambda k: str(k or "").split("~")[0], nome=str, NOME={}, executar=executar, conferir_erro=conferir_erro, foto=nada, reabrir=reabrir)
-ns = {"re": re, "FI": FI, "VG": VG, "math": math, "time": time, "json": json, "db": db, "A": A, "asyncio": asyncio, "datetime": datetime, "timedelta": timedelta, "timezone": timezone,
+A = types.SimpleNamespace(CLIQUE=CLIQUE, base=lambda k: str(k or "").split("~")[0], nome=str, NOME={}, executar=executar, conferir_erro=conferir_erro, saldo_de=lambda *a: None, foto=nada, reabrir=reabrir)
+CONF = []   # conferências pedidas
+ns = {"_conferir_guarda": lambda *a: None, "_conferir_depois": lambda *a: CONF.append(a) or nada(), "re": re, "FI": FI, "VG": VG, "math": math, "time": time, "json": json, "db": db, "A": A, "asyncio": asyncio, "datetime": datetime, "timedelta": timedelta, "timezone": timezone,
       "nomec": lambda c, k: k, "no_stop": lambda c: EST.get("stop", False), "sem_limite_dia": lambda c: False, "MP": types.SimpleNamespace(ativo=lambda c: True),
       "TG": types.SimpleNamespace(TIPSTER={}, curtir=curtir, reagiu=reagiu), "saldo_depois": saldo_depois, "_tarefa": FILA.append, "_top_sel": lambda *a: ("", ""),
       "track_planilhar": lambda *a: FEZ.append("track"), "clientes_ligados": lambda todos=False: [EST["cli"]], "perdeu_hoje": lambda c: 0,
@@ -161,7 +162,9 @@ ok("a casa não abriu, na 2ª entrou: 1 aposta feita, 1 no Track, 👍 só no fi
 ok("  ... abriu outro navegador e disse para não apostar na mão", REABRIU == ["1win"] and "Não aposte essa na mão" in AVISOS[0] and "2ª tentativa" in AVISOS[-1] and len(AVISOS) == 2, AVISOS)
 r = rodar([{"cai": 1}] * 3)
 ok("falhou 3 vezes: para, 2 avisos, 👎, 1 defeito anotado", r["status"] == "erro" and len(idas()) == 3 and len(AVISOS) == 2 and "Tentei 3 vezes" in AVISOS[1] and EMO == ["👎"] and r["def"] == 1 and "🔁" not in r["msg"], (r, AVISOS, EMO))
+CONF.clear()
 r = rodar([{"clica": 1, "cai": 1}])
+ok("em dúvida: o aviso diz que está conferindo, sem 👎, e a conferência sai uma vez", AVISOS[0].startswith("⏳") and "Estou conferindo" in AVISOS[0] and not EMO and len(CONF) == 1, (AVISOS, EMO, CONF))
 ok("a página caiu DEPOIS do clique: não repete, manda conferir", len(idas()) == 1 and "CONFIRA NA CASA" in r["msg"] and "Não apostei" not in AVISOS[0] and not REABRIU, (r, AVISOS))
 ok("  ... e a mesma tip em outro grupo não aposta por cima", R.em_duvida(5, "A x B", "Over") and not R.em_duvida(5, "A x B", "Under"))
 ok("  ... e não vai para a ALT", R._plano_alt({"id": 5}, "1win", {"_cands": [("betou", {})]}, False, VG.CAIU) is None)

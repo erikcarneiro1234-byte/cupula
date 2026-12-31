@@ -2737,13 +2737,19 @@ async def _tp_entrou(page, t, valor):
 async def conferir_depois(cli, casa, t, valor, sd=None, sozinha=True):
     """30/12 (dono: "faz o bot avisar que pegou a bet respondendo a mensagem de aviso"): aposta que ficou em dúvida -> olha de novo na casa.
     31/12 (Victor): em todas as casas que dão para ler. 1º as apostas em aberto (Thunderpick e Jogou), senão o saldo lido antes do clique
-    (sd), que só vale se nada mais passou por essa conta desde então (sozinha). True = entrou, False = não entrou, None = não dá para saber."""
+    (sd; a Chute da Sorte olha os dois), que só vale se nada mais passou por essa conta desde então (sozinha). True = entrou, False = não entrou, None = não dá para saber."""
     b, k = base(casa), (cli["id"], casa)
-    if b in ("thunderpick", "jogou"):
+    if b in ("thunderpick", "jogou", "chutedasorte"):
         async with TRAVAS.setdefault(k, asyncio.Lock()):
             page = await pagina(cli, casa)
             NAV[k]["ocupado"] = True
             try:
+                if b == "chutedasorte":
+                    if not t.get("_ch_antes"):
+                        return None
+                    if "chutedasorte" not in page.url:
+                        await page.goto(CH.BASE, wait_until="domcontentloaded", timeout=60000)
+                    return await CH._entrou(page, t["_ch_antes"], float(valor))   # apostas em aberto e saldo
                 if b == "jogou":
                     n, txt = await _jg_abertas(page.context)
                     times = [x.strip() for x in re.split(r"\s+x\s+", t.get("jogo") or "") if len(x.strip()) >= 3]

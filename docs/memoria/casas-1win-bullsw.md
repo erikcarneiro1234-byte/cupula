@@ -29,3 +29,9 @@ Ligado a [[aposta-auto-chimpa]] e [[bot-superodds-pc]].
   (os outros 7 traziam). `_linha_zero` no apostador dos clientes usa uma cópia do módulo (o robô do dono fica igual): completa `home_0`/`away_0`, o botão aceita home_0/home_0.0/home_-0/"home" com 0
   escrito, e o robô dos clientes só segue se a tip também diz "(0)". O nome real do botão de linha 0 ainda não foi visto (só com conta logada):
   se falhar, o registro mostra em "tem" as seleções que a página tinha.
+
+## Aposta em dúvida (clientes, 31/12/2026)
+- Victor: "qdo for dnv, da vc o ok e avisa o cliente" -> o robô confere sozinho (robo_cli `_conferir_depois`, 15 s a ~9 min) e responde o aviso:
+  entrou (feita + Track + 👍), não entrou (👎) ou, só se não deu para saber, "olhe na casa". Nunca aposta de novo. Fica na tabela `conferindo` (retoma ao reiniciar).
+- Thunderpick: a prova é a lista `/api/wagers/v2/pending` antes e depois do clique (o cartão recolhido não mostra os times; por isso o texto da tela falhava).
+- Demais casas: apostas em aberto (Jogou, Chute da Sorte) ou saldo antes x depois. O print do cliente pode já ter posto no Track: `_ja_no_track`.
