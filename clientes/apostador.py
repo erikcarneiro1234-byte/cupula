@@ -1175,11 +1175,12 @@ async def _entrou_pelo_saldo(page, casa, antes, brl, esperas=(12, 15, 25)):
 async def _sem_recibo(page, casa, r, antes, brl):
     """aposta clicada sem 'Aposta feita' -> (ok, texto) depois de olhar o saldo."""
     e = await _entrou_pelo_saldo(page, casa, antes, brl)
-    print(f"{casa}: sem recibo, pelo saldo entrou = {e}", flush=True)
+    viu = re.sub(r"\s+", " ", str(r.msg or "").split("O que apareceu:")[-1]).strip()
+    print(f"{casa}: sem recibo (R$ {brl:.2f}), pelo saldo entrou = {e}; a casa mostrou: {viu[:400]!r}", flush=True)
     if e:
         return True, f"a casa aceitou (conferi pelo saldo: caiu {_r(brl)})"
     if e is False:
-        return False, f"a aposta não entrou: a casa não respondeu e o saldo continuou igual ({_r(antes)})"
+        return False, f"a aposta não entrou: a casa não respondeu e o saldo continuou igual ({_r(antes)})" + (f". Ela mostrou: {m.group(0)[:80]}" if (m := re.search(r"[^.|]{0,40}m[íi]nim[^.|]{0,60}", viu, re.I)) else "")
     return False, r.msg
 
 

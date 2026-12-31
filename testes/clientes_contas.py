@@ -35,7 +35,7 @@ ns = {"re": re, "FI": FI, "AP": AP, "math": math, "time": time, "db": db, "A": A
       "track_planilhar": lambda *a: TRACK.append((a[2], a[7])), "_top_sel": lambda *a: ("", ""),
       "TG": types.SimpleNamespace(TIPSTER={}, curtir=None), "saldo_depois": None, "_tarefa": lambda co: FILA.append(co)}
 arv = ast.parse((RAIZ / "clientes/robo_cli.py").read_text(encoding="utf-8"))
-quer = {"decidir", "_filtrar", "ja_tem", "ja_apostado", "_chave_linha", "justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "nomec", "_guardar_mail", "ja_tem_boost", "_casa_do_so", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
+quer = {"decidir", "_filtrar", "ja_tem", "ja_apostado", "_chave_linha", "justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "junta_sobra", "SOBRA_MIN", "texto_falta", "_avisa_falta", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "nomec", "_guardar_mail", "ja_tem_boost", "_casa_do_so", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
 arv.body = [n for n in arv.body if getattr(n, "name", None) in quer or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in quer)]
 exec(compile(arv, "robo_cli", "exec"), ns)
 R = types.SimpleNamespace(**ns)
@@ -65,7 +65,12 @@ ok("Bika: R$ 61 em 10 contas vai em UMA", list(v.values()) == [61], v)
 ok("120 com limite 50 = 50 + 50 + 20", list(R.valores_contas(cli(), "br365", 120, 50).values()) == [50, 50, 20])
 ok("150 com limite 50 = 3 contas", list(R.valores_contas(cli(), "br365", 150, 50).values()) == [50, 50, 50])
 ok("900 com limite 50 e 10 contas = 500 (nunca passa do limite)", sum(R.valores_contas(cli(), "br365", 900, 50).values()) == 500)
-ok("sobra de R$ 2 fica de fora", list(R.valores_contas(cli(), "br365", 102, 50).values()) == [50, 50])
+# 31/12 (Bika, BR365: 50+50+50+10 e os R$ 10 não entraram): a sobra pequena se junta com um pedaço da conta anterior
+ok("160 com limite 50 = 50 + 50 + 40 + 20", list(R.valores_contas(cli(), "br365", 160, 50).values()) == [50, 50, 40, 20])
+ok("sobra de R$ 2 não some: 50 + 32 + 20", list(R.valores_contas(cli(), "br365", 102, 50).values()) == [50, 32, 20])
+ok("limite pequeno: nunca passa dele", list(R.valores_contas(cli(), "br365", 35, 30).values()) == [17.5, 17.5])
+ok("coube tudo: sem aviso", R.texto_falta({"_total_brl": 160, "_valores": {"br365": 160}}) is None)
+ok("não coube: avisa quanto falta", "Ficam faltando R$ 400,00" in (R.texto_falta({"_total_brl": 900, "_limite": 50, "jogo": "A x B", "_valores": {f"br365~{i}": 50 for i in range(10)}}) or ""))
 ok("config antiga 'cheio' de fábrica não conta como escolha", len(R.valores_contas(cli(contas_valor="cheio"), "br365", 61)) == 1)
 ok("config antiga 'dividir' também não pica", len(R.valores_contas(cli(contas_valor="dividir"), "br365", 61)) == 1)
 v = R.valores_contas(cli(contas_modo="cheio"), "br365", 61)

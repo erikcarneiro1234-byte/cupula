@@ -154,7 +154,7 @@ def db():
 
 (pasta / "so.json").write_text(json.dumps([{"msg_id": 7, "odd": 1.5, "link": "https://betou.fun/sports#/event/18349187"}]), encoding="utf-8")
 (pasta / "posts.json").write_text(json.dumps({"-1:9": {"texto": post(t=22484351, pick="Landry Shamet mais de 2,5 - Rebotes + Assistências")}}), encoding="utf-8")
-R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "ja_apostado", "unidade_de", "contas_de", "sem_limite_dia", "ja_hoje", "_chave_linha", "ja_tem", "_PAL_COMUNS", "_boost_de", "ja_tem_boost", "_casa_do_so"},
+R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "junta_sobra", "SOBRA_MIN", "texto_falta", "_avisa_falta", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "ja_apostado", "unidade_de", "contas_de", "sem_limite_dia", "ja_hoje", "_chave_linha", "ja_tem", "_PAL_COMUNS", "_boost_de", "ja_tem_boost", "_casa_do_so"},
           {"no_stop": lambda c: False, "FI": __import__("filtros"), "re": re, "json": json, "time": time, "A": types.SimpleNamespace(NOME=A.NOME, base=A.base, nome=lambda k: k, _sem=A._sem, n_conta=lambda k: 1, tem_so=lambda c, t: A.tem_so(c, t)), "CP": CP, "db": db, "math": __import__("math"),
            "MP": types.SimpleNamespace(ativo=lambda c: True), "SO_FEED": pasta / "so.json", "POSTS": pasta / "posts.json", "datetime": __import__("datetime").datetime,
            "BRT": __import__("datetime").timezone.utc})

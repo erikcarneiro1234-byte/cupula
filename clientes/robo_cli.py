@@ -466,6 +466,21 @@ def rodizio(cid, contas):
     return sorted(contas, key=lambda k: (ult.get(k) or 0, A.n_conta(k)))
 
 
+SOBRA_MIN = 20   # 31/12 (Bika, BR365: 50+50+50+10 e os R$ 10 não entraram em 3 contas): a última conta da divisão leva pelo menos isso
+
+
+def junta_sobra(vals):
+    """a sobra pequena da última conta é completada com um pedaço da anterior (50+50+50+10 -> 50+50+40+20). O total não muda e ninguém
+    passa do limite."""
+    ks = list(vals)
+    if len(ks) < 2 or vals[ks[-1]] >= SOBRA_MIN:
+        return vals
+    a, b = ks[-2], ks[-1]
+    soma = round(vals[a] + vals[b], 2)
+    novo = round(min(SOBRA_MIN, max(vals[b], soma / 2)), 2)
+    return {**vals, a: round(soma - novo, 2), b: novo}
+
+
 def repartir(total, contas, limite=None):
     """30/12 (Bika, BR365: 0,65% entrou CHEIO em 10 contas = 6,5%; Victor: "uma conta passa 50, outra 50 e a outra 20. Não faz
     sentido nem passar em todas, nem passar picado"): o total é o da tip. Vai inteiro numa conta; se a aposta tem limite por conta,
@@ -473,10 +488,10 @@ def repartir(total, contas, limite=None):
     falta, lim, out = round(float(total), 2), float(limite) if limite else 1e9, {}
     for k in contas:
         v = round(min(lim, falta), 2)
-        if v <= 0 or (out and v < PECA_MIN):   # sobra pequena demais: fica de fora
+        if v <= 0:
             break
         out[k], falta = v, round(falta - v, 2)
-    return out
+    return junta_sobra(out)
 
 
 def valores_contas(cli, casa, total, limite=None):
@@ -520,13 +535,33 @@ def nas_clones(cli, casa, t, tk=None):
         contas = rodizio(cli["id"], contas_de(cli, clone))
         if not contas or (so and clone not in so) or not _filtrar(cf, [(clone, t)])[0]:   # (o grupo e o filtro do cliente valem na clone)
             continue
-        mais = repartir(falta, contas, limite) if falta >= PECA_MIN else {}
+        mais = repartir(falta, contas, limite) if falta >= 0.01 else {}
         if mais:
             print(f"cliente {cli['id']} superodd: faltavam R$ {falta:.2f} na {A.nome(casa)} -> {len(mais)} conta(s) na {A.nome(clone)} (clone)", flush=True)
         vals.update(mais)
         falta = round(falta - sum(mais.values()), 2)
         t["_prox"].extend(k for k in contas if k not in mais)
+    vals = junta_sobra(vals)
     return dict(t, _contas=list(vals), _valores=vals, _sem_so=set())   # _sem_so: casas onde ela não está (dividido entre as contas)
+
+
+def texto_falta(t):
+    """a tip não coube inteira nas contas (limite por conta) -> aviso de quanto falta e por quê, ou None."""
+    tot, vals = (t or {}).get("_total_brl"), (t or {}).get("_valores") or {}
+    falta = round(float(tot or 0) - sum(vals.values()), 2)
+    if not vals or falta < 1:
+        return None
+    r2 = lambda v: f"R$ {v:.2f}".replace(".", ",")
+    casas = " e ".join(dict.fromkeys(A.nome(A.base(k)) for k in vals))
+    lim = _lim_tip(t)
+    return (f"⚠️ <b>{re.sub('[<>&]', ' ', t.get('jogo') or '')}</b>: a tip pede {r2(tot)} e só cabem {r2(sum(vals.values()))} em {len(vals)} conta{'s' if len(vals) > 1 else ''} ({casas}"
+            + (f", limite de {r2(float(lim))} por conta" if lim else "") + f"). Ficam faltando {r2(falta)}.")
+
+
+async def _avisa_falta(cli, t):
+    import bot_cli
+    if (tx := texto_falta(t)) and cli["cfg"].get("modo") == "real":
+        await asyncio.to_thread(bot_cli.avisar, cli["id"], tx)
 
 
 def sem_limite_dia(cli):
@@ -1040,6 +1075,8 @@ async def volta(est):
                 if aid and not nconta and str(msg).startswith("🛡️"):
                     cb, tb = next((x for x in cands if x[0] in cli["casas_barradas"]))
                     _tarefa(_na_mao(cli, cb, tb, CANAL_TIPSTER[canal]))
+                if st == "fila" and aid and not nconta:
+                    _tarefa(_avisa_falta(cli, t))
                 if st == "fila" and aid:   # 👍 no post só uma vez (pela conta principal do Telegram)
                     _tarefa(_rodar(cli, aid, conta, dict(t, _tipster=CANAL_TIPSTER[canal],
                                                                      _post=k if canal in cli["canais"] and not nconta else None,
@@ -1126,6 +1163,8 @@ async def volta_ivi(est):
                                      conta or "ivibet", t["jogo"], t["pick"], t["odd"], t["u"], valor, cli["cfg"]["modo"], st, msg))
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} Stake→Ivibet {p.get('chave')} {conta}: {msg}", flush=True)
+                if st == "fila" and aid and not nconta:
+                    _tarefa(_avisa_falta(cli, t2))
                 if st == "fila" and aid:
                     _tarefa(_rodar(cli, aid, conta, dict(t2, _tipster=grupo, _post=None), valor))
                 if st == "filtro" and aid and (t2 or {}).get("_alerta"):
@@ -1252,6 +1291,8 @@ async def volta_cupula(est):
                     _tarefa(_na_mao(cli, conta, t2, t["tipster"]))
                 if aid and not nconta and str(msg).startswith("🛡️"):
                     _tarefa(_na_mao(cli, casa, tt, t["tipster"]))
+                if st == "fila" and aid and not nconta:
+                    _tarefa(_avisa_falta(cli, t2))
                 if st == "fila" and aid:
                     _tarefa(_rodar(cli, aid, conta, dict(t2, _tipster=t["tipster"], _post=None), valor))
     est["ct_vistos"] = {a: b for a, b in vs.items() if b > agora - 3 * 86400}
@@ -1308,6 +1349,8 @@ async def volta_so(est):
                     _tarefa(_na_mao(cli, conta, t2, "superodds", d.get("limite")))
                 if aid and not nconta and str(msg).startswith("🛡️"):
                     _tarefa(_na_mao(cli, next((k for k in [casa_so] + clones(casa_so) if k in cli["casas_barradas"]), casa_so), t, "superodds", d.get("limite")))
+                if st == "fila" and aid and not nconta:
+                    _tarefa(_avisa_falta(cli, t2))
                 if st == "fila" and aid:
                     _tarefa(_rodar(cli, aid, conta, dict(t2, _tipster="superodds", _post=None), valor))
 

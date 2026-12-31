@@ -88,7 +88,7 @@ f1 = lambda lo, hi: falha({"casa": "betou", "esp": {"futebol": {"min": lo, "max"
 ver("recusa o que não faz sentido", falha({"casa": "zz"}) and falha({"casa": "betou", "esp": {}}) and "Futebol" in f1(2, 1.5) and f1("abc", "") and f1("", "nan") and not f1("", ""))
 # ---- dentro do decidir de verdade
 A = types.SimpleNamespace(base=lambda k: k.split("~")[0], NOME={}, n_conta=lambda k: 1)
-R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "ja_apostado", "unidade_de", "contas_de", "sem_limite_dia"},
+R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "junta_sobra", "SOBRA_MIN", "texto_falta", "_avisa_falta", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "ja_apostado", "unidade_de", "contas_de", "sem_limite_dia"},
           {"no_stop": lambda c: False, "re": re, "json": json, "A": A, "FI": FI, "CP": None, "MP": types.SimpleNamespace(ativo=lambda c: True), "math": __import__("math"),
            "ja_tem": lambda *a, **k: False, "ja_tem_boost": lambda *a: False, "ja_hoje": lambda c: 0})
 cli = lambda **cf: {"id": 5, "admin": 0, "plano": "pro", "casas_ok": ["99play", "cocobet"], "casas_off": [], "casas": {}, "cfg": {"unidade": 50, "teto": 200, "lim_dia": 1000, "modo": "real", **cf}}
