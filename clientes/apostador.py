@@ -983,6 +983,54 @@ async def _bullsw(page, B, casa, t, brl, real, minimo):
     return ok, (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg2, odd, txt
 
 
+_ler_saldo_casa = P.ler_saldo
+SALDO_ANTES = {}   # id(página) -> último saldo lido antes de apostar (casas da plataforma da BR365)
+
+
+async def _ler_e_anotar(page):
+    r = await _ler_saldo_casa(page)
+    SALDO_ANTES[id(page)] = r[0]
+    return r
+P.ler_saldo = _ler_e_anotar
+
+
+async def _entrou_pelo_saldo(page, casa, antes, brl, esperas=(12, 15, 25)):
+    """31/12 (Bika, BR365 conta 9: "Aposta feita" não veio, a aposta não entrou e o robô deixou R$ 50 de fora): sem a confirmação, abre a
+    casa de novo e lê o saldo 3 vezes em ~1 min (a conta está reservada: o robô não aposta mais nada nela enquanto isso).
+    True = caiu exatamente o valor da aposta; False = as 3 leituras iguais ao saldo de antes; None = qualquer outra coisa (não dá para saber)."""
+    if antes is None:
+        return None
+    iguais = 0
+    for s in esperas:
+        await asyncio.sleep(s)
+        try:
+            await page.goto(PLAT[casa].BASE + "/sports", wait_until="domcontentloaded", timeout=40000)
+            await page.wait_for_timeout(2500)
+            v, logada = await _ler_saldo_casa(page)
+        except Exception:
+            continue
+        if v is None or not logada:
+            continue
+        if abs(antes - v - brl) < 0.011:
+            _gs(page, antes)
+            return True
+        if abs(antes - v) >= 0.011:
+            return None
+        iguais += 1
+    return False if iguais == len(esperas) else None
+
+
+async def _sem_recibo(page, casa, r, antes, brl):
+    """aposta clicada sem 'Aposta feita' -> (ok, texto) depois de olhar o saldo."""
+    e = await _entrou_pelo_saldo(page, casa, antes, brl)
+    print(f"{casa}: sem recibo, pelo saldo entrou = {e}", flush=True)
+    if e:
+        return True, f"a casa aceitou (conferi pelo saldo: caiu {_r(brl)})"
+    if e is False:
+        return False, f"a aposta não entrou: a casa não respondeu e o saldo continuou igual ({_r(antes)})"
+    return False, r.msg
+
+
 async def _plat_apostar(page, M, casa, t, brl, real, minimo):
     txt = _r(brl)
     ok, msg, odd = await M.abrir(page, t["jogo"], t["pick"])
@@ -1008,6 +1056,8 @@ async def _plat_apostar(page, M, casa, t, brl, real, minimo):
         return True, f"🧪 TESTE: bilhete montado e conferido, {txt} @ {odd} — não apostei", odd, txt
     r = await M.apostar(page, brl, odd)
     ok, msg2 = r.ok, (r.msg + (f" · ID {r.aposta_id}" if getattr(r, "aposta_id", None) else ""))
+    if not ok and getattr(r, "tentou_apostar", False):
+        ok, msg2 = await _sem_recibo(page, casa, r, saldo, brl)
     if not ok:
         await M.limpar(page)
     return ok, (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg2, odd, txt
@@ -1147,10 +1197,12 @@ async def _plat_lateral(page, M, casa, t, brl, real, minimo):
     so = type("SO", (), {"casa": casa, "odd": odd})()
     await P.clicar(page, page.locator(P.SEL["botao_apostar"]).first)
     r = await P._esperar_resultado(page, so, brl, odd, P.SLIP, P._limpar_bilhete)
-    ok = r.ok
+    ok, msg = r.ok, r.msg
+    if not ok and getattr(r, "tentou_apostar", False):
+        ok, msg = await _sem_recibo(page, casa, r, saldo, brl)
     if not ok:
         await P._limpar_bilhete(page)
-    return ok, (f"✅ {txt} @ {odd} · " if ok else "❌ ") + r.msg + (f" · ID {r.aposta_id}" if getattr(r, "aposta_id", None) else ""), odd, txt
+    return ok, (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg + (f" · ID {r.aposta_id}" if getattr(r, "aposta_id", None) else ""), odd, txt
 
 
 # ------------------------------------------------------------------ 29/12 (dono): EV+ automático do Elite
@@ -1185,6 +1237,10 @@ async def executar_so(cli, casa, d, brl, real):
                     # 30/12 (Soler, Betou: 5 "super odd não encontrada" com ela no ar): os cards da página não mostram todas -> API da casa
                     t = {"jogo": so.jogo, "pick": d.get("lado") or "", "odd": so.odd, "justa": so.justa, "_promo": {"ev": ev.group(1), "so": so}}
                     return await asyncio.wait_for(_executar(page, base(casa), t, brl, real), 300)
+                if real and not r.ok and r.tentou_apostar and base(casa) in PLAT:
+                    r.ok, r.msg = await asyncio.wait_for(_sem_recibo(page, base(casa), r, SALDO_ANTES.get(id(page)), brl), 120)
+                    if "saldo continuou igual" in r.msg:
+                        return False, "❌ " + r.msg, so.odd, _r(brl)
                 msg = r.msg if r.ok or not r.tentou_apostar else r.msg + " — CONFIRA NA CASA (pode ter entrado)"
                 if r.ok and not real:
                     msg = "🧪 TESTE: " + msg

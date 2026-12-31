@@ -24,3 +24,12 @@ painel gravava "cheio" sozinho. Código: robo_cli.py repartir/valores_contas/rod
 Odd (Victor): vale a odd JUSTA da tip (>= justa aposta, abaixo nao, nos dois sentidos); sem justa, ate 2% abaixo da odd da tip.
 Filtro por limite (aba Filtros, `lim`): tip acima do limite ou sem limite escrito não é apostada. Motivos na tela: `texto_claro`.
 Aporte (30/12 21:29, Bika: R$ 25 em cada conta): a diferença também é um total só, e conta tudo o que já está na linha em todas as contas (`ja_apostado`).
+
+**31/12 (Victor): superodd, o que falta vai nas casas CLONES** ("se vale 9% e tinha 4 contas na BR365, ele deveria poder passar o resto nos clones").
+Vale para o tópico Superodds e para os canais do Peixe (Águas etc.). `SO_CLONES` em robo_cli.py = ordem de tentativa. Lista do Victor: 99play + Trunfobet;
+BR365 + Velvet + Betaro. Conferido nas listas públicas (31/12 10:40): BR365 = Trunfobet e Velvet = Betaro (20 de 20 números iguais), outros pares 0; por isso
+a BR365 tenta a Trunfobet primeiro. Nunca passa do total da tip; filtro/grupo do cliente valem na clone; casa sem a superodd é pulada. A mesma superodd
+postada depois pela clone não é apostada de novo.
+**Sem recibo (Bika, Al Ittihad, conta 9 da BR365: faltaram R$ 50):** casas da plataforma da BR365 → lê o saldo 3x em ~1 min: caiu exatamente o valor =
+entrou; 3 leituras iguais = não entrou e o valor vai para a próxima conta; qualquer outra coisa = "CONFIRA NA CASA", sem repetir (`_entrou_pelo_saldo`).
+**Nome da conta nos avisos:** "99play · joao.silva" (só o que vem antes do @; clientes/apelido.py lê das respostas da casa logada; o cliente pode mudar no cartão da casa).

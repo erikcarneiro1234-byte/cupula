@@ -34,7 +34,7 @@ ns = {"re": re, "FI": FI, "AP": AP, "math": math, "time": time, "db": db, "A": A
       "track_planilhar": lambda *a: TRACK.append((a[2], a[7])), "_top_sel": lambda *a: ("", ""),
       "TG": types.SimpleNamespace(TIPSTER={}, curtir=None), "saldo_depois": None, "_tarefa": lambda co: FILA.append(co)}
 arv = ast.parse((RAIZ / "clientes/robo_cli.py").read_text(encoding="utf-8"))
-quer = {"decidir", "_filtrar", "ja_tem", "ja_apostado", "_chave_linha", "justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_FAMILIAS", "clones", "nas_clones", "nomec", "_guardar_mail", "ja_tem_boost", "_casa_do_so", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
+quer = {"decidir", "_filtrar", "ja_tem", "ja_apostado", "_chave_linha", "justa_do_texto", "texto_claro", "_lim_tip", "contas_de", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_CLONES", "clones", "nas_clones", "nomec", "_guardar_mail", "ja_tem_boost", "_casa_do_so", "_proxima_conta", "_rodar", "_INCERTO", "_plano_alt"}
 arv.body = [n for n in arv.body if getattr(n, "name", None) in quer or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in quer)]
 exec(compile(arv, "robo_cli", "exec"), ns)
 R = types.SimpleNamespace(**ns)
@@ -95,7 +95,7 @@ ns["MP"] = types.SimpleNamespace(ativo=lambda c: True)
 ns["ja_tem_boost"], boost_real = (lambda cid, t: None), ns["ja_tem_boost"]
 
 
-def dois(q1, q2, casa="br365", clone="velvetspin", **cf):
+def dois(q1, q2, casa="br365", clone="trunfobet", **cf):
     cc = cli(q1, casa, **cf)
     cc["casas_ok"] |= {clone} | {f"{clone}~{i}" for i in range(2, q2 + 1)}
     cc["casas_barradas"] = set()
@@ -115,20 +115,20 @@ def dec(cc, casa="br365", t=None, tk="aguas"):
 
 
 st, pc, msg, t2 = dec(dois(4, 4))
-ok("R$ 400, limite 50, 4 + 4 contas = 200 na casa e 200 na clone", st == "fila" and pc == {"br365": 200, "velvetspin": 200} and len(t2["_contas"]) == 8, msg)
+ok("R$ 400, limite 50, 4 + 4 contas = 200 na casa e 200 na clone", st == "fila" and pc == {"br365": 200, "trunfobet": 200} and len(t2["_contas"]) == 8, msg)
 st, pc, _, t2 = dec(dois(4, 10))
 ok("nunca passa do total (sobram contas na clone)", sum(pc.values()) == 400 and len(t2["_prox"]) == 6, pc)
 ok("cabe na própria casa: não vai na clone", dec(dois(8, 4))[1] == {"br365": 400})
-ok("a Trunfobet não é clone da BR365 na lista do Victor", dec(dois(4, 4, clone="trunfobet"))[1] == {"br365": 200})
+ok("sem a Trunfobet, tenta na Velvet", dec(dois(4, 4, clone="velvetspin"))[1] == {"br365": 200, "velvetspin": 200})
 ok("99play completa na Trunfobet", dec(dois(4, 4, "99play", "trunfobet"), "99play")[1] == {"99play": 200, "trunfobet": 200})
-cc = dois(2, 2)
+cc = dois(2, 2, clone="velvetspin")
 cc["casas_ok"] |= {"betaro", "betaro~2", "betaro~3", "betaro~4"}
 ok("BR365, depois Velvet, depois Betaro", dec(cc)[1] == {"br365": 100, "velvetspin": 100, "betaro": 200})
 cc = dois(1, 8)
 cc["casas_ok"] -= {"br365"}
 st, pc, _, t2 = dec(cc)
-ok("sem conta na casa da tip vai toda na clone", pc == {"velvetspin": 400} and t2["_casa_so"] == "br365", pc)
-ok("filtro do cliente na clone é respeitado", dec(dois(4, 4, filtros={"velvetspin": {"esp": {"nba": {}}}}))[1].get("velvetspin", 0) == 0)
+ok("sem conta na casa da tip vai toda na clone", pc == {"trunfobet": 400} and t2["_casa_so"] == "br365", pc)
+ok("filtro do cliente na clone é respeitado", dec(dois(4, 4, filtros={"trunfobet": {"esp": {"nba": {}}}}))[1].get("trunfobet", 0) == 0)
 ok("máximo por aposta vale para a soma", sum(dec(dict(dois(4, 4), cfg=dict(dois(4, 4)["cfg"], teto=250)))[1].values()) == 250)
 t = dict(sup())
 t.pop("_promo")
@@ -142,6 +142,45 @@ aid = por("velvetspin", "sem1", 50, "fila")
 r = R._proxima_conta(cli(1), "velvetspin", dict(sup(), _prox=px, _aid=aid, _sem_so=set()), False, "essa superodd não está mais na casa — não apostei", 50, 0)
 ok("sem a superodd na Velvet, vai na Betaro", r and r[1] == "betaro" and px == ["betaro~2"], r and r[1])
 ok("tip que não é superodd não troca de casa por isso", R._proxima_conta(cli(1), "velvetspin", dict(_prox=["betaro"], _aid=aid), False, "essa superodd não está mais na casa", 50, 0) is None)
+
+# 31/12 (Bika, Al Ittihad: conta 9 sem confirmação, faltaram R$ 50): confere pelo saldo e só então passa para a próxima conta
+ax = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
+ax.body = [n for n in ax.body if getattr(n, "name", None) in ("_entrou_pelo_saldo", "_sem_recibo")]
+lidos = []
+
+
+async def _ls(page):
+    v = lidos.pop(0)
+    return v, v is not None
+
+
+async def _nada(*a, **k):
+    return None
+na = {"asyncio": asyncio, "PLAT": {"br365": types.SimpleNamespace(BASE="x")}, "_gs": lambda *a: None, "_ler_saldo_casa": _ls, "_r": lambda v: f"R$ {v:.2f}"}
+exec(compile(ax, "apostador", "exec"), na)
+pag = types.SimpleNamespace(goto=_nada, wait_for_timeout=_nada)
+
+
+def saldo_diz(*vs, antes=283.57):
+    lidos[:] = vs
+    return asyncio.run(na["_entrou_pelo_saldo"](pag, "br365", antes, 50, (0, 0, 0)))
+
+
+ok("3 leituras iguais = não entrou", saldo_diz(283.57, 283.57, 283.57) is False)
+ok("caiu exatamente o valor = entrou", saldo_diz(283.57, 233.57) is True)
+ok("mudou outro valor, ou não leu tudo = não sabe", saldo_diz(300) is None and saldo_diz(283.57, None, 283.57) is None and saldo_diz(antes=None) is None)
+na["_entrou_pelo_saldo"] = lambda *a: _nada()
+r0 = types.SimpleNamespace(msg="cliquei em Fazer aposta mas não veio 'Aposta feita'. CONFIRA NA CASA.")
+ok("não sabe: continua pedindo para conferir e não vai para outra conta", (m := asyncio.run(na["_sem_recibo"](pag, "br365", r0, 283.57, 50)))[0] is False and R._INCERTO.search(m[1])
+   and R._proxima_conta(cli(1), "br365~9", dict(_prox=["br365~3"], _aid=por("br365~9", "ai1", 50)), False, m[1], 50, 0) is None)
+
+
+async def _nao(*a):
+    return False
+na["_entrou_pelo_saldo"] = _nao
+m = asyncio.run(na["_sem_recibo"](pag, "br365", r0, 283.57, 50))
+r = R._proxima_conta(cli(1), "br365~9", dict(_prox=["br365~3"], _aid=por("br365~9", "ai2", 50)), False, "❌ " + m[1], 50, 0)
+ok("com certeza não entrou: os R$ 50 vão na próxima conta", r and r[1] == "br365~3" and r[3] == 50, m[1])
 
 # 31/12: começo do e-mail
 ok("e-mail lido do texto da casa", AP.do_texto('{"id":1,"email":"joao.silva@gmail.com"}') == "joao.silva")

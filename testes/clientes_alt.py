@@ -27,7 +27,7 @@ OP = pegar("robo/onewin_ponte.py", {"ler"}, {"re": re, "CP": CP, "CASA_RE": "1wi
 A = pegar("clientes/apostador.py", {"_tp_chave", "_tp_sels", "_ler_tp", "ALT_CASAS", "_ALT_RX", "_alts", "candidatos", "NOME", "base", "n_conta"},
           {"re": re, "json": json, "CP": CP, "OP": OP, "LEITORES": []})
 A.candidatos.__globals__["LEITORES"][:] = [(None, CP.ler), ("thunderpick", A._ler_tp)]
-R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_FAMILIAS", "clones", "nas_clones", "ja_apostado", "ler_tip", "CASA_RX", "unidade_de", "contas_de", "sem_limite_dia"},
+R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "valores_contas", "SO_CLONES", "clones", "nas_clones", "ja_apostado", "ler_tip", "CASA_RX", "unidade_de", "contas_de", "sem_limite_dia"},
           {"no_stop": lambda c: False, "FI": __import__("filtros"), "re": re, "json": json, "A": A, "CP": CP, "MP": types.SimpleNamespace(ativo=lambda c: True), "ja_tem": lambda *a, **k: False,
            "ja_tem_boost": lambda *a: False, "ja_hoje": lambda c: 0})
 

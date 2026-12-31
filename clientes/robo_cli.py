@@ -490,13 +490,16 @@ def valores_contas(cli, casa, total, limite=None):
 
 # 30/12 (Bika: "a Trunfo é clone da BR365 em superodds ... vou precisar de 15 contas, essas 5 que excede ele pega na Trunfo"):
 # 31/12 (Victor: "se vale 9% e tinha 4 contas na BR365, ele deveria poder passar o resto nos clones"): vale para a superodd do tópico
-# da Cúpula e para a dos canais do Peixe. Casa nova = pôr no grupo (a ordem é a ordem em que o que falta vai).
-SO_FAMILIAS = [("99play", "trunfobet"), ("br365", "velvetspin", "betaro")]   # lista do Victor (31/12)
+# da Cúpula e para a dos canais do Peixe. A ordem é a ordem em que o que falta vai; casa que não tem a superodd é pulada.
+# Lista do Victor (31/12): 99play + Trunfobet; BR365 + Velvet + Betaro. Conferido nas listas públicas das casas às 10:40 do mesmo dia:
+# BR365 = Trunfobet (20 de 20 números iguais) e Velvet = Betaro (20 de 20); os outros pares, 0 -> a que bate vem primeiro.
+SO_CLONES = {"br365": ["trunfobet", "velvetspin", "betaro"], "trunfobet": ["br365", "99play"], "99play": ["trunfobet"],
+             "velvetspin": ["betaro", "br365"], "betaro": ["velvetspin", "br365"]}
 
 
 def clones(casa):
     """casas com a MESMA superodd, sem a própria."""
-    return next(([c for c in f if c != A.base(casa or "")] for f in SO_FAMILIAS if A.base(casa or "") in f), [])
+    return SO_CLONES.get(A.base(casa or ""), [])
 
 
 def nas_clones(cli, casa, t, tk=None):
@@ -778,10 +781,11 @@ def _proxima_conta(cli, casa, t, ok, res, pedido, feito):
         sem = t.get("_sem_so")
         if sem is not None and not _INCERTO.search(res or "") and re.search(r"superodd não está mais na casa|super odd não encontrada|não achei a seção", res or "", re.I):
             sem.add(A.base(casa))   # 31/12: a superodd não está nessa casa -> só as contas das clones
+            t["_muda"] = A.base(casa) != A.base(t.get("_casa_so") or casa)   # (na clone não vale um aviso no Telegram: fica só no painel)
             prox[:] = [k for k in prox if A.base(k) not in sem]
             if not prox:
                 return None
-        elif _INCERTO.search(res or "") or not re.search(r"💸|não está logad|deslogad", res or "", re.I):
+        elif _INCERTO.search(res or "") or not re.search(r"💸|não está logad|deslogad|não entrou: .*saldo continuou igual", res or "", re.I):
             return None
         v, t2, nota = pedido, dict(t), f"a {nomec(cli, casa)} não deu ({str(res)[:60]})"
     if v < PECA_MIN:
@@ -891,7 +895,7 @@ async def _rodar(cli, aid, casa, t, valor):
         import html as H
         f2 = lambda v: f"{float(v):.2f}".replace(".", ",") if v else "—"
         cab = ("✅" if ok and real else "🧪" if ok else "❌") + f" <b>{nomec(cli, casa)}</b> · {TG.TIPSTER.get(t.get('_tipster'), t.get('_tipster') or '')}"
-        mid_aviso = await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join([cab, f"🆚 {H.escape(t.get('jogo') or '')}", f"📌 {H.escape(t.get('pick') or '')}",
+        mid_aviso = None if t.get("_muda") else await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join([cab, f"🆚 {H.escape(t.get('jogo') or '')}", f"📌 {H.escape(t.get('pick') or '')}",
                                 f"🏷️ {f2(odd or t.get('odd'))} · 💰 R$ {f2(valor)}" + (f" · 🚦 limite R$ {f2(_lim_tip(t))}" if _lim_tip(t) else ""),
                                 H.escape(res if ok else texto_claro(res, t.get("odd")))] + ([sx] if sx else []) +
                                 ([f"↪️ Vou tentar na <b>{nomec(cli, alt_task[1])}</b>"] if alt_task else []) +
