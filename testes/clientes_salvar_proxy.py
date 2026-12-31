@@ -145,7 +145,7 @@ async def pagina():
         await bt.click()
         await pg.wait_for_function("document.querySelector('[data-pxpmsg]').textContent.includes('✓ Salvo')")
         ok("salvou: avisa, limpa o campo e manda para o cliente certo", pedidos[-1] == {"id": 5, "proxy": NOVO, "rota": "editar"} and await cp.input_value() == "")
-        sn, k = pg.locator('[data-pxksalvar="5"]:not([data-tirar])'), len(pedidos)
+        sn, k = pg.locator('[data-pxksalvar="5"]:not([data-pxtirar])'), len(pedidos)
         ok("só aparecem as casas liberadas", await pg.locator('[data-pxde="5"]').count() == 3)
         await cp.fill(NOVO)
         await sn.click()
@@ -159,9 +159,15 @@ async def pagina():
         ok("manda só as marcadas", pedidos[-1] == {"id": 5, "casas": ["1win", "99play"], "proxy": NOVO, "rota": "casas_proxy"}, pedidos[-1])
         ok("depois de salvar, nada fica marcado", await pg.locator('[data-pxde="5"].on').count() == 0)
         await pg.locator('[data-pxkmarcar="5"]').click()
-        await pg.locator('[data-tirar="1"]').click()
+        perguntas = []
+
+        async def dialogo(d):
+            perguntas.append(d.message)
+            await d.accept()
+        pg.on("dialog", dialogo)
+        await pg.locator('[data-pxtirar="1"]').click()
         await pg.wait_for_function("document.querySelectorAll('[data-pxde].on').length === 0")
-        ok("marcar todas e tirar", pedidos[-1]["proxy"] == "" and len(pedidos[-1]["casas"]) == 3, pedidos[-1])
+        ok("marcar todas e tirar", pedidos[-1]["proxy"] == "" and len(pedidos[-1]["casas"]) == 3 and not perguntas, (pedidos[-1], perguntas))
         await b.close()
 
 servidor()

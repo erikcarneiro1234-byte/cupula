@@ -886,7 +886,7 @@ async function carregarAdm() {
     <p class="suave" style="font-size:13px;margin-bottom:6px">Ou use só em algumas casas: cole o proxy acima, marque e salve (🌐 = já tem proxy próprio)</p>
     <div class="chips">${pxCasas(c).map(k => `<button class="chip ${(PXSEL[c.id] || new Set()).has(k) ? "on" : "off"}" data-pxk="${k}" data-pxde="${c.id}" style="text-decoration:none">${esc(pxNome(k))}${c.casas[k].px ? " 🌐" : ""}</button>`).join("")}</div>
     <div class="linha" style="margin:10px 0"><button class="b b2" data-pxkmarcar="${c.id}">Marcar todas</button>
-      <button class="b b2" data-pxksalvar="${c.id}">Salvar nas marcadas</button><button class="b b2" data-pxksalvar="${c.id}" data-tirar="1">Tirar das marcadas</button></div>
+      <button class="b b2" data-pxksalvar="${c.id}">Salvar nas marcadas</button><button class="b b2" data-pxksalvar="${c.id}" data-pxtirar="1">Tirar das marcadas</button></div>
     <p data-pxpmsg="${c.id}" class="suave" style="font-size:14px;margin:0 0 10px">${esc(PXMSG[c.id] || "")}</p>
     <p class="suave" style="font-size:13px;margin-bottom:6px">Casas liberadas (toque para trocar)</p>
     <div class="chips">${ADM.casas.map(k => { const x = (c.casas || {})[k.k] || {};
@@ -942,7 +942,7 @@ document.addEventListener("click", async e => {
     if (t.dataset.pxkmarcar) { const id = t.dataset.pxkmarcar, bs = [...document.querySelectorAll(`[data-pxde="${id}"]`)], on = !bs.every(b => b.classList.contains("on"));
       PXSEL[id] = new Set(on ? bs.map(b => b.dataset.pxk) : []); bs.forEach(b => { b.classList.toggle("on", on); b.classList.toggle("off", !on); }); return; }
     if (t.dataset.pxpsalvar || t.dataset.pxksalvar) {   // 31/12 (Victor: "faz um botão pra salvar"): salva, testa e diz o que deu
-      const so = !!t.dataset.pxksalvar, tirar = !!t.dataset.tirar, id = t.dataset.pxpsalvar || t.dataset.pxksalvar, casas = [...(PXSEL[id] || [])],
+      const so = !!t.dataset.pxksalvar, tirar = !!t.dataset.pxtirar, id = t.dataset.pxpsalvar || t.dataset.pxksalvar, casas = [...(PXSEL[id] || [])],
         i = document.querySelector(`input[data-pxp="${id}"]`), m = document.querySelector(`[data-pxpmsg="${id}"]`), v = i.value.trim();
       if (!v && !tirar) { m.textContent = "Cole o proxy no campo antes de salvar."; return; }
       if (so && !casas.length) { m.textContent = "Marque pelo menos uma casa."; return; }
