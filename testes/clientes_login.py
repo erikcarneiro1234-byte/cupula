@@ -51,7 +51,7 @@ async def caso(br, modo, casa="betou", salvar=True, vezes=1):
     page.on("console", lambda m: envios.append(1) if m.text == "envio" else None)
 
     async def rota(r):
-        if modo == "outro" and "betou.fun" in r.request.url:
+        if modo == "outro" and "bettou.com" in r.request.url:
             return await r.fulfill(content_type="text/html", body="<script>location.replace('https://betou-falsa.example/')</script>")
         await r.fulfill(content_type="text/html; charset=utf-8", body=PAGINA % modo)
     await ctx.route("**/*", rota)
@@ -117,6 +117,19 @@ async def main():
             r = await LC.tentar(page, 5, "betou", ler_saldo)
             LC._JS_SALDO = js
             igual(nome, (r, len(envios), st()), quer); await ctx.close()
+        # 01/01 (Bika, 3 de 3): a página recarrega sozinha no meio da leitura do saldo, e também logo depois do Enter
+        for nome, extra in (("recarrega durante a leitura", "if (!sessionStorage.v) setTimeout(() => { sessionStorage.v = 1; location.reload() }, 5000)"),
+                            ("recarrega depois do Enter", "document.addEventListener('keydown', e => { if (e.key === 'Enter') setTimeout(() => location.replace('/dentro'), 1000) })")):
+            ctx = await br.new_context(); page = await ctx.new_page(); envios, navs = [], []
+            page.on("console", lambda m: envios.append(1) if m.text == "envio" else None)
+            page.on("framenavigated", lambda f: navs.append(f.url))
+
+            async def rota(r):
+                m = "ja" if r.request.url.endswith("/dentro") else "nada" if "Enter" in nome else "ok"
+                await r.fulfill(content_type="text/html; charset=utf-8", body=PAGINA % m + f"<script>{extra}</script>")
+            await ctx.route("**/*", rota)
+            LC.salvar(5, "betou", EMAIL, SENHA)
+            igual(nome, (await LC.tentar(page, 5, "betou", ler_saldo), len(envios), st(), len(navs) >= 2), ((True, ""), 1, "ok", True)); await ctx.close()
         await br.close()
 
     # nova tentativa do bilhete (apostador._com_login)

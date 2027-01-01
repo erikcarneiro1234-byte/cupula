@@ -1867,7 +1867,7 @@ async def _plat_lateral(page, M, casa, t, brl, real, minimo):
 # ------------------------------------------------------------------ 30/12 (dono): superodds da Cúpula para os clientes
 # O robô do dono grava cada superodd do grupo em /opt/robo/superodds_feed.json; aqui ela vai na conta do cliente com o
 # MESMO executor do robô do dono (casas/plataforma.py: abre o link, acha o card da super odd e confere tudo).
-SO_URL = {"99play": "https://99play.io/sports", "velvetspin": "https://velvetspin.fun/sports", "betou": "https://betou.fun/sports",
+SO_URL = {"99play": "https://99play.io/sports", "velvetspin": "https://velvetspin.fun/sports", "betou": "https://bettou.com/sports",
           "betaro": "https://betarobet.com/sports", "br365": "https://br365.xyz/sports", "trunfobet": "https://trunfopt.com/sports"}
 SO_CASA = [(r"99\s*play", "99play"), (r"velvet", "velvetspin"), (r"bett?ou", "betou"), (r"betaro", "betaro"),
            (r"br\s*365", "br365"), (r"trunfo", "trunfobet")]

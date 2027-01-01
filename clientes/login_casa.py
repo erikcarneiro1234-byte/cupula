@@ -24,7 +24,7 @@ CHAVE = PASTA / ".chave_logins"
 # casa -> clientes que podem salvar o login (None = todos). Liberar casa/cliente novo = só mexer aqui.
 LIBERADO = {"betou": {5}}          # 31/12 (Victor: "prefiro que o Bika teste"): só o cliente 5
 HOSTS = {"betou": {"betou.fun", "bettou.com"}}   # betou.fun leva para bettou.com (visto em 31/12)
-URL = {"betou": "https://betou.fun/sports"}
+URL = {"betou": "https://bettou.com/sports"}   # direto: o betou.fun pula para cá ~5 s depois de abrir, no meio da leitura (01/01)
 ESPERAS = (5, 15)                  # a página não abriu e a senha não foi enviada: de novo na hora
 ADIA_S, VOLTAS = 300, 6            # login recém-salvo que não abriu: volta de 5 em 5 min, 6 no total
 CAI_DE_NOVO_S = 600                # entrou e caiu em menos de 10 min: não fica entrando em círculo
@@ -214,6 +214,20 @@ def _endereco_ok(url, casa):
     return u.scheme == "https" and (u.hostname or "").removeprefix("www.") in HOSTS[casa]
 
 
+_MUDOU = re.compile(r"context was destroyed|because of a navigation|cannot find context|frame was detached", re.I)
+
+
+async def _calma(page, ler, vezes=5):
+    """lê a página; se ela recarregar sozinha no meio da leitura, espera e lê de novo. Só leitura: nunca envolve digitar nem Enter."""
+    for i in range(vezes):
+        try:
+            return await ler()
+        except Exception as e:
+            if i == vezes - 1 or not _MUDOU.search(str(e)):
+                raise
+        await page.wait_for_timeout(1500)
+
+
 async def _texto(page):
     return await page.evaluate("document.body ? document.body.innerText : ''")
 
@@ -227,9 +241,9 @@ async def _entrar(page, casa, email, senha, ler_saldo, passo):
     passo["onde"] = "abrir"
     await page.goto(URL[casa], wait_until="domcontentloaded", timeout=45000)
     await page.wait_for_timeout(4000)
-    if (await ler_saldo(page))[0] is not None:
+    if (await _calma(page, lambda: ler_saldo(page)))[0] is not None:
         return "ja"
-    if await _captcha(page):
+    if await _calma(page, lambda: _captcha(page)):
         return "captcha"
     passo["onde"] = "formulário"
     # a página tem também o cadastro, com outros campos de e-mail/senha: vale o form com SÓ usuário + 1 senha "current-password"
@@ -248,21 +262,23 @@ async def _entrar(page, casa, email, senha, ler_saldo, passo):
     await usuario.fill(email, timeout=8000)
     await campo.fill(senha, timeout=8000)
     antes = await _texto(page)
+    if await usuario.input_value(timeout=3000) != email or await campo.input_value(timeout=3000) != senha or not _endereco_ok(page.url, casa):
+        return "form"                                  # a página recarregou e apagou o que foi digitado: nada foi enviado
     passo.update(enviou=True, onde="depois de enviar")
     await campo.press("Enter", timeout=8000)           # uma vez só
     for _ in range(12):
         await page.wait_for_timeout(1000)
-        if (await page.evaluate(_JS_SALDO)):
+        if await _calma(page, lambda: page.evaluate(_JS_SALDO)):
             return "ok"
-        txt = await _texto(page)
-        if await _captcha(page):
+        txt = await _calma(page, lambda: _texto(page))
+        if await _calma(page, lambda: _captcha(page)):
             return "captcha"
         novo = "\n".join(x for x in txt.split("\n") if x not in antes)   # só o que apareceu depois do Enter
         if _CODIGO.search(novo):
             return "codigo"
         if _SENHA.search(novo):
             return "senha"
-    return "ok" if (await ler_saldo(page))[0] is not None else "incerto"
+    return "ok" if (await _calma(page, lambda: ler_saldo(page)))[0] is not None else "incerto"
 
 
 # saldo "R$ 1.234,56" no topo da página (mesma leitura do robo/casas/plataforma.py, sem esperar)
