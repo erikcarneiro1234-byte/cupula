@@ -35,6 +35,7 @@ import login_casa as LC         # 31/12 (Victor): login automático, só para qu
 import px_saude as PS             # 31/12: o proxy abre conexão com a casa?
 import vigia as VG              # 31/12 (Victor): separa e junta os erros das apostas
 import filtros as FI            # 30/12 (Victor): esportes e odd que o cliente escolheu em cada casa
+import perdidas as PD           # 01/01 (Victor): tips que chegaram com o robô pausado
 
 PASTA = Path(os.environ.get("CLIENTES_PASTA", "/opt/clientes"))
 DB = PASTA / "clientes.db"
@@ -179,7 +180,7 @@ def limites(cli):
 
 def reais(v):
     return f"{float(v):.2f}".replace(".", ",").replace(",00", "")
-CONFIG_PADRAO = {"unidade": 50, "teto": 200, "lim_dia": 1000, "stop": 300, "modo": "teste", "contas_modo": "partes", "ev": False, "ev_de": "00:00", "ev_ate": "23:59",
+CONFIG_PADRAO = {"unidade": 50, "teto": 200, "lim_dia": 1000, "stop": 300, "modo": "teste", "contas_modo": "partes", "perdidas": "perguntar", "perdidas_queda": 5, "ev": False, "ev_de": "00:00", "ev_ate": "23:59",
                  "ev_min": 2.0, "ev_odd_min": 1.6, "ev_odd_max": 10.0, "ev_horas": 4, "ev_u_max": 3.0, "ev_u_jogo": 4.0}
 
 
@@ -1457,6 +1458,10 @@ class H(BaseHTTPRequestHandler):
                     cf["stake_ivi"] = bool(q["stake_ivi"])
                 if "alt_fora" in q:   # 30/12 (Victor): tip de casa que o robô não faz -> ALT da tip (o cliente liga; padrão desligado)
                     cf["alt_fora"] = bool(q["alt_fora"])
+                if q.get("perdidas") in PD.MODOS:   # 01/01 (Victor): tips que chegaram com o robô pausado
+                    cf["perdidas"] = q["perdidas"]
+                if "perdidas_queda" in q:
+                    cf["perdidas_queda"] = PD.queda(q)
                 if q.get("contas_modo") in ("partes", "cheio"):   # 30/12 (Victor): o total da tip repartido entre as contas (padrão)
                     cf["contas_modo"] = q["contas_modo"]
                     cf.pop("contas_valor", None)

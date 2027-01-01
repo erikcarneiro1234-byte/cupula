@@ -90,6 +90,15 @@
         com o mesmo valor da tip). Se ela paga um pouco menos, mas ainda acima da odd justa do post, aposta o valor que a
         calculadora do Peixe dá nessa odd menor. Abaixo da justa ou sem a linha, nada muda. Precisa da Ivibet conectada na aba Casas.
         Em "Pegar direto na Stake" o robô deixa a Ivibet de lado (a Stake ainda está chegando no robô: por enquanto a tip fica só registrada).</p>
+      <h3 style="margin:18px 0 8px">😴 Tips que chegaram com o robô pausado</h3>
+      <div class="form">
+        <label class="campo">Quando eu voltar a apostar<select id="perdidas">
+          <option value="perguntar">Mostrar e perguntar (padrão)</option><option value="sozinho">Pegar sozinho</option><option value="nao">Não pegar, só as novas</option></select></label>
+        <label class="campo">A odd pode ter caído até (%)<input id="perdidas_queda" type="number" min="0" max="20" step="0.5"></label>
+      </div>
+      <p class="suave" style="margin:6px 0 14px;font-size:13px">ℹ️ <b>Vai dormir?</b> Pause o robô no bot (/menu). Na volta, ele pega as tips das últimas 12 horas que
+        ainda valem: jogo que <b>não começou</b> e odd que caiu no máximo essa %. Com 5%, uma tip de 2,00 vale até 1,90. Nunca abaixo da odd justa
+        (sem a justa na tip, o máximo é 2%), e sempre dentro dos seus limites.</p>
       <div class="modo" id="modos">
         <button data-m="teste"><b>Teste</b><span class="suave">Monta o bilhete e confere, não aposta</span></button>
         <button data-m="real"><b>Real</b><span class="suave">Aposta sozinho nas suas casas</span></button>

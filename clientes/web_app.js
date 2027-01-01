@@ -124,6 +124,7 @@ function tudo() {
   if ($("contasValor")) { $("contasValor").value = e.config.contas_modo === "cheio" ? "cheio" : "partes"; contasAviso(e); $("contasValor").onchange = () => contasAviso(e); }
   if ($("cocoCasa")) $("cocoCasa").value = e.config.coco_casa || "cada";
   if ($("altFora")) $("altFora").value = e.config.alt_fora ? "1" : "0";
+  if ($("perdidas")) { $("perdidas").value = e.config.perdidas || "perguntar"; if (document.activeElement !== $("perdidas_queda")) $("perdidas_queda").value = e.config.perdidas_queda ?? 5; }
   filtroDesenhar(e); filtroLista(e);
   uniTipDesenhar(e);
   cgDesenhar(e);
@@ -572,7 +573,7 @@ document.addEventListener("click", async e => {
       delete $("evCasas").dataset.mexeu; EU = await api("/config", q); tudo(); $("evSalvo").textContent = "Salvo.";
     }
     if (t.id === "salvar") {
-      const q = {modo, contas_modo: $("contasValor").value, stake_ivi: $("stakeIvi").value === "1", coco_casa: $("cocoCasa").value, alt_fora: $("altFora").value === "1",
+      const q = {modo, contas_modo: $("contasValor").value, stake_ivi: $("stakeIvi").value === "1", coco_casa: $("cocoCasa").value, alt_fora: $("altFora").value === "1", perdidas: $("perdidas").value, perdidas_queda: $("perdidas_queda").value === "" ? 5 : +$("perdidas_queda").value,
                  unidade_tip: Object.fromEntries([...document.querySelectorAll("[data-ut]")].map(x => [x.dataset.ut, +x.value || 0]))}; for (const k of ["unidade", "teto", "lim_dia", "stop"]) q[k] = +$(k).value;
       EU = await api("/config", q); tudo(); $("salvo").textContent = "Salvo.";
     }

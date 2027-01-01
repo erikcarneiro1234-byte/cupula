@@ -54,7 +54,7 @@ NS = pega("clientes/robo_cli.py", {"volta", "_busca_link", "_avisa_nao_pegou", "
           {"re": re, "json": json, "time": time, "datetime": datetime, "asyncio": asyncio, "db": db, "POSTS": TMP / "p.json", "clientes_ligados": lambda todos=False: CLS, "_tarefa": TAREFAS.append,
            "A": types.SimpleNamespace(candidatos=candidatos, base=AP["base"], NOME={"thunderpick": "Thunderpick"}), "TG": types.SimpleNamespace(links_msg=links_msg, ligado=lambda c: True, TIPSTER={"girino": "Girino"}),
            "FI": types.SimpleNamespace(esportes_do_post=lambda t: [], limite_do_post=lambda t: None), "MP": types.SimpleNamespace(ativo=lambda c: True), "unidade_de": lambda cf, tk: 50,
-           "clones_com": lambda *a: [], "clones": lambda c: [], "_filtrar": lambda cf, c: (c, "", None), "_deslike": nada, "_tip_espera": nada, "_na_mao": nada, "_avisa_falta": nada, "_rodar": nada})
+           "clones_com": lambda *a: [], "clones": lambda c: [], "_filtrar": lambda cf, c: (c, "", None), "_deslike": nada, "_tip_espera": nada, "_guarda_perdida": lambda *a, **k: None, "_na_mao": nada, "_avisa_falta": nada, "_rodar": nada})
 TUDO = []
 
 

@@ -1170,6 +1170,9 @@ async def _executar(page, casa, t, brl, real):
     minimo = t.get("justa") or (t["odd"] * 0.98 if t.get("odd") else None)
     if not minimo:
         return False, "não li a odd da tip — não apostei", None, _r(brl)
+    t.pop("_piso", None)
+    if t.get("_queda") is not None and t.get("odd") and (piso := t["odd"] * (1 - t["_queda"] / 100)) > minimo:   # 01/01: tip que esperou a pausa
+        minimo = t["_piso"] = piso
     if t.get("_promo") and casa in PLAT:
         return await _promo(page, casa, t, brl, real, max(minimo, t["odd"] - 0.011))
     if casa in ("cocobet", "botaficha", "mystake"):
@@ -1200,6 +1203,8 @@ def _odd_ok(odd, minimo, t):
     if t.get("odd") and odd > t["odd"] * ODD_ACIMA:   # 30/12 (Thunderpick: tip +1 @1.68, o bilhete era -1 @6.20): odd boa demais = outra linha
         return f"odd no bilhete {odd} muito acima da tip ({t['odd']}): parece outra linha — não apostei"
     if odd + 1e-9 < minimo:
+        if t.get("_piso"):
+            return f"odd no bilhete {odd} abaixo do que você aceita depois da pausa ({t['_queda']:g}% a menos que a da tip) — não peguei"
         return f"odd no bilhete {odd} abaixo da {'justa' if t.get('justa') else 'odd da tip -2%'} {round(minimo, 3)} — não peguei"
     if not t.get("_promo") and (t.get("n_sel") or len(t.get("sels") or [1])) == 1 and odd < (t.get("_min_cli") or ODD_MIN) - 1e-9:   # (superodd não tem odd mínima)
         return (f"odd {odd} abaixo da sua mínima {t['_min_cli']:.2f}" if t.get("_min_cli") else f"odd {odd} abaixo de 1,60") + " — não peguei"

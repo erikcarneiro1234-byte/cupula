@@ -139,7 +139,7 @@ with db() as c:
     c.execute("create table casas(cliente, casa, quando real, saldo_t real, deslogada real, desl_aviso real, sessao text, sessao_t real, sessao_ok real)")
     c.execute("create table eventos(quando, cliente, texto)")
 arv = ast.parse((RAIZ / "clientes/robo_cli.py").read_text(encoding="utf-8"))
-quer = {"_deslogou", "_tip_espera", "_sessao_uma", "_AVISO_ESPERA", "_ini_ts", "BRT"}
+quer = {"_deslogou", "_tip_espera", "_poe_na_fila", "_sessao_uma", "_AVISO_ESPERA", "_ini_ts", "BRT"}
 arv.body = [x for x in arv.body if getattr(x, "name", None) in quer or (isinstance(x, ast.Assign) and getattr(x.targets[0], "id", None) in quer)]
 AVISOS, RODOU, LIKE, EST = [], [], [], {}
 sys.modules["bot_cli"] = types.SimpleNamespace(avisar=lambda cid, txt, *a: AVISOS.append(txt))

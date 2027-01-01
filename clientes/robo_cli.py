@@ -26,6 +26,7 @@ import apostador as A          # 29/12: aposta de verdade com a sessão do clien
 from apostador import CP
 import vigia as VG                # 31/12: o que fazer com a aposta que não saiu
 import sessao as SE               # 31/12: a conta continua logada? (antes de chegar a tip)
+import perdidas as PD             # 01/01: tips que chegaram com o robô pausado
 import login_casa as LC           # 31/12: login automático (só quem salvou, só casa sem captcha)
 import asyncio
 
@@ -59,6 +60,7 @@ def criar():
                      casa text, jogo text, pick text, odd real, u real, valor real, modo text, status text, msg text,
                      unique(cliente, post))""")
         c.execute("create table if not exists conferindo(aid integer primary key, cliente integer, casa text, dados text, quando real)")   # 31/12: apostas em dúvida que o robô está conferindo
+        PD.criar(c)
         for col in ("resultado text", "lucro real"):
             try:
                 c.execute(f"alter table apostas add column {col}")
@@ -1109,6 +1111,16 @@ async def _tip_espera(cli, aid, lista, tip, tk, extra=None):
     st, valor, casa, msg, t = decidir(novo, lista, tip, tk)
     if st != "fila":
         return await fim(f"{antes} · tentei depois: {msg}")
+    idas, extra = _poe_na_fila(novo, aid, t, valor, f"🔁 {msg}", msg, extra)
+    print(f"cliente {cli['id']} tip que esperava a casa ({aid}): {msg}", flush=True)
+    _tarefa(_avisa_falta(novo, t))
+    for n, (i, conta, v) in enumerate(idas):
+        _tarefa(_rodar(novo, i, conta, dict(t, _tipster=tk, _t1=chegou, **dict(extra, _post=post if not n else None)), v))
+
+
+def _poe_na_fila(novo, aid, t, valor, msg1, msg, extra, agora=False):
+    """tip que já tinha linha no painel (esperava a casa, ou chegou com o robô pausado) vai agora -> ([(aid, conta, valor)], extra).
+    agora=True: a linha passa a contar no dia de hoje (limite do dia)."""
     contas, idas = t["_contas"], []
     if len(contas) > 1:
         extra = {k: v for k, v in extra.items() if k not in ("_cands", "_tipobj", "_k")}
@@ -1117,18 +1129,204 @@ async def _tip_espera(cli, aid, lista, tip, tk, extra=None):
         for n, conta in enumerate(contas):
             v = t["_valores"].get(conta, valor)
             if not n:
-                c.execute("update apostas set status='fila', casa=?, valor=?, u=?, msg=? where id=?", (conta, v, t.get("u"), f"🔁 {msg}", aid))
+                c.execute("update apostas set status='fila', casa=?, valor=?, u=?, msg=?, quando=?, modo=? where id=?",
+                          (conta, v, t.get("u"), msg1, time.time() if agora else r["quando"], novo["cfg"]["modo"], aid))
                 idas.append((aid, conta, v))
             else:
                 cur = c.execute("insert or ignore into apostas(cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg)"
-                                " values(?,?,?,?,?,?,?,?,?,?,?,?,?)", (cli["id"], time.time(), f"{r['post']}~{n + 1}", r["tipster"], conta, r["jogo"], r["pick"],
+                                " values(?,?,?,?,?,?,?,?,?,?,?,?,?)", (novo["id"], time.time(), f"{r['post']}~{n + 1}", r["tipster"], conta, r["jogo"], r["pick"],
                                                                        r["odd"], t.get("u"), v, novo["cfg"]["modo"], "fila", msg))
                 if cur.rowcount:
                     idas.append((cur.lastrowid, conta, v))
-    print(f"cliente {cli['id']} tip que esperava a casa ({aid}): {msg}", flush=True)
-    _tarefa(_avisa_falta(novo, t))
-    for n, (i, conta, v) in enumerate(idas):
-        _tarefa(_rodar(novo, i, conta, dict(t, _tipster=tk, _t1=chegou, **dict(extra, _post=post if not n else None)), v))
+    return idas, extra
+
+
+# ------------------------------------------------------------------ 01/01 (Victor): tips que chegaram com o robô pausado (perdidas.py)
+def _guarda_perdida(cli, aid, st, lista, **d):
+    """o cliente pausou e a tip chegou: guarda para quando ele voltar. lista = [(casa, t)]; nos grupos vai o texto do post (lê de novo)."""
+    if st != "parado" or not aid or not lista or not cli["cfg"].get("pausado") or PD.modo(cli["cfg"]) == "nao" or not MP.ativo(cli):
+        return
+    try:
+        with db() as c:
+            PD.guardar(c, aid, cli["id"], d if d.get("texto") else dict(d, lista=lista), d.get("quando"))
+    except Exception as e:
+        print(f"cliente {cli['id']} guardar tip da pausa {aid}:", repr(e)[:150], flush=True)
+
+
+def _hora_na_lista(jogo):
+    """superodd/tópico não traz a hora do jogo -> a da lista do AutoTracker, ou None (não chuta)."""
+    try:
+        import ev_autotracker as EVA
+        for i in ([] if " / " in str(jogo) else json.loads(EV_LISTA.read_text(encoding="utf-8")).get("itens") or []):
+            if i.get("inicio") and EVA.mesmo_jogo(i.get("jogo"), jogo):
+                return _ini_ts({"inicio": i["inicio"]})
+    except Exception as e:
+        print("hora do jogo:", repr(e)[:120], flush=True)
+    return None
+
+
+async def _abre_perdida(r, cf):
+    """linha da tabela -> {aid, quando, lista, tip, tk, ini, extra, ref}; lista vazia = não leio mais."""
+    d = json.loads(r["dados"])
+    tx, tip, k = d.get("texto"), None, d.get("k")
+    if tx:
+        lista, tip = A.candidatos(tx)[0], ler_tip(tx)
+        for c, t in lista:
+            t.update(_texto=tx, _esp=FI.esportes_do_post(tx), _lim=FI.limite_do_post(tx))
+            if t.get("_promo") and clones(c):
+                await A.ver_clones(c, clones(c), t)
+        ini = PD.hora_do_post(tx, r["quando"])
+    else:
+        lista = [(c, t) for c, t in d.get("lista") or []]
+        ini = _ini_ts(lista[0][1]) if lista else None
+    if lista and not ini:
+        ini = _hora_na_lista(lista[0][1].get("jogo"))
+    q = PD.queda(cf)
+    for _, t in lista:
+        t.update(_queda=q, _ini_ts=ini)
+        if t.get("_ivi"):   # Ivibet com odd menor que a da tip: o valor foi calculado para aquela odd -> só se ela não caiu
+            t["_odd_min"] = float(t["odd"]) if t.get("_menor") else max(float(t["_odd_min"]), float(t["odd"]) * (1 - q / 100))
+    return {"aid": r["aid"], "quando": r["quando"], "lista": lista, "tip": tip, "tk": d.get("tk"), "ini": ini, "ref": d.get("ref"), "post": d.get("post"),
+            "extra": {"_cands": lista, "_tipobj": tip, "_k": k} if tx else {}}
+
+
+async def _separa_perdidas(cli, rs):
+    """as tips guardadas -> (as que dá para pegar agora, {motivo: quantas ficaram de fora}). Não grava nem aposta nada."""
+    bons, fora, vistas, soma = [], {}, set(), 0.0
+    for r in rs:
+        p = await _abre_perdida(r, cli["cfg"])
+        if not p["lista"]:
+            continue
+        t0 = p["lista"][0][1]
+        kl = _chave_linha(t0.get("jogo"), t0.get("pick"))
+        if kl in vistas:
+            if not t0.get("aporte"):
+                continue   # a mesma tip em outro grupo
+            for _, t in p["lista"]:
+                t["_ref_ok"] = True   # a original está nesta lista: o aporte é só a diferença
+        st, valor, casa, msg, t = decidir(cli, p["lista"], p["tip"], p["tk"])
+        mot = None
+        if st == "fila":
+            mot = PD.porque_nao(p["quando"], p["ini"])
+            valor = round(sum(t["_valores"].values()), 2)
+            if not mot and not sem_limite_dia(cli) and ja_hoje(cli["id"]) + soma + valor > float(cli["cfg"]["lim_dia"]):
+                mot = "limite"
+            if not mot and soma + valor > PD.TETO_U * float(cli["cfg"]["unidade"]) + 0.01:
+                mot = "teto"
+        elif st == "limite":
+            mot = "limite"
+        elif str(msg).startswith(("💸", "🔑")):
+            mot = "casa"
+        else:
+            continue   # casa que ele não tem, filtro dele, repetida: não pegaria de qualquer jeito
+        if mot:
+            fora[mot] = fora.get(mot, 0) + 1
+            continue
+        vistas.add(kl)
+        soma += valor
+        bons.append(dict(p, jogo=t.get("jogo") or "", pick=t.get("pick") or "", casa=A.nome(A.base(casa)), odd=t.get("odd"), valor=valor))
+    return bons, fora
+
+
+_VARRENDO = set()
+
+
+async def volta_perdidas():
+    """o cliente voltou da pausa e tem tip guardada -> manda a lista (ou já pega, se ele escolheu assim); tocou em Pegar -> vai."""
+    with db() as c:
+        c.execute("delete from perdidas where quando<?", (time.time() - 3 * 86400,))
+        rs = [dict(r) for r in c.execute("select * from perdidas where estado in ('espera','ir') order by quando")]
+    if not rs:
+        return
+    import bot_cli
+    CL = {x["id"]: x for x in clientes_ligados(todos=True)}
+    for cid in dict.fromkeys(r["cliente"] for r in rs):
+        cli = CL.get(cid)
+        if not cli or cli["cfg"].get("pausado") or cid in _VARRENDO:
+            continue
+        meus = [r for r in rs if r["cliente"] == cid]
+        if any(r["estado"] == "ir" for r in meus):
+            _VARRENDO.add(cid)
+            _tarefa(_varrer(cid)).add_done_callback(lambda _, cid=cid: _VARRENDO.discard(cid))
+            continue
+        modo = PD.modo(cli["cfg"])
+        bons, fora = await _separa_perdidas(cli, meus) if modo != "nao" else ([], {})
+        lote, ids = int(time.time() * 1000), {b["aid"] for b in bons}
+        with db() as c:
+            for r in meus:
+                c.execute("update perdidas set estado=?, lote=?, ok=? where aid=? and estado='espera'",
+                          (("ir" if modo == "sozinho" else "perguntou") if r["aid"] in ids else "fora", lote, time.time(), r["aid"]))
+        print(f"cliente {cid} voltou da pausa: {len(meus)} tip(s) guardada(s), {len(bons)} dá para pegar, fora {fora} ({modo})", flush=True)
+        if bons:
+            bts = [] if modo == "sozinho" else [[{"text": f"✅ Pegar {'essa' if len(bons) == 1 else f'as {len(bons)}'}", "callback_data": f"g:s:{lote}"},
+                                                 {"text": "Deixar passar", "callback_data": f"g:n:{lote}"}]]
+            await asyncio.to_thread(bot_cli.avisar, cid, PD.texto_lista(bons, fora, cli["cfg"]), False, None, bts)
+        elif fora:
+            await asyncio.to_thread(bot_cli.avisar, cid, "🔎 Olhei as tips que chegaram na pausa: nenhuma dá mais para pegar. " + PD.texto_fora(fora), True)
+
+
+async def _varrer(cid):
+    """pega as tips que o cliente confirmou, uma de cada vez (as tips novas passam no meio), conferindo TUDO de novo em cada uma."""
+    import bot_cli
+    import html as H
+    puladas = []
+    while True:
+        with db() as c:
+            r = c.execute("select * from perdidas where cliente=? and estado='ir' order by quando limit 1", (cid,)).fetchone()
+        if not r:
+            break
+        r = dict(r)
+        pega = lambda: next((x for x in clientes_ligados(todos=True) if x["id"] == cid), None)
+        cli = pega()
+        if not cli or cli["cfg"].get("pausado"):   # pausou de novo no meio: fica guardada
+            with db() as c:
+                c.execute("update perdidas set estado='espera' where cliente=? and estado='ir'", (cid,))
+            break
+        mot, p = None, {}
+        if time.time() - float(r["ok"] or 0) > PD.VALE_OK:
+            mot = "passou muito tempo desde o seu ok"
+        else:
+            try:
+                p = await _abre_perdida(r, cli["cfg"])
+                t0 = p["lista"][0][1]
+                post = p["post"]
+                if post and await asyncio.wait_for(TG.reagiu(cid, *str(post).rsplit(":", 1)), 30):
+                    mot = "você deu 👍 no post, então entendi que pegou na mão"
+                elif p["ref"] and t0.get("aporte"):
+                    ok_ref = tem_post(cid, p["ref"]) or await asyncio.wait_for(TG.reagiu(cid, *str(p["ref"]).rsplit(":", 1)), 30)
+                    for _, t in p["lista"]:
+                        t["_ref_ok"] = ok_ref
+            except Exception as e:   # sem conseguir olhar o 👍, a tip pode já estar pega na mão
+                print(f"cliente {cid} tip da pausa {r['aid']}:", repr(e)[:150], flush=True)
+                mot = "não consegui conferir se você já tinha pegado na mão"
+        cli = pega()   # daqui até gravar 'fila' não tem espera: nenhuma outra tip entra no meio
+        if not mot and (not cli or cli["cfg"].get("pausado")):
+            continue
+        if not mot and (pq := PD.porque_nao(p["quando"], p["ini"])):
+            mot = {"comecou": "o jogo já começou", "velha": "a tip ficou velha"}.get(pq, "não sei a hora do jogo")
+        if not mot:
+            st, valor, casa, msg, t = decidir(cli, p["lista"], p["tip"], p["tk"])
+            mot = None if st == "fila" else msg
+            if not mot and _ja_no_track(cli, casa, dict(t, _t1=p["quando"]), t.get("odd"), round(sum(t["_valores"].values()), 2)):
+                mot = "essa já está no seu Track"
+        with db() as c:   # sai da lista ANTES de apostar: reinício no meio nunca aposta de novo
+            foi = c.execute("update perdidas set estado=? where aid=? and estado='ir'", ("nao" if mot else "feito", r["aid"])).rowcount
+            ap = c.execute("select jogo, pick, status from apostas where id=?", (r["aid"],)).fetchone()
+            if mot and ap:
+                c.execute("update apostas set msg=? where id=? and status='parado'", (f"chegou com o robô pausado · na volta não peguei: {mot}"[:400], r["aid"]))
+        if not foi or not ap or ap["status"] != "parado":
+            continue
+        if mot:
+            puladas.append((ap["jogo"], ap["pick"], mot))
+            continue
+        idas, extra = _poe_na_fila(cli, r["aid"], t, valor, f"🔎 chegou na pausa · {msg}", msg, p["extra"], agora=True)
+        print(f"cliente {cid} tip da pausa ({r['aid']}): {msg}", flush=True)
+        _tarefa(_avisa_falta(cli, t))
+        await asyncio.gather(*[_tarefa(_rodar(cli, i, conta, dict(t, _tipster=p["tk"], **dict(extra, _post=p["post"] if not n else None)), v))
+                               for n, (i, conta, v) in enumerate(idas)], return_exceptions=True)
+    if puladas:
+        ls = [f"• <b>{H.escape(j or '')}</b> · {H.escape(k or '')}: {H.escape(m)}" for j, k, m in puladas[:12]]
+        await asyncio.to_thread(bot_cli.avisar, cid, "🔎 Da lista da pausa, não peguei:\n" + "\n".join(ls), True)
 
 
 async def _sessao_uma():
@@ -1558,6 +1756,9 @@ async def volta(est):
                                      cli["cfg"]["modo"], st, msg))
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} {k} {conta}: {msg}", flush=True)
+                if not nconta:
+                    _guarda_perdida(cli, aid, st, cands, texto=texto, tk=CANAL_TIPSTER[canal], k=k, quando=quando, ref=p.get("ref"),
+                                    post=k if canal in cli["canais"] else None)
                 # 30/12 (dono): o robô queria pegar, mas não deu (limite, sem saldo, saiu da conta) -> 👎 no post (real)
                 if (aid and not nconta and canal in cli["canais"] and cli["cfg"].get("modo") == "real"
                         and st == "limite"):
@@ -1672,7 +1873,7 @@ async def volta_ivi(est):
             odd_stake = float(tip.get("odd") or p.get("odd_min") or 0)
             odd_min = float(p["odd_min"]) if p.get("menor") else odd_stake   # menor: só acima da justa +2%
             t = {"jogo": (i or {}).get("jogo") or " x ".join(tip.get("times") or []), "pick": (i or {}).get("mercado") or str(tip.get("tipo") or ""),
-                 "odd": (i or {}).get("odd") or odd_stake, "u": u, "_ivi": i, "_odd_min": odd_min, "_esp": [FI.esporte(tip.get("esporte"))]}
+                 "odd": (i or {}).get("odd") or odd_stake, "u": u, "_ivi": i, "_odd_min": odd_min, "_menor": bool(p.get("menor")), "_esp": [FI.esporte(tip.get("esporte"))]}
             if not i:
                 st, valor, casa, msg, t2 = "sem_casa", 0, "ivibet", f"Stake → Ivibet: {mot}", None
             elif not t["u"]:
@@ -1695,6 +1896,8 @@ async def volta_ivi(est):
                                      conta or "ivibet", t["jogo"], t["pick"], t["odd"], t["u"], valor, cli["cfg"]["modo"], st, msg))
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} Stake→Ivibet {p.get('chave')} {conta}: {msg}", flush=True)
+                if not nconta:
+                    _guarda_perdida(cli, aid, st, [("ivibet", t)], tk=grupo, post=meu_post)
                 if aid and not nconta and st == "sem_casa" and str(msg).startswith(("💸", "🔑")):
                     _tarefa(_tip_espera(cli, aid, [("ivibet", t)], None, grupo, {"_post": meu_post}))
                 if st == "fila" and aid and not nconta:
@@ -1821,6 +2024,8 @@ async def volta_cupula(est):
                                      jogo, tt["pick"], t.get("odd"), tt["u"], valor, cli["cfg"]["modo"], st, msg))
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} Cúpula {k} {conta}: {msg}", flush=True)
+                if not nconta:
+                    _guarda_perdida(cli, aid, st, [(casa, dict(tt, inicio=(t.get("vinculo") or {}).get("inicio") or t.get("inicio")))], tk=t["tipster"])
                 if aid and st == "filtro" and (t2 or {}).get("_alerta"):
                     _tarefa(_na_mao(cli, conta, t2, t["tipster"]))
                 if aid and not nconta and str(msg).startswith("🛡️"):
@@ -1881,6 +2086,8 @@ async def volta_so(est):
                                      t["jogo"], pick, d.get("odd"), t["u"], valor, cli["cfg"]["modo"], st, msg))
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} superodd {mid} {conta}: {msg}", flush=True)
+                if not nconta:
+                    _guarda_perdida(cli, aid, st, [(casa_so, t)] + [(k, t) for k in clones_com(casa_so, t)], tk="superodds")
                 if aid and st == "filtro" and (t2 or {}).get("_alerta"):
                     _tarefa(_na_mao(cli, conta, t2, "superodds", d.get("limite")))
                 if aid and not nconta and str(msg).startswith("🛡️"):
@@ -2226,6 +2433,7 @@ async def main():
             await volta_so(est)
             await volta_ivi(est)
             await volta_cupula(est)
+            await volta_perdidas()
             if time.time() - est.get("ft_t", 0) > 600:
                 est["ft_t"] = time.time(); await aviso_fim_teste(est)
             if time.time() - est.get("aq_t", 0) > 300:

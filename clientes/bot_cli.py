@@ -16,6 +16,8 @@ from pathlib import Path
 
 import requests
 
+import perdidas as PD   # 01/01: tips que chegaram com o robô pausado
+
 PASTA = Path("/opt/clientes")
 DB = PASTA / "clientes.db"
 BRT = timezone(timedelta(hours=-3))
@@ -59,7 +61,7 @@ def cliente_do_chat(chat):
     return dict(r) if r else None
 
 
-def avisar(cid, texto, silencioso=False, responder=None):
+def avisar(cid, texto, silencioso=False, responder=None, botoes=None):
     """manda no Telegram do cliente (se ele ligou o bot). Nunca levanta erro. -> id da mensagem (ou None).
     30/12: responder=id -> sai como resposta àquela mensagem (ex.: "entrou" respondendo o aviso "CONFIRA NA CASA")."""
     try:
@@ -67,6 +69,8 @@ def avisar(cid, texto, silencioso=False, responder=None):
             r = c.execute("select tg_chat from clientes where id=?", (cid,)).fetchone()
         if r and r["tg_chat"]:
             extra = {"reply_parameters": {"message_id": int(responder), "allow_sending_without_reply": True}} if responder else {}
+            if botoes:   # 01/01: a lista das tips da pausa
+                extra["reply_markup"] = {"inline_keyboard": botoes}
             j = tg("sendMessage", chat_id=int(r["tg_chat"]), text=texto[:4000], parse_mode="HTML", disable_web_page_preview=True,
                    disable_notification=bool(silencioso), **extra)
             return ((j or {}).get("result") or {}).get("message_id")
@@ -149,6 +153,21 @@ def _evento(cid, texto):
         pass
 
 
+def toque_perdidas(cq, cli, d):
+    _, sim, lote = (d.split(":") + ["", ""])[:3]
+    if sim == "s" and _cfg(cli).get("pausado"):
+        return tg("answerCallbackQuery", callback_query_id=cq["id"], text="O robô está pausado. Volte a apostar no /menu e toque aqui de novo.", show_alert=True)
+    with db() as c:
+        n = PD.responder(c, cli["id"], lote if lote.isdigit() else 0, sim == "s")
+    tg("answerCallbackQuery", callback_query_id=cq["id"], text="" if n else "Essa lista já foi respondida")
+    m = cq["message"]
+    tg("editMessageReplyMarkup", chat_id=m["chat"]["id"], message_id=m["message_id"], reply_markup={"inline_keyboard": []})
+    if n:
+        _evento(cli["id"], f"lista da pausa: {'mandou pegar' if sim == 's' else 'deixou passar'} {n} tip(s)")
+        tg("sendMessage", chat_id=m["chat"]["id"], text=(f"✅ Indo atrás {'dela' if n == 1 else f'das {n}'}, uma de cada vez. Te aviso o resultado de cada uma." if sim == "s"
+                                                          else "👌 Deixei passar. Sigo só com as tips novas."))
+
+
 def toque(cq):
     chat = (cq.get("message") or {}).get("chat", {}).get("id")
     cli = cliente_do_chat(chat)
@@ -158,6 +177,8 @@ def toque(cq):
     if d == "e":
         tg("answerCallbackQuery", callback_query_id=cq["id"])
         return mandar_entrada(cli)
+    if d.startswith("g:"):   # 01/01: "Pegar" / "Deixar passar" da lista da pausa
+        return toque_perdidas(cq, cli, d)
     if d.startswith("c:"):
         casa = d[2:]
         with db() as c:
@@ -173,6 +194,8 @@ def toque(cq):
         with db() as c:
             c.execute("update clientes set config=? where id=?", (json.dumps(cf), cli["id"]))
         aviso = "⏸️ Robô PAUSADO: não pega nenhuma aposta até você voltar." if cf["pausado"] else "▶️ Robô de volta: apostando."
+        if PD.modo(cf) != "nao":
+            aviso += " As tips que chegarem ficam guardadas: na volta eu vejo as que ainda dão." if cf["pausado"] else " Se chegou tip boa na pausa, já te mando."
         _evento(cli["id"], "pausou o robô pelo bot" if cf["pausado"] else "voltou o robô pelo bot")
     tg("answerCallbackQuery", callback_query_id=cq["id"])
     cli = cliente_do_chat(chat)

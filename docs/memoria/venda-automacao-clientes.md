@@ -106,3 +106,7 @@ Robô dos clientes: esperar apostas status='fila' = 0.
 - **Filtros por casa (30/12, Victor)**: aba 🎯 Filtros, cada cliente escolhe o seu e nada vem ligado: casa -> esportes -> odd mínima/máxima de cada esporte; opção de alerta no
   Telegram quando a odd passa da máxima e a tip vale mais de 1% (não aposta). Regras em clientes/filtros.py; `decidir` devolve status "filtro". NBA é separada do resto do
   basquete. A superodd não traz esporte (vale a liga; a bola ⚽ do post mente). "football" no leitor = futebol americano. Teste: testes/clientes_filtros.py.
+- **Tips da pausa (01/01/2027, Victor; clientes/perdidas.py)**: com o robô pausado (bot /menu), cada tip vai para a tabela `perdidas`. Na volta, o robô
+  manda a lista no bot (Pegar / Deixar passar) ou pega sozinho, como o cliente escolheu na aba Valores (`perdidas`, `perdidas_queda`, padrão perguntar e 5%).
+  Só jogo que não começou (📆 do post, `vinculo.inicio` da tip da Cúpula ou a lista do AutoTracker; sem hora = fica de fora), até 12 h, até 10u por vez. A % só
+  aperta a regra de sempre (nunca abaixo da justa; sem justa, 2%). 👍 no post = pegou na mão. Teste: testes/clientes_perdidas.py.

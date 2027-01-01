@@ -33,7 +33,7 @@ NS = pega("clientes/robo_cli.py", {"volta_ivi", "_porque_menor", "_post_ivi", "_
           {"re": re, "json": json, "time": time, "db": db, "POSTS": TMP / "p.json", "CUPULA": 1, "IVI_FILA": TMP / "chasing", "IVI_MENOR": TMP / "menor",
            "CP": types.SimpleNamespace(unidades=CP["unidades"]), "FI": types.SimpleNamespace(esporte=lambda e: e), "clientes_ligados": lambda: [CLI],
            "decidir": lambda cli, cands, tip, tk=None: ("fila", round(cands[0][1]["u"] * 50, 2), "ivibet", "⏳ indo na Ivibet", dict(cands[0][1])),
-           "_tarefa": lambda x: None, "_avisa_falta": lambda *a: None, "_rodar": lambda cli, aid, conta, t, v: IDAS.append((t, v)), "_tip_espera": lambda *a: None, "_na_mao": lambda *a: None})
+           "_tarefa": lambda x: None, "_avisa_falta": lambda *a: None, "_rodar": lambda cli, aid, conta, t, v: IDAS.append((t, v)), "_tip_espera": lambda *a: None, "_guarda_perdida": lambda *a, **k: None, "_na_mao": lambda *a: None})
 TUDO, N = [], [0]
 
 
