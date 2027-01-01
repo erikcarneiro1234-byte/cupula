@@ -29,7 +29,7 @@ ARQ_MODO = PASTA / "coco_modo.txt"
 MODOS = {"cocobet": PASTA / "coco_modo.txt", "botaficha": PASTA / "bota_modo.txt"}
 NOME_CASA = {"cocobet": "CocoBet", "botaficha": "Bota ficha"}
 EMOJI = {"cocobet": "🥥", "botaficha": "🦅"}
-CANAIS = {-1002455542600: "Peixe", -1003680547854: "Cac fut", -1003859161625: "American"}   # 30/12 (dono: "liga todas as minhas contas no American Dream"; no Track é "American")   # Águas Profundas · Caçador Futebol (28/12 dono: no Track e nos avisos é "Cac fut")
+CANAIS = {-1002455542600: "Peixe", -1003680547854: "Cac fut", -1003859161625: "American", -1003939908146: "Girino"}   # 30/12 (dono: "liga todas as minhas contas no American Dream"; no Track é "American")   # Águas Profundas · Caçador Futebol (28/12 dono: no Track e nos avisos é "Cac fut")
 UNIDADE = 50.0
 
 
@@ -200,6 +200,31 @@ def _estado():
 
 def _salvar(e):
     ARQ_EST.write_text(json.dumps(e), encoding="utf-8")
+
+
+GIRINO, AGUAS = -1003939908146, -1002455542600
+
+
+def repetida_do_aguas(p, t, posts):
+    """01/01/2027 (Erik: Girino no robo dele): o Girino reposta tip do Aguas ~15 min depois. Mesmo jogo e mesma selecao no
+    Aguas nas 24 h anteriores -> chave do post do Aguas (nao aposta de novo); senao None. APORTE segue a regra dele."""
+    if p.get("canal") != GIRINO or t.get("aporte"):
+        return None
+    n = lambda v: re.sub(r"\s+", " ", v or "").strip().lower()
+    campo = lambda tx, ic: n(m.group(1)) if (m := re.search(r"(?m)^\W*" + ic + r"\ufe0f?\s*(.+)$", tx or "")) else ""
+    meu = (campo(p.get("texto"), "🆚"), campo(p.get("texto"), "📌"))
+    if not all(meu):
+        return None
+    for k, o in posts.items():
+        if o.get("canal") != AGUAS or (campo(o.get("texto"), "🆚"), campo(o.get("texto"), "📌")) != meu:
+            continue
+        try:
+            dif = (datetime.fromisoformat(p["data"]) - datetime.fromisoformat(o["data"])).total_seconds()
+        except Exception:
+            continue
+        if 0 <= dif <= 86400:
+            return k
+    return None
 
 
 def _link_post(canal, mid):
@@ -885,6 +910,10 @@ async def laco(bot):
                         if idade > ESPERA_ABRIR:
                             est[k] = time.time(); _salvar(est)
                             await bot.avisar(f"❌ 🥥 CocoBet/BotaFicha · {CANAIS[canal]}: não achei o link da tip em {_link_post(canal, p['id'])} — NÃO apostei")
+                        continue
+                    if rep := repetida_do_aguas(p, t, posts):
+                        est[k] = time.time(); _salvar(est)
+                        print(f"CocoBet ponte: {k} repete {rep} do Águas — não aposto de novo")
                         continue
                     if t.get("principal"):   # 26/12: tip da Bullsw/CopaWin/1win com ALT nossa -> espera a principal terminar
                         pr = principal_de(k)
