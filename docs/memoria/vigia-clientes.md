@@ -39,3 +39,6 @@ description: Cúpula Auto: vigia que resolve sozinho a aposta que não saiu (cli
 - 31/12 17:35: o proxy antigo do Bika dizia 200 no CONNECT e derrubava a conexão logo depois (o aviso não pegava). `px_saude.chega` agora só dá certo se o aperto de mão TLS do site completar
   com o certificado certo (o proxy das 17:59 tem filtro Cisco Umbrella, que troca o site por uma página dele). Certificado recusado também sem proxy = defeito do site, não avisa.
 - Painel: "Marcar todas" pula as casas com o proxy desligado (31/12 18:02: salvar em todas religou o proxy na Bota Ficha, CocoBet, Jogou e Velvet do Bika).
+- 31/12 (Soler, MyStake 20:22/22:42/23:34): "não consegui limpar" era uma janela de promoção ("Presente Recebido 20 freespins") por cima da página.
+  `_fecha_promo` fecha no × antes de limpar, de escrever o valor e de apostar (CocoBet/MyStake, só na cópia dos clientes). Outras janelas ficam como estão. Teste: clientes_janela_promo.py.
+- 31/12 (Bika, Thunderpick 18:16): seleção certa no bilhete e cartão cinza ainda carregando: espera até 12 s antes de desistir.

@@ -13,18 +13,18 @@ arv.body = [n for n in arv.body if getattr(n, "name", None) in {"_thunderpick", 
             or str(getattr(n, "name", "")).startswith("_tp_")]
 HTML = """<button class=odds-button data-testid="selection-9" onclick="cl(9)">1.5</button>
 <button data-testid="bet-slipTab-vertical" onclick="if(!TRAVA){aberto=true;des()}">bilhete</button><div id=p></div><script>
-let aberto=%(aberto)s, TRAVA=%(trava)s, surdo=%(surdo)s; window.feitas=[]; const K='thp.betSlip';
+let aberto=%(aberto)s, TRAVA=%(trava)s, surdo=%(surdo)s, LENTO=%(lento)s, pronto=!LENTO; window.feitas=[]; const K='thp.betSlip';
 if(!sessionStorage.x){sessionStorage.x=1;localStorage[K]=JSON.stringify({ids:%(antes)s})}
 const ids=()=>JSON.parse(localStorage[K]).ids, poe=a=>{localStorage[K]=JSON.stringify({ids:a});des()};
 function cl(i){if(surdo-->0)return;const a=ids();poe(a.includes(i)?a.filter(x=>x!=i):[...a,i])}
-function des(){p.innerHTML=!aberto?'':ids().map(i=>`<div data-testid="selection-${i}">Under 1.5 <span data-testid="selection-odds-${i}">1.80</span><i data-testid="currency-icon-BRL">.</i>
+function des(){if(!pronto&&aberto&&ids().length){p.innerHTML='<i>cinza</i><div data-testid="bet-slip-summary">0.00 BRL</div><button data-testid="bet-slip-submit-button">Place bet</button>';setTimeout(()=>{pronto=1;des()},LENTO);return}p.innerHTML=!aberto?'':ids().map(i=>`<div data-testid="selection-${i}">Under 1.5 <span data-testid="selection-odds-${i}">1.80</span><i data-testid="currency-icon-BRL">.</i>
 <button data-testid="delete-button-${i}" onclick="cl(${i})">x</button><input data-testid="amount-input" oninput="t.innerText=(+this.value||0).toFixed(2)"></div>`).join('')
 +'<div data-testid="bet-slip-summary">Total <span id=t>0.00</span> BRL<p data-testid="bet-slip-summary-message" id=m></p></div><button data-testid="bet-slip-submit-button" onclick="feitas.push([ids(),+document.querySelector(`input`).value]);m.innerText=`Bet placed`">Place bet</button>'}
 des()</script>"""
 
 
 async def caso(b, nome, quer_ok, quer, feitas, **k):
-    d = dict(aberto="false", trava="false", surdo=0, antes="[]") | k
+    d = dict(aberto="false", trava="false", surdo=0, lento=0, antes="[]") | k
     ctx = await b.new_context()
     pg = await ctx.new_page()
 
@@ -58,6 +58,7 @@ async def main():
             caso(b, "o primeiro clique não pegou: clica de novo", True, "✅", [[[9], 54]], surdo=1),
             caso(b, "painel não abre de jeito nenhum: não aposta e diz a verdade", False, "não consegui conferir na tela", [], trava="true"),
             caso(b, "painel não abre e tem seleção velha: não aposta", False, "seleções antigas", [], trava="true", antes="[7]"),
+            caso(b, "cartão fica cinza uns 6 s (Bika 18:16): espera e aposta uma vez", True, "✅", [[[9], 54]], aberto="true", lento=6000),
             caso(b, "clique nunca pega: 0 de verdade", False, "ficou com 0 seleções", [], surdo=9))
         await b.close()
     print(f"{sum(rs)} de {len(rs)}")

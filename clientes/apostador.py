@@ -59,7 +59,70 @@ def _mystake():
     return m
 
 
-MS = _mystake()
+JS_PROMO = r"""()=>{
+const RX=/Presente Recebido|Jogar Jogo|free\s?spins|rodadas gr[áa]tis/i, mx=innerWidth/2, my=innerHeight/2, R=e=>e.getBoundingClientRect();
+const cima=(e,x,y)=>{const t=document.elementFromPoint(x,y);return !!t&&(e.contains(t)||t.contains(e))};
+const cx=[...document.querySelectorAll('div,section,dialog,aside')].filter(e=>{const b=R(e),t=document.elementFromPoint(mx,my);
+  return b.width>=250&&b.width<=1100&&b.height>=150&&b.left<mx&&b.right>mx&&b.top<my&&b.bottom>my&&t&&e.contains(t)&&RX.test(e.innerText||'')})
+  .sort((a,b)=>R(a).width*R(a).height-R(b).width*R(b).height);
+for(const marcado of [1,0]) for(const c of cx){const q=R(c);
+  const xs=[...c.querySelectorAll('button,a,i,span,svg,div,img')].filter(e=>{const b=R(e),x=b.left+b.width/2,y=b.top+b.height/2;
+    const h=e.getAttribute('href'), m=`${e.getAttribute('class')||''} ${e.id||''} ${e.getAttribute('aria-label')||''}`, t=(e.textContent||'').trim();
+    return b.width>=8&&b.width<=60&&b.height>=8&&b.height<=60&&q.right-x<=90&&y-q.top<=90&&t.length<=1&&!(h&&h!=='#')&&cima(e,x,y)
+      &&(!marcado||/close|fechar|dismiss/i.test(m)||/[×✕✖xX]/.test(t))});
+  if(xs.length) return xs[xs.length-1]}
+return cx.length?'sem x':null}"""
+
+
+async def _fecha_promo(page):
+    """31/12 (Soler, MyStake 20:22, 22:42 e 23:34): a janela "Parabéns · Presente Recebido 20 freespins" cobre a página e nenhum clique chega
+    no bilhete (o erro saía como "seleções antigas"). Fecha só no × dela: nunca "Jogar Jogo". -> True se fechou."""
+    fechou = False
+    for fr in list(getattr(page, "frames", None) or []):
+        for _ in range(3):   # (pode vir outra atrás)
+            try:
+                h = await fr.evaluate_handle(JS_PROMO)
+                x = h.as_element()
+                if x is None:
+                    if await h.json_value():
+                        print("janela de promoção na tela e não achei o ×", flush=True)
+                    break
+                await x.click(timeout=3000)
+                fechou = True
+                print("fechei a janela de promoção da casa", flush=True)
+                await page.wait_for_timeout(700)
+            except Exception as e:
+                print("janela de promoção:", repr(e)[:150], flush=True)
+                break
+    return fechou
+
+
+def _sem_promo(m):
+    """CocoBet/MyStake: fecha a janela de promoção antes de mexer no bilhete. Só na cópia dos clientes (o casas/cocobet do dono fica igual)."""
+    limpar, por_valor, apostar = m.limpar, m.por_valor, m.apostar
+
+    async def _limpar(page):
+        await _fecha_promo(page)
+        return await limpar(page) or (await _fecha_promo(page) and await limpar(page))
+
+    async def _por_valor(page, v):
+        await _fecha_promo(page)
+        try:
+            return await por_valor(page, v)
+        except Exception:   # a janela apareceu no meio: ainda não cliquei em apostar
+            if not await _fecha_promo(page):
+                raise
+            return await por_valor(page, v)
+
+    async def _apostar(page, *a):
+        await _fecha_promo(page)
+        return await apostar(page, *a)
+    m.limpar, m.por_valor, m.apostar = _limpar, _por_valor, _apostar
+    return m
+
+
+MS = _sem_promo(_mystake())
+CB = _sem_promo(CB)
 
 
 def _linha_zero(mod):
@@ -2591,6 +2654,10 @@ async def _thunderpick(page, t, brl, real, minimo):
         await page.wait_for_timeout(2500)
     await _tp_painel(page)
     item = page.locator(f'[data-testid="selection-{s["id"]}"]:not(button)').first
+    for _ in range(24):   # 31/12 (Bika 18:16): a seleção certa entrou e o cartão ficou cinza, ainda carregando -> espera até 12 s
+        if await page.locator('[data-testid^="delete-button-"]').count() and await item.count() or await _tp_no_bilhete(page) != [str(s["id"])]:
+            break
+        await page.wait_for_timeout(500)
     na_tela, dentro = await page.locator('[data-testid^="delete-button-"]').count(), await _tp_no_bilhete(page)
     if na_tela != 1 or not await item.count() or (dentro is not None and dentro != [str(s["id"])]):
         print(f"Thunderpick: bilhete errado — na tela {na_tela}, guardadas {dentro}, eu queria {s['id']} ({sel.get('m')} {sel.get('s')} {sel.get('b')})", flush=True)
