@@ -323,6 +323,30 @@ async def _jg_limpar(page):
     return not await page.locator(".sbo-cupom-item").count()
 
 
+async def _jg_turbo(page, sid):
+    """01/01 (Bika: "identifica a odd riscada com a odd atual e fala que dropou"): a seleção com "odd turbinada" tem DOIS botões na página do jogo:
+    o comum (data-odd = a odd normal, a que a casa mostra riscada) e o turbinado. -> (botão, odd, máximo em R$ ou None) ou None."""
+    b = page.locator(f'button[data-super-odd-id][data-selecao-id="{sid}"]')
+    for i in range(await b.count()):
+        x = b.nth(i)
+        try:
+            if await x.get_attribute("data-super-simples") != "1" or not await x.is_enabled():
+                continue
+            teto = await x.get_attribute("data-teto")
+            return x, float(await x.get_attribute("data-odd")), float(teto) if teto and float(teto) > 0 else None
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+async def _jg_odd_bilhete(page):
+    """odd que vale no bilhete: sem a riscada (<del>), que vem antes da turbinada."""
+    it = page.locator(".sbo-cupom-item-odd")
+    if await it.count() != 1:
+        return None
+    return P._odd_txt(await it.first.evaluate("e => { const c = e.cloneNode(true); c.querySelectorAll('del, s, strike').forEach(x => x.remove()); return c.textContent; }"))
+
+
 async def _jg_saldo(page):
     """saldo no topo da Jogou (tenta por ~5 s), ou None."""
     for _ in range(10):
@@ -421,14 +445,23 @@ async def _jogou(page, t, brl, real, minimo, _de_novo=False):
     if not await _jg_limpar(page):
         return False, "o bilhete tinha seleções antigas e não consegui limpar", None, txt
     bt = page.locator(f'button.sbo-odd[data-selection-id="{sel["s"]}"]')
-    if not await bt.count():
+    turbo = await _jg_turbo(page, sel["s"])
+    if not await bt.count() and not turbo:
         return False, "🚫 a linha não está mais na Jogou — pulei", None, txt
     vis = page.locator(f'button.sbo-odd[data-selection-id="{sel["s"]}"] >> visible=true')   # há cópias escondidas (dicas)
     b = vis.first if await vis.count() else bt.first
     try:
-        odd = float(await b.get_attribute("data-odd"))
+        odd = float(await b.get_attribute("data-odd")) if await bt.count() else None
     except Exception:
         odd = None
+    # a tip é da turbinada (odd da tip mais perto dela) ou a normal não serve -> vai na turbinada; senão, a normal, que não tem o limite menor
+    if turbo and (odd is None or abs((t.get("odd") or 0) - turbo[1]) < abs((t.get("odd") or 0) - odd) or _odd_ok(odd, minimo, t)):
+        b, odd = turbo[0], turbo[1]
+        if turbo[2] and turbo[2] < brl - 0.009:
+            brl = t["_valor_feito"] = turbo[2]
+            txt = f"{_r(brl)} (máximo da odd turbinada)"
+    else:
+        turbo = None
     if (e := _odd_ok(odd, minimo, t)):
         return False, e, odd, txt
     info = f"{await b.get_attribute('data-mercado') or ''} · {await b.get_attribute('data-rotulo') or ''}".strip(" ·")
@@ -446,7 +479,10 @@ async def _jogou(page, t, brl, real, minimo, _de_novo=False):
         await page.locator("button.sbo-cupom-tipo-aba", has_text="Simples").first.click(timeout=2000)
     except Exception:
         pass
-    odd_bil = P._odd_txt(await P._txt(page, ".sbo-cupom-item-odd"))
+    if turbo and not str(await page.locator(".sbo-cupom-item").first.get_attribute("data-item") or "").startswith("super:"):
+        await _jg_limpar(page)
+        return False, "a odd turbinada não entrou no bilhete da Jogou — não apostei", odd, txt
+    odd_bil = await _jg_odd_bilhete(page)
     if (e := _odd_ok(odd_bil, minimo, t)):
         await _jg_limpar(page)
         return False, e, odd_bil, txt

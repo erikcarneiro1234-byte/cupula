@@ -105,6 +105,12 @@ ver("alerta: casa que o cliente não conectou não avisa", al(dict(cli(**F99), c
 import asyncio
 msgs = []
 sys.modules["bot_cli"] = types.SimpleNamespace(avisar=lambda cid, txt: msgs.append(txt))
+# 01/01 (Bika: "1win não está aceitando odd menor que 1,6 e meu filtro é 1,49"): ele só salvou nas outras casas
+_bk = {"filtros": {"br365": {"esp": {"futebol": {"min": 1.49}, "nba": {"min": 1.49}}}, "99play": {"esp": {"futebol": {"min": 1.45}, "tenis": {"min": None}}}}}
+ver("casa sem filtro usa a mínima do cliente nas outras", FI.odd_min(_bk, "1win", ["futebol"]) == 1.49, FI.odd_min(_bk, "1win", ["futebol"]))
+ver("  ... também no esporte que ele não pôs", FI.odd_min(_bk, "1win", ["hoquei"]) == 1.49 and FI.odd_min(_bk, "1win", [None]) == 1.49)
+ver("  ... a casa com filtro continua com o dela", FI.odd_min(_bk, "99play", ["futebol"]) == 1.45 and FI.odd_min(_bk, "99play", ["tenis"]) is None)
+ver("  ... mínima maior que 1,60 não passa para as outras casas; sem filtro nenhum = 1,60", FI.odd_min({"filtros": {"br365": {"esp": {"futebol": {"min": 2}}}}}, "1win", ["futebol"]) is None and FI.odd_min({}, "1win", ["futebol"]) is None)
 NM = pegar("clientes/robo_cli.py", {"_na_mao", "unidade_de"}, {"asyncio": asyncio, "re": re, "A": types.SimpleNamespace(nome=lambda k: k), "TG": types.SimpleNamespace(TIPSTER={"superodds": "Superodds"}), "CASA_SITE": {}})
 asyncio.run(NM._na_mao(cli(**F99), "99play", dict(x[4], link="https://99play.me/x"), "superodds", 50))
 ver("texto do alerta", "acima da sua máxima" in msgs[0] and "Vale 1,80u" in msgs[0] and "não apostou" in msgs[0] and "R$ 50,00" in msgs[0] and "não deixou" not in msgs[0] and "aba Filtros" not in msgs[0], msgs)

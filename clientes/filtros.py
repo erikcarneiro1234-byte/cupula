@@ -11,6 +11,7 @@ ESPORTES = [("futebol", "⚽ Futebol"), ("nba", "🏀 NBA"), ("basquete", "🏀 
             ("outros", "🎯 Outros")]
 NOME_ESP = {k: re.sub(r"^\W+", "", n) for k, n in ESPORTES}
 # atalho do painel (Victor): na 99play e nas casas da mesma plataforma, o que menos faz a casa limitar a conta. É só sugestão: nada vem ligado.
+PADRAO = 1.6   # a odd mínima do robô (apostador.ODD_MIN)
 ALERTA_U = 1   # unidade = %
 ATALHO = {"casas": ["99play", "velvetspin", "betaro", "br365", "trunfobet", "betou"], "esportes": ["futebol", "nba"], "min": 1.5, "max": 1.7}
 
@@ -139,10 +140,23 @@ def avaliar(cf, casa, odd, esps, jogo="", liga="", limite=0):
 
 def odd_min(cf, casa, esps, jogo="", liga=""):
     """30/12 (Bika: "meu min aqui é odd 1,49, pq não tá pegando?"): a odd mínima que o cliente pôs para o esporte nessa casa, ou None (vale a
-    do robô, 1,60)."""
-    ok = (regra(cf, casa) or {}).get("esp") or {}
-    vs = [(ok.get(e) or {}).get("min") for e in _com_nba(esps, jogo, liga)]
+    do robô, 1,60). 01/01 (Bika de novo, na 1win: ele só tinha salvo nas outras casas): casa sem filtro nenhum usa a mínima que ele pôs nas
+    outras (a maior delas), se for menor que a do robô. Não vale para a casa que tem o filtro dela."""
+    r, es = regra(cf, casa), _com_nba(esps, jogo, liga)
+    if not r:
+        vs = [_min_geral(cf, e) for e in es]
+        return max(vs) if vs and all(vs) and max(vs) < PADRAO else None
+    ok = r.get("esp") or {}
+    vs = [(ok.get(e) or {}).get("min") for e in es]
     return max(vs) if vs and all(vs) else None
+
+
+def _min_geral(cf, e):
+    """a mínima do cliente para o esporte nas casas em que ele filtrou; esporte que ele não pôs em nenhuma = a maior de todas."""
+    fs = [x.get("esp") or {} for x in (cf.get("filtros") or {}).values()]
+    doe = [x[e].get("min") for x in fs if e in x and x[e].get("min")]
+    todas = [v.get("min") for x in fs for v in x.values() if v.get("min")]
+    return max(doe or todas, default=None)
 
 
 def alertar(cf, casa, u):

@@ -37,3 +37,6 @@ Ligado a [[aposta-auto-chimpa]] e [[bot-superodds-pc]].
   `wagers/v2/pending` (createTime, selectionId, odds). Pedir a lista direto dá 403 (o site põe a sessão no cabeçalho): abrir `/profile/open-bets` e ouvir.
 - "Odds have changed / Accept new odds" (`bet-slip-summary-conflict`): aceita só se a odd de agora serve; `_tp_aceitar`.
 - Demais casas: apostas em aberto (Jogou, Chute da Sorte) ou saldo antes x depois. O print do cliente pode já ter posto no Track: `_ja_no_track`.
+- Jogou, "odd turbinada" (01/01/2027): a mesma seleção tem dois botões no jogo: `button.sbo-odd[data-selection-id]` (odd normal, a riscada) e
+  `button[data-super-odd-id][data-selecao-id]` (a que vale; `data-teto` = máximo). No bilhete a riscada vem num `<del>` antes da que vale.
+- Odd mínima: casa sem filtro do cliente usa a mínima que ele salvou nas outras casas, se for menor que 1,60 (`filtros.odd_min`).
