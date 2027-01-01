@@ -51,7 +51,8 @@ async def main():
             except Exception as e:
                 ok, msg = False, f"exceção {type(e).__name__}: {str(e)[:200]}"
             print(f"{'MONTOU' if ok else 'não'} | {rot} | {t.get('pick')} | {time.time() - ini:.0f}s | {msg}", flush=True)
-        for t in tips[:6]:
+        tips.sort(key=lambda t: not t.get("chs"))   # 01/01: múltiplas primeiro
+        for t in tips[:12]:
             await um(t, "tip " + str(t.get("jogo"))[:40])
         for j in sys.argv[2:]:
             async with pg.expect_response(lambda r: r.url.split("?")[0].endswith(f"/api/matches/{j}"), timeout=45000) as e:

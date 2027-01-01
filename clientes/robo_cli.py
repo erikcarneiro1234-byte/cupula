@@ -750,7 +750,7 @@ def decidir(cli, cands, tip, tk=None):
             return "sem_casa", 0, casa0, f"🛡️ {quais}: a casa não deixou conectar — aposte essa na mão", None
         if not cands and (tip or {}).get("casa") in bases and " / " in f"{tip.get('jogo')} {tip.get('pick')}":   # 01/01
             return "sem_casa", 0, casa0, f"{quais}: é múltipla, e o robô ainda não faz múltipla nessa casa — não apostei", None
-        if not cands and (tip or {}).get("casa") in bases:   # 30/12 (Soler, Betou): a casa o robô sabe; o que ele não leu foi a tip
+        if not cands and (tip or {}).get("casa") in {*bases, "chutedasorte"}:   # 30/12 (Soler, Betou): a casa o robô sabe; o que ele não leu foi a tip
             return "sem_casa", 0, casa0, f"{quais}: não consegui ler essa tip — não apostei", None
         if not cands:
             return "sem_casa", 0, casa0, f"{quais}: o robô ainda não aposta nessa casa" + (" (a tip tem ALT: dá para ligar na aba Valores)" if alt_desl else ""), None

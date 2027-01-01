@@ -73,4 +73,30 @@ assert t["odd"] == 2.17 and t["justa"] == 2.0 and t["ch"]["linha"] == -1.5 and t
 print("post do Girino 6437:", t)
 assert C.ler(POST.replace("LINK", "ABRIR APOSTA"), OP) == {"esperar": True}
 assert C.ler(POST.replace("Brchutedasorte", "Betou").replace("LINK", L), OP) is None
+# 01/01: múltipla de verdade (Caçador Futebol 8458)
+LM = "https://br-chutedasorte.com/matches/106375?peixe=y.W3siaiI6MTA2Mzc1LCJrIjoiY3wxeDJ8aG9tZXwiLCJvIjoxLjM0fSx7ImoiOjEwNjQwNSwiayI6ImN8MXgyfGhvbWV8IiwibyI6MS4zNX1d&ref=FE6JNX7Y"
+M = """🏠 Brchutedasorte
+🆚 Bradford Park Avenue x Ossett United / Stafford Rangers x Padiham
+💰 0,75u
+🏠 Brchutedasorte
+🆚 Bradford Park Avenue x Ossett United / Stafford Rangers x Padiham
+⚽️ Futebol
+📌 Bradford Park Avenue - Resultado final (1X2) / Stafford Rangers - Resultado final (1X2)
+🏷 1.80
+💰 0,75u
+
+Odd justa: 1.689
+
+""" + LM
+t = C.ler(M, OP)
+assert [(x["e"], x["time"]) for x in t["chs"]] == [("106375", "Bradford Park Avenue"), ("106405", "Stafford Rangers")] and t["odd"] == 1.8 and t["u"] == 0.75, t
+assert C.ler(M.replace("📌 Bradford Park Avenue - Resultado final (1X2) / ", "📌 "), OP) is None   # falta uma aposta no texto
+assert C.ler(M.replace("📌 Bradford Park Avenue -", "📌 Padiham -"), OP) is None                  # time de outro jogo
+mesmo = base64.urlsafe_b64encode(json.dumps([{"j": 1, "k": "c|1x2|home|", "o": 2}, {"j": 1, "k": "c|total_goals|over|2", "o": 2}]).encode()).decode().rstrip("=")
+assert C.selecoes("1?y." + mesmo) is None and C.selecao(C.chave(LM)) is None   # duas do mesmo jogo: não faz
+def casa(sel, time, outro):   # nome do time na casa x na tip
+    d = [{"name": "Resultado Final", "selections": [{"name": sel, "price": 2, "line": None, "canonical": {"market": "1x2", "outcome": "home", "line": None}}]}]
+    return C.achar(d, {"tipo": "c", "merc": "1x2", "lado": "home", "linha": None, "time": time, "outro": outro}, "")[0]
+assert casa("Al Ahli Cairo", "AL Ahly", "Ceramica Cleopatra") and casa("Stafford Rangers FC", "Stafford Rangers", "Padiham")
+assert not casa("Ceramica Cleopatra FC", "AL Ahly", "Ceramica Cleopatra") and not casa("Padiham FC", "Stafford Rangers", "Padiham") and not casa("Outro Time", "Alfa", "Beta")
 print("ok:", len(BOAS), "certas,", len(RUINS), "recusadas")

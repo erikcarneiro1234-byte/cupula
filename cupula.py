@@ -1954,7 +1954,7 @@ async def _escutar_async():
         async def tratar_peixe_ivibet(ev):
             m = ev.message
             if m.message:
-                await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, ev.chat_id, m.id, m.message, m.date,
+                await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, ev.chat_id, m.id, ivibet_peixe.com_link(m), m.date,
                                            _ref_post(ev.chat_id, m))
                 await laco.run_in_executor(_exec_tips, ivibet_peixe.checar, ev.chat_id, m.id, m.message, m.date)
         cliente.add_event_handler(tratar_peixe_ivibet, events.NewMessage(chats=chats_peixe))
@@ -1968,7 +1968,7 @@ async def _escutar_async():
         async def tratar_cacador_ivibet(ev):
             m = ev.message
             if m.message:
-                await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, ev.chat_id, m.id, m.message, m.date,
+                await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, ev.chat_id, m.id, ivibet_peixe.com_link(m), m.date,
                                            _REF_POST[0](ev.chat_id, m) if _REF_POST[0] else None)
             try:
                 if m.date < datetime.now(timezone.utc) - timedelta(minutes=30):
@@ -1997,7 +1997,7 @@ async def _escutar_async():
                 if m.date < desde:
                     break
                 if m.message:
-                    await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, c, m.id, m.message, m.date,
+                    await laco.run_in_executor(_exec_tips, ivibet_peixe.guardar_post, c, m.id, ivibet_peixe.com_link(m), m.date,
                                                _REF_POST[0](c, m)
                                                if _REF_POST[0] else None)
                 # 23/12: Caçador das últimas 8h sem o texto do ABRIR TIP (o robô de apostas precisa do link da casa) -> reabre

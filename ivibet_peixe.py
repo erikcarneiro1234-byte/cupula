@@ -169,8 +169,8 @@ async def abrir_tip(cliente, m, so_stake=True):
     # 24/12 (dono): "em casos que tem ALTS ... e a gente tiver automatizado essa casa alternativa, pode pegar a aposta naquela casa"
     alts = re.search(r"ALTS?:\s*([^\n]+)", m.message or "", re.I)
     # 26/12 (dono): + 1win, Bullsw e OddsTurbo (o robô de apostas vai apostar nela; parceria liberada pela casa)
-    alt_nossa = bool(alts and re.search(r"coco\s*bet|my\s*stake|bota\s*ficha|1\s*win|bulls\s*w|odds\s*turbo|copa\s*win|wncopa", alts.group(1), re.I))
-    if not linhas or (so_stake and not alt_nossa and not re.match(r"stake|cocobet|my\s*stake|bota\s*ficha|1\s*win|bulls\s*w|odds\s*turbo|copa\s*win|wncopa", linhas[0], re.I)) or "ADM" not in (m.message or ""):
+    alt_nossa = bool(alts and re.search(r"coco\s*bet|my\s*stake|bota\s*ficha|1\s*win|bulls\s*w|odds\s*turbo|copa\s*win|wncopa|chute\s*da\s*sorte", alts.group(1), re.I))
+    if not linhas or (so_stake and not alt_nossa and not re.match(r"stake|cocobet|my\s*stake|bota\s*ficha|1\s*win|bulls\s*w|odds\s*turbo|copa\s*win|wncopa|(?:br[\s-]*)?chute\s*da\s*sorte", linhas[0], re.I)) or "ADM" not in (m.message or ""):
         return None
     url = None
     for linha in getattr(m.reply_markup, "rows", None) or []:
@@ -235,6 +235,21 @@ def _link_post(canal, msg_id):
 _POSTS = Path(__file__).with_name("peixe_posts.json")
 _GENERICAS = {"club", "clube", "united", "city", "sporting", "athletic", "atletico", "deportivo", "real", "women", "feminino",
               "basket", "basketball", "volley", "volleyball", "hockey", "esporte", "sport", "sports", "town", "rovers"}
+
+
+def com_link(m):
+    """31/12 (Chute da Sorte: tip sem o link): texto do post com o endereço da casa no lugar do "ABRIR APOSTA" (link escondido). Só os da Chute
+    da Sorte; sem link escondido dela = o texto como era. (as posições do Telegram contam em UTF-16)"""
+    txt = m.message or ""
+    try:
+        b = txt.encode("utf-16-le")
+        for e in sorted(getattr(m, "entities", None) or [], key=lambda e: -e.offset):
+            u = str(getattr(e, "url", None) or "")
+            if re.match(r"https?://(?:www\.)?br-chutedasorte\.\w+/matches/", u):
+                b = b[:e.offset * 2] + u.encode("utf-16-le") + b[(e.offset + e.length) * 2:]
+        return b.decode("utf-16-le")
+    except Exception:
+        return txt
 
 
 def guardar_post(canal, msg_id, texto, data=None, ref=None):
