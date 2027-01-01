@@ -60,23 +60,35 @@ def _mystake():
 
 
 JS_PROMO = r"""()=>{
-const RX=/Presente Recebido|Jogar Jogo|free\s?spins|rodadas gr[áa]tis/i, mx=innerWidth/2, my=innerHeight/2, R=e=>e.getBoundingClientRect();
+const RX=/Presente|Jogar Jogo|free\s?(?:spin|bet)s?|(?:rodada|giro)s? gr[áa]tis|parab[ée]ns|b[ôo]nus|roleta|promo[çc]|cashback|recompensa|raspadinha/i;
+const NAO=/c[óo]digo|senha|password|verifica|cloudflare|captcha|fazer login|sess[ãa]o|documento|limite|confirmar|aceitar altera|aposta (?:foi )?(?:realizada|aceita|feita)|bilhete|responsible|jogo respons/i;
+const mx=innerWidth/2, my=innerHeight/2, R=e=>e.getBoundingClientRect();
 const cima=(e,x,y)=>{const t=document.elementFromPoint(x,y);return !!t&&(e.contains(t)||t.contains(e))};
-const cx=[...document.querySelectorAll('div,section,dialog,aside')].filter(e=>{const b=R(e),t=document.elementFromPoint(mx,my);
-  return b.width>=250&&b.width<=1100&&b.height>=150&&b.left<mx&&b.right>mx&&b.top<my&&b.bottom>my&&t&&e.contains(t)&&RX.test(e.innerText||'')})
-  .sort((a,b)=>R(a).width*R(a).height-R(b).width*R(b).height);
+// solta por cima da página (fixa, ou marcada como janela) e curta: a coluna dos jogos também fala em bônus
+const solta=e=>{for(let c=e;c&&c!==document.body&&c!==document.documentElement;c=c.parentElement){const k=getComputedStyle(c);
+  if(k.position==='fixed'||(k.position==='absolute'&&+k.zIndex>=10)||c.tagName==='DIALOG'||/dialog/.test(c.getAttribute('role')||'')||/modal|popup|dialog/i.test(c.getAttribute('class')||''))
+    return (c.innerText||'').length<=1500} return false};
+const t0=document.elementFromPoint(mx,my);
+const js=[...document.querySelectorAll('div,section,dialog,aside')].filter(e=>{const b=R(e);
+  return b.width>=250&&b.width<=1100&&b.height>=150&&b.left<mx&&b.right>mx&&b.top<my&&b.bottom>my&&t0&&e.contains(t0)&&(e.innerText||'').trim()&&solta(e)});
+const todo=js.map(e=>e.innerText).sort((a,b)=>b.length-a.length)[0]||'';
+if(!js.length) return null;
+if(NAO.test(todo)||!RX.test(todo)) return '?'+todo.replace(/\s+/g,' ').replace(/\S+@\S+|\d/g,'#').slice(0,90);
+const cx=js.sort((a,b)=>R(a).width*R(a).height-R(b).width*R(b).height);
 for(const marcado of [1,0]) for(const c of cx){const q=R(c);
   const xs=[...c.querySelectorAll('button,a,i,span,svg,div,img')].filter(e=>{const b=R(e),x=b.left+b.width/2,y=b.top+b.height/2;
     const h=e.getAttribute('href'), m=`${e.getAttribute('class')||''} ${e.id||''} ${e.getAttribute('aria-label')||''}`, t=(e.textContent||'').trim();
     return b.width>=8&&b.width<=60&&b.height>=8&&b.height<=60&&q.right-x<=90&&y-q.top<=90&&t.length<=1&&!(h&&h!=='#')&&cima(e,x,y)
       &&(!marcado||/close|fechar|dismiss/i.test(m)||/[×✕✖xX]/.test(t))});
   if(xs.length) return xs[xs.length-1]}
-return cx.length?'sem x':null}"""
+return 'sem x'}"""
 
 
 async def _fecha_promo(page):
     """31/12 (Soler, MyStake 20:22, 22:42 e 23:34): a janela "Parabéns · Presente Recebido 20 freespins" cobre a página e nenhum clique chega
-    no bilhete (o erro saía como "seleções antigas"). Fecha só no × dela: nunca "Jogar Jogo". -> True se fechou."""
+    no bilhete (o erro saía como "seleções antigas"). Fecha só no × dela: nunca "Jogar Jogo". -> True se fechou.
+    01/01 (Soler, 3 tips): a MyStake trocou por "Sport Reload Bonus 35%" e a CopaWin do Bika abriu a roleta "Giro Grátis Diário" -> vale qualquer
+    janela de promoção. Código, senha, limite, confirmação: não toca, só escreve no registro o que estava na tela."""
     fechou = False
     for fr in list(getattr(page, "frames", None) or []):
         for _ in range(3):   # (pode vir outra atrás)
@@ -84,8 +96,8 @@ async def _fecha_promo(page):
                 h = await fr.evaluate_handle(JS_PROMO)
                 x = h.as_element()
                 if x is None:
-                    if await h.json_value():
-                        print("janela de promoção na tela e não achei o ×", flush=True)
+                    if (v := await h.json_value()):
+                        print("janela de promoção na tela e não achei o ×" if v == "sem x" else f"janela por cima da página que não conheço: {v[1:]}", flush=True)
                     break
                 await x.click(timeout=3000)
                 fechou = True
@@ -98,7 +110,7 @@ async def _fecha_promo(page):
 
 
 def _sem_promo(m):
-    """CocoBet/MyStake: fecha a janela de promoção antes de mexer no bilhete. Só na cópia dos clientes (o casas/cocobet do dono fica igual)."""
+    """CocoBet/MyStake/CopaWin/Bullsw: fecha a janela de promoção antes de mexer no bilhete. Só na cópia dos clientes (o casas/cocobet do dono fica igual)."""
     limpar, por_valor, apostar = m.limpar, m.por_valor, m.apostar
 
     async def _limpar(page):
@@ -150,7 +162,7 @@ def _linha_zero(mod):
     return m
 
 
-BU, CW = _linha_zero(BU), _linha_zero(CW)
+BU, CW = _sem_promo(_linha_zero(BU)), _sem_promo(_linha_zero(CW))
 
 
 def _recusa(nome_casa, msg):
