@@ -1596,9 +1596,31 @@ IVI_TOPICO = {"Chimpa Chasing", "Cobaias do Chimpa"}   # 30/12: tópicos da Cúp
 IVI_GRUPO = {"Peixe Águas": "aguas", "Peixe Girino": "girino", "Caçador Futebol": "cacador", "Caçador American Dream": "cacador_ad"}
 
 
-def _porque_menor(casa, odd_tip, odd, u):
+def _porque_menor(casa, odd_tip, odd, u, u_tip=None):
     f = lambda v: f"{float(v):.2f}".replace(".", ",")
+    if u_tip and u >= u_tip - 1e-9:
+        return f"na {casa} a odd era {f(odd_tip)}, na Ivibet é {f(odd)}, ainda acima da justa: fui no valor da tip ({f(u)}%)"
     return f"na {casa} a odd era {f(odd_tip)}, na Ivibet é {f(odd)}: com odd menor, a calculadora do Peixe manda ir em {f(u)}%"
+
+
+def _post_ivi(p):
+    """01/01 (Bika: "e não deu like"): pedido da fila da Ivibet -> "canal:id" do post da tip (chave = "Caçador American Dream:123"), ou None."""
+    nome, _, mid = str(p.get("chave") or "").rpartition(":")
+    canal = next((c for c, tk in CANAL_TIPSTER.items() if tk == IVI_GRUPO.get(nome)), None)
+    return f"{canal}:{mid}" if canal and mid.isdigit() else None
+
+
+def _u_do_post(post):
+    """01/01: quanto a tip manda ir (% da banca), lido do post como nas outras casas, ou None."""
+    try:
+        tx = (json.loads(POSTS.read_text(encoding="utf-8")).get(post) or {}).get("texto") or ""
+    except Exception as e:
+        print("posts (valor da tip):", repr(e)[:120], flush=True)
+        return None
+    pct = re.search(r"🛑\ufe0f?\s*(\d+(?:[.,]\d+)?)\s*%", tx)   # na superodd o 💰 é o limite da casa; o valor da tip é o 🛑
+    if pct and not re.search(r"aporte|sobrecarga", tx, re.I):
+        return float(pct.group(1).replace(",", "."))
+    return CP.unidades(tx)
 
 
 async def volta_ivi(est):
@@ -1635,6 +1657,11 @@ async def volta_ivi(est):
             continue
         grupo = grupo or topico
         i, mot = CH.item(p)
+        post = _post_ivi(p)
+        u, u_tip = float(p.get("u") or 0), None
+        if p.get("menor"):   # 01/01 (Bika: "não seguiu a %"): a calculadora só DIMINUI; odd menor nunca vale mais que a tip mandou
+            u_tip = _u_do_post(post)
+            u = min(u, u_tip or 0)   # não li o valor da tip -> não aposto (a linha no painel diz o porquê)
         if CL is None:
             CL = clientes_ligados()
         quem = ([x for x in CL if CUPULA in x["canais"] and topico in (x["cfg"].get("cupula_topicos") or [])] if topico else
@@ -1643,7 +1670,7 @@ async def volta_ivi(est):
             odd_stake = float(tip.get("odd") or p.get("odd_min") or 0)
             odd_min = float(p["odd_min"]) if p.get("menor") else odd_stake   # menor: só acima da justa +2%
             t = {"jogo": (i or {}).get("jogo") or " x ".join(tip.get("times") or []), "pick": (i or {}).get("mercado") or str(tip.get("tipo") or ""),
-                 "odd": (i or {}).get("odd") or odd_stake, "u": float(p.get("u") or 0), "_ivi": i, "_odd_min": odd_min, "_esp": [FI.esporte(tip.get("esporte"))]}
+                 "odd": (i or {}).get("odd") or odd_stake, "u": u, "_ivi": i, "_odd_min": odd_min, "_esp": [FI.esporte(tip.get("esporte"))]}
             if not i:
                 st, valor, casa, msg, t2 = "sem_casa", 0, "ivibet", f"Stake → Ivibet: {mot}", None
             elif not t["u"]:
@@ -1653,8 +1680,10 @@ async def volta_ivi(est):
                 if st == "fila":
                     msg = re.sub(r"(?i)^⏳ indo na ivibet", lambda m: f"⏳ {tip.get('casa') or 'Stake'} @{odd_stake:g} → indo na Ivibet", msg)
                     if p.get("menor"):   # 31/12 (Bika: "pq ele pegou com stake menor?"): vai no recibo, não só no registro
-                        t2 = dict(t2, nota=(f"{t2['nota']} · " if t2.get("nota") else "") + _porque_menor(tip.get("casa") or "Stake", odd_stake, t["odd"], t["u"]))
+                        t2 = dict(t2, nota=(f"{t2['nota']} · " if t2.get("nota") else "") + _porque_menor(tip.get("casa") or "Stake", odd_stake, t["odd"], t["u"], u_tip))
             contas = (t2 or {}).get("_contas") or [casa]
+            canal = int(post.split(":")[0]) if post else None
+            meu_post = post if canal in cli["canais"] else None   # 👍/👎 no post da tip, como nas outras casas
             for nconta, conta in enumerate(contas):
                 valor = ((t2 or {}).get("_valores") or {}).get(conta, valor)
                 with db() as c:
@@ -1665,11 +1694,11 @@ async def volta_ivi(est):
                     aid = cur.lastrowid if cur.rowcount else None
                 print(f"cliente {cli['id']} Stake→Ivibet {p.get('chave')} {conta}: {msg}", flush=True)
                 if aid and not nconta and st == "sem_casa" and str(msg).startswith(("💸", "🔑")):
-                    _tarefa(_tip_espera(cli, aid, [("ivibet", t)], None, grupo))
+                    _tarefa(_tip_espera(cli, aid, [("ivibet", t)], None, grupo, {"_post": meu_post}))
                 if st == "fila" and aid and not nconta:
                     _tarefa(_avisa_falta(cli, t2))
                 if st == "fila" and aid:
-                    _tarefa(_rodar(cli, aid, conta, dict(t2, _tipster=grupo, _post=None), valor))
+                    _tarefa(_rodar(cli, aid, conta, dict(t2, _tipster=grupo, _post=meu_post if not nconta else None), valor))
                 if st == "filtro" and aid and (t2 or {}).get("_alerta"):
                     _tarefa(_na_mao(cli, conta, t2, grupo))
 
