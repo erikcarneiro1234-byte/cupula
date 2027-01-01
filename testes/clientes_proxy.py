@@ -80,11 +80,20 @@ async def saude():
 
 
 async def goto():
-    ns = {"re": re, "time": time, "asyncio": types.SimpleNamespace(sleep=lambda s: asyncio.sleep(0))}
+    dorme = []
+    ns = {"re": re, "time": time, "asyncio": types.SimpleNamespace(sleep=lambda s: (dorme.append(s), asyncio.sleep(0))[1])}
     exec(compile(ast.Module(pega("_ERR_REDE", "_goto_teimoso"), []), "a", "exec"), ns)
     idas = []
 
     class Pg:
+        url = "https://x.casa/"
+
+        async def reload(self, **k):
+            idas.append("r")
+            if self.ruim and self.ruim != len(idas):
+                raise RuntimeError(self.erro)
+            return "recarregou"
+
         async def goto(self, url, **k):
             idas.append(url)
             if self.ruim:
@@ -107,6 +116,18 @@ async def goto():
     ok("depois de abrir bem, volta a insistir 3 vezes", len(idas) == n + 3)
     p._ja_aberta = "y"; n = len(idas)
     ok("página já aberta: não recarrega, e só uma vez", await p.goto("y") is None and len(idas) == n and p._ja_aberta is None)
+    # 01/01 (Soler/Bika, Ivibet): recarregar caía na 1ª falha; a queda da Ivibet dura uns 30 s
+    async def recarrega(url, erro, volta=99):
+        idas.clear(); dorme.clear(); q = Pg(); q.url, q.erro, q.ruim = url, erro, volta; ns["_goto_teimoso"](q)
+        try:
+            return await q.reload()
+        except RuntimeError:
+            return "caiu"
+    ivi = "https://ivi-betwins.com/pt/sport/1"
+    ok("Ivibet: recarregar insiste uns 35 s", await recarrega(ivi, "net::ERR_FAILED") == "caiu" and len(idas) == 5 and 30 <= sum(dorme) <= 45)
+    ok("Ivibet: voltou na 4ª, segue", await recarrega(ivi, "net::ERR_FAILED", 4) == "recarregou" and len(idas) == 4)
+    ok("outra casa: 3 vezes, 6 s", await recarrega("https://x.casa/?u=ivibet", "net::ERR_FAILED") == "caiu" and len(idas) == 3 and sum(dorme) == 6)
+    ok("erro que não é de rede: não repete", await recarrega(ivi, "Target crashed") == "caiu" and len(idas) == 1)
 
 
 async def clique():

@@ -963,14 +963,31 @@ def _goto_teimoso(page):
     carregou), nunca um clique de aposta."""
     if getattr(page, "_teimoso", False):
         return
-    orig = page.goto
+    orig, recarrega = page.goto, page.reload
+
+    def esperas(url):
+        """01/01 (Soler/Bika, Ivibet ERR_FAILED 8 vezes num dia): a queda dela dura uns 30 s, e a EV+ não tem nova tentativa depois."""
+        return (3, 7, 12, 15) if re.search(r"//[^/]*(?:ivibet|ivi-bet)", str(url or "")) else (3, 3)
+
+    async def reload(**kw):
+        """01/01: recarregar também repete (só a página: quem recarrega ainda não clicou em apostar, ou só está conferindo)."""
+        url = page.url
+        for s in (*esperas(url), None):
+            try:
+                return await recarrega(**kw)
+            except Exception as e:
+                if s is None or not _ERR_REDE.search(str(e)):
+                    raise
+                print(f"recarregar {url[:60]}: {str(e)[:70]} — tento de novo", flush=True)
+                await asyncio.sleep(s)
 
     async def goto(url, **kw):
         if getattr(page, "_ja_aberta", None) == url:   # 31/12: a página já está aberta e boa (ver _1win): não recarrega
             page._ja_aberta = None
             return None
         # 31/12 (1win): quem chama também repete -> eram 9 idas (2 min e meio) com o proxy fora. Acabou de falhar 3 vezes: agora uma só
-        n = 1 if time.time() - getattr(page, "_falhou", 0) < 60 else 3
+        ss = esperas(url)
+        n = 1 if time.time() - getattr(page, "_falhou", 0) < 60 else len(ss) + 1
         for i in range(n):
             try:
                 r = await orig(url, **kw)
@@ -982,8 +999,8 @@ def _goto_teimoso(page):
                 if i == n - 1 or not _ERR_REDE.search(str(e)):
                     raise
                 print(f"abrir {str(url)[:60]}: {str(e)[:70]} — tento de novo", flush=True)
-                await asyncio.sleep(3)
-    page.goto = goto
+                await asyncio.sleep(ss[i])
+    page.goto, page.reload = goto, reload
     page._teimoso = True
 
 
