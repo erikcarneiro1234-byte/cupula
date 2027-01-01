@@ -40,3 +40,9 @@ Ligado a [[aposta-auto-chimpa]] e [[bot-superodds-pc]].
 - Jogou, "odd turbinada" (01/01/2027): a mesma seleção tem dois botões no jogo: `button.sbo-odd[data-selection-id]` (odd normal, a riscada) e
   `button[data-super-odd-id][data-selecao-id]` (a que vale; `data-teto` = máximo). No bilhete a riscada vem num `<del>` antes da que vale.
 - Odd mínima: casa sem filtro do cliente usa a mínima que ele salvou nas outras casas, se for menor que 1,60 (`filtros.odd_min`).
+
+## 01/01/2027 — múltiplas da Thunderpick (Bika e Victor: 3 duplas perdidas num dia)
+- Link da tip: o mesmo `peixe=h.BASE64`, com uma seleção por jogo, cada uma com o seu `e` (jogo). `_tp_pernas` confere com o texto (🆚 e 📌 separados por " / "); não bateu, não aposta. No handicap vale a linha do texto.
+- No site: a seleção fica no bilhete ao trocar de jogo, mas com 2 o bilhete continua em Single (o valor iria em CADA uma). `_tp_multipla` só aposta com `combo-tab` ligada e um campo de valor só. Recarregar volta para Single.
+- Em Combo: valor dentro de `bet-slip-summary`, odd total = produto cortado (não arredondado) em 2 casas, ganho em `bet-slip-total-payout`. Duas do mesmo jogo = aviso em `bet-slip-summary-conflict` (o robô não faz). Mercado com `hasCombo: false` não entra.
+- O clique vai pelo mesmo POST `v2/wagers` (uma aposta com `subWagers`). Recusas de múltipla: 3003-3008, 3025-3027 e 3034. Teste: testes/clientes_thunderpick_multipla.py; ensaio no site: testes/ensaio_thunderpick_multipla.py.

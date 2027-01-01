@@ -20,7 +20,7 @@ def pega(arq, quer, ns):
     return ns
 
 
-AP = pega("clientes/apostador.py", {"_ler_tp", "_tp_chave", "_tp_sels", "base"}, {"re": re, "json": json, "OP": OP})
+AP = pega("clientes/apostador.py", {"_ler_tp", "_tp_chave", "_tp_sels", "_tp_pernas", "_tp_hc", "base"}, {"re": re, "json": json, "OP": OP, "CP": OP.CP})
 
 
 def candidatos(tx):   # como no apostador.candidatos, só com a Thunderpick
@@ -63,8 +63,8 @@ def ver(nome, certo, extra=""):
     print("ok  " if certo else "ERRO", nome, "" if certo else extra)
 
 
-def link(n):
-    s = base64.urlsafe_b64encode(json.dumps([{"m": "ML", "s": "A", "b": ""}] * n).encode()).decode().rstrip("=")
+def link(n, jogos=()):   # sem os jogos, a múltipla fica ilegível
+    s = base64.urlsafe_b64encode(json.dumps([{"m": "ML", "s": "A", "b": "", "e": e} for e in jogos] or [{"m": "ML", "s": "A", "b": ""}] * n).encode()).decode().rstrip("=")
     return f"https://go.thunder.partners/visit/?landingPage=https%3A%2F%2Fthunderpick.io%2Fmatch%2F123%3Fpeixe%3Dh.{s}"
 
 
@@ -93,8 +93,13 @@ def novo():
 async def main():
     dupla = post("Thunderpick", "Jiaozuo x Zhangjiakou / Shanghai x Yantai", "Jiaozuo / Shanghai", [link(2)])
     r = await roda(dupla, 5, novo())
-    ver("múltipla da Thunderpick: linha no painel com o motivo", len(r) == 1 and r[0]["casa"] == "thunderpick" and "múltipla" in r[0]["msg"] and r[0]["status"] == "sem_casa", r)
+    ver("múltipla ilegível da Thunderpick: linha no painel com o motivo", len(r) == 1 and r[0]["casa"] == "thunderpick" and "múltipla" in r[0]["msg"] and r[0]["status"] == "sem_casa", r)
     ver("  ... e um aviso só, com valor e link", len(AV) == 1 and "não peguei essa" in AV[0][1] and "R$ 50,00" in AV[0][1] and "go.thunder.partners" in AV[0][1], AV)
+    foi = []
+    NS["decidir"], velho = lambda cli, cands, tip, tk=None: (foi.append(cands), ("fila", 50, cands[0][0], "⏳", dict(cands[0][1])))[1], NS["decidir"]
+    r = await roda(dupla.replace(link(2), link(2, ("123", "124"))), 5, novo())
+    NS["decidir"] = velho
+    ver("01/01: múltipla com o link inteiro vai para a casa", len(r) == 1 and r[0]["status"] == "fila" and [x["e"] for x in foi[0][0][1]["tps"]] == ["123", "124"], r)
     CLI["casas_ok"] = ["1win"]
     r = await roda(dupla, 5, novo())
     ver("cliente sem a casa ligada: sem aviso", not AV and len(r) == 1, AV)

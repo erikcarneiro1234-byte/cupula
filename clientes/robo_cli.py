@@ -749,6 +749,8 @@ def decidir(cli, cands, tip, tk=None):
         if any(c in (cli.get("casas_barradas") or ()) for c, _ in cands):
             return "sem_casa", 0, casa0, f"🛡️ {quais}: a casa não deixou conectar — aposte essa na mão", None
         if not cands and (tip or {}).get("casa") in bases and " / " in f"{tip.get('jogo')} {tip.get('pick')}":   # 01/01
+            if tip["casa"] in ("thunderpick", "chutedasorte"):   # 01/01: estas ele faz, uma seleção por jogo e igual ao link
+                return "sem_casa", 0, casa0, f"{quais}: não consegui ler essa múltipla (duas seleções do mesmo jogo, ou o link não bate com o texto) — não apostei", None
             return "sem_casa", 0, casa0, f"{quais}: é múltipla, e o robô ainda não faz múltipla nessa casa — não apostei", None
         if not cands and (tip or {}).get("casa") in {*bases, "chutedasorte"}:   # 30/12 (Soler, Betou): a casa o robô sabe; o que ele não leu foi a tip
             return "sem_casa", 0, casa0, f"{quais}: não consegui ler essa tip — não apostei", None

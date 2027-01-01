@@ -321,9 +321,41 @@ def _ler_tp(texto):
     if not t or t.get("esperar"):
         return t
     ev, sels = _tp_sels(t.get("sb"))
+    if isinstance(sels, list) and len(sels) > 1:
+        ss, mot = _tp_pernas(sels, t.get("jogo"), t.get("pick"))
+        if mot:
+            print(f"Thunderpick múltipla: {mot}: {t.get('jogo')} | {t.get('pick')} | {sels}", flush=True)
+            return None
+        return dict(t, tp=ss[0], tps=ss, n_sel=len(ss))
     if len(sels) != 1:
-        return None   # múltipla ou link sem a seleção: ainda não
+        return None   # link sem a seleção
     return dict(t, tp=dict(sels[0], e=ev))
+
+
+def _tp_pernas(sels, jogo, pick):
+    """01/01: múltipla. O link traz cada perna com o jogo dela ({"e", "m", "b", "s", "o"}); 🆚 "A x B / C x D" e 📌 "P1 / P2 - M1 / M2" (ou um
+    mercado só, se for igual) na mesma ordem. -> (pernas com "pick" e "hc", None) ou (None, motivo). O que não bater com o texto não vai."""
+    n = len(sels)
+    if not all(isinstance(x, dict) and str(x.get("e") or "").isdigit() and x.get("m") and x.get("s") for x in sels):
+        return None, "link com perna incompleta"
+    if len({str(x["e"]) for x in sels}) != n:
+        return None, "duas seleções do mesmo jogo"
+    jogos, picks = [[y.strip() for y in re.split(r"\s+/\s+", x or "")] for x in (jogo, pick)]
+    if len(jogos) != n or len(picks) < n:
+        return None, f"o link tem {n} seleções e a tip mostra {len(jogos)} jogos"
+    picks = picks[:n - 1] + [re.split(r"\s+-\s+", picks[n - 1])[0]]
+    out = []
+    for x, p in zip(sels, picks):
+        hc = _tp_hc(p)
+        if hc is not None or "handicap" in str(x["m"]).lower():   # a linha que vale é a escrita na tip (no link, "b" é a do mandante)
+            if hc is None:
+                return None, f"handicap sem a linha escrita na tip ({p})"
+            x = dict(x, b=f"{hc:+g}")
+        elif (m := re.search(r"\b(mais|menos) de (\d+(?:[.,]\d+)?)", p, re.I)):
+            if str(x["s"]).lower() != ("over" if m.group(1).lower() == "mais" else "under") or CP._num(str(x.get("b") or "nan")) != CP._num(m.group(2)):
+                return None, f"o link ({x['s']} {x.get('b')}) não é o da tip ({p})"
+        out.append(dict(x, e=str(x["e"]), pick=p, hc=hc))
+    return out, None
 
 
 # ------------------------------------------------------------------ 30/12 (dono: "precisamos adicionar essa"): Jogou
@@ -2563,14 +2595,22 @@ def _tp_maximo(txt):
     return CB._num(m.group(1)) or None if m else None
 
 
-async def _tp_por_valor(page, item, valor, moeda):
-    """escreve o valor no bilhete da Thunderpick e confere no resumo -> (ok, resumo)."""
+async def _tp_por_valor(page, item, valor, moeda, combo=False):
+    """escreve o valor no bilhete da Thunderpick e confere no resumo -> (ok, resumo). Na múltipla (item = o resumo) a casa só mostra o ganho."""
     campo = item.locator('input[data-testid="amount-input"]').first
     await campo.click()
     await campo.fill("")
     await campo.type(f"{valor:.2f}", delay=40)
     await page.wait_for_timeout(1200)
     resumo = await _tp_txt(page, '[data-testid="bet-slip-summary"]')
+    if combo:
+        d, odd = await _tp_combo(page), None
+        try:
+            odd, posto = d["odd"], float(re.sub(r"[,\s]", "", d["valor"] or "") or 0)
+        except (TypeError, ValueError):
+            posto = 0
+        ganho = valor * (odd or 0)
+        return bool(odd) and abs(posto - valor) <= 0.011 and abs((d["ganho"] or 0) - ganho) <= max(0.05, ganho * 0.003), re.sub(r"\s+", " ", resumo)
     nums = [float(x.replace(",", "")) for x in re.findall(r"(\d[\d,]*\.\d{2})\s*" + moeda, resumo)]
     return bool(nums) and abs(nums[0] - valor) <= 0.011, resumo
 
@@ -2578,7 +2618,19 @@ async def _tp_por_valor(page, item, valor, moeda):
 TP_CONFLITO = '[data-testid="bet-slip-summary-conflict"]'
 
 
-async def _tp_aceitar(page, item, s, ev, valor, moeda, minimo, t, g):
+async def _tp_odd_agora(page, alvos):
+    """odd de agora na lista da casa, multiplicada na múltipla; None = alguma linha suspensa ou fora. alvos = [(jogo, seleção)]."""
+    odd = 1.0
+    for ev, s in alvos:
+        r = await page.evaluate("async u => (await fetch(u, {credentials: 'include'})).json()", f"/api/markets/{ev}")
+        x = next((x for m in r.get("data") or [] for x in m.get("selections") or [] if str(x.get("id")) == str(s["id"]) and m.get("status") == 1), None)
+        if not x or x.get("status") != 1:
+            return None
+        odd *= float(x["odds"])
+    return odd if len(alvos) == 1 else int(odd * 100 + 1e-6) / 100   # a casa corta na 2ª casa: 1.96 x 1.31 = 2.56
+
+
+async def _tp_aceitar(page, item, alvos, valor, moeda, minimo, t, g):
     """31/12 (Bika 15:46 e 30/12 19:37: "Odds have changed / Accept new odds"): a odd mudou com o bilhete montado e a casa troca o valor por um
     botão de aceitar. Só aceita se a odd de AGORA (lida na casa) ainda serve, e confere valor e odd de novo.
     -> None (não é isso), ("nao", motivo, odd), ("ok", None, odd) pronto para clicar, ("foi", None, odd) a casa já mandou a aposta ao aceitar."""
@@ -2587,15 +2639,15 @@ async def _tp_aceitar(page, item, s, ev, valor, moeda, minimo, t, g):
         if not await cx.count() or not re.search(r"odds? (?:have |has )?changed|odds? (?:mudou|mudaram|alterad)", await cx.inner_text(timeout=2000), re.I):
             return None
         for _ in range(2):   # (pode mudar outra vez no meio)
-            r = await page.evaluate("async u => (await fetch(u, {credentials: 'include'})).json()", f"/api/markets/{ev}")
-            x = next((x for m in r.get("data") or [] for x in m.get("selections") or [] if str(x.get("id")) == str(s["id"]) and m.get("status") == 1), None)
-            if not x or x.get("status") != 1:
+            nova = await _tp_odd_agora(page, alvos)
+            if nova is None:
                 return "nao", "linha suspensa na Thunderpick — não apostei", None
-            nova = float(x["odds"])
             if (e := _odd_ok(nova, minimo, t)):
                 return "nao", e, nova
-            digitado = await item.locator('input[data-testid="amount-input"]').first.input_value(timeout=3000)
-            if abs(float(digitado.replace(",", "") or 0) - valor) > 0.011:
+            campo = item.locator('input[data-testid="amount-input"]').first
+            # na múltipla o campo fica no resumo, que o aviso cobre: o valor é conferido de novo depois de aceitar
+            digitado = f"{valor:.2f}" if len(alvos) > 1 and not await campo.count() else await campo.input_value(timeout=3000)
+            if abs(float(re.sub(r"[,\s]", "", digitado) or 0) - valor) > 0.011:
                 return "nao", "a odd mudou e o valor do bilhete também — não apostei", nova
             for k in ("post", "foi"):
                 g.pop(k, None)
@@ -2610,8 +2662,8 @@ async def _tp_aceitar(page, item, s, ev, valor, moeda, minimo, t, g):
             nao_entrou()
             if await cx.count():
                 continue
-            certo, resumo = await _tp_por_valor(page, item, valor, moeda)
-            na = P._odd_txt(await _tp_txt(page, f'[data-testid="selection-odds-{s["id"]}"]'))
+            certo, resumo = await _tp_por_valor(page, item, valor, moeda, len(alvos) > 1)
+            na = (await _tp_combo(page))["odd"] if len(alvos) > 1 else P._odd_txt(await _tp_txt(page, f'[data-testid="selection-odds-{alvos[0][1]["id"]}"]'))
             if await cx.count():
                 continue
             if (e := _odd_ok(na, minimo, t)):
@@ -2737,6 +2789,8 @@ async def _tp_abrir(page, mercados, m, bt):
 
 
 async def _thunderpick(page, t, brl, real, minimo):
+    if t.get("tps"):
+        return await _tp_multipla(page, t, brl, real, minimo)
     txt = _r(brl)
     sel = t.get("tp") or {}
     hc = _tp_hc(t.get("pick")) if "handicap" in str(sel.get("m") or "").lower() else None
@@ -2819,7 +2873,7 @@ async def _thunderpick(page, t, brl, real, minimo):
     certo, resumo = await _tp_por_valor(page, item, valor, moeda)
     g = {"t": time.time(), "sel": s["id"], "nome": s.get("name"), "odds": [x for x in {float(s["odds"]), odd_bil} if x]}
     foi = False
-    if not certo and real and (ac := await _tp_aceitar(page, item, s, ev, valor, moeda, minimo, t, g)):
+    if not certo and real and (ac := await _tp_aceitar(page, item, [(ev, s)], valor, moeda, minimo, t, g)):
         if ac[0] == "nao":
             await _tp_limpar(page)
             return False, ac[1], ac[2] or odd, txt
@@ -2855,7 +2909,7 @@ async def _thunderpick(page, t, brl, real, minimo):
         if rp and rp["ok"]:
             await _tp_limpar(page)
             return True, f"✅ {valor:.2f} {moeda} ≈ {txt} @ {odd_bil or odd} · {info} (a casa confirmou)", odd_bil or odd, txt
-        if rp and not tentou and (ac := await _tp_aceitar(page, item, s, ev, valor, moeda, minimo, t, g)):   # recusou porque a odd mudou
+        if rp and not tentou and (ac := await _tp_aceitar(page, item, [(ev, s)], valor, moeda, minimo, t, g)):   # recusou porque a odd mudou
             tentou, recusa_em = True, None
             if ac[0] == "nao":
                 await _tp_limpar(page)
@@ -2928,6 +2982,193 @@ async def _thunderpick(page, t, brl, real, minimo):
     return False, "a Thunderpick não confirmou em 20 s — CONFIRA NA CASA (pode ter entrado)", odd, txt
 
 
+# Múltipla (vista no site em 01/01/2027, sem conta e sem apostar): a seleção fica no bilhete ao trocar de jogo, mas com 2 ele continua em
+# "Single" (cada uma com o seu valor!) até clicar na aba Combo; recarregar a página volta para Single. Em Combo há um campo de valor só, dentro
+# do resumo, a odd total (produto, 2 casas) e o ganho. Duas do mesmo jogo = aviso em TP_CONFLITO. O clique vai pelo mesmo POST v2/wagers.
+async def _tp_combo(page):
+    """aba Combo do bilhete -> {"ligada", "odd", "ganho", "valor", "campos", "conflito"}."""
+    return await page.evaluate(r"""() => {
+      const q = s => document.querySelector(s), tx = e => (e && e.textContent || '').replace(/\s+/g, ' ').trim();
+      const n = e => { const m = tx(e).replace(/[, \u00a0](?=\d{3})/g, '').match(/\d+(?:\.\d+)?(?=\D*$)/); return m ? parseFloat(m[0]) : null; };
+      const g = q('[data-testid="bet-slip-total-payout"]'), i = q('[data-testid="bet-slip-summary"] input[data-testid="amount-input"]');
+      return {ligada: (q('[data-testid="combo-tab"]') || {getAttribute() {}}).getAttribute('aria-selected') === 'true', odd: g && n(g.previousElementSibling), ganho: n(g),
+              valor: i ? i.value : null, campos: document.querySelectorAll('input[data-testid="amount-input"]').length, conflito: tx(q('[data-testid="bet-slip-summary-conflict"]'))}; }""")
+
+
+async def _tp_multipla(page, t, brl, real, minimo):
+    """01/01 (Bika e Victor: 3 duplas perdidas num dia): monta a múltipla na aba Combo, confere tudo e aposta uma vez."""
+    txt, ss, limpo = _r(brl), t["tps"], False
+
+    async def para(msg, odd=None):
+        if limpo:   # antes disso o bilhete ainda é o que o cliente deixou
+            await _tp_limpar(page)
+        return False, msg, odd, txt
+    if "thunderpick.io" not in page.url:
+        await page.goto(TP + "/sports", wait_until="domcontentloaded", timeout=60000)
+        await page.wait_for_timeout(4000)
+    listas, alvos = [], []
+    for sel in ss:   # 1º só lê: nenhuma seleção entra no bilhete se faltar alguma
+        try:
+            r = await page.evaluate("async u => (await fetch(u, {credentials: 'include'})).json()", f"/api/markets/{sel['e']}")
+            mercados = r.get("data") or []
+        except Exception as e:
+            return await para(f"não consegui ler os mercados da Thunderpick ({e!r})"[:160])
+        m, s = _tp_achar(mercados, sel)
+        nome = f"{sel.get('m')} {sel.get('s')} {sel.get('b') or ''}".strip()
+        if not s:
+            return await para(f"🚫 a linha '{nome}' não está mais na Thunderpick — pulei a múltipla")
+        if m.get("status") != 1 or s.get("status") != 1:
+            return await para(f"'{nome}' está suspensa na Thunderpick — não apostei")
+        if m.get("hasCombo") is False:
+            return await para(f"a Thunderpick não aceita '{nome}' em múltipla — não apostei")
+        if isinstance(sel.get("o"), (int, float)) and float(s["odds"]) > sel["o"] * ODD_ACIMA:
+            return await para(f"a odd de '{nome}' ({s['odds']}) está muito acima da tip ({sel['o']}): parece outra linha — não apostei")
+        listas.append((mercados, m)); alvos.append((sel["e"], s))
+    odd = 1.0
+    for _, s in alvos:
+        odd *= float(s["odds"])
+    odd = int(odd * 100 + 1e-6) / 100
+    if (e := _odd_ok(odd, minimo, t)):
+        return await para(e, odd)
+    ids = [str(s["id"]) for _, s in alvos]
+    for i, ((ev, s), (mercados, m)) in enumerate(zip(alvos, listas)):
+        await page.goto(f"{TP}/match/{ev}", wait_until="domcontentloaded", timeout=60000)
+        await page.wait_for_timeout(6000)
+        for txt_bt in () if i else ("Decline all", "Recusar tudo"):
+            try:
+                await page.get_by_text(txt_bt, exact=True).click(timeout=1500)
+            except Exception:
+                pass
+        if not i and not await _tp_limpar(page):
+            return False, "o bilhete tinha seleções antigas e não consegui limpar", odd, txt
+        limpo = True
+        bt = page.locator(f'button.odds-button[data-testid="selection-{s["id"]}"]')
+        if not await bt.count():
+            await _tp_abrir(page, mercados, m, bt)
+        if not await bt.count():
+            return await para(f"não achei o botão de '{ss[i].get('s')}' na página da Thunderpick — não apostei", odd)
+        await _tp_mostrar(page, m["id"]) if m.get("id") else None
+        await bt.first.scroll_into_view_if_needed()
+        for _ in range(2):   # o clique só repete se a seleção não entrou mesmo (clicar de novo TIRA)
+            await bt.first.click()
+            await page.wait_for_timeout(2500)
+            if await _tp_no_bilhete(page) != ids[:i]:
+                break
+        if sorted(dentro := await _tp_no_bilhete(page) or []) != sorted(ids[:i + 1]):
+            print(f"Thunderpick múltipla: guardadas {dentro}, eu queria {ids[:i + 1]}", flush=True)
+            return await para(f"o bilhete ficou com {len(dentro)} seleções e esperava {i + 1} — limpei", odd)
+    await _tp_painel(page)
+    d = {}
+    for _ in range(3):
+        try:
+            await page.locator('[data-testid="combo-tab"]').first.click(timeout=4000)
+        except Exception as e:
+            print("Thunderpick múltipla, aba Combo:", repr(e)[:120], flush=True)
+        await page.wait_for_timeout(1200)
+        if (d := await _tp_combo(page))["ligada"]:
+            break
+    for _ in range(24):   # cartões cinza, ainda carregando
+        if await page.locator('[data-testid^="delete-button-"]').count() == len(ids) and d["odd"]:
+            break
+        await page.wait_for_timeout(500)
+        d = await _tp_combo(page)
+    resumo = page.locator('[data-testid="bet-slip-summary"]').first
+    na_tela = await page.locator('[data-testid^="delete-button-"]').count()
+    if d["conflito"] and not re.search(r"odds? (?:have |has )?changed", d["conflito"], re.I):
+        return await para(f"a Thunderpick não deixa juntar essas seleções ({d['conflito'][:90]}) — não apostei", odd)
+    if not d["ligada"] or na_tela != len(ids) or d["campos"] > 1:   # em "Single" o valor iria em CADA seleção
+        return await para(f"não consegui montar a múltipla no bilhete ({na_tela} de {len(ids)} na tela, Combo {'ligada' if d['ligada'] else 'desligada'}) — não apostei", odd)
+    for (_, s), sel in zip(alvos, ss):
+        item = page.locator(f'[data-testid="selection-{s["id"]}"]:not(button)').first
+        if not await item.count():
+            return await para("não consegui conferir as seleções no bilhete — não apostei", odd)
+        if _tp_lado_trocado(await item.inner_text(timeout=3000), sel.get("hc")):
+            return await para(f"o bilhete mostra a linha contrária à da tip ({sel['hc']:+g}) — não apostei", odd)
+    if not d["odd"] or (not d["conflito"] and (e := _odd_ok(d["odd"], minimo, t))):
+        return await para(e if d["odd"] else "não li a odd total no bilhete da Thunderpick — não apostei", d["odd"])
+    odd = d["odd"]
+    ic = resumo.locator('[data-testid^="currency-icon-"]').first
+    moeda = ((await ic.get_attribute("data-testid") if await ic.count() else "") or "currency-icon-BRL").rsplit("-", 1)[-1]
+    try:
+        cambio = _brl_por(moeda)
+        valor = round(brl / cambio, 2)
+    except Exception as e:
+        return await para(f"não converti R$ para {moeda} ({e})"[:150], odd)
+    g = {"t": time.time(), "sels": ids, "nome": " ".join(str(s.get("name") or "") for _, s in alvos), "odds": [odd]}
+    try:
+        certo, viu = await _tp_por_valor(page, resumo, valor, moeda, True)
+    except Exception as e:   # a odd mudou: a casa troca o campo pelo aviso
+        certo, viu = False, repr(e)[:80]
+    foi = False
+    if not certo and real and (ac := await _tp_aceitar(page, resumo, alvos, valor, moeda, minimo, t, g)):
+        if ac[0] == "nao":
+            return await para(ac[1], ac[2] or odd)
+        certo, foi, odd = True, ac[0] == "foi", ac[2] or odd
+    if not certo:
+        return await para(f"o bilhete mostra {viu[:80]!r} e eu pus {valor:.2f} {moeda} — não apostei", odd)
+    info = " + ".join(f"{s.get('m')} · {s.get('s')} {s.get('b') or ''}".strip() for s in ss)
+    botao = page.locator('[data-testid="bet-slip-submit-button"]').first
+    fora = re.search(r"log in|entrar", await _tp_txt(page, '[data-testid="bet-slip-submit-button"]'), re.I)
+    if not real:
+        await _tp_limpar(page)
+        return True, f"🧪 TESTE: múltipla montada e conferida ({info}), {valor:.2f} {moeda} ≈ {txt} @ {odd} — não apostei" + (" (a conta não está logada)" if fora else ""), odd, txt
+    if fora:
+        return await para("a Thunderpick não está logada (conecte de novo no painel) — não apostei", odd)
+    t["_tpg"] = g
+    if not foi:
+        if sorted(await _tp_no_bilhete(page) or []) != sorted(ids) or not (await _tp_combo(page))["ligada"]:
+            return await para("o bilhete mudou antes de apostar — não apostei", odd)
+        g["t"] = time.time()
+        _tp_ouvir(page, g)
+        clicou()
+        await botao.click()
+    tentou = limitou = False
+    recusa_em = None
+    for seg in range(25):
+        await page.wait_for_timeout(1000)
+        rp = g.get("post")
+        if rp and rp["ok"]:
+            await _tp_limpar(page)
+            return True, f"✅ {valor:.2f} {moeda} ≈ {txt} @ {odd} · {info} (a casa confirmou)", odd, txt
+        if rp and not tentou and (ac := await _tp_aceitar(page, resumo, alvos, valor, moeda, minimo, t, g)):   # recusou porque a odd mudou
+            tentou, recusa_em = True, None
+            if ac[0] == "nao":
+                return await para(ac[1], ac[2] or odd)
+            odd = ac[2] or odd
+            if ac[0] == "ok":
+                g["t"] = time.time()
+                clicou()
+                await botao.click(timeout=6000)
+            continue
+        if rp:
+            recusa_em = seg if recusa_em is None else recusa_em
+            if seg - recusa_em >= 3:
+                return await para(_tp_recusou(rp), odd)
+            continue
+        if g.get("foi"):   # o pedido saiu e a casa ainda não respondeu: nenhum texto da tela vale como recusa
+            continue
+        msg = re.sub(r"\s+", " ", await _tp_txt(page, '[data-testid="bet-slip-summary"]'))
+        if re.search(r"resolve errors|insufficient|not enough|rejected", msg, re.I):   # a própria tela barrou: nada foi enviado
+            print(f"Thunderpick múltipla recusou: {msg[:300]!r}", flush=True)
+            mx = _tp_maximo(msg)
+            if not limitou and mx and mx + 1e-9 < valor:
+                limitou = True
+                certo, _ = await _tp_por_valor(page, resumo, mx, moeda, True)
+                agora = (await _tp_combo(page))["odd"]
+                if certo and not _odd_ok(agora, minimo, t):
+                    valor, odd = mx, agora
+                    t["_valor_feito"] = round(mx * cambio, 2)   # o Track e o aviso usam o que foi apostado de verdade
+                    txt = f"{_r(t['_valor_feito'])} (máximo da casa; a tip pedia {_r(brl)})"
+                    await botao.click(timeout=6000)
+                    continue
+            nao_entrou()
+            return await para(_recusa("Thunderpick", msg[:160]), odd)
+    if await _tp_situacao(page, g):
+        await _tp_limpar(page)
+        return True, f"✅ {valor:.2f} {moeda} ≈ {txt} @ {odd} · {info} (conferi nas apostas em aberto)", odd, txt
+    return False, "a Thunderpick não confirmou em 25 s — CONFIRA NA CASA (pode ter entrado)", odd, txt
+
+
 TP_OUVE = {}   # id(página) -> (página, funções que estão ouvindo)
 
 
@@ -2971,7 +3212,13 @@ def _tp_recusou(p):
     c = int(p.get("cod") or 0)
     if c == 2013:   # a mesma resposta que a casa dá a quem não entrou
         return "a Thunderpick não está logada (conecte de novo no painel) — não apostei"
-    if c in (3019, 3031):
+    if c in (3003, 3004):
+        return "❌ a Thunderpick recusou: você já tem essa mesma múltipla"
+    if c in (3005, 3006):
+        return "❌ a Thunderpick recusou: você chegou ao limite dela em múltiplas"
+    if c in (3007, 3025, 3026, 3027):
+        return "❌ a Thunderpick não aceita essa múltipla agora (jogo ao vivo, mercado ou seleções que ela não junta)"
+    if c in (3019, 3031, 3008, 3034):
         return "a odd mudou na hora" + (f" para {p['odd']}" if p.get("odd") else "") + " — NÃO apostei"
     if c in (3009, 3011, 3012, 3013, 3014, 3015, 3016, 3022, 3039):
         return "❌ a Thunderpick recusou: o mercado foi suspenso/fechado na hora"
@@ -3033,7 +3280,10 @@ def _tp_bate(w, g):
             yield ch.lower(), str(x)
     vs = list(anda(w))
     nums = {v for c, v in vs if "selection" in c and c.endswith("id")}
-    if str(g.get("sel")) in nums:
+    if g.get("sels"):   # múltipla: todas as seleções dela
+        if all(str(x) in nums for x in g["sels"]):
+            return True
+    elif str(g.get("sel")) in nums:
         return True
     try:
         od = float(w.get("odds") or 0)
