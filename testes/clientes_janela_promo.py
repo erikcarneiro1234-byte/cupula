@@ -1,6 +1,6 @@
 """31/12 (Soler, MyStake): janela "Presente Recebido" por cima da página. Página de mentira com as posições da foto (1920x1080). Não abre casa.
 Uso: python testes/clientes_janela_promo.py [chromium]"""
-import ast, asyncio, importlib.util, re, sys
+import ast, asyncio, contextvars, importlib.util, re, sys
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -8,8 +8,9 @@ sp = importlib.util.spec_from_file_location("cocobet", RAIZ / "robo/casas/cocobe
 CB = importlib.util.module_from_spec(sp); sp.loader.exec_module(CB)
 LIMPAR0 = CB.limpar
 arv = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
-arv.body = [x for x in arv.body if getattr(x, "name", "") in ("_mystake", "_fecha_promo", "_sem_promo") or getattr(getattr(x, "targets", [None])[0], "id", "") in ("JS_PROMO", "MS")]
-ns = {"re": re, "CB": CB, "Path": Path, "importlib": importlib}
+arv.body = [x for x in arv.body if getattr(x, "name", "") in ("_mystake", "_fecha_promo", "_sem_promo", "vigia_janelas", "_vigiar") or getattr(getattr(x, "targets", [None])[0], "id", "") in ("JS_PROMO", "JS_FECHAR", "MS")]
+NAV, CLIQUE = {}, contextvars.ContextVar("clique", default=None)
+ns = {"asyncio": asyncio, "NAV": NAV, "CLIQUE": CLIQUE, "re": re, "CB": CB, "Path": Path, "importlib": importlib}
 exec(compile(arv, "apostador", "exec"), ns)
 MS = ns["MS"]
 
@@ -75,6 +76,26 @@ async def main():
         pg = await abre(None)   # coluna dos jogos com banner de bônus e uma estrela no canto
         await pg.evaluate("""() => document.body.insertAdjacentHTML('beforeend', '<div style="position:absolute;left:500px;top:100px;width:900px;height:900px">Bônus de boas-vindas<button class="close" onclick="window.mexeu=1" style="position:absolute;left:860px;top:20px;width:20px;height:20px">×</button></div>')""")
         ok("coluna de jogos que fala em bônus: não toca", await ns["_fecha_promo"](pg) is False and not await pg.evaluate("!!window.mexeu"))
+        # 01/01: vigia em todas as casas, junto com a aposta
+        async def vigia(j, x="svg", clicou=False, ocupado=True, quadro=False):
+            pg = await abre(x, quadro, j)
+            CLIQUE.set({"c": clicou})
+            NAV["k"] = dict(NAV.get("k") or {}, page=pg, ocupado=ocupado)
+            ns["_vigiar"](pg, "k")
+            return pg
+        recibo = JANELA.replace("<h2>Parabéns</h2><p>Presente Recebido 20 freespins</p>", "<p>Parabéns! Aposta realizada com sucesso</p>").replace("Jogar Jogo", "Ok").replace("Ver todos os Jogos", "")
+        superodd = JANELA.replace("<h2>Parabéns</h2><p>Presente Recebido 20 freespins</p>", "<p>Promoção do dia: Flamengo vence</p>").replace("Jogar Jogo", "2.10").replace("Ver todos os Jogos", "")
+        for nome, j, k, fecha in (("vigia: fecha sozinho (svg)", novo, {}, True), ("vigia: fecha sozinho (botão, iframe)", roleta, {"x": "botao", "quadro": True}, True),
+                                  ("vigia: depois do clique em apostar não toca", novo, {"clicou": True}, False), ("vigia: aposta acabou, não toca", novo, {"ocupado": False}, False),
+                                  ("vigia: recibo da aposta fica", recibo, {"x": "botao"}, False), ("vigia: janela com a odd fica", superodd, {"x": "botao"}, False)):
+            pg = await vigia(j, **k)
+            await asyncio.sleep(2.2)
+            e = await estado(pg)
+            ok(nome, e == [not fecha, 0], e)
+        await vigia(novo); um = NAV["k"]["vj"]
+        await vigia(novo, clicou=True); await asyncio.sleep(0)
+        ok("aposta nova para o vigia da anterior", um.cancelled() or um.done())
+        NAV["k"]["vj"].cancel()
         await b.close()
     sys.exit(1 if falhas else 0)
 

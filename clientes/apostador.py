@@ -61,7 +61,7 @@ def _mystake():
 
 JS_PROMO = r"""()=>{
 const RX=/Presente|Jogar Jogo|free\s?(?:spin|bet)s?|(?:rodada|giro)s? gr[áa]tis|parab[ée]ns|b[ôo]nus|roleta|promo[çc]|cashback|recompensa|raspadinha/i;
-const NAO=/c[óo]digo|senha|password|verifica|cloudflare|captcha|fazer login|sess[ãa]o|documento|limite|confirmar|aceitar altera|aposta (?:foi )?(?:realizada|aceita|feita)|bilhete|responsible|jogo respons/i;
+const NAO=/c[óo]digo|senha|password|verifica|cloudflare|captcha|fazer login|sess[ãa]o|documento|limite|confirmar|aceitar altera|aposta (?:foi )?(?:realizada|aceita|feita)|bilhete|responsible|jogo respons|turbinad|super\s?odd/i;
 const mx=innerWidth/2, my=innerHeight/2, R=e=>e.getBoundingClientRect();
 const cima=(e,x,y)=>{const t=document.elementFromPoint(x,y);return !!t&&(e.contains(t)||t.contains(e))};
 // solta por cima da página (fixa, ou marcada como janela) e curta: a coluna dos jogos também fala em bônus
@@ -69,11 +69,14 @@ const solta=e=>{for(let c=e;c&&c!==document.body&&c!==document.documentElement;c
   if(k.position==='fixed'||(k.position==='absolute'&&+k.zIndex>=10)||c.tagName==='DIALOG'||/dialog/.test(c.getAttribute('role')||'')||/modal|popup|dialog/i.test(c.getAttribute('class')||''))
     return (c.innerText||'').length<=1500} return false};
 const t0=document.elementFromPoint(mx,my);
-const js=[...document.querySelectorAll('div,section,dialog,aside')].filter(e=>{const b=R(e);
-  return b.width>=250&&b.width<=1100&&b.height>=150&&b.left<mx&&b.right>mx&&b.top<my&&b.bottom>my&&t0&&e.contains(t0)&&(e.innerText||'').trim()&&solta(e)});
+const js=[];
+for(let e=t0;e&&e!==document.body&&e!==document.documentElement;e=e.parentElement){const b=R(e);
+  if(b.width>=250&&b.width<=1100&&b.height>=150&&b.left<mx&&b.right>mx&&b.top<my&&b.bottom>my&&(e.innerText||'').trim()&&solta(e)) js.push(e)}
 const todo=js.map(e=>e.innerText).sort((a,b)=>b.length-a.length)[0]||'';
 if(!js.length) return null;
-if(NAO.test(todo)||!RX.test(todo)) return '?'+todo.replace(/\s+/g,' ').replace(/\S+@\S+|\d/g,'#').slice(0,90);
+// janela com botão de odd = é a própria aposta (superodd), não é propaganda
+const odd=js.some(e=>[...e.querySelectorAll('button,[role=button],[class*=odd]')].some(b=>/^\s*\d{1,3}[.,]\d{2}\s*$/.test(b.textContent||'')));
+if(odd||NAO.test(todo)||!RX.test(todo)) return '?'+todo.replace(/\s+/g,' ').replace(/\S+@\S+|\d/g,'#').slice(0,90);
 const cx=js.sort((a,b)=>R(a).width*R(a).height-R(b).width*R(b).height);
 for(const marcado of [1,0]) for(const c of cx){const q=R(c);
   const xs=[...c.querySelectorAll('button,a,i,span,svg,div,img')].filter(e=>{const b=R(e),x=b.left+b.width/2,y=b.top+b.height/2;
@@ -84,29 +87,60 @@ for(const marcado of [1,0]) for(const c of cx){const q=R(c);
 return 'sem x'}"""
 
 
-async def _fecha_promo(page):
+JS_FECHAR = """x => { for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'])
+    x.dispatchEvent(new (t[0] === 'p' ? PointerEvent : MouseEvent)(t, {bubbles: true, cancelable: true, composed: true, view: window})); }"""
+
+
+async def _fecha_promo(page, mouse=True):
     """31/12 (Soler, MyStake 20:22, 22:42 e 23:34): a janela "Parabéns · Presente Recebido 20 freespins" cobre a página e nenhum clique chega
     no bilhete (o erro saía como "seleções antigas"). Fecha só no × dela: nunca "Jogar Jogo". -> True se fechou.
     01/01 (Soler, 3 tips): a MyStake trocou por "Sport Reload Bonus 35%" e a CopaWin do Bika abriu a roleta "Giro Grátis Diário" -> vale qualquer
-    janela de promoção. Código, senha, limite, confirmação: não toca, só escreve no registro o que estava na tela."""
+    janela de promoção. Código, senha, limite, confirmação: não toca, só escreve no registro o que estava na tela.
+    mouse=False (vigia_janelas, junto com a aposta): fecha pelo JS, para não mexer no mouse no meio de um clique."""
+    ditas = page.__dict__.setdefault("_janelas_ditas", set()) if hasattr(page, "__dict__") else set()
     fechou = False
     for fr in list(getattr(page, "frames", None) or []):
         for _ in range(3):   # (pode vir outra atrás)
             try:
-                h = await fr.evaluate_handle(JS_PROMO)
+                h = await asyncio.wait_for(fr.evaluate_handle(JS_PROMO), 5)
                 x = h.as_element()
                 if x is None:
-                    if (v := await h.json_value()):
+                    if (v := await h.json_value()) and v not in ditas:
+                        ditas.add(v)
                         print("janela de promoção na tela e não achei o ×" if v == "sem x" else f"janela por cima da página que não conheço: {v[1:]}", flush=True)
                     break
-                await x.click(timeout=3000)
+                await (x.click(timeout=3000) if mouse else x.evaluate(JS_FECHAR))
                 fechou = True
                 print("fechei a janela de promoção da casa", flush=True)
                 await page.wait_for_timeout(700)
             except Exception as e:
-                print("janela de promoção:", repr(e)[:150], flush=True)
+                if mouse:
+                    print("janela de promoção:", repr(e)[:150], flush=True)
                 break
     return fechou
+
+
+async def vigia_janelas(page, k):
+    """01/01 (Victor: "ele tem que aprender a fechar os bagulho"): em TODAS as casas, enquanto o robô monta a aposta, fecha a janela de
+    promoção que aparecer. Depois do clique em apostar não toca em nada (o recibo também é uma janela)."""
+    try:
+        while True:
+            await asyncio.sleep(1.5)
+            n = NAV.get(k)
+            if not n or n.get("page") is not page or not n.get("ocupado") or page.is_closed():
+                return
+            if not (CLIQUE.get() or {}).get("c"):
+                await _fecha_promo(page, mouse=False)
+    except Exception as e:
+        print("vigia_janelas:", repr(e)[:120], flush=True)
+
+
+def _vigiar(page, k):
+    """começa o vigia desta ida e para o da ida anterior (ele olha o "já cliquei" da aposta dele)."""
+    n = NAV[k]
+    if n.get("vj"):
+        n["vj"].cancel()
+    n["vj"] = asyncio.create_task(vigia_janelas(page, k))
 
 
 def _sem_promo(m):
@@ -1088,6 +1122,7 @@ async def executar(cli, casa, t, brl, real):
         async with TRAVAS.setdefault(k, asyncio.Lock()):
             page = await pagina(cli, casa)
             NAV[k]["ocupado"] = True
+            _vigiar(page, k)
             try:
                 faz = lambda: _executar(page, base(casa), t, brl, real)
                 return await asyncio.wait_for(_com_login(page, cli, casa, await asyncio.wait_for(faz(), 420), faz), 420)
@@ -1821,6 +1856,7 @@ async def executar_so(cli, casa, d, brl, real):
         async with TRAVAS.setdefault(k, asyncio.Lock()):
             page = await pagina(cli, casa)
             NAV[k]["ocupado"] = True
+            _vigiar(page, k)
             try:
                 r = await asyncio.wait_for(P.executar(page, so, SO_URL[base(casa)], "real" if real else "teste", brl), 300)
                 ev = re.search(r"/event/(\d+)", so.link or "")
@@ -1882,6 +1918,7 @@ async def executar_ev(cli, casa, i, cf, real):
         async with TRAVAS.setdefault(k, asyncio.Lock()):
             page = await pagina(cli, casa)
             NAV[k]["ocupado"] = True
+            _vigiar(page, k)
             try:
                 b = base(casa)
                 f = {"botaficha": _ev_bf, "ivibet": _ev_ivi, "br365": _ev_br365, "1win": _ev_1win, "betako": _ev_bk, "jogou": _ev_jg}.get(b, _ev_plat)
@@ -2312,6 +2349,7 @@ async def executar_ivi(cli, casa, i, brl, real, odd_min):
         async with TRAVAS.setdefault(k, asyncio.Lock()):
             page = await pagina(cli, casa)
             NAV[k]["ocupado"] = True
+            _vigiar(page, k)
             try:
                 async def _vai():
                     ok, msg, v, odd = await IV.montar(page, i, lambda o: brl, odd_min)
