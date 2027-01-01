@@ -15,3 +15,4 @@ metadata:
 - Betou (código da página lido em 31/12): a sessão fica em cookies com validade em bettou.com; a entrada pode pedir código de 6 números e a casa
   guarda uma marca do aparelho no perfil (localStorage). Desconectar apaga o perfil -> pode pedir o código de novo.
 - Teste: testes/clientes_login.py (Betou de mentira).
+- 01/01 (Bika, Betou 12:43 "a página da casa deu erro", parou na 1ª): falha ANTES do Enter (página não abriu) não gasta mais o login: 3 idas na hora (5 e 15 s) e, no login recém-salvo, 6 voltas de 5 em 5 min, calado até o fim; na conta que caiu, a próxima tip/conferência tenta de novo. Depois do Enter continua uma vez só. O registro diz o passo e o código net::ERR_ (nunca o texto do erro).

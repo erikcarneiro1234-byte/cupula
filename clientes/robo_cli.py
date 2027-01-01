@@ -2129,8 +2129,7 @@ async def _login_pedido(cid, casa):
         ok, porque = await A.entrar_agora(cli, casa)
     except Exception as e:   # (nunca o texto do erro)
         print(f"login {casa} do cliente {cid}: não abriu ({type(e).__name__})", flush=True)
-        ok, porque = False, LC.MOTIVO["erro"]
-        LC._marcar(cid, casa, "parado", porque)
+        ok, porque = LC.adiar(cid, casa)   # 01/01: nem o navegador abriu -> tenta de novo; no meio do login = parado
     if ok is None:
         return
     n = nomec(cli, casa)
@@ -2142,7 +2141,7 @@ async def _login_pedido(cid, casa):
     try:
         import bot_cli
         await asyncio.to_thread(bot_cli.avisar, cid, f"🔐 <b>{n}</b>: " + ("entrei na sua conta com o login salvo. Se ela cair, eu entro de novo sozinho."
-                                if ok else f"não entrei com o login salvo: {porque}. Tentei uma vez só e parei. Abra o painel (aba Casas) para corrigir ou toque em <b>Conectar</b>."))
+                                if ok else f"não entrei com o login salvo: {porque}. " + ("Tentei por uns 30 min e parei. " if porque == LC.MOTIVO["abriu"] else "Tentei uma vez só e parei. ") + "Abra o painel (aba Casas) para corrigir ou toque em <b>Conectar</b>."))
     except Exception as e:
         print("aviso login:", type(e).__name__, flush=True)
 

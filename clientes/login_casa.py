@@ -4,8 +4,10 @@ quem quiser, conta por conta, e só nas casas SEM captcha/Cloudflare na entrada.
 - E-mail e senha ficam cifrados (Fernet) na tabela `logins` de clientes.db; a chave fica fora do banco (.chave_logins, 0600).
   O robô precisa abrir a senha para usar: quem tomar o servidor inteiro consegue ler. NUNCA pôr a senha em print, alerta,
   evento, resposta do painel ou texto de exceção (o erro do Playwright traz o que foi digitado: aqui só sai o TIPO do erro).
-- Uma tentativa só: não entrou (senha errada, captcha, código ou não deu para confirmar) -> "parado" até o cliente salvar de novo.
-- Só digita em https e no endereço conhecido da casa (HOSTS). Captcha/verificação: para e chama o cliente, nunca tenta passar."""
+- A senha só é enviada UMA vez: não entrou (senha errada, captcha, código ou não deu para confirmar) -> "parado" até o cliente salvar de novo.
+- Só digita em https e no endereço conhecido da casa (HOSTS). Captcha/verificação: para e chama o cliente, nunca tenta passar.
+- 01/01 (Bika, 12:43 "a página da casa deu erro"): se falhou ANTES de enviar a senha (a página não abriu), tenta de novo: 3 vezes na hora
+  e, no login recém-salvo, mais 5 voltas de 5 em 5 min. Depois do Enter, nunca."""
 import asyncio
 import json
 import os
@@ -23,12 +25,15 @@ CHAVE = PASTA / ".chave_logins"
 LIBERADO = {"betou": {5}}          # 31/12 (Victor: "prefiro que o Bika teste"): só o cliente 5
 HOSTS = {"betou": {"betou.fun", "bettou.com"}}   # betou.fun leva para bettou.com (visto em 31/12)
 URL = {"betou": "https://betou.fun/sports"}
+ESPERAS = (5, 15)                  # a página não abriu e a senha não foi enviada: de novo na hora
+ADIA_S, VOLTAS = 300, 6            # login recém-salvo que não abriu: volta de 5 em 5 min, 6 no total
 CAI_DE_NOVO_S = 600                # entrou e caiu em menos de 10 min: não fica entrando em círculo
 
 MOTIVO = {"senha": "a casa não aceitou o e-mail ou a senha", "captcha": "a casa pediu uma verificação de segurança",
           "codigo": "a casa pediu o código de aparelho novo. Toque em Conectar, entre e digite o código uma vez; depois salve o login de novo, sem tocar em Desconectar", "endereco": "a casa abriu em um endereço que eu não conheço e não digitei a senha",
           "form": "não achei a tela de entrada da casa", "incerto": "não consegui confirmar se entrou",
-          "caiu": "a casa derrubou a conta logo depois de entrar", "chave": "não consegui abrir o login salvo", "erro": "a página da casa deu erro"}
+          "caiu": "a casa derrubou a conta logo depois de entrar", "chave": "não consegui abrir o login salvo", "erro": "a página da casa deu erro",
+          "abriu": "a página da casa não abriu, e a sua senha nem chegou a ser enviada"}
 
 _CAPTCHA = re.compile(r"verification failed|verifying you are human|just a moment|verifica[çc][ãa]o de seguran[çc]a|confirme que (?:voc[êe]|é) .{0,12}humano|n[ãa]o sou um rob[ôo]|captcha", re.I)
 _SENHA = re.compile(r"(?:senha|e-?mail|cpf|credenciais|usu[áa]rio|login|dados)[^\n]{0,40}(?:inv[áa]lid|incorret|errad|n[ãa]o (?:encontrad|confere|existe))"
@@ -95,7 +100,7 @@ def ver(cid):
 
 def pedidos():
     with _db() as c:
-        return [(r["cliente"], r["casa"]) for r in c.execute("select cliente, casa from logins where estado='pedido'")]
+        return [(r["cliente"], r["casa"]) for r in c.execute("select cliente, casa from logins where estado='pedido' and quando<=?", (time.time(),))]
 
 
 def _marcar(cid, casa, estado, motivo="", quando=None):
@@ -103,10 +108,34 @@ def _marcar(cid, casa, estado, motivo="", quando=None):
         c.execute("update logins set estado=?, motivo=?, quando=? where cliente=? and casa=?", (estado, motivo, time.time() if quando is None else quando, cid, casa))
 
 
+def adiar(cid, casa, antes=None):
+    """não abriu e a senha NÃO foi enviada -> o login continua valendo. antes = (estado, quando) de antes desta ida.
+    -> (None, "") vou tentar de novo sozinho (não avisa) · (False, motivo) desta vez não deu."""
+    with _db() as c:
+        r = c.execute("select estado, motivo, quando from logins where cliente=? and casa=?", (cid, casa)).fetchone()
+    if not r:
+        return None, ""
+    if not antes and r["estado"] == "ok":   # já tinha entrado: o erro foi depois
+        return True, ""
+    estado, quando = antes or (r["estado"], r["quando"])
+    if estado == "ok":            # conta que caiu: a próxima tip ou conferência tenta de novo
+        _marcar(cid, casa, "ok", quando=quando)
+        return False, MOTIVO["abriu"]
+    volta = int((re.search(r"\((\d+)\)$", r["motivo"] or "") or [0, 0])[1]) + 1
+    if estado != "pedido" or volta >= VOLTAS:
+        _marcar(cid, casa, "parado", MOTIVO["abriu" if estado == "pedido" else "incerto"])
+        return False, MOTIVO["abriu" if estado == "pedido" else "incerto"]
+    _marcar(cid, casa, "pedido", f"a página não abriu, tento de novo em 5 min ({volta})", quando=time.time() + ADIA_S)
+    return None, ""
+
+
 def reiniciou():
     """o robô caiu no meio de um login: não sei se entrou -> não tenta de novo sozinho."""
     with _db() as c:
         c.execute("update logins set estado='parado', motivo=? where estado='entrando'", (MOTIVO["incerto"],))
+
+
+ANTES = {}   # (cliente, casa) -> (estado, quando) antes de reservar
 
 
 def _pegar(cid, casa):
@@ -125,6 +154,7 @@ def _pegar(cid, casa):
         if c.execute("update logins set estado='entrando', quando=? where cliente=? and casa=? and estado=?",
                      (time.time(), cid, casa, r["estado"])).rowcount != 1:
             return None, MOTIVO["incerto"]
+        ANTES[(int(cid), casa)] = (r["estado"], r["quando"])
     try:
         d = json.loads(_fernet().decrypt(r["dado"]))
         assert d[0] == int(cid) and d[1] == casa      # login de outra conta trocado no banco não serve
@@ -139,14 +169,26 @@ async def tentar(page, cid, casa, ler_saldo):
     par, porque = _pegar(cid, casa)
     if not par:
         return (False if porque else None), porque
+    antes, passo = ANTES.pop((int(cid), casa), None), {}
     try:
-        r = await _entrar(page, base(casa), par[0], par[1], ler_saldo)
+        for espera in (*ESPERAS, None):
+            try:
+                r = await _entrar(page, base(casa), par[0], par[1], ler_saldo, passo)
+                if r != "form" or espera is None:   # "form" = a página veio pela metade: nada foi digitado
+                    break
+            except Exception as e:      # NUNCA imprimir e: traz o texto digitado. Só o tipo, o passo e o código de rede
+                rede = re.search(r"net::ERR_[A-Z_]+", str(e))
+                print(f"login {casa} do cliente {cid}: erro {type(e).__name__} {rede[0] if rede else ''} (passo: {passo.get('onde', '?')})", flush=True)
+                r = "erro" if passo.get("enviou") else "abriu"
+                if passo.get("enviou") or espera is None:
+                    break
+            await asyncio.sleep(espera)
     except asyncio.CancelledError:      # passou do tempo do bilhete
-        _marcar(cid, casa, "parado", MOTIVO["incerto"])
+        if passo.get("enviou"):
+            _marcar(cid, casa, "parado", MOTIVO["incerto"])
+        else:
+            adiar(cid, casa, antes)
         raise
-    except Exception as e:      # NUNCA imprimir e: traz o texto digitado
-        print(f"login {casa} do cliente {cid}: erro {type(e).__name__}", flush=True)
-        r = "erro"
     finally:
         par = None
     if r == "ja":                       # estava dentro (a leitura do saldo falhou): não conta como entrada
@@ -156,13 +198,15 @@ async def tentar(page, cid, casa, ler_saldo):
         _marcar(cid, casa, "ok")
         print(f"login {casa} do cliente {cid}: entrou", flush=True)
         return True, ""
-    _marcar(cid, casa, "parado", MOTIVO[r])
-    print(f"login {casa} do cliente {cid}: parei ({r})", flush=True)
+    volta = adiar(cid, casa, antes) if r == "abriu" else (False, MOTIVO[r])
+    if r != "abriu":
+        _marcar(cid, casa, "parado", MOTIVO[r])
+    print(f"login {casa} do cliente {cid}: " + ("não abriu, a senha não foi enviada" if r == "abriu" else f"parei ({r})"), flush=True)
     try:      # não deixa o e-mail/senha digitados na página (o vigia tira foto da tela quando algo falha)
         await page.goto("about:blank", timeout=10000)
     except Exception:
         pass
-    return False, MOTIVO[r]
+    return volta
 
 
 def _endereco_ok(url, casa):
@@ -179,13 +223,15 @@ async def _captcha(page):
         """() => [...document.querySelectorAll('iframe')].some(f => /captcha|turnstile|challenges\\.cloudflare/i.test(f.src) && f.getBoundingClientRect().height > 20)""")
 
 
-async def _entrar(page, casa, email, senha, ler_saldo):
+async def _entrar(page, casa, email, senha, ler_saldo, passo):
+    passo["onde"] = "abrir"
     await page.goto(URL[casa], wait_until="domcontentloaded", timeout=45000)
     await page.wait_for_timeout(4000)
     if (await ler_saldo(page))[0] is not None:
         return "ja"
     if await _captcha(page):
         return "captcha"
+    passo["onde"] = "formulário"
     # a página tem também o cadastro, com outros campos de e-mail/senha: vale o form com SÓ usuário + 1 senha "current-password"
     form = page.locator("form", has=page.locator('input[type=password][autocomplete="current-password"]')).first
     if not await form.is_visible():                    # a Betou deixa a tela pronta e escondida até tocar em Entrar
@@ -202,6 +248,7 @@ async def _entrar(page, casa, email, senha, ler_saldo):
     await usuario.fill(email, timeout=8000)
     await campo.fill(senha, timeout=8000)
     antes = await _texto(page)
+    passo.update(enviou=True, onde="depois de enviar")
     await campo.press("Enter", timeout=8000)           # uma vez só
     for _ in range(12):
         await page.wait_for_timeout(1000)

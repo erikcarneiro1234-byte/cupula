@@ -83,7 +83,40 @@ async def main():
             async def goto(self, *a, **k):
                 raise RuntimeError(f'fill("{SENHA}")')
         LC.salvar(5, "betou", EMAIL, SENHA)
-        igual("erro na página", await LC.tentar(Quebra(), 5, "betou", ler_saldo), (False, LC.MOTIVO["erro"]))
+        # 01/01 (Bika): a página não abriu e a senha não foi enviada -> o login continua valendo e ele tenta de novo sozinho
+        LC.ESPERAS = (0.5, 0.5); st = lambda: LC.ver(5)["betou"]["estado"]
+        igual("não abriu: fica para depois, calado", (await LC.tentar(Quebra(), 5, "betou", ler_saldo), st(), LC.pedidos()), ((None, ""), "pedido", []))
+        for _ in range(LC.VOLTAS - 2):
+            r = await LC.tentar(Quebra(), 5, "betou", ler_saldo)
+        igual("5ª volta ainda espera", (r, st()), ((None, ""), "pedido"))
+        igual("6ª volta: para e diz", (await LC.tentar(Quebra(), 5, "betou", ler_saldo), st()), ((False, LC.MOTIVO["abriu"]), "parado"))
+        LC.salvar(5, "betou", EMAIL, SENHA); LC._marcar(5, "betou", "ok", quando=1)
+        igual("conta que caiu e a página não abriu: o login não se perde", (await LC.tentar(Quebra(), 5, "betou", ler_saldo), st(), LC.ver(5)["betou"]["quando"]), ((False, LC.MOTIVO["abriu"]), "ok", 1))
+
+        class Lenta:
+            async def goto(self, *a, **k):
+                await asyncio.sleep(9)
+        try:
+            await asyncio.wait_for(LC.tentar(Lenta(), 5, "betou", ler_saldo), 0.3)
+        except asyncio.TimeoutError:
+            pass
+        igual("cancelado antes de enviar: o login não se perde", st(), "ok")
+        igual("erro depois de entrar: continua entrado", LC.adiar(5, "betou"), (True, ""))
+        # abre na 3ª ida; e erro DEPOIS do Enter nunca repete
+        for nome, falhas, apos, quer in (("abre na 3ª", 2, False, ((True, ""), 1, "ok")), ("caiu depois do Enter: um envio só", 0, True, ((False, LC.MOTIVO["erro"]), 1, "parado"))):
+            ctx = await br.new_context(); page = await ctx.new_page(); envios, idas = [], []
+            page.on("console", lambda m: envios.append(1) if m.text == "envio" else None)
+
+            async def rota(r):
+                idas.append(1)
+                await (r.abort() if len(idas) <= falhas else r.fulfill(content_type="text/html; charset=utf-8", body=PAGINA % ("nada" if apos else "ok")))
+            await ctx.route("**/*", rota)
+            LC.salvar(5, "betou", EMAIL, SENHA); js, real = LC._JS_SALDO, LC._captcha
+            if apos:
+                LC._JS_SALDO = "() => { throw Error('caiu') }"
+            r = await LC.tentar(page, 5, "betou", ler_saldo)
+            LC._JS_SALDO = js
+            igual(nome, (r, len(envios), st()), quer); await ctx.close()
         await br.close()
 
     # nova tentativa do bilhete (apostador._com_login)
