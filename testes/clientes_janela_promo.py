@@ -60,6 +60,21 @@ async def main():
         ok("sem janela: não mexe em nada", await ns["_fecha_promo"](pg) is False and await MS.por_valor(pg, 10) and await pg.evaluate("ap") == 0)
         pg = await abre("botao", promo=JANELA.replace("Presente Recebido 20 freespins", "Digite o código enviado").replace("Jogar Jogo", "Confirmar"))
         ok("outra janela (código, aviso): deixa como está", await ns["_fecha_promo"](pg) is False and (await estado(pg))[0])
+        # 01/01: a MyStake trocou a promoção e a CopaWin abriu a roleta (textos das fotos)
+        novo = JANELA.replace("<h2>Parabéns</h2><p>Presente Recebido 20 freespins</p>", "<h2>Parabéns, Fulano</h2><p>Sport Reload Bonus 35%% up to 350€/$</p><p>R$70</p><p>O bônus está pronto para ser ativado</p>") \
+            .replace("Mythology Zeus", "").replace("Jogar Jogo", "Acesse a página de bônus").replace('<a href="/jogos">Ver todos os Jogos</a>', "")
+        roleta = JANELA.replace("<h2>Parabéns</h2><p>Presente Recebido 20 freespins</p>", "<h2>Giro Grátis Diário</h2>").replace("Mythology Zeus", "").replace("Jogar Jogo", "Girar").replace("Ver todos os Jogos", "Regras")
+        for nome, j in (("bônus 35%", novo), ("roleta diária", roleta)):
+            for q in (False, True):
+                pg = await abre("svg", q, j)
+                r = await MS.por_valor(pg, 10)
+                ok(f"{nome} (iframe={q}): fecha no × e escreve o valor", r and await estado(pg) == [False, 0], (r, await estado(pg)))
+        for nome, texto in (("limite de depósito com a palavra bônus", "Seu limite mudou. Sem bônus"), ("verificação", "Verificação de conta: ganhe bônus"), ("aviso desconhecido", "Manutenção às 15h de fulano@x.com")):
+            pg = await abre("botao", promo=JANELA.replace("<h2>Parabéns</h2><p>Presente Recebido 20 freespins</p>", f"<p>{texto}</p>").replace("Jogar Jogo", "Ok").replace("Ver todos os Jogos", ""))
+            ok(f"{nome}: não toca", await ns["_fecha_promo"](pg) is False and (await estado(pg))[0])
+        pg = await abre(None)   # coluna dos jogos com banner de bônus e uma estrela no canto
+        await pg.evaluate("""() => document.body.insertAdjacentHTML('beforeend', '<div style="position:absolute;left:500px;top:100px;width:900px;height:900px">Bônus de boas-vindas<button class="close" onclick="window.mexeu=1" style="position:absolute;left:860px;top:20px;width:20px;height:20px">×</button></div>')""")
+        ok("coluna de jogos que fala em bônus: não toca", await ns["_fecha_promo"](pg) is False and not await pg.evaluate("!!window.mexeu"))
         await b.close()
     sys.exit(1 if falhas else 0)
 
