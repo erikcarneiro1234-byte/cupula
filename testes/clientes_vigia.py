@@ -63,7 +63,7 @@ ok("o mesmo defeito em outro jogo = a mesma chave", VG.chave("betou~2", "❌ o b
 
 # ------------------------------------------------ o caminho inteiro
 arv = ast.parse((RAIZ / "clientes/robo_cli.py").read_text(encoding="utf-8"))
-quer = {"ja_tem", "em_duvida", "ja_apostado", "ja_hoje", "_chave_linha", "texto_claro", "_lim_tip", "_rodar", "_INCERTO", "_duvidosa", "TXT_CONFERINDO", "_plano_alt", "_filtrar", "_desistir", "_outra_igual", "_porque_nao", "_ini_ts", "_de_novo", "BRT"}
+quer = {"ja_tem", "em_duvida", "ja_apostado", "ja_hoje", "_chave_linha", "texto_claro", "_lim_tip", "_rodar", "_INCERTO", "_duvidosa", "TXT_CONFERINDO", "_plano_alt", "_filtrar", "_desistir", "_outra_igual", "_porque_nao", "_ini_ts", "_de_novo", "BRT", "saldo_estranho", "_SALDO_DUVIDA"}
 arv.body = [x for x in arv.body if getattr(x, "name", None) in quer or (isinstance(x, ast.Assign) and getattr(x.targets[0], "id", None) in quer)]
 AVISOS, FEZ, EMO, FILA, REABRIU, ALTS = [], [], [], [], [], []
 sys.modules["bot_cli"] = types.SimpleNamespace(avisar=lambda cid, txt, *a: AVISOS.append(txt) or 1)
@@ -108,7 +108,7 @@ async def reabrir(cli, casa):
     REABRIU.append(casa)
 
 
-A = types.SimpleNamespace(CLIQUE=CLIQUE, base=lambda k: str(k or "").split("~")[0], nome=str, NOME={}, executar=executar, conferir_erro=conferir_erro, saldo_de=lambda *a: None, foto=nada, reabrir=reabrir)
+A = types.SimpleNamespace(CLIQUE=CLIQUE, base=lambda k: str(k or "").split("~")[0], nome=str, NOME={}, executar=executar, conferir_erro=conferir_erro, saldo_esquece=lambda *a: None, saldo_de=lambda *a: None, foto=nada, reabrir=reabrir)
 CONF = []   # conferências pedidas
 ns = {"_conferir_guarda": lambda *a: None, "_conferir_depois": lambda *a: CONF.append(a) or nada(), "re": re, "FI": FI, "VG": VG, "math": math, "time": time, "json": json, "db": db, "A": A, "asyncio": asyncio, "datetime": datetime, "timedelta": timedelta, "timezone": timezone,
       "nomec": lambda c, k: k, "no_stop": lambda c: EST.get("stop", False), "sem_limite_dia": lambda c: False, "MP": types.SimpleNamespace(ativo=lambda c: True),
@@ -157,6 +157,36 @@ def outra(status, msg="", post="9:9"):
 
 
 idas = lambda: [x for x in FEZ if x != "track"]
+# 01/01 (Bika, 1win 11:50: leu R$ 0,00 com R$ 1.723 na conta e a casa ficou pausada)
+with db() as c:
+    c.execute("create table if not exists casas(cliente integer, casa text, saldo real, saldo_moeda text)")
+ZERO, POUCO = "💸 saldo R$ 0.00, precisa de R$ 50,00", "💸 saldo R$ 12.00, precisa de R$ 50,00"
+PAUSAS = []
+
+
+async def _sd(cli, casa, ok_, real, valor, res):
+    PAUSAS.append("💸" in res)
+    return ""
+ns["saldo_depois"] = _sd
+
+
+def tinha(v):
+    PAUSAS.clear(); ns["_SALDO_DUVIDA"].clear()
+    with db() as c:
+        c.execute("delete from casas"); c.execute("insert into casas values(5,'1win',?,'R$')", (v,))
+tinha(1723.5)
+r = rodar([{"msg": ZERO}, {"ok": True, "msg": "aceita"}])
+ok("leu zero uma vez: não pausa, lê de novo e aposta uma vez", r["status"] == "feita" and not any(PAUSAS) and len(idas()) == 2 and FEZ.count("track") == 1, (r, PAUSAS, FEZ))
+tinha(0)
+r = rodar([{"msg": ZERO}] * 2 + [{"msg": "parou"}])
+ok("zero de verdade: a 2ª leitura confirma e aí pausa", PAUSAS[:2] == [False, True] and r["status"] == "erro", (r, PAUSAS))
+tinha(1723.5)
+r = rodar([{"msg": POUCO}] * 2 + [{"msg": "parou"}])
+ok("antes tinha de sobra e agora pouco: confere uma vez e pausa", PAUSAS[:2] == [False, True], PAUSAS)
+tinha(12)
+r = rodar([{"msg": POUCO}, {"msg": "parou"}])
+ok("pouco saldo e já era pouco: pausa na hora, como antes", PAUSAS[:1] == [True], PAUSAS)
+ns["saldo_depois"] = saldo_depois
 r = rodar([{"cai": 1}, {"ok": True, "msg": "aceita"}])
 ok("a casa não abriu, na 2ª entrou: 1 aposta feita, 1 no Track, 👍 só no fim", r["status"] == "feita" and idas() == [("1win", 50)] * 2 and FEZ.count("track") == 1 and EMO == ["👍"], (r, FEZ, EMO))
 ok("  ... abriu outro navegador e disse para não apostar na mão", REABRIU == ["1win"] and "Não aposte essa na mão" in AVISOS[0] and "2ª tentativa" in AVISOS[-1] and len(AVISOS) == 2, AVISOS)
@@ -303,7 +333,7 @@ ok("valor menor caiu depois do clique: com marca", limite(True) == (True, [50, 3
 pv = ast.parse((RAIZ / "clientes/painel.py").read_text(encoding="utf-8"))
 pv.body = [x for x in pv.body if getattr(x, "name", None) in {"_vigia_problemas", "lista_defeitos"} or (isinstance(x, ast.Assign) and getattr(x.targets[0], "id", None) == "_NAO_E_PROBLEMA")]
 with db() as c:
-    c.executescript("delete from apostas; delete from defeitos; create table casas(cliente, casa, deslogada, desl_aviso); create table alertas(quando, cliente, casa, texto, ref unique)")
+    c.executescript("delete from apostas; delete from defeitos; drop table casas; create table casas(cliente, casa, deslogada, desl_aviso); create table alertas(quando, cliente, casa, texto, ref unique)")
     for i, (cl, post, st, msg) in enumerate([(5, "1:1", "sem_casa", "1win: não consegui ler essa tip — não apostei"), (4, "1:1", "sem_casa", "1win: não consegui ler essa tip — não apostei"),
                                              (5, "1:2", "sem_casa", "1win: não consegui ler essa tip — não apostei"), (5, "1:3", "erro", "❌ x · 🔁 tento de novo em 30 s"),
                                              (5, "1:4", "erro", "❌ não achei o botão de Gols 1 : Mais"), (5, "1:5", "erro", "❌ não achei o botão de Gols 2 : Mais"), (5, "1:6", "erro", VG.CAIU), (5, "1:7", "erro", VG.CAIU)]):

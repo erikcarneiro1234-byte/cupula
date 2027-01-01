@@ -17,6 +17,13 @@ description: Cúpula Auto: vigia que resolve sozinho a aposta que não saiu (cli
 - 31/12 (Victor: "sempre que recarregar ele tem que tentar de novo"): página caiu DEPOIS do clique -> `apostador.conferir_erro` abre a casa de novo e lê o saldo 3 vezes. Caiu o valor = feita; igual = tenta mais uma vez só (`_recarregou`); dúvida (outra tip usou a conta, saldo de antes velho, Thunderpick/Jogou/Ivibet) = CONFIRA, sem repetir.
 - 31/12 (Bika, 1win 12:28 e 13:41): o proxy dele recusava a 1win por minutos (CONNECT 424) com o resto normal. `clientes/px_saude.py` confere de 5 em 5 min se o proxy chega nas casas ligadas (4 falhas seguidas = avisa, 1 vez a cada 6 h). Clique na odd travado na 1win: repete na mesma página (`_ja_aberta`). Proxy fora: 5 idas em vez de 9. `pode_reiniciar.sh` espera quem tem nova tentativa marcada. Teste: testes/clientes_proxy.py.
 
+## 01/01/2027 (Bika e Victor: Thunderpick calada, bilhete limpo, saldo zero falso)
+- Tip de casa ligada que o robô não leva (múltipla, link que não veio, valor ilegível) agora tem linha e aviso (`_avisa_nao_pegou`). A Thunderpick não
+  estava em `CASA_RX`: 5 de 17 tips do Girino sumiam sem linha. Casa nova tem que entrar em `CASA_RX`. Link que não veio: `_busca_link` lê o post
+  pela conta de um cliente aos 60 s e aos 240 s. Ainda não se sabe por que o link não chega no peixe_posts.json.
+- Depois do clique, com certeza de que não entrou (2 conferências na conta), Thunderpick e 1win tentam mais uma vez só (`REPETE`, `_repetiu`).
+- "Sem saldo" com zero lido, ou com o saldo anterior dando de sobra, não pausa na 1ª leitura (`saldo_estranho`); a 1win espera o saldo carregar até 16 s.
+
 ## Conta deslogada percebida antes da tip (31/12, pedido do Victor; clientes/sessao.py)
 - `_laco_sessao` (robo_cli) confere UMA conta por vez, cada uma a cada ~40 min (até 30% a mais), só modo real, casa ligada e nenhuma aposta
   andando ou na fila. Saldo lido numa aposta ou login no painel contam como prova e adiam a conferência. Abre a página inicial da casa e olha só o

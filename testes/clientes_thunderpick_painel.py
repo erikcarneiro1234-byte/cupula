@@ -56,8 +56,8 @@ async def main():
             caso(b, "sobrou OUTRA seleção com o painel fechado: limpa antes", True, "✅", [[[9], 54]], antes="[7]"),
             caso(b, "sobraram duas", True, "✅", [[[9], 54]], antes="[7,8]", aberto="true"),
             caso(b, "o primeiro clique não pegou: clica de novo", True, "✅", [[[9], 54]], surdo=1),
-            caso(b, "painel não abre de jeito nenhum: não aposta e diz a verdade", False, "não consegui conferir na tela", [], trava="true"),
-            caso(b, "painel não abre e tem seleção velha: não aposta", False, "seleções antigas", [], trava="true", antes="[7]"),
+            caso(b, "painel não abre de jeito nenhum: não aposta e diz a verdade", False, "não consegui conferir na tela — limpei", [], trava="true"),
+            caso(b, "painel não abre e tem seleção velha: apaga recarregando e não aposta às cegas", False, "— limpei", [], trava="true", antes="[7]"),
             caso(b, "cartão fica cinza uns 6 s (Bika 18:16): espera e aposta uma vez", True, "✅", [[[9], 54]], aberto="true", lento=6000),
             caso(b, "clique nunca pega: 0 de verdade", False, "ficou com 0 seleções", [], surdo=9))
         await b.close()

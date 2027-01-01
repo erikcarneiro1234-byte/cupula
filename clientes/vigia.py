@@ -1,5 +1,6 @@
 """31/12/2026 (Victor: "você não tem um vigia? pra ver o erro, ensinar a corrigir sozinho?"): decide o que fazer com a aposta que
-não saiu. Só separa e anota: quem aposta é o robo_cli/apostador, e ele NUNCA repete aposta depois do clique em apostar.
+não saiu. Só separa e anota: quem aposta é o robo_cli/apostador. Depois do clique em apostar só repete na Thunderpick e na 1win, uma vez,
+e só depois de conferir na conta duas vezes que não entrou (01/01, Victor; robo_cli._conferir_depois).
 
 tipo(res, clicou):
   "duvida"      clicou em apostar e não sabe se entrou -> não repete, não vai para outra casa; "confira na casa"
@@ -30,6 +31,7 @@ _MERCADO = re.compile(r"abaixo d|acima da sua|odd (?:mudou|caiu)|suspens|n[aã]o
 _PASSAGEIRO = re.compile(r"^erro abrindo a casa|n[aã]o li o saldo|n[aã]o consegui ler o saldo|n[aã]o li a odd (?:do|no|total)|bilhete n[aã]o abriu|"
                          r"n[aã]o deixou p[oô]r|n[aã]o consegui (?:escrever o valor|p[oô]r no bilhete|ler os mercados|ler o 'Ganhos)|bilhete tinha sele[çc][oõ]es antigas|"
                          r"cupom tinha sele[çc][oõ]es antigas|(?:bilhete|cupom) ficou com|n[aã]o abriu (?:os mercados|a lista)|n[aã]o achei o campo d|"
+                         r"n[aã]o consegui conferir na tela|n[aã]o achei o bot[aã]o dessa linha|cupom n[aã]o apareceu|n[aã]o deixou confirmar a nova|"
                          r"abriu sem mercados|janela de conex[aã]o|sem a cota[çc][aã]o do d[óo]lar|ficou desligado por 25 s", re.I)
 
 

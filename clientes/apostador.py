@@ -1272,7 +1272,16 @@ async def _1win(page, t, brl, real, minimo):
             ok, msg, odd, info = await abre()
         finally:
             page._ja_aberta = None
-    cart = str((info or {}).get("carteira") or "").replace("\xa0", " ")
+    for _ in range(8):   # 01/01 (Bika 11:50: leu R$ 0,00 com R$ 1.723 na conta e pausou a casa): o cupom abre antes de o saldo carregar
+        cart = str((info or {}).get("carteira") or "").replace("\xa0", " ")
+        if not ok or W.num_br(cart):
+            break
+        await page.wait_for_timeout(2000)
+        try:
+            i2 = await W.ler(page)
+            info = dict(info or {}, carteira=(i2 or {}).get("carteira") or "")
+        except Exception:
+            pass
     em_brl = bool(re.match(r"(BRL|R\$)\s", cart))
     if em_brl:
         val, moeda, txt = round(brl, 2), "R$", _r(brl)
@@ -1318,12 +1327,17 @@ async def _1win(page, t, brl, real, minimo):
                 s2 = (W.num_br(c2) if re.match(r"(BRL|R\$)\s", c2) else None) if em_brl else W.saldo_usd(i2)
             except Exception:
                 s2 = None
+            if s2 == 0 and saldo - val > 1:   # 01/01: zero de saldo ainda carregando não prova que entrou
+                s2 = None
             if s2 is not None:
                 ok = s2 <= saldo - val * 0.5
+                _gs(page, s2, moeda)
                 msg2 = f"a 1win aceitou (saldo {moeda} {s2:.2f})" if ok else f"a 1win NÃO aceitou (saldo {moeda} {s2:.2f}) — {msg2}"
                 break
     if not ok:
         await W.limpar(page)
+        if re.search(r"recusou: (?:cota|odd|erro)", msg2):   # 01/01: essas palavras podem ser de outro canto da página: confere na conta antes de repetir
+            msg2 += " · a casa não confirmou a aposta"
     return ok, (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg2, odd, txt
 
 
@@ -1367,8 +1381,11 @@ async def _bullsw(page, B, casa, t, brl, real, minimo):
                 s2 = B.saldo(await B.ler(page))
             except Exception:
                 s2 = None
+            if s2 == 0 and saldo - brl > 1:   # 01/01: zero de saldo ainda carregando não prova que entrou
+                s2 = None
             if s2 is not None:
                 ok = s2 <= saldo - brl * 0.5
+                _gs(page, s2)   # 01/01: o painel ficava com o saldo de antes da aposta
                 msg2 = f"a casa aceitou (saldo {_r(s2)})" if ok else f"a casa NÃO aceitou (saldo {_r(s2)}) — {msg2}"
                 break
     if not ok:
@@ -2254,6 +2271,12 @@ def _gs_ivi(page, IV):
         _gs(page, u[0])
 
 
+def saldo_esquece(cid, casa):
+    """01/01: a leitura que acabou de vir não merece confiança (zero de saldo carregando): não vai para o painel."""
+    saldo_de(cid, casa)
+    SALDOS.pop((cid, casa), None)
+
+
 def saldo_de(cid, casa):
     """último saldo lido dessa conta (valor, moeda, quando) ou None. A página da conta guarda o que cada bilhete leu."""
     p = (NAV.get((cid, casa)) or {}).get("page")
@@ -2604,7 +2627,17 @@ async def _tp_limpar(page):
             except Exception:
                 pass
         await page.wait_for_timeout(1200)
-    return await page.locator('[data-testid^="delete-button-"]').count() == 0 and not await _tp_no_bilhete(page)
+    vazio = lambda ids, na_tela: na_tela == 0 and not ids
+    if vazio(await _tp_no_bilhete(page), await page.locator('[data-testid^="delete-button-"]').count()):
+        return True
+    try:   # 01/01 (Bika, Bridges 18:17: cartão cinza, "não consegui limpar"): apaga o bilhete guardado e recarrega a página
+        await page.evaluate("localStorage.removeItem('thp.betSlip')")
+        await page.reload(wait_until="domcontentloaded", timeout=40000)
+        await page.wait_for_timeout(5000)
+    except Exception as e:
+        print("Thunderpick: recarregar para limpar o bilhete:", repr(e)[:120], flush=True)
+        return False
+    return vazio(await _tp_no_bilhete(page), await page.locator('[data-testid^="delete-button-"]').count())
 
 
 async def _tp_mostrar(page, mid):

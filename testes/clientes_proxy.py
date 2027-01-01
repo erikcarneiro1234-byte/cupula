@@ -150,6 +150,40 @@ async def clique():
         except RuntimeError as e:
             r = "erro: " + str(e)
         return r, vezes, page._ja_aberta
+    async def saldo(leituras, depois=()):
+        """01/01 (Bika 11:50): o cupom abre com R$ 0,00 e o saldo chega depois. leituras = o que a carteira mostra; depois = após o clique."""
+        ls, ds, feito = list(leituras), list(depois), []
+
+        async def ler(pg):
+            tx = (ds.pop(0) if len(ds) > 1 else ds[0]) if feito and ds else ls.pop(0) if len(ls) > 1 else ls[0]
+            return {"carteira": tx, "texto": "x"}
+
+        async def abrir(pg, *a, **k):
+            return True, "", 2.0, await ler(pg)
+
+        async def poe(pg, v):
+            return True
+
+        async def limpar(pg):
+            pass
+
+        async def apostar(pg):
+            feito.append(1)
+            return False, "a 1win recusou: cotação mudou"
+
+        async def nada(*a, **k):
+            pass
+        num = lambda s: float(re.sub(r"[^\d,]", "", s).replace(",", ".")) if re.search(r"\d", s) else None
+        ns = {"re": re, "asyncio": asyncio, "_aceita_menos": lambda f: f, "CP": types.SimpleNamespace(dolar=lambda: 5.0), "_r": str, "_odd_ok": lambda *a: None, "_gs": lambda *a: None, "clicou": lambda: None,
+              "W": types.SimpleNamespace(abrir=abrir, limpar=limpar, ler=ler, num_br=num, por_valor=poe, ganho=lambda i: 200.0, apostar=apostar, BASE="b")}
+        exec(compile(ast.Module(pega("_1win"), []), "a", "exec"), ns)
+        r = await ns["_1win"](types.SimpleNamespace(wait_for_timeout=nada, goto=nada, _ja_aberta=None), {"link": "l", "pick": "p", "jogo": "j"}, 100.0, True, 1.5)
+        return r, len(feito)
+    r, n = await saldo(["R$ 0,00", "R$ 0,00", "R$ 1723,50"], ["R$ 1723,50"]); ok("saldo ainda carregando: espera e segue", n == 1)
+    ok("  ... recusa da casa com saldo igual: fica em dúvida, para conferir antes de repetir", not r[0] and "não confirmou" in r[1])
+    r, n = await saldo(["R$ 0,00"]); ok("zero o tempo todo: não aposta", n == 0 and "💸" in r[1])
+    r, n = await saldo(["R$ 1723,50"], ["R$ 0,00", "R$ 1723,50"]); ok("depois do clique, zero carregando não vira 'aceitou'", not r[0])
+    r, n = await saldo(["R$ 1723,50"], ["R$ 1623,50"]); ok("depois do clique, o saldo caiu o valor: aceitou", r[0])
     T = "Locator.click: Timeout 10000ms exceeded"
     r, v, fim = await corre([T])
     ok("clique na odd travou: tenta na mesma página, sem recarregar", r == "odd lida" and v == [None, "https://1win.com/betting/match/1"] and fim is None)

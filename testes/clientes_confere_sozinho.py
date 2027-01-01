@@ -122,7 +122,7 @@ def bate():
 
 # ---------------------------------------------------------------- robo_cli: o resultado vai para o painel, o Track e o cliente, uma vez só
 arv = ast.parse((RAIZ / "clientes/robo_cli.py").read_text(encoding="utf-8"))
-QUER = {"_conferir_depois", "_conferir_guarda", "_conferir_retoma", "_ja_no_track", "_duvidosa", "_GUARDA_T", "CONFERE_EM", "TXT_CONFERINDO", "_INCERTO", "_PAL_COMUNS"}
+QUER = {"_conferir_depois", "_conferir_guarda", "_conferir_retoma", "_ja_no_track", "_duvidosa", "_GUARDA_T", "CONFERE_EM", "TXT_CONFERINDO", "_INCERTO", "_PAL_COMUNS", "REPETE"}
 arv.body = [n for n in arv.body if getattr(n, "name", None) in QUER or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in QUER)]
 import vigia as VG   # noqa: E402
 
@@ -149,17 +149,21 @@ async def robo():
 
     async def curtir(cid, canal, mid, emo):
         CU.append(emo)
+    DN = []
+
+    async def de_novo(*a):
+        DN.append(a)
     trk, tarefas = arq.with_suffix(".json"), []
     ns = {"re": re, "json": json, "time": time, "db": db, "datetime": datetime, "unicodedata": unicodedata, "TRACK": trk, "track_do": lambda c: "u5",
           "asyncio": types.SimpleNamespace(sleep=lambda s: asyncio.sleep(0), to_thread=asyncio.to_thread), "nomec": lambda c, k: k, "_top_sel": lambda a, p: ("m", p),
           "A": types.SimpleNamespace(conferir_depois=conferir, nome=lambda k: "Thunderpick", base=lambda k: k), "TG": types.SimpleNamespace(TIPSTER={}, curtir=curtir),
-          "track_planilhar": lambda *a: TR.append(a), "clientes_ligados": lambda todos=False: [{"id": 5}], "_tarefa": tarefas.append}
+          "_de_novo": de_novo, "track_planilhar": lambda *a: TR.append(a), "clientes_ligados": lambda todos=False: [{"id": 5}], "_tarefa": tarefas.append}
     exec(compile(arv, "robo_cli", "exec"), ns)
     t = {"jogo": "Charlotte Hornets x San Antonio Spurs", "pick": "Tobias Harris (menos de 1.5) - Assistências", "odd": 2.35, "_post": "-100:7", "_t1": time.time() - 60,
          "_tpg": {"t": 5, "sel": 9}}
 
-    async def vai(resp, track=(), status="erro", outra=False, reinicia=False):
-        for x in (AV, TR, CU, CHAM, RESP):
+    async def vai(resp, track=(), status="erro", outra=False, reinicia=False, pedido=None, casa="thunderpick", t=t):
+        for x in (AV, TR, CU, CHAM, RESP, DN):
             x.clear()
         RESP.extend(resp)
         trk.write_text(json.dumps({"apostas": dict(enumerate(track))}))
@@ -173,7 +177,7 @@ async def robo():
             ns["_conferir_retoma"]()
             await tarefas.pop()
         else:
-            await ns["_conferir_depois"]({"id": 5}, 1, "thunderpick", t, 69.0, 2.35, 33, [500.0, "R$", time.time() - 90])
+            await ns["_conferir_depois"]({"id": 5}, 1, casa, t, 69.0, 2.35, 33, [500.0, "R$", time.time() - 90], pedido)
         with db() as c:
             return dict(c.execute("select * from apostas where id=1").fetchone()), c.execute("select count(*) from conferindo").fetchone()[0]
     r, n = await vai([None, True])
@@ -190,6 +194,22 @@ async def robo():
     ok("já marcada como feita: não repete nada", not TR and not AV and not CU, (TR, AV))
     r, n = await vai([False, False])
     ok("não entrou: diz isso, 👎, sem Track", r["status"] == "erro" and "não entrou" in r["msg"] and not VG.duvidosa(r["msg"]) and "Não entrou" in AV[0][0] and CU == ["👎"] and not TR, (r, AV))
+    # 01/01 (Victor: "quando a casa tira o bilhete, ele pega de novo"): só com certeza de que não entrou, e uma vez
+    for cs in ("thunderpick", "1win"):
+        r, n = await vai([False, False], pedido=70.0, casa=cs)
+        ok(f"{cs}: não entrou (2 conferências): tenta de novo uma vez, com o valor da tip e sem 👎", len(DN) == 1 and DN[0][4:] == (70.0, 0) and DN[0][3]["_repetiu"] and "_tpg" not in DN[0][3]
+           and not CU and len(AV) == 1 and "tentar de novo agora" in AV[0][0] and "pegar na mão" not in AV[0][0] and not VG.duvidosa(r["msg"]) and not n, (DN, AV, r))
+    await vai([False, False], pedido=70.0, t=dict(t, _repetiu=True))
+    ok("a segunda também não entrou: para", not DN and CU == ["👎"] and "pegar na mão" in AV[0][0], (DN, AV))
+    for nome, resp in (("entrou", [True]), ("não deu para saber", [None] * 4), ("só um 'não achei'", [False, None, None, None]), ("não achei e depois achei", [False, True])):
+        await vai(resp, pedido=70.0)
+        ok(f"{nome}: NÃO tenta de novo", not DN, DN)
+    await vai([False, False], pedido=70.0, casa="jogou")
+    ok("outra casa: não repete", not DN and CU == ["👎"], DN)
+    await vai([False, False], reinicia=True)
+    ok("o robô reiniciou no meio: não repete", not DN and CU == ["👎"], DN)
+    r, n = await vai([False, False], pedido=70.0, track=[{"usuario": "u5", "casa": "Thunderpick", "odd": 2.35, "valor": 69.02, "criada": datetime.now(timezone.utc).isoformat(), "aposta": "Tobias Harris menos de 1.5"}])
+    ok("a casa diz que não, mas o print dele diz que sim: não repete, pede para olhar", not DN and "Não consegui confirmar" in AV[0][0] and VG.duvidosa(r["msg"]), (DN, AV))
     r, n = await vai([False, None, True])
     ok("um 'não achei' sozinho não decide", r["status"] == "feita", r)
     r, n = await vai([None, RuntimeError("x"), None, None], outra=True)

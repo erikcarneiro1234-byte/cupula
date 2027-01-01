@@ -39,11 +39,12 @@ CASA_RX = [(r"coco\s*bet", "cocobet"), (r"my\s*stake", "mystake"), (r"bota\s*fic
            (r"\b1\s*win", "1win"), (r"betako", "betako"), (r"ivibet", "ivibet"), (r"betou", "betou"), (r"luck\s*volt", "luckvolt"),
            (r"cloudbet", "cloudbet"), (r"golazo|4casters", "golazo"), (r"kalshi", "kalshi"), (r"br\s*365", "br365"),
            (r"velvet", "velvetspin"), (r"betaro", "betaro"), (r"trunfo", "trunfobet"), (r"99\s*play", "99play"), (r"jogou", "jogou"),
+           (r"thunder\s*pick", "thunderpick"),   # 01/01 (Bika: "ignorou completamente"): sem ela aqui, tip sem link ou múltipla sumia calada
            (r"chute\s*da\s*sorte", "chutedasorte")]   # 30/12   # 28/12: BR365 (mercado normal)
 NOME = {"mystake": "MyStake", "cocobet": "CocoBet", "botaficha": "Bota Ficha", "bullsw": "Bullsw", "copawin": "CopaWin", "1win": "1win", "betako": "Betako",
         "ivibet": "Ivibet", "betou": "Betou", "luckvolt": "LuckVolt", "cloudbet": "Cloudbet", "golazo": "Golazo", "kalshi": "Kalshi", "br365": "BR365",
         "velvetspin": "Velvet", "betaro": "Betaro", "trunfobet": "Trunfo", "99play": "99play", "jogou": "Jogou",
-        "chutedasorte": "Chute da Sorte"}
+        "chutedasorte": "Chute da Sorte", "thunderpick": "Thunderpick"}
 
 
 def db():
@@ -467,6 +468,29 @@ async def _deslogou(cli, casa, porque):
         print("aviso sessão:", repr(e)[:120], flush=True)
 
 
+_SALDO_DUVIDA = {}   # (cliente, casa) -> quando li um "sem saldo" estranho
+
+
+def saldo_estranho(cli, casa, valor, res):
+    """01/01 (Bika, 1win 11:50: a casa mostrou R$ 0,00 com R$ 1.723 na conta, e a casa ficou pausada): "sem saldo" com zero lido, ou com o
+    saldo de antes dando de sobra -> a 1ª vez não vale (o robô lê de novo); repetiu em até 15 min, vale."""
+    if "💸" not in (res or ""):
+        _SALDO_DUVIDA.pop((cli["id"], casa), None)
+        return False
+    k, agora = (cli["id"], casa), time.time()
+    with db() as c:
+        r = c.execute("select saldo, saldo_moeda from casas where cliente=? and casa=?", k).fetchone()
+    tinha = float(r["saldo"] or 0) if r and r["saldo_moeda"] == "R$" else 0
+    zero = re.search(r"saldo[^\d]{0,40}0+[.,]00\b", res)
+    if not (zero or tinha >= float(valor or 0) > 0) or agora - _SALDO_DUVIDA.get(k, 0) < 900:
+        _SALDO_DUVIDA.pop(k, None)
+        return False
+    _SALDO_DUVIDA[k] = agora
+    A.saldo_esquece(*k)
+    print(f"cliente {k[0]} {A.nome(casa)}: {res[:120]} — estranho (antes tinha {tinha:.2f}); leio de novo antes de pausar a casa", flush=True)
+    return True
+
+
 async def saldo_depois(cli, casa, ok, real, valor, res):
     """30/12: depois de cada bilhete -> guarda o último saldo lido da conta (painel), põe a linha 🏦 no aviso e, se faltou
     saldo (💸), pausa a casa e avisa o cliente (uma vez por pausa). -> texto extra para o aviso ('' se nada)."""
@@ -724,6 +748,8 @@ def decidir(cli, cands, tip, tk=None):
             return "sem_casa", 0, casa0, f"🔑 {quais}: pausada porque saiu da conta (toque em Entrar de novo no painel)", None
         if any(c in (cli.get("casas_barradas") or ()) for c, _ in cands):
             return "sem_casa", 0, casa0, f"🛡️ {quais}: a casa não deixou conectar — aposte essa na mão", None
+        if not cands and (tip or {}).get("casa") in bases and " / " in f"{tip.get('jogo')} {tip.get('pick')}":   # 01/01
+            return "sem_casa", 0, casa0, f"{quais}: é múltipla, e o robô ainda não faz múltipla nessa casa — não apostei", None
         if not cands and (tip or {}).get("casa") in bases:   # 30/12 (Soler, Betou): a casa o robô sabe; o que ele não leu foi a tip
             return "sem_casa", 0, casa0, f"{quais}: não consegui ler essa tip — não apostei", None
         if not cands:
@@ -1197,6 +1223,8 @@ async def _rodar(cli, aid, casa, t, valor):
             marca["c"] = False
             res = "a página da casa caiu 2 vezes e a aposta não entrou (o saldo não mudou)" if t.get("_recarregou") else "erro abrindo a casa: a página caiu e a aposta não entrou (o saldo não mudou)"
             t["_recarregou"] = True   # só uma ida a mais por esse motivo
+    if not ok and real and not marca["c"] and saldo_estranho(cli, casa, valor, res):
+        res = "não li o saldo direito (a casa mostrou menos do que você tinha) — não apostei"
     cru, tp = res, None if ok else VG.tipo(res, marca["c"])
     st = ("feita" if real else "teste") if ok else "erro"
     # 30/12: a casa limitou o valor (Thunderpick, Bota Ficha) -> painel, Track, saldo e aviso com o valor apostado, não o da tip
@@ -1281,7 +1309,7 @@ async def _rodar(cli, aid, casa, t, valor):
             _conferir_guarda(cli, aid, casa, t, valor, odd, mid_aviso, sd_antes)
         except Exception as e:
             print("guardar conferência:", repr(e)[:150], flush=True)
-        _tarefa(_conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso, sd_antes))
+        _tarefa(_conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso, sd_antes, pedido))
     if alt_task or resto_task:
         _tarefa(_rodar(cli, *(alt_task or resto_task)))
     if novo_em:
@@ -1332,10 +1360,14 @@ def _conferir_retoma():
         _tarefa(_conferir_depois(cs[r["cliente"]], r["aid"], r["casa"], d["t"], d["valor"], d["odd"], d["mid"], d["sd"]))
 
 
-async def _conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso, sd=None):
+REPETE = ("thunderpick", "1win")   # 01/01 (Victor: "quando a casa tira o bilhete, ele pega de novo")
+
+
+async def _conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso, sd=None, pedido=None):
     """30/12 (dono): aposta em dúvida -> o robô olha na casa. 31/12 (Victor: "qdo for dnv, da vc o ok e avisa o cliente"): confere sozinho,
     em todas as casas que dão para ler, e responde o aviso com o resultado: entrou (marca feita, Track, 👍), não entrou (👎), e só pede para o
-    cliente conferir quando não deu mesmo para saber. Nunca aposta de novo."""
+    cliente conferir quando não deu mesmo para saber. 01/01 (Victor): na Thunderpick e na 1win, com certeza de que NÃO entrou (2 conferências),
+    monta o bilhete e tenta mais uma vez só. pedido = o valor da tip (None = o robô reiniciou no meio: não repete)."""
     import html as H
     import bot_cli
     r, nao = None, 0
@@ -1354,9 +1386,12 @@ async def _conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso, sd=None):
         if nao >= 2:   # duas leituras seguidas, com mais de 1 min entre elas
             break
     r = True if r else False if nao >= 2 else None
-    planilhou = r is not False and _ja_no_track(cli, casa, t, odd or t.get("odd"), valor)
+    planilhou = _ja_no_track(cli, casa, t, odd or t.get("odd"), valor)
+    if r is False and planilhou:   # 01/01: a casa diz que não e o print diz que sim -> não dá para saber (e não repete)
+        r, planilhou = None, False
     if r is None and planilhou:   # 31/12 (Bika, San Jose Barracuda: ele mandou o print 4 min depois): o print da aposta é a prova que faltava
         r = True
+    repete = r is False and bool(pedido) and A.base(casa) in REPETE and not t.get("_repetiu")
     with db() as c:
         c.execute("delete from conferindo where aid=?", (aid,))
         ap = c.execute("select status, msg from apostas where id=?", (aid,)).fetchone()
@@ -1366,7 +1401,7 @@ async def _conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso, sd=None):
         if r:
             c.execute("update apostas set status='feita', msg=? where id=?", (f"✅ entrou (conferi na {A.nome(casa)})", aid))
         elif r is False:
-            c.execute("update apostas set msg=? where id=?", (f"❌ não entrou: conferi na {A.nome(casa)} e nada foi apostado", aid))
+            c.execute("update apostas set msg=? where id=?", (f"❌ não entrou: conferi na {A.nome(casa)} e nada foi apostado" + (" · 🔁 tento de novo agora" if repete else ""), aid))
         else:
             c.execute("update apostas set msg=? where id=?", (velha, aid))
     print(f"cliente {cli['id']} {A.nome(casa)}: conferi a aposta {aid} — {'ENTROU' if r else 'NÃO entrou' if r is False else 'não deu para saber'}", flush=True)
@@ -1383,12 +1418,16 @@ async def _conferir_depois(cli, aid, casa, t, valor, odd, mid_aviso, sd=None):
     n = nomec(cli, casa)
     linhas = f"🆚 {H.escape(t.get('jogo') or '')}\n📌 {H.escape(t.get('pick') or '')}\n🏷️ {f2(odd or t.get('odd'))} · 💰 R$ {f2(valor)}"
     txt = (f"✅ <b>Entrou!</b> Conferi na sua conta da {n}.\n{linhas}\nJá pus no Track." if r else
+           f"❌ <b>Não entrou.</b> Conferi na sua conta da {n} e nada foi apostado.\n{linhas}\n🔁 Vou montar o bilhete e tentar de novo agora. Não aposte essa na mão, para não dobrar." if repete else
            f"❌ <b>Não entrou.</b> Conferi na sua conta da {n} e nada foi apostado.\n{linhas}\nSe ainda quiser, pode pegar na mão." if r is False else
            f"⚠️ <b>Não consegui confirmar na {n}.</b> Olhe nas suas apostas em aberto se essa entrou:\n{linhas}")
     try:
         await asyncio.to_thread(bot_cli.avisar, cli["id"], txt, False, mid_aviso)
     except Exception as e:
         print("aviso conferi:", repr(e)[:120], flush=True)
+    if repete:
+        t2 = {k: v for k, v in t.items() if k not in ("_tpg", "_valor_feito")}
+        return await _de_novo(cli, aid, casa, dict(t2, _tent=int(t.get("_tent") or 0) + 1, _repetiu=True, _erro1="não entrou"), pedido, 0)
     if t.get("_post") and r is not None:
         try:
             canal, mid = str(t["_post"]).rsplit(":", 1)
@@ -1405,6 +1444,43 @@ async def _deslike(cli, canal, mid):
         await TG.curtir(cli["id"], canal, mid, "👎")
     except Exception as e:
         print(f"cliente {cli['id']} 👎:", repr(e)[:150], flush=True)
+
+
+async def _avisa_nao_pegou(cli, tip, texto, msg, tk):
+    """01/01 (Bika, Thunderpick: "não falou nem que pegou, nem que não pegou"): tip de casa ligada do cliente que o robô não conseguiu levar
+    (múltipla, link que não chegou, texto que não leu) -> avisa no Telegram dele, com o link se houver."""
+    import bot_cli
+    import html as H
+    f2 = lambda v: f"{float(v):.2f}".replace(".", ",") if v else "—"
+    v = float(tip.get("u") or 0) * unidade_de(cli["cfg"], tk)
+    v = min(v, float(cli["cfg"].get("teto") or 1e9))
+    link = next((u for u in re.findall(r"https://\S+", texto or "") if not re.match(r"https://(?:t\.me|telegram)", u)), None)
+    nome = NOME.get(tip.get("casa"), tip.get("casa_txt") or "?")
+    motivo = re.sub(r"^[^:]{1,40}: ", "", msg)
+    ls = [f"⚠️ <b>{H.escape(nome)}</b> · {H.escape(str(TG.TIPSTER.get(tk, tk)))}: não peguei essa", f"🆚 {H.escape(tip.get('jogo') or '')}", f"📌 {H.escape(tip.get('pick') or '')}",
+          f"🏷️ {f2(tip.get('odd'))} · 💰 R$ {f2(v)}", H.escape(motivo[:1].upper() + motivo[1:]) + ". Se quiser, pegue na mão."]
+    if link:
+        ls.append(f'👉 <a href="{H.escape(link, quote=True)}">Abrir na {H.escape(nome)}</a>')
+    await asyncio.to_thread(bot_cli.avisar, cli["id"], "\n".join(ls))
+
+
+BUSCA_LINK = (60, 240)   # s depois do post: se o link não veio pelo caminho normal, lê o post pela conta de um cliente do canal
+_LINKS = {}              # post -> {"n": leituras, "us": [links]}
+
+
+async def _busca_link(k, p):
+    """01/01 (Girino, 4 tips sem link em 10 h): o link pode estar só no botão/texto do post no Telegram, ou ter sido posto depois."""
+    for x in clientes_ligados():
+        if int(p["canal"]) in x["canais"] and TG.ligado(x["id"]):
+            try:
+                us = await asyncio.wait_for(TG.links_msg(x["id"], int(p["canal"]), p["id"]), 60)
+                if k in _LINKS:   # (o link pode ter chegado pelo caminho normal enquanto isso)
+                    _LINKS[k]["us"] = list(dict.fromkeys(us))
+                sites = sorted({u.split("/")[2] for u in us if u.count("/") >= 2})
+                print(f"post {k}: o link não veio; li no Telegram e achei {len(us)} link(s): {sites}", flush=True)
+            except Exception as e:
+                print(f"post {k} links:", repr(e)[:120], flush=True)
+            return
 
 
 async def volta(est):
@@ -1427,9 +1503,18 @@ async def volta(est):
             continue
         texto = p.get("texto") or ""
         cands, esperar = A.candidatos(texto)
+        if esperar and p.get("id"):
+            b = _LINKS.setdefault(k, {"n": 0, "us": []})
+            if b["us"] and not A.candidatos(tx := texto + "\n" + "\n".join(b["us"]))[1]:
+                texto = tx
+                cands, esperar = A.candidatos(texto)
+            elif b["n"] < len(BUSCA_LINK) and time.time() - quando > BUSCA_LINK[b["n"]]:
+                b["n"] += 1
+                _tarefa(_busca_link(k, p))
         if esperar and time.time() - quando < ESPERA_LINK:
             continue                              # volta no próximo giro (o link ainda não chegou)
         est["vistos"][k] = time.time()
+        _LINKS.pop(k, None)
         tip = ler_tip(texto)
         if not cands and not tip:
             continue
@@ -1479,6 +1564,9 @@ async def volta(est):
                     _tarefa(_tip_espera(cli, aid, cands, tip, CANAL_TIPSTER[canal], {"_post": k if canal in cli["canais"] else None, "_cands": cands, "_tipobj": tip, "_k": k}))
                 if aid and st == "filtro" and (t or {}).get("_alerta"):
                     _tarefa(_na_mao(cli, conta, t, CANAL_TIPSTER[canal], t.get("_limite")))
+                if (aid and not nconta and tip and cli["cfg"].get("modo") == "real" and not cli["cfg"].get("pausado") and not str(msg).startswith(("💸", "🔑", "🛡️"))
+                        and (st == "erro" or st == "sem_casa" and not cands and tip.get("casa") in {A.base(c) for c in cli["casas_ok"]})):
+                    _tarefa(_avisa_nao_pegou(cli, tip, texto, msg, CANAL_TIPSTER[canal]))
                 if aid and not nconta and str(msg).startswith("🛡️"):
                     cb, tb = next((x for x in cands if x[0] in cli["casas_barradas"]))
                     _tarefa(_na_mao(cli, cb, tb, CANAL_TIPSTER[canal]))
@@ -1954,6 +2042,8 @@ async def _rodar_ev(cli, aid, casa, i):
         ok, res, odd, valor = await A.executar_ev(cli, casa, i, cf, real)
     except Exception as e:
         ok, res, odd, valor = False, VG.CAIU if real and marca["c"] else f"erro abrindo a casa: {e!r}"[:200], None, 0
+    if not ok and real and not marca["c"] and saldo_estranho(cli, casa, valor, res):
+        res = "não li o saldo direito (a casa mostrou menos do que você tinha) — não apostei"
     st = ("feita" if real else "teste") if ok else "erro"
     with db() as c:
         c.execute("update apostas set status=?, msg=?, odd=coalesce(?, odd), valor=case when ? > 0 then ? else valor end where id=?",
