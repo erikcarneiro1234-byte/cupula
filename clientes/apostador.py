@@ -60,7 +60,7 @@ def _mystake():
 
 
 JS_PROMO = r"""()=>{
-const RX=/Presente|Jogar Jogo|free\s?(?:spin|bet)s?|(?:rodada|giro)s? gr[áa]tis|parab[ée]ns|b[ôo]nus|roleta|promo[çc]|cashback|recompensa|raspadinha/i;
+const RX=/Presente|Jogar Jogo|free\s?(?:spin|bet)s?|(?:rodada|giro)s? gr[áa]tis|parab[ée]ns|b[ôo]nus|roleta|promo[çc]|cashback|recompensa|raspadinha|\bgiros?\b|oferta|resgat/i;
 const NAO=/c[óo]digo|senha|password|verifica|cloudflare|captcha|fazer login|sess[ãa]o|documento|limite|confirmar|aceitar altera|aposta (?:foi )?(?:realizada|aceita|feita)|bilhete|responsible|jogo respons|turbinad|super\s?odd/i;
 const mx=innerWidth/2, my=innerHeight/2, R=e=>e.getBoundingClientRect();
 const cima=(e,x,y)=>{const t=document.elementFromPoint(x,y);return !!t&&(e.contains(t)||t.contains(e))};
@@ -91,7 +91,7 @@ JS_FECHAR = """x => { for (const t of ['pointerdown', 'mousedown', 'pointerup', 
     x.dispatchEvent(new (t[0] === 'p' ? PointerEvent : MouseEvent)(t, {bubbles: true, cancelable: true, composed: true, view: window})); }"""
 
 
-async def _fecha_promo(page, mouse=True):
+async def _fecha_promo(page, mouse=True, onde=""):
     """31/12 (Soler, MyStake 20:22, 22:42 e 23:34): a janela "Parabéns · Presente Recebido 20 freespins" cobre a página e nenhum clique chega
     no bilhete (o erro saía como "seleções antigas"). Fecha só no × dela: nunca "Jogar Jogo". -> True se fechou.
     01/01 (Soler, 3 tips): a MyStake trocou por "Sport Reload Bonus 35%" e a CopaWin do Bika abriu a roleta "Giro Grátis Diário" -> vale qualquer
@@ -107,11 +107,11 @@ async def _fecha_promo(page, mouse=True):
                 if x is None:
                     if (v := await h.json_value()) and v not in ditas:
                         ditas.add(v)
-                        print("janela de promoção na tela e não achei o ×" if v == "sem x" else f"janela por cima da página que não conheço: {v[1:]}", flush=True)
+                        print("janela de promoção na tela e não achei o ×" if v == "sem x" else f"janela por cima da página que não conheço: {v[1:]}", onde, flush=True)
                     break
                 await (x.click(timeout=3000) if mouse else x.evaluate(JS_FECHAR))
                 fechou = True
-                print("fechei a janela de promoção da casa", flush=True)
+                print(f"fechei a janela de promoção da casa {onde}".strip(), flush=True)
                 await page.wait_for_timeout(700)
             except Exception as e:
                 if mouse:
@@ -130,7 +130,7 @@ async def vigia_janelas(page, k):
             if not n or n.get("page") is not page or not n.get("ocupado") or page.is_closed():
                 return
             if not (CLIQUE.get() or {}).get("c"):
-                await _fecha_promo(page, mouse=False)
+                await _fecha_promo(page, mouse=False, onde=f"({k[1]}, cliente {k[0]})")
     except Exception as e:
         print("vigia_janelas:", repr(e)[:120], flush=True)
 
@@ -161,8 +161,26 @@ def _sem_promo(m):
             return await por_valor(page, v)
 
     async def _apostar(page, *a):
+        """01/01 (CocoBet 15:04 e 20:20, clientes 4 e 5): a casa diz "Odds Changed" com a odd velha no bilhete, ou o botão vira "Aceitar
+        Alterações" antes do clique. Diz "não consegui aceitar": o _coco confere o saldo e, se NÃO entrou, monta de novo com a odd de agora."""
         await _fecha_promo(page)
-        return await apostar(page, *a)
+        page._viu_odd = False
+        try:
+            r = await apostar(page, *a)
+        except RuntimeError as e:
+            if "não está visível/clicável" not in str(e):
+                raise
+            return False, "o botão de apostar não apareceu (a odd deve ter mudado) e não consegui aceitar — NÃO apostei"
+        if not r[0] and "não confirmou" in str(r[1]) and page._viu_odd:
+            return False, "a odd mudou na hora do clique, não consegui aceitar e a casa não confirmou. CONFIRA NA CASA (contei como feita)."
+        return r
+    if ler := getattr(m, "texto_slip", None):   # (só CocoBet/MyStake)
+        async def _texto_slip(page):
+            tx = await ler(page)
+            if re.search(r"odds? changed", tx or "", re.I):
+                page._viu_odd = True
+            return tx
+        m.texto_slip = _texto_slip
     m.limpar, m.por_valor, m.apostar = _limpar, _por_valor, _apostar
     return m
 

@@ -65,7 +65,8 @@ async def main():
         novo = JANELA.replace("<h2>Parabéns</h2><p>Presente Recebido 20 freespins</p>", "<h2>Parabéns, Fulano</h2><p>Sport Reload Bonus 35%% up to 350€/$</p><p>R$70</p><p>O bônus está pronto para ser ativado</p>") \
             .replace("Mythology Zeus", "").replace("Jogar Jogo", "Acesse a página de bônus").replace('<a href="/jogos">Ver todos os Jogos</a>', "")
         roleta = JANELA.replace("<h2>Parabéns</h2><p>Presente Recebido 20 freespins</p>", "<h2>Giro Grátis Diário</h2>").replace("Mythology Zeus", "").replace("Jogar Jogo", "Girar").replace("Ver todos os Jogos", "Regras")
-        for nome, j in (("bônus 35%", novo), ("roleta diária", roleta)):
+        virada = JANELA.replace("<h2>Parabéns</h2><p>Presente Recebido 20 freespins</p>", "<p>Comece 2027 com até 200 giros! Oferta da virada até domingo</p>").replace("Mythology Zeus", "").replace("Jogar Jogo", "RESGATAR CUPOM").replace("Ver todos os Jogos", "Agora não")
+        for nome, j in (("virada (Jogou)", virada), ("bônus 35%", novo), ("roleta diária", roleta)):
             for q in (False, True):
                 pg = await abre("svg", q, j)
                 r = await MS.por_valor(pg, 10)
@@ -80,8 +81,8 @@ async def main():
         async def vigia(j, x="svg", clicou=False, ocupado=True, quadro=False):
             pg = await abre(x, quadro, j)
             CLIQUE.set({"c": clicou})
-            NAV["k"] = dict(NAV.get("k") or {}, page=pg, ocupado=ocupado)
-            ns["_vigiar"](pg, "k")
+            NAV[(4, "jogou")] = dict(NAV.get((4, "jogou")) or {}, page=pg, ocupado=ocupado)
+            ns["_vigiar"](pg, (4, "jogou"))
             return pg
         recibo = JANELA.replace("<h2>Parabéns</h2><p>Presente Recebido 20 freespins</p>", "<p>Parabéns! Aposta realizada com sucesso</p>").replace("Jogar Jogo", "Ok").replace("Ver todos os Jogos", "")
         superodd = JANELA.replace("<h2>Parabéns</h2><p>Presente Recebido 20 freespins</p>", "<p>Promoção do dia: Flamengo vence</p>").replace("Jogar Jogo", "2.10").replace("Ver todos os Jogos", "")
@@ -92,10 +93,10 @@ async def main():
             await asyncio.sleep(2.2)
             e = await estado(pg)
             ok(nome, e == [not fecha, 0], e)
-        await vigia(novo); um = NAV["k"]["vj"]
+        await vigia(novo); um = NAV[(4, "jogou")]["vj"]
         await vigia(novo, clicou=True); await asyncio.sleep(0)
         ok("aposta nova para o vigia da anterior", um.cancelled() or um.done())
-        NAV["k"]["vj"].cancel()
+        NAV[(4, "jogou")]["vj"].cancel()
         await b.close()
     sys.exit(1 if falhas else 0)
 

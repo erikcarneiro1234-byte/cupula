@@ -16,7 +16,7 @@ CB = importlib.util.module_from_spec(sp)
 sp.loader.exec_module(CB)
 FONTE = (RAIZ / "clientes" / "apostador.py").read_text(encoding="utf-8")
 arv = ast.parse(FONTE)
-arv.body = [n for n in arv.body if getattr(n, "name", None) in {"_mystake", "_coco", "_odd_ok", "_gs", "_max_da_casa", "_aceita_menos"} or getattr(getattr(n, "targets", [None])[0], "id", None) == "_RE_MAX"]
+arv.body = [n for n in arv.body if getattr(n, "name", None) in {"_mystake", "_coco", "_odd_ok", "_gs", "_max_da_casa", "_aceita_menos", "_sem_promo", "_fecha_promo"} or getattr(getattr(n, "targets", [None])[0], "id", None) == "_RE_MAX"]
 ns = {"clicou": lambda: None, "nao_entrou": lambda: None, "functools": __import__("functools"), "math": __import__("math"), "re": re, "asyncio": asyncio, "time": time, "CB": CB, "BF": None, "Path": Path, "importlib": importlib, "ODD_MIN": 1.6, "ODD_ACIMA": 1.4,
       "SALDO_PAG": {}, "NOME": {}, "CP": types.SimpleNamespace(dolar=lambda: 5.0), "_r": lambda v: f"R$ {v:.2f}"}
 exec(compile(arv, "apostador", "exec"), ns)
@@ -86,11 +86,52 @@ async def caso_coco(b, nome, saldos, quer_ok, quer, nao):
     return certo
 
 
+async def caso_mudou(b, nome, saldos, quer_ok, quer, apostas, botao=False, avisa=True):
+    """01/01 (CocoBet 15:04/20:20): "Odds Changed" com a odd velha, ou o botão some -> saldo igual: monta de novo UMA vez."""
+    async def f(v=None):
+        return v
+    seq, n, atual, odds = iter(saldos), [0], [0], iter([4.01, 3.99, 3.99])
+    M = types.SimpleNamespace(BASE="https://x/br/sportsbook/prematch/match/", ULT_ODD=[None])
+
+    async def montar(p, s):
+        atual[0] = next(odds)
+        return True, "", atual[0]
+
+    async def texto(p):
+        return f"Possíveis ganhos\n{atual[0] * 50:.2f} BRL" + ("\nOdds Changed" if avisa and n[0] == 1 else "")
+
+    async def apostar(p, m):
+        n[0] += 1
+        if n[0] == 1:
+            if botao:
+                raise RuntimeError("botão Fazer Aposta não está visível/clicável na CocoBet — NÃO apostei")
+            await M.texto_slip(p)
+            return False, "cliquei em Fazer Aposta mas a CocoBet não confirmou. CONFIRA NA CASA (contei como feita)."
+        return True, "aposta aceita"
+    M.montar, M.texto_slip, M.apostar = montar, texto, apostar
+    M.saldo, M.por_valor, M.limpar = (lambda p: f(next(seq, None))), (lambda p, v: f(True)), (lambda p: f(True))
+    esp = dict(ns)
+    exec(compile(arv, "apostador", "exec"), esp)
+    esp["CB"] = esp["_sem_promo"](M)
+    falso = types.SimpleNamespace(evaluate=lambda *a: f("R$ 220.00"), wait_for_timeout=lambda ms: f(), reload=lambda **k: f(), goto=lambda *a, **k: f(), url="x")
+    ok, msg, odd, _ = await esp["_coco"](falso, "cocobet", {"sels": [("1", "2"), ("3", "4")], "n_sel": 2, "odd": 4.01}, 50.0, True, 3.9)
+    certo = ok is quer_ok and quer in msg and n[0] == apostas
+    print("ok  " if certo else "ERRO", nome, "->", ok, msg, odd, "| idas:", n[0], flush=True)
+    return certo
+
+
 async def main():
     from playwright.async_api import async_playwright
     async with async_playwright() as p:
         b = await p.chromium.launch(**({"executable_path": sys.argv[1]} if len(sys.argv) > 1 else {}))
         rs = list(await asyncio.gather(
+            caso_mudou(b, "CocoBet, Odds Changed com a odd velha, saldo igual: monta de novo", [220, 220, 220], True, "aceita", 2),
+            caso_mudou(b, "CocoBet, botão de apostar sumiu, saldo igual: monta de novo", [220, 220, 220], True, "aceita", 2, botao=True),
+            caso_mudou(b, "CocoBet, Odds Changed mas o saldo caiu: entrou, não repete", [220, 170], True, "a casa aceitou", 1),
+            caso_mudou(b, "CocoBet, não confirmou e o saldo não abre: não repete", [220], False, "CONFIRA NA CASA", 1),
+            caso_mudou(b, "CocoBet, botão sumiu e o saldo não abre: não repete", [220], False, "CONFIRA NA CASA", 1, botao=True),
+            caso_mudou(b, "CocoBet, não confirmou sem aviso de odd: como antes", [220, 220], False, "NÃO aceitou", 1, avisa=False),
+            caso_mudou(b, "CocoBet, saldo cai só na 2ª ida: não aposta de novo", [220, 220, 170], False, "saldo caiu depois", 1),
             caso(b, "MyStake, opção fixa no bilhete (Bika 13:10)", MS, "some", True, True, "esvaziou", 1),
             caso(b, "MyStake, odd mudou de verdade + opção fixa", MS, "muda", True, True, "esvaziou", 2),
             caso(b, "MyStake, odd mudou, sem opção fixa", MS, "muda", False, True, "esvaziou", 2),

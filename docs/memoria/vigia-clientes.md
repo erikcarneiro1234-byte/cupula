@@ -54,3 +54,5 @@ description: Cúpula Auto: vigia que resolve sozinho a aposta que não saiu (cli
   solta por cima da página, também na CopaWin/Bullsw. Código, senha, limite, confirmação: não toca. Janela que não conhece sai no registro: "janela por cima da página que não conheço: ...".
 - 01/01 (Victor: "ele tem que aprender a fechar os bagulho"): `vigia_janelas` roda junto com toda aposta, em TODAS as casas (ligado em executar, executar_so, executar_ev e executar_ivi), de 1,5 em 1,5 s.
   Fecha pelo JS (não mexe no mouse da aposta), só no ×, nunca aceita bônus. Para no clique em apostar. Janela com botão de odd (superodd) ou recibo: não toca.
+- 01/01 (CocoBet 15:04 e 20:20): "Odds Changed" com a odd velha no bilhete, ou o botão vira "Aceitar Alterações" antes do clique -> `_sem_promo._apostar` avisa e o `_coco` confere o saldo; se NÃO entrou,
+  monta de novo 1 vez (como já era na MyStake). Saldo que não abre = não repete.
