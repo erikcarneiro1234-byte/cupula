@@ -103,7 +103,7 @@ async def paginas():
                 ok("  ... conferiu duas vezes", PAG["idas"] == 2, PAG["idas"])
         # o saldo que vai para o painel
         ZERO = CAB % "<span id=s>R$ 0,00</span><button>Depositar</button>"
-        for nome, html, leu, quer in (("lê o topo", DENTRO, None, [(112.5, "R$")]), ("R$ separado", COCO, None, [(345.25, "R$")]), ("vírgula de milhar", THUNDER, None, [(9999.99, "R$")]),
+        for nome, html, leu, quer in (("lê o topo", DENTRO, None, [(112.5, "R$")]), ("R$ separado", COCO, None, [(345.25, "R$")]), ("Ivibet: número antes do R$", CAB % "<div><span>577.72</span> <span>R$</span></div><button>Depósito</button>", None, [(577.72, "R$")]), ("vírgula de milhar", THUNDER, None, [(9999.99, "R$")]),
                                       ("as duas leituras batem", DENTRO, (112.5, "R$"), [(112.5, "R$")]), ("as duas não batem: não grava", DENTRO, (50.0, "R$"), []),
                                       ("saldo + bônus no topo: não grava", CAB % "<span>R$ 10,00</span><span>R$ 25,00</span>", None, []),
                                       ("saldo + bônus, mas a leitura da aposta sabe qual é", CAB % "<span>R$ 10,00</span><span>R$ 25,00</span>", (10.0, "R$"), [(10.0, "R$")]),

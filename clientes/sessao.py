@@ -48,7 +48,7 @@ def pista(d):
     return " | ".join(list(vs)[:8]) or "nada no topo"
 
 
-_REAIS = re.compile(r"^(?:saldo\s*:?\s*)?(R\$|BRL|USDC|USDT|USD|US\$)\s*(\d[\d.,]*)$|^(\d[\d.,]*)\s*(BRL|USDC|USDT)$", re.I)
+_REAIS = re.compile(r"^(?:saldo\s*:?\s*)?(R\$|BRL|USDC|USDT|USD|US\$)\s*(\d[\d.,]*)$|^(\d[\d.,]*)\s*(R\$|BRL|USDC|USDT)$", re.I)
 
 
 def numero(s):
