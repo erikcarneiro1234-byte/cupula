@@ -78,3 +78,35 @@ Teste grátis (dono, 30/12): os 2 dias grátis têm TUDO do Elite (sem limite de
 Subir o painel (30/12): esperar SEM janela aberta (pgrep "x11vnc -display :1[0-9][0-9]" = 0) E sem /opt/clientes/.conferindo
 (existe enquanto o Terminei confere o login, ~20-60 s depois de a janela fechar; reiniciar no meio deu "erro 502" ao Soler).
 Robô dos clientes: esperar apostas status='fila' = 0.
+- **MyStake "a odd mudou ... NÃO apostei" (30/12, Bika 13:10, Kalev x Riga)**: a odd "nova" era a mesma da tip e o saldo caiu R$ 50
+  (220 -> 170): a aposta PODE ter entrado (conferir em Minhas Apostas). cocobet.apostar agora só conta o aviso de odd que aparece
+  DEPOIS do clique, não clica de novo se o saldo já caiu e, sem conferir o saldo, diz CONFIRA NA CASA (o que também impede a ALT).
+  Teste sem abrir a casa: testes/clientes_mystake_odd.py. Falta ver o texto real do bilhete da MyStake.
+- **Thunderpick "please resolve errors" (30/12, Bika, "Max 27")**: valor acima do limite da casa -> o robô põe o máximo que ela escreve no
+  bilhete e aposta uma vez (regra que já valia na Bota Ficha e na Betou); painel, Track e aviso ficam com o valor apostado
+  (t["_valor_feito"]; antes a Bota Ficha também gravava o valor da tip). Teste: testes/clientes_thunderpick_max.py.
+- **Casa que barra o login (30/12, Bika, 99play: Cloudflare "Verification failed" na janela)**: NÃO contornar. Botão "A casa não me deixa
+  entrar" na janela (ou o Terminei achando a verificação) grava casas.bloqueada; o cartão explica que não é a senha e o robô manda a
+  tip no Telegram com valor e link (robo_cli._na_mao). Conectar com sucesso zera. Teste: testes/clientes_casa_barrou.py.
+- **Celular (30/12)**: janela de login em pé abre a casa com 500x680 (letra legível) e rola quando não cabe.
+- **Superodd dos canais do Peixe (30/12, Soler, Betou, Towns duplo-duplo)**: post com "🚦 Limite da aposta" era descartado e o aviso dizia
+  "ainda não aposta nessa casa". Agora, nas casas da plataforma da BR365, o link traz o número da superodd (peixe=a.BASE64 de [{"t": id}] = o
+  "id" da API /promotions da casa) e o robô põe no bilhete a seleção pronta da API ("action"). Valor = 🛑 x unidade, até o 🚦; sem odd
+  mínima; confere a odd do bilhete. Mesmo caminho quando a superodd do tópico não aparece nos cards da página. A mesma superodd pelo
+  Águas e pelo tópico não repete (ja_tem_boost). betou.fun leva para bettou.com (mesma casa). Teste: testes/clientes_superodd_peixe.py.
+- **Thunderpick com a linha trocada (30/12, tip +1 @1.68 virou -1 @6.20 na conta de um cliente)**: no link da tip o "b" do handicap é a linha do
+  MANDANTE; no visitante o sinal vem invertido. Agora vale a linha escrita na tip, o bilhete é conferido (sinal contrário = não aposta) e, em
+  todas as casas, odd mais de 40% acima da tip = "parece outra linha", não aposta (ODD_ACIMA). Teste: testes/clientes_thunderpick_max.py.
+- **ALT quando a principal é casa que o robô não faz (30/12, Victor)**: Stake.com/Captainsbet com ALT CocoBet, MyStake ou Thunderpick -> `_alts` (apostador.py) monta a tip da ALT com a odd, o valor e o link dela. Opção do cliente na aba Valores (`alt_fora`, padrão DESLIGADO). Só se nenhum leitor achou a principal; APORTE não vai. Teste: testes/clientes_alt.py.
+- **Apostou e não avisou (30/12, Bika)**: a tarefa do robô era jogada fora pelo Python depois da aposta ("Task was destroyed"). Toda tarefa nasce por
+  `_tarefa()` (robo_cli.py) e o aviso sai ANTES do 👍. Não planilhou = ver servidor-clientes.md (banco pela rede). Teste: testes/clientes_aviso_antes.py.
+- **Entrar por outro aparelho (30/12, Bika: "pra conectar no cel não chega")**: quem se cadastra no site só fica logado naquele aparelho e nunca recebe link. Agora a página de
+  entrada manda para o @Cupulauto_bot (/entrar), que devolve um código de uso único (10 min, tabela `entradas`, só o sha256); cada aparelho ganha a sua chave
+  (tabela `sessoes`, 90 dias). Gerar link novo no admin derruba todos os aparelhos do cliente.
+- **Filtros por casa (30/12, Victor)**: aba 🎯 Filtros, cada cliente escolhe o seu e nada vem ligado: casa -> esportes -> odd mínima/máxima de cada esporte; opção de alerta no
+  Telegram quando a odd passa da máxima e a tip vale mais de 1% (não aposta). Regras em clientes/filtros.py; `decidir` devolve status "filtro". NBA é separada do resto do
+  basquete. A superodd não traz esporte (vale a liga; a bola ⚽ do post mente). "football" no leitor = futebol americano. Teste: testes/clientes_filtros.py.
+- **Tips da pausa (01/01/2027, Victor; clientes/perdidas.py)**: com o robô pausado (bot /menu), cada tip vai para a tabela `perdidas`. Na volta, o robô
+  manda a lista no bot (Pegar / Deixar passar) ou pega sozinho, como o cliente escolheu na aba Valores (`perdidas`, `perdidas_queda`, padrão perguntar e 5%).
+  Só jogo que não começou (📆 do post, `vinculo.inicio` da tip da Cúpula ou a lista do AutoTracker; sem hora = fica de fora), até 12 h, até 10u por vez. A % só
+  aperta a regra de sempre (nunca abaixo da justa; sem justa, 2%). 👍 no post = pegou na mão. Teste: testes/clientes_perdidas.py.

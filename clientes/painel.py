@@ -29,6 +29,14 @@ import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pagamento as MP          # 26/12 (dono): Mercado Pago
 import telegram_cli as TG       # 26/12 (dono): Telegram do próprio cliente -> grupos dele
+import ganhos as GA             # 30/12: lucro do cliente = Track dele
+import apelido as AP            # 31/12: começo do e-mail de cada conta
+import login_casa as LC         # 31/12 (Victor): login automático, só para quem salvar
+import px_saude as PS             # 31/12: o proxy abre conexão com a casa?
+import vigia as VG              # 31/12 (Victor): separa e junta os erros das apostas
+import filtros as FI            # 30/12 (Victor): esportes e odd que o cliente escolheu em cada casa
+import sessao as SE              # 02/01: o saldo no topo da página, na hora de conectar
+import perdidas as PD           # 01/01 (Victor): tips que chegaram com o robô pausado
 
 PASTA = Path(os.environ.get("CLIENTES_PASTA", "/opt/clientes"))
 DB = PASTA / "clientes.db"
@@ -47,8 +55,8 @@ TECLADO_NUM = ("KP_0-0,KP_1-1,KP_2-2,KP_3-3,KP_4-4,KP_5-5,KP_6-6,KP_7-7,KP_8-8,K
 # captcha/reCAPTCHA recusa o navegador controlado pelo robô — 1win, 99play, Thunderpick); "pw": 1 = janela antiga pelo
 # Playwright (CocoBet/Bota Ficha guardam cookies de sessão que só ele lê). "proxy": 1 = a casa recusa o IP do servidor.
 CASAS = [
-    {"k": "betou", "n": "Betou", "url": "https://betou.fun/sports"},
-    {"k": "ivibet", "n": "Ivibet", "url": "https://ivibet.com/"},
+    {"k": "betou", "n": "Betou", "url": "https://betou.fun/sports", "sessao": 1},   # 31/12 (Bika: 3 vezes "não estava logada"): guarda os cookies antes de fechar e vê o que a janela mostrava
+    {"k": "ivibet", "n": "Ivibet", "url": "https://ivi-betwins.com/pt"},
     {"k": "betako", "n": "Betako", "url": "https://betako.space/"},   # 30/12: /esportes dá 403 (Cloudflare) para quem chega de fora; a página inicial abre   # 30/12: betako.io saiu do ar (Bika: DNS_PROBE_FINISHED_NXDOMAIN)
     {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook", "sessao": 1},
     {"k": "mystake", "n": "MyStake", "url": "https://mystake.win/br/sportsbook", "sessao": 1},   # 30/12 (dono): clone da CocoBet; mystake.win abre pelo servidor (o .com dava 403; o proxy do Soler recusa o .win: 572)   # 30/12 (Soler: INVALID_V3_CODE no login): Chrome comum
@@ -64,6 +72,7 @@ CASAS = [
     {"k": "betaro", "n": "Betaro", "url": "https://betarobet.com/sports"},
     {"k": "trunfobet", "n": "Trunfo", "url": "https://trunfopt.com/sports"},
     {"k": "jogou", "n": "Jogou", "url": "https://jogou.io/esportes/odds"},   # 30/12 (dono)   # 30/12 (Soler: captcha não preenchia): Chrome comum   # 29/12: mesma plataforma da BR365   # 28/12: mercado normal das tips do Peixe
+    {"k": "chutedasorte", "n": "Chute da Sorte", "url": "https://br-chutedasorte.com/"},   # 31/12 (Victor): login com captcha (o cliente passa na janela)
     {"k": "thunderpick", "n": "Thunderpick", "url": "https://thunderpick.io/"},   # 29/12 (dono: autorizada): o cliente passa o Cloudflare/captcha na janela
     {"k": "captainsbet", "n": "Captainsbet", "url": "https://captainsbet.com/", "proxy": 1, "aprendendo": 1},   # 30/12 (dono)
     {"k": "apexium", "n": "Apexium", "url": "https://apexiumbet.com/", "aprendendo": 1},   # 30/12 (dono)
@@ -89,6 +98,7 @@ SITUACAO = {
     "br365": ("ok", "br365"),
     "trunfobet": ("ok", "trunfobet"), "trunfo": ("ok", "trunfobet"),   # 30/12 (dono): de volta para os clientes
     "jogou": ("ok", "jogou"),   # 30/12
+    "chutedasorte": ("ok", "chutedasorte"), "brchutedasorte": ("ok", "chutedasorte"),   # 31/12
     "bingoemcasa": ("fazer", "abre normal no robô: falta ensinar"), "oddsturbo": ("fazer", "abre normal no robô: falta ensinar"),
     "finta": ("fazer", "abre normal no robô: falta ensinar"), "betazo": ("fazer", "abre normal no robô: falta ensinar"),
     "legendz": ("fazer", "abre normal no robô: falta ensinar"), "magicmarkets": ("fazer", "abre normal no robô: falta ensinar"),
@@ -171,7 +181,7 @@ def limites(cli):
 
 def reais(v):
     return f"{float(v):.2f}".replace(".", ",").replace(",00", "")
-CONFIG_PADRAO = {"unidade": 50, "teto": 200, "lim_dia": 1000, "stop": 300, "modo": "teste", "contas_valor": "cheio", "ev": False, "ev_de": "00:00", "ev_ate": "23:59",
+CONFIG_PADRAO = {"unidade": 50, "teto": 200, "lim_dia": 1000, "stop": 300, "modo": "teste", "contas_modo": "partes", "perdidas": "perguntar", "perdidas_queda": 5, "ev": False, "ev_de": "00:00", "ev_ate": "23:59",
                  "ev_min": 2.0, "ev_odd_min": 1.6, "ev_odd_max": 10.0, "ev_horas": 4, "ev_u_max": 3.0, "ev_u_jogo": 4.0}
 
 
@@ -201,12 +211,14 @@ def criar_banco():
         create table if not exists eventos(quando real, cliente integer, texto text);
         create table if not exists alertas(quando real, cliente integer, casa text, texto text, ref text unique);
         create table if not exists pagamentos(id text primary key, cliente integer, plano text, valor real, quando real, vence text);
+        create table if not exists entradas(cod text primary key, cliente integer, vence real);
+        create table if not exists sessoes(chave text primary key, cliente integer, criado real);
         """)
         try:   # 30/12: proxy próprio de cada conta a mais (casa~2, casa~3...)
             c.execute("alter table casas add column proxy text")
         except Exception:
             pass
-        for col in ("ativa integer default 1", "saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "sem_proxy integer default 0"):   # 30/12: saldo / sessão / proxy por casa
+        for col in ("ativa integer default 1", "saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "bloqueada real", "sem_proxy integer default 0", "desl_aviso real", "apelido text", "apelido_meu text", "saldo_ver real"):   # 30/12: saldo / sessão / proxy por casa
             try:
                 c.execute(f"alter table casas add column {col}")
             except Exception:
@@ -233,15 +245,38 @@ def novo_link(cid):
     k = secrets.token_urlsafe(24)
     with _trava, db() as c:
         c.execute("update clientes set chave=? where id=?", (_h(k), cid))
+        c.execute("delete from sessoes where cliente=?", (cid,))   # link novo = os aparelhos antigos saem todos
+        c.execute("delete from entradas where cliente=?", (cid,))
     return k
 
 
+SESSAO_DIAS = 90
+
+
 def cliente_da_chave(k):
+    """link pessoal (chave do cliente) ou aparelho que entrou com o código do bot (sessoes)."""
     if not k:
         return None
     with db() as c:
-        r = c.execute("select * from clientes where chave=?", (_h(k),)).fetchone()
+        r = c.execute("select * from clientes where chave=?", (_h(k),)).fetchone() or c.execute(
+            "select c.* from clientes c join sessoes s on s.cliente=c.id where s.chave=? and s.criado>?", (_h(k), time.time() - SESSAO_DIAS * 86400)).fetchone()
     return dict(r) if r else None
+
+
+def entrar_codigo(cod):
+    """30/12 (Bika: "pra conectar no cel não chega"): código de uso único que o @Cupulauto_bot manda no Telegram ligado ao painel
+    (bot_cli.codigo_entrada) -> (cliente, chave nova deste aparelho). Não mexe no link nem nos outros aparelhos."""
+    cod = re.sub(r"[^A-Z0-9]", "", str(cod or "").upper())
+    if len(cod) != 8:
+        return None, None
+    with _trava, db() as c:
+        r = c.execute("select cliente from entradas where cod=? and vence>?", (_h(cod), time.time())).fetchone()
+        if not r or c.execute("delete from entradas where cod=?", (_h(cod),)).rowcount != 1:
+            return None, None
+        k = secrets.token_urlsafe(24)
+        c.execute("insert into sessoes(chave, cliente, criado) values(?,?,?)", (_h(k), r["cliente"], time.time()))
+        c.execute("delete from sessoes where criado<?", (time.time() - SESSAO_DIAS * 86400,))
+    return cliente_da_chave(k), k
 
 
 def evento(cid, texto):
@@ -370,16 +405,17 @@ def _display_livre():
     return None
 
 
-async def abrir_janela(cli, casa):
+async def abrir_janela(cli, casa, cel=False):
     marcar_janelas(abrindo=True)
     try:
-        return await _abrir_janela(cli, casa)
+        return await _abrir_janela(cli, casa, cel)
     finally:
         marcar_janelas()
 
 
-async def _abrir_janela(cli, casa):
+async def _abrir_janela(cli, casa, cel=False):
     cid = cli["id"]
+    lg, al = (500, 680) if cel else (1280, 800)   # 30/12: no celular em pé a tela da casa abre estreita (letra legível, em vez de 1280 espremido)
     if (cid, casa) in JANELAS:
         return JANELAS[(cid, casa)]["token"]
     n = _display_livre()
@@ -389,7 +425,7 @@ async def _abrir_janela(cli, casa):
     # novo não subia -> apaga trava/socket velhos antes e confere que a tela subiu
     for f in (Path(f"/tmp/.X{n}-lock"), Path(f"/tmp/.X11-unix/X{n}")):
         f.unlink(missing_ok=True)
-    procs = [subprocess.Popen(["Xvfb", f":{n}", "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
+    procs = [subprocess.Popen(["Xvfb", f":{n}", "-screen", "0", f"{lg}x{al}x24", "-nolisten", "tcp"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)]
     await asyncio.sleep(1.5)
     if procs[0].poll() is not None:
@@ -435,7 +471,7 @@ async def _abrir_janela(cli, casa):
             ponte, porta = await _ponte_proxy(px)
             servidor_px = f"http://127.0.0.1:{porta}"
         cmd = [p.chromium.executable_path, f"--user-data-dir={pasta}", "--kiosk", "--no-first-run", "--no-default-browser-check",
-               "--lang=pt-BR", "--disable-features=Translate", "--window-size=1280,800", "--window-position=0,0",
+               "--lang=pt-BR", "--disable-features=Translate", f"--window-size={lg},{al}", "--window-position=0,0",
                "--password-store=basic", "--no-sandbox"] + ([f"--proxy-server={servidor_px}"] if px else []) \
             + ([f"--remote-debugging-port={9300 + n}", "--remote-debugging-address=127.0.0.1"] if CASA[base(casa)].get("sessao") else []) \
             + [CASA[base(casa)]["url"]]
@@ -450,14 +486,14 @@ async def _abrir_janela(cli, casa):
             raise RuntimeError("o navegador não abriu; tente de novo em 1 minuto")
         token = secrets.token_urlsafe(18)
         (TOKENS / f"{token}.cfg").write_text(f"{token}: 127.0.0.1:{5900 + n}\n")
-        JANELAS[(cid, casa)] = {"n": n, "token": token, "ctx": None, "procs": procs, "abriu": time.time(), "ponte": ponte,
+        JANELAS[(cid, casa)] = {"n": n, "token": token, "ctx": None, "procs": procs, "abriu": time.time(), "ponte": ponte, "cel": cel,
                                 "cdp": 9300 + n if CASA[base(casa)].get("sessao") else None}
         evento(cid, f"abriu a janela da {CASA[base(casa)]['n']}")
         return token
     try:
         ctx = await p.chromium.launch_persistent_context(
             str(pasta), headless=False, no_viewport=True, locale="pt-BR", env={**os.environ, "DISPLAY": f":{n}"},
-            args=["--kiosk", "--no-first-run", "--disable-infobars", "--lang=pt-BR", "--disable-features=Translate", "--window-size=1280,800", "--window-position=0,0"], **extra)
+            args=["--kiosk", "--no-first-run", "--disable-infobars", "--lang=pt-BR", "--disable-features=Translate", f"--window-size={lg},{al}", "--window-position=0,0"], **extra)
     except Exception as e:
         _parar(procs, n)
         print("painel: o Chrome não abriu", casa, repr(e)[:600])
@@ -471,7 +507,7 @@ async def _abrir_janela(cli, casa):
                + (" (com proxy: pode ser o proxy)" if extra.get("proxy") else ""))
     token = secrets.token_urlsafe(18)
     (TOKENS / f"{token}.cfg").write_text(f"{token}: 127.0.0.1:{5900 + n}\n")
-    JANELAS[(cid, casa)] = {"n": n, "token": token, "ctx": ctx, "procs": procs, "abriu": time.time()}
+    JANELAS[(cid, casa)] = {"n": n, "token": token, "ctx": ctx, "procs": procs, "abriu": time.time(), "cel": cel}
     evento(cid, f"abriu a janela da {CASA[base(casa)]['n']}")
     return token
 
@@ -615,15 +651,52 @@ _DENTRO = re.compile(r"\b(depositar|dep[oó]sito|deposit|saldo|balance|wallet|ca
 def px_da(cli, casa):
     """30/12 (dono: "o cliente escolher em qual casa e qual conta ele quer usar o proxy"): conta a mais = o proxy dela;
     conta principal = o proxy do cliente, a não ser que ele tenha desligado o proxy nessa casa (casa que exige proxy: sempre)."""
-    cs = casas_do(cli["id"])
-    r = cs.get(casa, {})
+    r = casas_do(cli["id"]).get(casa, {})
     if n_conta(casa) > 1:
         if base(casa) in MULTI_LIVRE and not proxy_pw(r.get("proxy")):   # 30/12: conta a mais = mesma rede da conta principal
-            return None if cs.get(base(casa), {}).get("sem_proxy") else cli.get("proxy")
+            return px_da(cli, base(casa))
         return r.get("proxy")
     if r.get("sem_proxy") and not CASA[base(casa)].get("proxy"):
         return None
-    return cli.get("proxy")
+    return r["proxy"] if proxy_pw(r.get("proxy")) else cli.get("proxy")   # 31/12: o proxy próprio da casa vem antes do principal
+
+
+# 30/12 (Bika, 99play: Cloudflare "Verification failed" na janela): a casa barrou a entrada. O painel NÃO tenta passar: explica
+# que não é a senha e o robô passa a avisar as tips dessa casa com o link, para o cliente apostar na mão
+_BARROU = re.compile(r"verification failed|verifying you are human|just a moment|verifica[çc][ãa]o de seguran[çc]a|confirme que (?:voc[êe]|é) .{0,12}humano", re.I)
+DUVIDA = {}   # (cliente, casa) -> quando a conferência caiu na verificação da casa (31/12)
+BARROU_MSG = "a casa pediu uma verificação de segurança e não deixou entrar por aqui (não é a sua senha)"
+
+
+async def _na_tela(pg):
+    """-> (texto, tem botão de entrar?, tem sinal de conta logada?) da página aberta."""
+    txt = await pg.evaluate("document.body ? document.body.innerText : ''")
+    botoes = await pg.evaluate("""() => [...document.querySelectorAll('button,a,[role=button]')].filter(e => e.offsetParent !== null)
+                                   .map(e => (e.innerText || '').trim()).filter(t => t && t.length < 30)""")
+    return txt, any(_SAIU.match(b) for b in botoes), bool(_DENTRO.search(txt))
+
+
+async def olhar_janela(cid, casa):
+    """31/12 (Bika, Betou: 3 vezes "a conta não estava logada"): o que a janela mostrava no Terminei, antes de fechar.
+    -> True (logada) · "codigo" (a casa ainda pedia o código) · False (sem login) · None (não deu para saber)."""
+    j = JANELAS.get((cid, casa))
+    if not j or not (j.get("ctx") or j.get("cdp")):
+        return None
+    try:
+        if j.get("ctx"):
+            pgs = j["ctx"].pages
+        else:   # Chrome comum: olha pela porta local só agora, depois que a pessoa já tocou em Terminei
+            br = await (await _playwright()).chromium.connect_over_cdp(f"http://127.0.0.1:{j['cdp']}", timeout=8000)
+            pgs = [pg for ctx in br.contexts for pg in ctx.pages]
+        vistos = [await asyncio.wait_for(_na_tela(pg), 5) for pg in pgs[-3:]]
+    except Exception as e:
+        print("painel: olhar_janela", casa, type(e).__name__, flush=True)
+        return None
+    if any(d and not s for _, s, d in vistos):
+        return True
+    if any(LC._CODIGO.search(t) and not d for t, _, d in vistos):
+        return "codigo"
+    return False if any(s and not d for _, s, d in vistos) else None
 
 
 async def conferir_login(cli, casa):
@@ -654,16 +727,21 @@ async def conferir_login(cli, casa):
                     await ctx.add_cookies(faltam)
             except Exception as e:
                 print("painel: cookies (restaurar)", repr(e)[:120])
+        achado = {}
+        AP.escutar(ctx, achado)
         pg = ctx.pages[0] if ctx.pages else await ctx.new_page()
         await pg.goto(CASA[base(casa)]["url"], wait_until="domcontentloaded", timeout=45000)
         await pg.wait_for_timeout(9000)
-        txt = await pg.evaluate("document.body ? document.body.innerText : ''")
+        txt, saiu, dentro = await _na_tela(pg)
+        for _ in range(5):   # 31/12: com proxy lento o botão de entrar aparece antes de a casa reconhecer a conta: espera até 15 s a mais
+            if dentro or not saiu:
+                break
+            await pg.wait_for_timeout(3000)
+            txt, saiu, dentro = await _na_tela(pg)
         if re.search(r"403 Forbidden|Access denied|Acesso negado", txt[:400], re.I):
             return False, "o site recusou a entrada (precisa de proxy)"
-        botoes = await pg.evaluate("""() => [...document.querySelectorAll('button,a,[role=button]')].filter(e => e.offsetParent !== null)
-                                       .map(e => (e.innerText || '').trim()).filter(t => t && t.length < 30)""")
-        saiu = any(_SAIU.match(b) for b in botoes)
-        dentro = bool(_DENTRO.search(txt))
+        if _BARROU.search(txt) and not _DENTRO.search(txt):
+            return "barrou", BARROU_MSG
         if dentro:   # cookies de sessão (CocoBet/Bota Ficha) que o robô repõe ao abrir a casa
             try:
                 cs = await ctx.cookies()
@@ -672,6 +750,16 @@ async def conferir_login(cli, casa):
                 os.chmod(arq, 0o600)
             except Exception:
                 pass
+        if not saiu or dentro:   # 31/12: de quem é essa conta (só o começo do e-mail, para os avisos)
+            set_casa(cli["id"], casa, apelido=await AP.da_pagina(pg, achado))
+            # 02/01 (Victor: casa sem saldo no painel): já mostra o saldo ao conectar. Na dúvida (ou 0,00, que pode ser a casa carregando)
+            # fica vazio e o robô lê em seguida; o saldo de antes some, porque pode ser de outra conta
+            try:
+                sd = SE.saldo_topo(await pg.evaluate(SE.JS))
+            except Exception:
+                sd = []
+            sd = sd[0] if len(sd) == 1 and sd[0][0] else None
+            set_casa(cli["id"], casa, saldo=sd and sd[0], saldo_moeda=sd and sd[1], saldo_t=time.time() if sd else None)
         if saiu and not dentro:
             return False, "a conta não estava logada (apareceu o botão de entrar)"
         return (True, "") if dentro else ("?", "")
@@ -701,18 +789,17 @@ async def _vigia():
 # 30/12 (dono: "linkar ... com o Telegram que está dentro do Cúpula Track... o Bica já tem o Cúpula Track"): a mesma pessoa
 # nos dois = a mesma conta do Telegram (o Track não tem e-mail: entra pelo @CupulaTrack_bot). Ids do cliente: o chat do
 # @Cupulauto_bot (tg_chat) e a conta que ele ligou no painel (telegram_ok). Só leitura do banco do Track.
-TRACK_DB = os.environ.get("TRACK_DB", "/opt/cupula/cupula_track.db")
+# 30/12 (Bika: "pegou e não planilhou"): NUNCA abrir o cupula_track.db daqui, nem só para ler. /opt/cupula é a pasta do servidor principal
+# montada pela rede (sshfs): a trava do SQLite não atravessa a rede e abrir o banco (WAL) refaz o arquivo -shm em uso -> gravação já feita
+# sumia e o número da aposta voltava (13 linhas perdidas e quedas por SIGBUS no dia). O principal exporta o JSON ~1x por minuto: ler ele.
+TRACK_JSON = Path(os.environ.get("TRACK_JSON", "/opt/cupula/cupula_track.json"))
 _track_cache = [0.0, {}]
 
 
 def _track_usuarios():
     if time.time() - _track_cache[0] > 300:
         try:
-            con = sqlite3.connect(f"file:{TRACK_DB}?mode=ro", uri=True, timeout=5)
-            try:
-                _track_cache[1] = json.loads(con.execute("select dados from meta where chave='usuarios'").fetchone()[0])
-            finally:
-                con.close()
+            _track_cache[1] = json.loads(TRACK_JSON.read_text(encoding="utf-8")).get("usuarios") or {}
         except Exception as e:
             print("painel: não li o Cúpula Track", repr(e)[:120])
         _track_cache[0] = time.time()
@@ -743,7 +830,7 @@ def px_info(casa):
 
 def estado_cliente(cli):
     cs = casas_do(cli["id"])
-    casas = []
+    casas, lgs = [], LC.ver(cli["id"])
     for c in CASAS:
         r = cs.get(c["k"], {})
         if not (r.get("liberada") or cli["admin"]):
@@ -754,14 +841,14 @@ def estado_cliente(cli):
             est = r.get("estado") or ""
             if (cli["id"], k) in JANELAS:
                 est = "janela"
-            casas.append({"k": k, "n": nome_conta(k), "logo": c["n"], "conta": n_conta(k), "api": c.get("api", 0), "apr": c.get("aprendendo", 0), "estado": est,
+            casas.append({"k": k, "lg_pode": LC.pode(cli["id"], k), "lg": lgs.get(k), "n": nome_conta(k), "mail": r.get("apelido_meu") or r.get("apelido") or "", "logo": c["n"], "conta": n_conta(k), "api": c.get("api", 0), "apr": c.get("aprendendo", 0), "estado": est,
                           "quando": r.get("quando"), "ativa": r.get("ativa", 1) != 0,
                           "saldo": r.get("saldo"), "saldo_moeda": r.get("saldo_moeda") or "R$", "saldo_t": r.get("saldo_t"),
                           "sem_saldo": time.time() - float(r.get("sem_saldo") or 0) < 2 * 3600,
-                          "deslogada": bool(r.get("deslogada")),
+                          "deslogada": bool(r.get("deslogada")), "barrou": bool(r.get("bloqueada")) and est != "ok",
                           "usa_px": bool(proxy_pw(px_da(cli, k))), "px_obrig": bool(c.get("proxy")), "px_info": px_info(c["k"]),
                           "px": True if n_conta(k) == 1 or base(k) in MULTI_LIVRE else bool(proxy_pw(r.get("proxy"))), "contas": 1 + len(extras),
-                          "precisa_px": bool(c.get("proxy")) and not proxy_pw(cli.get("proxy") if n_conta(k) == 1 else r.get("proxy"))})
+                          "precisa_px": bool(c.get("proxy")) and not proxy_pw(px_da(cli, k) if n_conta(k) == 1 else r.get("proxy"))})
     return {"nome": cli["nome"], "admin": cli["admin"], "plano": PLANOS.get(cli["plano"], (cli["plano"], 0))[0],
             "pago_ate": cli["pago_ate"], "proxy": bool(cli["proxy"]), "casas": casas, "bot": bool(cli.get("tg_chat")), "track": bool(track_de(cli)), "tg_passo": TG.passo(cli["id"]),
             "grupos": [{**g, "on": bool(json.loads(cli["grupos"] or "{}").get(g["k"])) and not g.get("breve")} for g in GRUPOS],
@@ -774,6 +861,7 @@ def estado_cliente(cli):
             "ev_casas": [{"k": k, "n": CASA[k]["n"], "con": any(base(c["k"]) == k and c["estado"] == "ok" for c in casas)}
                          for k in ("betou", "99play", "velvetspin", "betaro", "trunfobet", "botaficha", "ivibet", "br365", "1win", "betako", "jogou") if k in CASA],
             "planos_pagos": [[k, PLANOS[k][0], PLANOS[k][1]] for k in ("basico", "pro", "completo")],
+            "filtro": {"esportes": FI.ESPORTES, "atalho": FI.ATALHO},
             "config": {**CONFIG_PADRAO, **json.loads(cli["config"] or "{}")}}
 
 
@@ -889,13 +977,24 @@ def _vigia_problemas():
             desde = max(_INICIO, time.time() - 6 * 3600)
             with db() as c:
                 er = [dict(r) for r in c.execute("select id, cliente, casa, jogo, pick, msg from apostas where status='erro' and quando>?", (desde,))]
-                dl = [dict(r) for r in c.execute("select cliente, casa, deslogada from casas where deslogada>?", (desde,))]
+                # 31/12 (vigia): tip que o robô não soube ler também é problema -> 1 aviso por tip, não por cliente
+                nl = [dict(r) for r in c.execute("select min(id) id, cliente, casa, msg, post, tipster from apostas where status='sem_casa' and quando>?"
+                                                 " and msg like '%não consegui ler essa tip%' group by post", (desde,))]
+                VG.criar(c)
+                for a in nl:
+                    if not c.execute("select 1 from alertas where ref=?", (f"l{a['post']}",)).fetchone():   # (esta volta roda a cada 20 s: conta uma vez)
+                        VG.anotar(c, a["casa"], "não consegui ler essa tip", f"tip {a['post']}", a["tipster"] or "", a["id"])
+                dl = [dict(r) for r in c.execute("select cliente, casa, coalesce(desl_aviso, deslogada) deslogada from casas where deslogada>?", (desde,))]
             for a in er:
-                if _NAO_E_PROBLEMA.search(a["msg"] or ""):
+                if _NAO_E_PROBLEMA.search(a["msg"] or "") or "🔁 tento de novo em" in (a["msg"] or ""):   # (ainda vai tentar: espera o fim)
                     continue
+                dv = VG.duvidosa(a["msg"])   # pode ter entrado = 1 aviso por jogo; o resto = 1 aviso a cada 6 h por cliente e motivo
                 alerta(a["cliente"], CASA.get(base(a["casa"] or ""), {}).get("n", a["casa"]),
                        f"aposta não saiu — {a['jogo'] or ''} · {a['pick'] or ''}: {a['msg'] or ''}",
-                       ref=f"a{a['cliente']}|{base(a['casa'] or '')}|{a['jogo']}|{re.sub(r'[0-9.,]+', '', a['msg'] or '')[:60]}")   # 30/12: várias contas da mesma casa na mesma aposta = 1 aviso
+                       ref=f"a{a['cliente']}|{base(a['casa'] or '')}|{a['jogo']}|{re.sub(r'[0-9.,]+', '', a['msg'] or '')[:60]}" if dv   # 30/12: várias contas da mesma casa na mesma aposta = 1 aviso
+                       else f"v{a['cliente']}|{VG.chave(a['casa'], a['msg'])}|{int(time.time() // 21600)}")
+            for a in nl:
+                alerta(a["cliente"], CASA.get(base(a["casa"] or ""), {}).get("n", a["casa"]), "o robô não conseguiu ler uma tip dessa casa (vale para todos os clientes do grupo)", ref=f"l{a['post']}")
             for x in dl:
                 alerta(x["cliente"], nome_conta(x["casa"]), "a sessão da casa caiu (deslogou): o robô pausou essa casa até o cliente tocar em Entrar de novo",
                        ref=f"d{x['cliente']}|{x['casa']}|{int(x['deslogada'])}")
@@ -910,6 +1009,59 @@ def lista_problemas():
                                            " order by a.quando desc limit 200")]
 
 
+def lista_defeitos():
+    with db() as c:
+        VG.criar(c)
+        return [{"casa": CASA.get(r[1], {}).get("n", r[1]), "motivo": r[2], "vezes": r[3], "ultima": r[5], "jogo": r[6]} for r in VG.abertos(c)]
+
+
+def _guardar_px(c, cid, casas=()):
+    """guarda o proxy que vai ser trocado (tabela px_antigos, só no servidor), para dar para voltar. casas vazio = o principal."""
+    c.execute("create table if not exists px_antigos(quando real, cliente integer, casa text, proxy text)")
+    if not casas:
+        c.execute("insert into px_antigos select ?, id, '', proxy from clientes where id=? and coalesce(proxy, '')<>''", (time.time(), cid))
+    for k in casas:
+        c.execute("insert into px_antigos select ?, cliente, casa, proxy from casas where cliente=? and casa=? and coalesce(proxy, '')<>''", (time.time(), cid, k))
+
+
+def proxy_trocado(cid, px, casas=()):
+    """31/12 (Victor, proxy do Bika): salvou o proxy (px; None = tirou o próprio) -> o robô reabre os navegadores que mudaram (o Chrome aberto
+    segue no antigo; ele espera a aposta em andamento acabar) e testa se o novo conecta nas casas. -> texto para o painel, sem o proxy."""
+    cs = casas_do(cid)
+    proprio = lambda k: bool(proxy_pw((cs.get(k) or {}).get("proxy")))
+    if casas:   # as marcadas e as contas a mais que seguem a rede delas
+        mudou = set(casas) | {k for k in cs if "~" in k and base(k) in casas and base(k) in MULTI_LIVRE and not proprio(k)}
+        nomes = ", ".join(nome_conta(k) for k in casas)
+    else:
+        mudou = {k for k in cs if not proprio(k) and not ("~" in k and proprio(base(k)))}
+    evento(cid, ("proxy próprio " + ("salvo" if px else "tirado") + f": {nomes}") if casas else "proxy principal trocado")
+    for casa in mudou:
+        if (perfil(cid, casa) / ".robo").exists():
+            (perfil(cid, casa) / ".fechar").write_text("1")
+    login = " Se a casa pedir login, é por causa do endereço novo."
+    if not px:
+        return f"✓ {nomes}: voltou para o proxy principal.{login}"
+    if casas:
+        onde, testar = f"✓ Salvo só em: {nomes}", list(dict.fromkeys(base(k) for k in casas))[:6]
+    else:
+        so = [nome_conta(k) for k in cs if "~" not in k and proprio(k)]
+        onde, testar = "✓ Salvo como principal" + (f" (não muda {', '.join(so)}, que têm proxy próprio)" if so else ""), [k for k in ("1win", "bullsw") if k in mudou]
+    if not px["server"].startswith("http://"):
+        return f"{onde}. Não testei: não é proxy http.{login}"
+
+    async def testa():
+        return await asyncio.gather(*(PS.chega(px, h, 15) for h in [PS.NEUTRO] + [urlparse(CASA[k]["url"]).hostname for k in testar]))
+    try:
+        net, *abre = em_loop(testa(), 40)
+    except Exception as e:
+        print("teste do proxy:", type(e).__name__, flush=True)   # (sem o texto do erro: pode trazer o proxy)
+        return f"{onde}. Não consegui testar agora.{login}"
+    if not net and not any(abre):
+        return f"⚠️ {onde[2:]}, mas o proxy não conectou no teste. Confira se copiou inteiro."
+    ruins = [CASA[k]["n"] for k, bom in zip(testar, abre) if not bom]
+    return f"{onde}. O proxy conecta" + (f", ⚠️ mas não abre: {', '.join(ruins)}." if ruins else " ✓.") + login
+
+
 def lista_admin():
     with db() as c:
         cl = [dict(r) for r in c.execute("select id, nome, telegram, plano, pago_ate, proxy, admin, criado from clientes order by id")]
@@ -918,7 +1070,7 @@ def lista_admin():
         ev = [dict(r) for r in c.execute("select * from eventos order by quando desc limit 30")]
     for x in cl:
         x["proxy"] = bool(x["proxy"])          # o proxy (com senha) nunca volta para a página
-        x["casas"] = {r["casa"]: {"lib": r["liberada"], "estado": r["estado"], "px": bool(proxy_pw(r.get("proxy")))}
+        x["casas"] = {r["casa"]: {"lib": r["liberada"], "estado": r["estado"], "px": bool(proxy_pw(r.get("proxy"))), "px_off": bool(r.get("sem_proxy"))}
                       for r in cs if r["cliente"] == x["id"]}
         x["track"] = bool(track_de({**x, "tg_chat": next((r["tg_chat"] for r in tgs if r["id"] == x["id"]), None)}))
     return {"clientes": cl, "casas": [{"k": c["k"], "n": c["n"]} for c in CASAS], "planos": PLANOS, "eventos": ev,
@@ -943,18 +1095,37 @@ class H(BaseHTTPRequestHandler):
 
     def _janela_fim(self, cid, casa):
         # 30/12 (Soler: "Terminei" na 1win e na CopaWin sem ter logado): confere a sessão antes de dar como conectada
+        viu = em_loop(olhar_janela(cid, casa), 25)
         em_loop(fechar_janela(cid, casa, salvar=True))
-        ok, porque = em_loop(conferir_login(self._cli(), casa), 75)
+        ok, porque = em_loop(conferir_login(self._cli(), casa), 95)
+        print(f"painel: Terminei cliente {cid} {casa}: na janela={viu} · na conferência={ok}", flush=True)
+        if ok == "barrou":
+            # 31/12 (Bika, Thunderpick): a verificação apareceu na NOSSA conferência (outro navegador, depois de fechar a janela), não na tela
+            # onde a pessoa entrou -> não dá para dizer que a casa barrou. Quem sabe é a pessoa: o painel pergunta se ela viu o saldo.
+            DUVIDA[(cid, casa)] = time.time()
+            set_casa(cid, casa, estado="", quando=time.time())
+            return self._json({**estado_cliente(self._cli()), "duvida": nome_conta(casa)})
         if ok is True or ok is False:
             with _trava, db() as c:
                 c.execute("insert into px_teste values(?,?,?,?)", (base(casa), 1 if proxy_pw(px_da(self._cli(), casa)) else 0, 1 if ok else 0, time.time()))
         if not ok:
             set_casa(cid, casa, estado="", quando=time.time())
+            if viu == "codigo" and "logada" in porque:
+                porque = "a casa ainda estava pedindo o código de confirmação quando a janela fechou"
+                evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")
+                alerta(cid, nome_conta(casa), f"tentou conectar, mas {porque}")
+                return self._json({"erro": f"Não conectou a {nome_conta(casa)}: {porque}. Toque em Conectar, entre, digite o código "
+                                           "e só toque em Terminei quando aparecer o seu saldo."}, 400)
+            if viu and "logada" in porque:   # entrou na janela e a sessão não ficou: não adianta mandar a pessoa entrar de novo
+                porque = "você entrou, mas a casa não manteve a conta conectada depois que a janela fechou (não é a sua senha)"
+                evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")
+                alerta(cid, nome_conta(casa), f"tentou conectar, mas {porque}")
+                return self._json({"erro": f"Não conectou a {nome_conta(casa)}: {porque}. O suporte já recebeu o aviso."}, 400)
             evento(cid, f"tentou conectar a {nome_conta(casa)}, mas {porque}")
-            alerta(cid, nome_conta(casa), f"tentou conectar, mas {porque}")
+            alerta(cid, nome_conta(casa), f"tentou conectar, mas {porque}" + (" (na janela também estava sem login)" if viu is False else ""))
             return self._json({"erro": f"Não conectou a {nome_conta(casa)}: {porque}. Toque em Conectar e entre na conta de novo; "
                                        "toque em Terminei só quando aparecer o seu saldo."}, 400)
-        set_casa(cid, casa, estado="ok", quando=time.time(), deslogada=0)
+        set_casa(cid, casa, estado="ok", quando=time.time(), deslogada=0, bloqueada=0)
         evento(cid, f"conectou a {nome_conta(casa)}" + ("" if ok is True else " (não deu para conferir o login)"))
         return self._json(estado_cliente(self._cli()))
 
@@ -1001,11 +1172,11 @@ class H(BaseHTTPRequestHandler):
                 por.setdefault(x["tipster"], []).append(x)
             tips = sorted(({"t": TG.TIPSTER.get(k, k), **res(v)} for k, v in por.items()), key=lambda q: -q["n"])
             return self._json({"apostas": rs, "hoje": res([x for x in mes if x["quando"] >= d0]), "mes": res(mes),
-                               "tipster": tips[:1], "mais": max(0, len(tips) - 1)})
+                               "tipster": tips[:1], "mais": max(0, len(tips) - 1), "track": GA.resumo(track_de(cli))})
         if rota == "/adm" and cli["admin"]:
             return self._json(lista_admin())
         if rota == "/problemas" and cli["admin"]:
-            return self._json({"problemas": lista_problemas()})
+            return self._json({"problemas": lista_problemas(), "defeitos": lista_defeitos()})
         self._json({"erro": "não achei"}, 404)
 
     def do_POST(self):
@@ -1058,6 +1229,13 @@ class H(BaseHTTPRequestHandler):
                 print("cadastro: pagamento", repr(e)[:150])
                 link = None
             return self._json({"link": link}, cookie=k)
+        if rota == "/entrar" and q.get("codigo"):
+            cli, k = entrar_codigo(q["codigo"])
+            if not cli:
+                time.sleep(1)
+                return self._json({"erro": "código errado, vencido ou já usado — toque em Entrar pelo Telegram e pegue outro"}, 403)
+            evento(cli["id"], "entrou no painel pelo código do Telegram")
+            return self._json({"ok": True}, cookie=k)
         if rota == "/entrar":
             cli = cliente_da_chave(str(q.get("k") or ""))
             if not cli:
@@ -1071,6 +1249,9 @@ class H(BaseHTTPRequestHandler):
         cid = cli["id"]
         try:
             if rota == "/sair":
+                ck = SimpleCookie(self.headers.get("Cookie") or "")
+                with _trava, db() as c:
+                    c.execute("delete from sessoes where chave=?", (_h(ck[COOKIE].value),))
                 return self._json({"ok": True}, cookie="")
             if rota == "/digitar":
                 em_loop(digitar(cid, str(q.get("casa") or ""), str(q.get("texto") or "")[:500], bool(q.get("enter"))))
@@ -1100,13 +1281,42 @@ class H(BaseHTTPRequestHandler):
                 (perfil(cid, k).parent / f"cookies_{k}.json").unlink(missing_ok=True)
                 with _trava, db() as c:
                     c.execute("delete from casas where cliente=? and casa=?", (cid, k))
+                LC.apagar(cid, k)
                 evento(cid, f"tirou a {nome_conta(k)}")
+                return self._json(estado_cliente(self._cli()))
+            if rota in ("/login_salvar", "/login_apagar"):   # 31/12 (Victor): nunca devolver nem registrar o que veio em q
+                casa = str(q.get("casa") or "")
+                lib = casas_do(cid).get(base(casa), {}).get("liberada") or cli["admin"]
+                if not chave_ok(casa) or not lib or (n_conta(casa) > 1 and casa not in casas_do(cid)):
+                    return self._json({"erro": "casa não liberada"}, 403)
+                if rota == "/login_apagar":
+                    if LC.apagar(cid, casa):
+                        evento(cid, f"apagou o login salvo da {nome_conta(casa)}")
+                    return self._json(estado_cliente(self._cli()))
+                if (cid, casa) in JANELAS:
+                    return self._json({"erro": "feche a janela dessa casa antes de salvar o login"}, 400)
+                lc = limites(cli)[1]
+                feitas = {base(k) for k, v in casas_do(cid).items() if v.get("estado") == "ok"}
+                if lc and base(casa) not in feitas and len(feitas) >= lc:
+                    return self._json({"erro": f"o seu plano conecta até {lc} casas"}, 403)
+                try:
+                    LC.salvar(cid, casa, q.get("email"), q.get("senha"))
+                except ValueError as e:      # textos nossos, sem o que foi digitado
+                    return self._json({"erro": str(e)}, 400)
+                set_casa(cid, casa, quando=time.time())
+                evento(cid, f"salvou o login da {nome_conta(casa)} (cifrado)")
+                return self._json(estado_cliente(self._cli()))
+            if rota == "/conta_apelido":   # 31/12 (Victor): o cliente põe/corrige o nome da conta (vazio = o que o robô leu)
+                casa = str(q.get("casa") or "")
+                if not chave_ok(casa) or casa not in casas_do(cid):
+                    return self._json({"erro": "casa?"}, 400)
+                set_casa(cid, casa, apelido_meu=AP.limpo(q.get("nome")) or None)
                 return self._json(estado_cliente(self._cli()))
             if rota == "/casa_saldo_ok":   # 30/12: "Já depositei" -> a casa pausada por saldo volta na hora
                 casa = str(q.get("casa") or "")
                 if not chave_ok(casa):
                     return self._json({"erro": "casa?"}, 400)
-                set_casa(cid, casa, sem_saldo=0)
+                set_casa(cid, casa, sem_saldo=0, saldo_ver=time.time())
                 evento(cid, f"depositou na {nome_conta(casa)} (casa liberada)")
                 return self._json(estado_cliente(self._cli()))
             if rota == "/casa_proxy":   # 30/12 (dono): o cliente escolhe se a casa abre pelo proxy dele ou pela rede do servidor
@@ -1125,7 +1335,7 @@ class H(BaseHTTPRequestHandler):
                 set_casa(cid, casa, ativa=1 if q.get("on") else 0)
                 evento(cid, f"{'ligou' if q.get('on') else 'desligou'} a {nome_conta(casa)}")
                 return self._json(estado_cliente(self._cli()))
-            if rota in ("/janela", "/janela_fim", "/desconectar", "/janela_fechar"):
+            if rota in ("/janela_sim", "/janela", "/janela_fim", "/desconectar", "/janela_fechar", "/janela_barrou"):
                 casa = str(q.get("casa") or "")
                 lib = casas_do(cid).get(base(casa), {}).get("liberada") or cli["admin"]
                 if not chave_ok(casa) or not lib or CASA[base(casa)].get("api") or (n_conta(casa) > 1 and casa not in casas_do(cid)):
@@ -1140,11 +1350,25 @@ class H(BaseHTTPRequestHandler):
                     if lc and base(casa) not in feitas and len(feitas) >= lc:
                         return self._json({"erro": f"o seu plano conecta até {lc} casas — desconecte uma ou mude para o Pro"}, 403)
                     try:
-                        tok = em_loop(abrir_janela(cli, casa))
+                        tok = em_loop(abrir_janela(cli, casa, bool(q.get("cel"))))
                     except Exception as e:
                         alerta(cid, nome_conta(casa), f"a janela de login não abriu: {e}" + (" (com proxy)" if proxy_pw(px_da(cli, casa)) else ""))
                         raise
-                    return self._json({"token": tok})
+                    return self._json({"token": tok, "cel": bool((JANELAS.get((cid, casa)) or {}).get("cel"))})
+                if rota == "/janela_sim":   # 31/12: a conferência não deu, mas a pessoa viu o saldo dela na janela (vale só logo depois do Terminei)
+                    if time.time() - DUVIDA.pop((cid, casa), 0) > 1800:
+                        return self._json({"erro": "toque em Conectar e entre na casa de novo"}, 400)
+                    set_casa(cid, casa, estado="ok", quando=time.time(), deslogada=0, bloqueada=0, saldo=None, saldo_t=None)
+                    evento(cid, f"conectou a {nome_conta(casa)} (viu o saldo na janela; o painel não conseguiu conferir)")
+                    return self._json(estado_cliente(self._cli()))
+                if rota == "/janela_barrou":   # 30/12: o cliente diz que a casa mostrou a verificação e não deixou entrar
+                    em_loop(fechar_janela(cid, casa, salvar=False))
+                    set_casa(cid, casa, bloqueada=time.time())
+                    if casas_do(cid).get(casa, {}).get("estado") == "janela":
+                        set_casa(cid, casa, estado="", quando=time.time())
+                    evento(cid, f"🛡️ {nome_conta(casa)}: {BARROU_MSG}")
+                    alerta(cid, nome_conta(casa), BARROU_MSG)
+                    return self._json(estado_cliente(self._cli()))
                 if rota == "/janela_fechar":   # 30/12 (Bika): fecha a janela sem salvar; a conexão de antes fica como estava
                     em_loop(fechar_janela(cid, casa, salvar=False))
                     if casas_do(cid).get(casa, {}).get("estado") == "janela":
@@ -1160,7 +1384,8 @@ class H(BaseHTTPRequestHandler):
                 em_loop(fechar_janela(cid, casa, salvar=False))
                 shutil.rmtree(perfil(cid, casa), ignore_errors=True)
                 (perfil(cid, casa).parent / f"cookies_{casa}.json").unlink(missing_ok=True)
-                set_casa(cid, casa, estado="", quando=time.time())
+                LC.apagar(cid, casa)      # desconectou = o login salvo também some
+                set_casa(cid, casa, estado="", quando=time.time(), bloqueada=0, apelido=None, apelido_meu=None)
                 evento(cid, f"desconectou a {nome_conta(casa)}")
                 return self._json(estado_cliente(self._cli()))
             if rota == "/grupos":
@@ -1202,6 +1427,16 @@ class H(BaseHTTPRequestHandler):
                 if pl != cli["plano"]:
                     evento(cid, f"foi pagar o plano {nome}")
                 return self._json({"link": MP.criar_link(cid, pl, nome, preco)})
+            if rota == "/filtro":   # 30/12 (Victor): esportes e odd por casa (cada cliente escolhe o seu; nada vem ligado)
+                with _trava, db() as c:
+                    cf = json.loads(c.execute("select config from clientes where id=?", (cid,)).fetchone()[0] or "{}")
+                    try:
+                        cf["filtros"] = FI.mudar(cf, q, CASA)
+                    except ValueError as e:
+                        return self._json({"erro": str(e)}, 400)
+                    c.execute("update clientes set config=? where id=?", (json.dumps(cf), cid))
+                evento(cid, f"mudou o filtro ({CASA[q['casa']]['n'] if q['casa'] in CASA else 'todas as casas'})")
+                return self._json(estado_cliente(self._cli()))
             if rota == "/config":
                 cf = {**CONFIG_PADRAO, **json.loads(cli["config"] or "{}")}
                 for k in ("unidade", "teto", "lim_dia", "stop"):
@@ -1230,8 +1465,15 @@ class H(BaseHTTPRequestHandler):
                     cf.pop("coco_junto", None)
                 if "stake_ivi" in q:   # 30/12 (dono): tip da Stake -> Ivibet quando paga igual ou mais (padrão) ou direto na Stake
                     cf["stake_ivi"] = bool(q["stake_ivi"])
-                if q.get("contas_valor") in ("cheio", "dividir"):   # 30/12: várias contas na mesma casa
-                    cf["contas_valor"] = q["contas_valor"]
+                if "alt_fora" in q:   # 30/12 (Victor): tip de casa que o robô não faz -> ALT da tip (o cliente liga; padrão desligado)
+                    cf["alt_fora"] = bool(q["alt_fora"])
+                if q.get("perdidas") in PD.MODOS:   # 01/01 (Victor): tips que chegaram com o robô pausado
+                    cf["perdidas"] = q["perdidas"]
+                if "perdidas_queda" in q:
+                    cf["perdidas_queda"] = PD.queda(q)
+                if q.get("contas_modo") in ("partes", "cheio"):   # 30/12 (Victor): o total da tip repartido entre as contas (padrão)
+                    cf["contas_modo"] = q["contas_modo"]
+                    cf.pop("contas_valor", None)
                 # 29/12 (dono): apostas EV+ automáticas, só no Elite — liga/desliga e horário (Brasília)
                 if "ev" in q and (cli["plano"] in ("completo", "teste") or cli["admin"]):
                     cf["ev"] = bool(q["ev"])
@@ -1292,6 +1534,17 @@ class H(BaseHTTPRequestHandler):
                     if MP.ativo(cl) and cl.get("pago_ate"):
                         dar_proxy(i)
                 return self._json(lista_admin())
+            if rota == "/adm/casas_proxy":   # 31/12 (Victor: "só quero colocar a 1win e a 99play"): proxy só nas casas marcadas; vazio = tira
+                ks, v = list(dict.fromkeys(str(k) for k in (q.get("casas") or []))), str(q.get("proxy") or "").strip()
+                if not ks or any(not chave_ok(k) or (n_conta(k) > 1 and k not in casas_do(alvo)) for k in ks):
+                    return self._json({"erro": "marque pelo menos uma casa"}, 400)
+                if v and not proxy_pw(v):
+                    return self._json({"erro": "proxy inválido: use host:porta:usuário:senha"}, 400)
+                with _trava, db() as c:
+                    _guardar_px(c, alvo, ks)
+                for k in ks:
+                    set_casa(alvo, k, proxy=v[:300], **({"sem_proxy": 0} if v else {}))
+                return self._json(dict(lista_admin(), px_msg=proxy_trocado(alvo, proxy_pw(v), ks)))
             if rota == "/adm/conta_proxy":   # 30/12: o dono cadastra o proxy que o cliente mandou para a conta a mais
                 k = str(q.get("casa") or "")
                 if not chave_ok(k) or n_conta(k) < 2 or k not in casas_do(alvo):
@@ -1311,9 +1564,13 @@ class H(BaseHTTPRequestHandler):
                 with _trava, db() as c:
                     if str(q.get("proxy") or "").strip() and not proxy_pw(str(q["proxy"])):
                         return self._json({"erro": "proxy inválido: use host:porta:usuário:senha"}, 400)
+                    if str(q.get("proxy") or "").strip():
+                        _guardar_px(c, alvo)
                     for k in ("nome", "telegram", "plano", "pago_ate", "proxy"):
                         if k in q:
                             c.execute(f"update clientes set {k}=? where id=?", (str(q[k])[:300], alvo))
+                if str(q.get("proxy") or "").strip():
+                    return self._json(dict(lista_admin(), px_msg=proxy_trocado(alvo, proxy_pw(str(q["proxy"])))))
                 return self._json(lista_admin())
             return self._json({"erro": "não achei"}, 404)
         except Exception as e:

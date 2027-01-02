@@ -1263,6 +1263,17 @@ def leitura_robo(b):
             if not ok_ns:
                 T.log.info(f"Track print: dupla do robô {_curto(b.get('aposta'))}: 'não sofre gol' lido errado em '{x}'")
                 return None
+        # 30/12 (Soler, Chur x Arosa "Mais de 1,5 - Total de gols do jogo - 1º período" lido como jogo inteiro = green falso):
+        # período/quarto escrito na perna -> a leitura fica com ele (p["quarto"] vale para hóquei, basquete e fut. americano)
+        pq = re.search(r"([1-4])\s*[ºoª°]\s*(?:per[ií]odo|quarto)", f"{m} {x} {b.get('mercado') if len(pp) == 1 else ''}", re.I)
+        if pq or re.search(r"per[ií]odo|quarto", str(b.get("mercado") or ""), re.I):
+            if not pq or p.get("esporte") not in ("hockey", "basketball", "football") or \
+                    p.get("tipo") not in ("total", "time_total", "handicap", "vencedor", "empate", "dnb"):
+                T.log.info(f"Track print: dupla do robô {_curto(b.get('aposta'))}: período que não confiro em '{x} - {m}'")
+                return None
+            p["quarto"], p["periodo"] = int(pq.group(1)), "ft"
+        elif p.get("quarto"):
+            return None   # a leitura inventou um quarto
         if (p.get("periodo") == "1t") != meio:
             T.log.info(f"Track print: dupla do robô {_curto(b.get('aposta'))}: tempo trocado na perna '{x} - {m}'")
             return None

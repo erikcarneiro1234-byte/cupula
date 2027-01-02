@@ -68,7 +68,12 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 #jFim{background:#16A34A!important;color:#fff!important;font:700 17px var(--fh)!important;min-height:48px;padding:10px 24px!important;box-shadow:0 0 0 0 #16A34A88;animation:jpulso 1.8s infinite}
 #jFim:hover{background:#15803D!important}
 @keyframes jpulso{0%{box-shadow:0 0 0 0 #16A34A99}70%{box-shadow:0 0 0 12px #16A34A00}100%{box-shadow:0 0 0 0 #16A34A00}}
-@media(max-width:600px){.jdica{display:none}#jTit{flex:1}}
+@media(max-width:600px){.jdica{display:none}#jTit{flex:1 1 100%}}
+/* 30/12 (cliente no celular): deitado ou com o teclado aberto o fim da janela ficava cortado -> rola; botões menores e a casa maior */
+.janela{overflow-y:auto}
+@media(max-width:600px),(max-height:500px){.jdica,.jajuda{display:none}.jbar{padding:8px 10px!important;gap:6px}.jbar .b{padding:8px 12px!important;min-height:44px!important;font-size:14px!important;white-space:nowrap}
+.jbar #jFim{padding:8px 12px!important;font-size:14px!important}.jbar #jFechar{padding:8px 8px!important;font-size:13px!important}.janela .aviso{padding:8px 10px}}
+@media(max-width:600px) and (orientation:portrait){.fundo{padding:6px!important}.janela{max-height:calc(100dvh - 12px)}.janela.cel #jTela{height:calc(100dvh - 275px);min-height:300px}}
 .evbox{margin-top:16px;padding:14px;border-radius:14px;background:var(--fco);border:1px solid var(--borda)}
 .evbox .linha{align-items:flex-start;gap:12px}
 input[type=time],input[type=number]{font:16px var(--fb)!important;padding:11px 12px;border-radius:12px!important;border:1px solid var(--borda);background:var(--painel);color:var(--texto);min-height:44px;width:100%}

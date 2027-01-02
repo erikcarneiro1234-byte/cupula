@@ -23,7 +23,7 @@ async function api(rota, corpo) {
 }
 
 function abas() {
-  const a = [["inicio","Início"],["casas","Casas"],["grupos","Grupos"],["ev","⚡ EV+"],["valores","Valores"]];
+  const a = [["inicio","Início"],["casas","Casas"],["grupos","Grupos"],["ev","⚡ EV+"],["filtros","🎯 Filtros"],["valores","Valores"]];
   if (EU && EU.admin) a.push(["problemas","🚨 Problemas"],["clientes","Clientes"],["eventos","Atividade"]);
   return a;
 }
@@ -35,6 +35,37 @@ function nav() {
   if (atual === "clientes" || atual === "eventos") carregarAdm();
   if (atual === "problemas") carregarProblemas();
 }
+
+function contasAviso(e) {   // 30/12 (Bika: 0,65% entrou em 10 contas): mostra quanto sai de verdade
+  const n = Math.max(0, ...(e.casas || []).map(k => +k.contas || 1)), cheio = $("contasValor").value === "cheio", u = +e.config.unidade || 100;
+  $("contasAviso").textContent = n < 2 ? "" : cheio
+    ? `⚠️ Cada tip sai repetida: com ${n} contas, uma tip de R$ ${u} vira R$ ${u * n} no total (até o seu máximo por aposta, somando as contas).`
+    : `O valor da tip é o total. Exemplo: tip de R$ 120 com limite de R$ 50 por conta vai em 3 contas (50 + 50 + 20).`;
+}
+// 31/12 (Victor): e-mail e senha salvos (cifrados no servidor; a página nunca recebe de volta) -> o robô entra sozinho quando a conta cai
+const lgAberto = new Set();
+function lgHtml(c) {
+  if (!c.lg_pode) return "";
+  const g = c.lg, st = 'style="font-size:13px;margin:8px 0 0"';
+  if (lgAberto.has(c.k)) return `<form data-lgform="${c.k}" style="display:grid;gap:8px;margin-top:10px">
+    <label class="campo">E-mail da ${esc(c.n)}<input type="text" name="email" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+    <label class="campo">Senha da ${esc(c.n)}<input type="password" name="senha" autocomplete="new-password" required></label>
+    <p class="suave" style="font-size:13px;margin:0">🔒 <b>Ao salvar, o seu e-mail e a sua senha ficam guardados, criptografados, no servidor da Cúpula.</b> Só o robô usa, para entrar nesta casa quando a conta cair. Você pode apagar quando quiser em "Apagar login". Se a casa recusar, ele tenta uma vez só e avisa você.</p>
+    <div style="display:flex;gap:8px"><button class="b b1" type="submit">Salvar e entrar</button><button class="b b3" type="button" data-lgcancela="${c.k}">Cancelar</button></div></form>`;
+  if (!g) return `<button class="b b3" data-lgabre="${c.k}" style="margin-top:8px;width:100%">🔐 Deixar o robô entrar sozinho</button>`;
+  const txt = g.estado === "ok" ? "🔐 Login guardado criptografado: se a conta cair, o robô entra de novo. Dá para apagar quando quiser." : g.estado === "parado" ? `⚠️ O robô não entrou: ${esc(g.motivo)}. Ele parou de tentar.` : "🔐 Entrando na sua conta… leva até 1 minuto.";
+  return `<p class="suave" ${st}>${txt}</p><div style="display:flex;gap:8px;margin-top:6px">${g.estado === "ok" || g.estado === "parado" ? `<button class="b b3" data-lgabre="${c.k}">${g.estado === "ok" ? "Trocar login" : "Salvar de novo"}</button>` : ""}<button class="b b3" data-lgapaga="${c.k}">Apagar login</button></div>`;
+}
+document.addEventListener("submit", async ev => {
+  const f = ev.target, k = f.dataset && f.dataset.lgform; if (!k) return;
+  ev.preventDefault();
+  const corpo = {casa: k, email: f.email.value, senha: f.senha.value}; f.senha.value = "";
+  try { EU = await api("/login_salvar", corpo); lgAberto.delete(k); tudo(); } catch (e) { alert(e.message); }
+});
+setInterval(async () => {   // enquanto o robô está entrando, o cartão se atualiza sozinho
+  if (!EU || document.hidden || lgAberto.size || !EU.casas.some(c => c.lg && /pedido|entrando/.test(c.lg.estado))) return;
+  try { EU = await api("/eu"); tudo(); } catch (e) {}
+}, 5000);
 
 function tudo() {
   const e = EU, nc = new Set(e.casas.filter(c => c.estado === "ok").map(c => c.k.split("~")[0])).size, ng = e.tg_grupos.length + e.grupos.filter(g => g.on).length;
@@ -55,6 +86,7 @@ function tudo() {
     (!e.ativo && e.plano_k !== "teste" ? `<br><b style="color:#e07a5f">Assinatura vencida: o robô está parado.</b>` : "");
   const p = [["Assinatura" + (e.ativo ? "" : " (vencida)"), e.ativo], ["Ligar o Telegram", !!e.telegram], [`Conectar casas (${nc} conectadas)`, nc > 0], [`Escolher grupos (${ng} ligados)`, ng > 0]];
   $("passos").innerHTML = p.map(([t, ok], i) => `<div class="passo ${ok ? "ok" : ""}"><i>${ok ? "✓" : i + 1}</i><span>${esc(t)}</span></div>`).join("");
+  if (e.casas.some(c => c.lg_pode)) $("fraseSenha").textContent = "A gente guarda só a sessão. A senha só fica guardada (criptografada) se você pedir para o robô entrar sozinho.";
   $("contaCasas").textContent = nc + " de " + e.casas.filter(c => c.conta === 1).length + " conectadas";
   // 30/12 (Soler): as casas ligadas em cima, as desligadas depois e as não conectadas embaixo (contas a mais junto da casa)
   const _rk = c => c.estado === "ok" ? (c.ativa === false ? 1 : 0) : 2, _pri = {};
@@ -71,25 +103,29 @@ function tudo() {
       <div><span class="tag t-av">precisa de proxy</span></div>
       <p class="suave" style="font-size:13px">A ${esc(c.n)} só abre com um proxy seu. Fale com o suporte da Cúpula para cadastrar; depois o botão Conectar aparece aqui.</p></div>`;
     const tag = s === "ok" ? `<span class="tag t-ok">conectada</span>` : s === "janela" ? `<span class="tag t-az">janela aberta</span>` :
-      c.api ? `<span class="tag t-no">em breve</span>` : `<span class="tag t-no">não conectada</span>`;
+      c.barrou ? `<span class="tag t-av">🛡️ a casa não deixou conectar: só aviso</span>` : c.api ? `<span class="tag t-no">em breve</span>` : `<span class="tag t-no">não conectada</span>`;
     const bt = c.api ? `<button class="b b2" disabled>Conexão por chave em breve</button>` :
       s === "ok" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b2" data-con="${c.k}" style="flex:1">Entrar de novo</button><button class="b b3" data-${c.conta > 1 ? "tirar" : "des"}="${c.k}">${c.conta > 1 ? "Tirar conta" : "Desconectar"}</button></div>` +
         (c.conta === 1 ? `<button class="b b3" data-nova="${c.k}" style="margin-top:8px;width:100%">➕ Outra conta na ${esc(c.n)}</button>` : "") :
       (s === "janela" ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b1" data-con="${c.k}" style="flex:1">Voltar à janela</button><button class="b b3" data-jfechar="${c.k}">✖ Fechar sem salvar</button></div>`
+        : c.barrou ? `<p class="suave" style="font-size:13px;margin:0 0 8px">A ${esc(c.n)} pediu uma verificação de segurança e não deixou entrar por aqui. <b>Não é a sua senha.</b> O robô avisa as tips dela ${EU.bot ? "no seu Telegram" : "no Telegram (ligue o bot no Início)"}, com o link, para você apostar na mão.${c.usa_px && !c.px_obrig && c.conta === 1 ? " <b>Antes, tente uma vez sem o proxy:</b> desmarque a opção aqui embaixo e conecte de novo. Vale só para esta casa; as outras continuam no seu proxy." : ""}</p><button class="b b2" data-con="${c.k}">Tentar conectar de novo</button>`
         : `<button class="b b1" data-con="${c.k}">Conectar</button>`);
     const sw = s === "ok" ? `<label class="sw" title="Apostar nessa casa"><input type="checkbox" data-ativa="${c.k}" ${c.ativa ? "checked" : ""} aria-label="Apostar na ${esc(c.n)}"><span></span></label>` : "";
     // 30/12 (dono): o cliente escolhe em quais casas usa o proxy dele (as que exigem ficam sempre com ele)
-    const pxl = c.conta === 1 && !c.api ? (EU.proxy ? `<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0 0" class="suave"><input type="checkbox" data-pxcasa="${c.k}" ${c.usa_px ? "checked" : ""} ${c.px_obrig ? "disabled" : ""}> 🌐 abrir pelo meu proxy${c.px_obrig ? " (obrigatório nessa casa)" : ""}</label>` : "")
+    const pxl = c.conta === 1 && !c.api ? (EU.proxy ? `<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0 0" class="suave"><input type="checkbox" data-pxcasa="${c.k}" ${c.usa_px ? "checked" : ""} ${c.px_obrig ? "disabled" : ""}> 🌐 abrir pelo meu proxy <b>(só esta casa)</b>${c.px_obrig ? " (obrigatório nessa casa)" : ""}</label>` : "")
       + `<small class="suave" style="display:block;font-size:12px;margin:2px 0 6px">${esc(c.px_info || "")}</small>` : "";
-    return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}${s === "ok" && c.saldo != null ? `<br><small class="suave">🏦 Saldo: ${esc(c.saldo_moeda)} ${(+c.saldo).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2})} · ${new Date(c.saldo_t * 1000).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}</small>` : ""}</div>${sw}</div><div>${tag}${s === "ok" && c.sem_saldo ? ` <span class="tag t-av">💸 pausada: sem saldo</span>` : ""}${c.apr ? ` <span class="tag t-az">🧪 o robô ainda está aprendendo: não aposta aqui ainda</span>` : ""}${s === "ok" && c.deslogada ? ` <span class="tag t-av">🔑 saiu da conta: toque em Entrar de novo</span>` : ""}</div>${s === "ok" && c.sem_saldo ? `<button class="b b1" data-depositei="${c.k}">Já depositei</button>` : ""}${pxl}${bt}</div>`;
+    return `<div class="card casa"><div class="lin">${lg(c.logo || c.n)}<div style="flex:1"><h3>${esc(c.n)}</h3>${c.contas > 1 ? `<small class="suave">👤 ${c.mail ? `<b>${esc(c.mail)}</b>` : "qual conta é essa?"} <button data-apel="${c.k}" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;font:inherit;cursor:pointer">${c.mail ? "mudar" : "dar um nome"}</button></small><br>` : ""}${s === "ok" ? `<small class="suave">${c.ativa ? "robô apostando aqui" : "desligada: o robô não aposta"}</small>` : ""}${s === "ok" && c.saldo != null ? `<br><small class="suave">🏦 Saldo: ${esc(c.saldo_moeda)} ${(+c.saldo).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2})} · visto ${new Date(c.saldo_t * 1000).toDateString() === new Date().toDateString() ? "às" : new Date(c.saldo_t * 1000).toLocaleDateString("pt-BR", {day: "2-digit", month: "2-digit"}) + " às"} ${new Date(c.saldo_t * 1000).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}</small>` : s === "ok" ? `<br><small class="suave">🏦 Saldo: ${c.ativa ? "ainda não consegui ler" : "ligue a casa para o robô ler"}</small>` : ""}</div>${sw}</div><div>${tag}${s === "ok" && c.sem_saldo ? ` <span class="tag t-av">💸 pausada: sem saldo</span>` : ""}${c.apr ? ` <span class="tag t-az">🧪 o robô ainda está aprendendo: não aposta aqui ainda</span>` : ""}${s === "ok" && c.deslogada ? ` <span class="tag t-av">🔑 saiu da conta: toque em Entrar de novo</span>` : ""}</div>${s === "ok" && c.sem_saldo ? `<button class="b b1" data-depositei="${c.k}">Já depositei</button>` : ""}${pxl}${bt}${lgHtml(c)}</div>`;
   }).join("") : `<p class="suave">Nenhuma casa liberada ainda — fale com a Cúpula.</p>`;
   cupDesenhar();
   $("listaGrupos").innerHTML = e.grupos.map(g => `<div class="grupo"><div><h3>${esc(g.n)}</h3><p class="suave" style="font-size:14px">${esc(g.d)}</p></div>
     ${g.breve ? `<span class="tag t-no">em breve</span>` : `<label class="sw"><input type="checkbox" data-g="${g.k}" ${g.on ? "checked" : ""} aria-label="${esc(g.n)}"><span></span></label>`}</div>`).join("");
   tgDesenhar();
   for (const k of ["unidade", "teto", "lim_dia", "stop"]) if (document.activeElement !== $(k)) $(k).value = e.config[k];
-  if ($("contasValor")) $("contasValor").value = e.config.contas_valor || "cheio";
+  if ($("contasValor")) { $("contasValor").value = e.config.contas_modo === "cheio" ? "cheio" : "partes"; contasAviso(e); $("contasValor").onchange = () => contasAviso(e); }
   if ($("cocoCasa")) $("cocoCasa").value = e.config.coco_casa || "cada";
+  if ($("altFora")) $("altFora").value = e.config.alt_fora ? "1" : "0";
+  if ($("perdidas")) { $("perdidas").value = e.config.perdidas || "perguntar"; if (document.activeElement !== $("perdidas_queda")) $("perdidas_queda").value = e.config.perdidas_queda ?? 5; }
+  filtroDesenhar(e); filtroLista(e);
   uniTipDesenhar(e);
   cgDesenhar(e);
   if ($("stakeIvi")) $("stakeIvi").value = e.config.stake_ivi === false ? "0" : "1";
@@ -170,8 +206,13 @@ async function apostas() {
     const brl = v => (v < 0 ? "-" : v > 0 ? "+" : "") + "R$ " + Math.abs(v).toLocaleString("pt-BR", {maximumFractionDigits: 0});
     const cor = v => v > 0 ? "color:#3ddc84" : v < 0 ? "color:#e07a5f" : "";
     $("kAp").textContent = R.hoje.n; $("kVal").textContent = "R$ " + R.hoje.valor.toFixed(0);
-    $("kMes").textContent = brl(R.mes.lucro); $("kMes").style.cssText = cor(R.mes.lucro);
-    const m = R.mes, tp = R.tipster[0];
+    /* 30/12 (Soler: um número no painel, outro no Track): com Track, os lucros são os da página do Track */
+    const K = R.track, lh = K ? K.hoje.lucro : R.hoje.lucro, lm = K ? K.mes.lucro : R.mes.lucro;
+    $("kHoje").textContent = brl(lh); $("kHoje").style.cssText = cor(lh);
+    $("kMes").textContent = brl(lm); $("kMes").style.cssText = cor(lm);
+    const fora = K && (K.mes.n !== R.mes.n || Math.abs(K.mes.lucro - R.mes.lucro) > 1);
+    $("kNota").hidden = !K; $("kNota").textContent = K ? "Lucros iguais aos do seu Cúpula Track, pelo dia do jogo." + (fora ? ` Só as apostas do robô: ${brl(R.hoje.lucro || 0)} hoje e ${brl(R.mes.lucro)} no mês.` : "") : "";
+    const m = K ? {n: K.mes.n, roi: K.mes.roi, acerto: K.mes.green + K.mes.red ? Math.round(100 * K.mes.green / (K.mes.green + K.mes.red)) : null} : R.mes, tp = R.tipster[0];
     $("amostra").innerHTML = `<div class="linha" style="margin-bottom:10px"><h3>Seu mês</h3><span class="tag t-az">amostra do Cúpula Track</span></div>
       <div class="kpis">
         <div class="card"><small>Apostas</small><b>${m.n}</b></div>
@@ -197,7 +238,7 @@ async function apostas() {
       <p class="suave" style="font-size:13px;margin-top:10px">${m.fechadas} de ${m.n} apostas com resultado (o resultado sai quando o jogo termina).</p>`;
     // 29/12 (dono: "isso aq ta mto feio. Deixa em quadrinhos, bota emojis"): cada aposta num cartão
     const ST = {feita: ["✅", "Apostada", "ok"], teste: ["🧪", "Teste", "az"], fila: ["⏳", "Na fila", "av"], erro: ["❌", "Não entrou", "er"],
-                sem_casa: ["🏠", "Sem casa", "no"], parado: ["⏸️", "Parado", "no"], repetida: ["🔁", "Repetida", "no"], limite: ["🛑", "Limite do dia", "av"]};
+                sem_casa: ["🏠", "Sem casa", "no"], filtro: ["🎯", "Fora do seu filtro", "no"], parado: ["⏸️", "Parado", "no"], repetida: ["🔁", "Repetida", "no"], limite: ["🛑", "Limite do dia", "av"]};
     const RES = {green: ["🟢", "Green", "ok"], red: ["🔴", "Red", "er"], devolvida: ["↩️", "Devolvida", "no"], void: ["↩️", "Devolvida", "no"]};
     const NC = Object.fromEntries((EU.casas || []).map(c => [c.k, c.n]));
     const quando = q => new Date(q * 1000).toLocaleString("pt-BR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}).replace(",", " ·");
@@ -227,7 +268,58 @@ async function carregar() {
   nav();
 }
 
+async function entrarComCodigo(codigo) {
+  try { await api("/entrar", {codigo}); return true; }
+  catch (e) { $("msgEntrar").textContent = e.message; return false; }
+}
+
+// 30/12 (Victor): "cada cliente seleciona o seu": escolhe a casa, depois os esportes e a odd mínima/máxima. Nada vem ligado.
+let fCasa = "";
+const fOdd = v => v ? Number(v).toFixed(2).replace(".", ",") : "";
+const fNome = (e, k) => k === "*" ? "Todas as casas" : (e.casas.find(c => c.k === k) || {n: k}).n;
+const fFaixa = r => r.min && r.max ? `${fOdd(r.min)} a ${fOdd(r.max)}` : r.min ? `a partir de ${fOdd(r.min)}` : r.max ? `até ${fOdd(r.max)}` : "qualquer odd";
+const filtroResumo = (e, r) => e.filtro.esportes.filter(([k]) => r.esp[k]).map(([k, t]) => `${t}: ${fFaixa(r.esp[k])}`).join(" · ") + (r.lim ? `${Object.keys(r.esp).length ? " · " : "Todos os esportes · "}🚦 limite da aposta até R$ ${fOdd(r.lim)}` : "") + (r.alerta ? " · 🔔 alerta ligado" : "");
+function filtroDesenhar(e, forcar) {
+  const b = $("filtroBox"); if (!b || !e.filtro || (!forcar && b.dataset.casa !== undefined)) return;   // (não apaga o que o cliente está mexendo)
+  const fs = e.config.filtros || {}, r = fs[fCasa] || {esp: {}}, at = e.filtro.atalho;
+  const cs = e.casas.filter(c => c.conta === 1 && !c.api), op = c => `<option value="${esc(c.k)}" ${c.k === fCasa ? "selected" : ""}>${esc(c.n)}${fs[c.k] ? " 🎯" : ""}</option>`;
+  const lin = ([k, t]) => { const v = r.esp[k]; return `<div class="grupo" style="display:block">
+      <label style="display:flex;align-items:center;gap:10px;cursor:pointer;min-height:44px"><input type="checkbox" data-esp="${esc(k)}" ${v ? "checked" : ""}> <b>${esc(t)}</b></label>
+      <div class="form" data-faixa="${esc(k)}" style="margin:4px 0 10px;grid-template-columns:1fr 1fr" ${v ? "" : "hidden"}><label class="campo">Odd mínima<input data-emin="${esc(k)}" type="text" inputmode="decimal" placeholder="1,60 (padrão)" value="${fOdd(v && v.min)}"></label>
+        <label class="campo">Odd máxima<input data-emax="${esc(k)}" type="text" inputmode="decimal" placeholder="sem máxima" value="${fOdd(v && v.max)}"></label></div></div>`; };
+  b.dataset.casa = fCasa;
+  b.innerHTML = `<label class="campo">1. Casa<select id="fCasa"><option value="">Escolha a casa</option><option value="*" ${fCasa === "*" ? "selected" : ""}>Todas as casas${fs["*"] ? " 🎯" : ""}</option>
+      <optgroup label="Conectadas">${cs.filter(c => c.estado === "ok").map(op).join("")}</optgroup><optgroup label="Outras">${cs.filter(c => c.estado !== "ok").map(op).join("")}</optgroup></select></label>` + (!fCasa ? "" : `
+    ${fCasa === "*" ? `<p class="suave" style="font-size:14px;margin-top:8px">Vale nas casas que não têm um filtro só delas.</p>` : ""}
+    ${at.casas.includes(fCasa) ? `<button class="b b2" id="fAtalho" type="button" style="margin-top:14px;width:100%">Usar a sugestão: NBA e futebol, odd ${fOdd(at.min)} a ${fOdd(at.max)}</button>
+      <p class="suave" style="font-size:13px;margin-top:6px">Nessa casa, o resto costuma fazer a conta ser limitada mais rápido.</p>` : ""}
+    <h3 style="margin:18px 0 4px;font-size:16px">2. Esportes e odds</h3>
+    <p class="suave" style="font-size:14px;margin-bottom:6px">Marque o esporte e diga a odd dele. O que ficar desmarcado o robô não pega nessa casa.</p>
+    ${e.filtro.esportes.map(lin).join("")}
+    <h3 style="margin:18px 0 4px;font-size:16px">3. Limite da aposta <small class="suave">(opcional)</small></h3>
+    <label class="campo">Pegar só tips com limite de até R$<input id="fLim" type="text" inputmode="decimal" placeholder="sem filtro de limite" value="${fOdd(r.lim)}"></label>
+    <p class="suave" style="font-size:14px;margin-top:6px">É o "🚦 Limite da aposta" que vem na tip. Ex.: 50 pega as de limite R$ 50 e pula as de R$ 999. Com isso preenchido, tip que não diz o limite também fica de fora. Não vale para o EV+.</p>
+    <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin-top:18px"><input type="checkbox" id="fAlerta" ${r.alerta ? "checked" : ""} style="margin-top:4px;flex:none">
+      <span><b>🔔 Me avisar quando a odd passar da máxima</b><br><span class="suave" style="font-size:14px">O robô não aposta, só manda um alerta no Telegram. Só em tips e superodds que valem mais de 1% (1 unidade).${e.bot ? "" : " Precisa ligar o bot do Telegram na aba Início."}</span></span></label>
+    <button class="b b1" id="fSalvar" type="button" style="margin-top:16px;width:100%">Salvar o filtro</button>`) + `<p class="suave" id="fMsg" role="status" style="margin-top:10px"></p>`;
+}
+const filtroFaixas = () => document.querySelectorAll("[data-esp]").forEach(x => { document.querySelector(`[data-faixa="${x.dataset.esp}"]`).hidden = !x.checked; });
+function filtroLista(e) {
+  const fs = e.config.filtros || {}, ks = Object.keys(fs);
+  if ($("filtroLista")) $("filtroLista").innerHTML = ks.length ? ks.map(k => `<div class="grupo"><div><h3>${esc(fNome(e, k))}</h3><p class="suave" style="font-size:14px">${esc(filtroResumo(e, fs[k]))}</p></div>
+    <div style="display:flex;gap:8px;flex:none"><button class="b b2" type="button" data-feditar="${esc(k)}">✏️ Editar</button><button class="b b3" type="button" data-ftirar="${esc(k)}">Tirar</button></div></div>`).join("") : `<p class="suave">Nenhum filtro: o robô pega tudo o que os seus grupos mandam.</p>`;
+}
+async function filtroSalvar(q) {
+  $("fMsg").textContent = "Salvando…";
+  try { EU = await api("/filtro", q); } catch (e) { $("fMsg").textContent = "Não salvou: " + e.message; return; }
+  filtroDesenhar(EU, true); filtroLista(EU);
+  $("fMsg").textContent = q.tirar ? `${fNome(EU, q.casa)}: filtro tirado ✓` : `${fNome(EU, q.casa)}: filtro salvo ✓`;
+}
+document.addEventListener("change", ev => { if (ev.target.id === "fCasa") { fCasa = ev.target.value; filtroDesenhar(EU, true); } if (ev.target.dataset && ev.target.dataset.esp) filtroFaixas(); });
+
 async function entrarComLink() {
+  const h = /^#entrar=([\w-]+)$/.exec(location.hash);   // botão "Abrir o painel" da mensagem do bot
+  if (h) { history.replaceState(null, "", location.pathname); await entrarComCodigo(h[1]); return; }
   const k = new URLSearchParams(location.search).get("k");
   if (!k) return;
   try { await api("/entrar", {k}); }
@@ -237,12 +329,13 @@ async function entrarComLink() {
 
 async function abrirJanela(casa) {
   const c = EU.casas.find(x => x.k === casa);
-  $("jTit").textContent = "Abrindo a " + c.n + "…";
+  $("jTit").textContent = "Abrindo a " + c.n + "… pode levar até 1 min (a tela fica preta enquanto isso)";
   $("jTela").src = "about:blank";
   $("fundo").classList.add("ab");
   try {
-    const r = await api("/janela", {casa});
+    const r = await api("/janela", {casa, cel: matchMedia("(max-width:600px) and (orientation:portrait)").matches});
     janelaCasa = casa;
+    document.querySelector(".janela").classList.toggle("cel", !!r.cel);
     $("jTit").textContent = c.n;
     $("jTela").src = "/cliente/vnc/vnc.html?autoconnect=1&resize=scale&reconnect=1&show_dot=1&quality=6&compression=2&path=" +
       encodeURIComponent("cliente/vnc/websockify?token=" + r.token);
@@ -334,6 +427,20 @@ async function fecharJanela(casa) {
   try { EU = await api("/janela_fechar", {casa}); tudo(); } catch (e) { alert(e.message); }
 }
 
+// 30/12 (Bika, 99play "Verification failed"): a casa não deixou entrar -> fecha e o robô passa a só avisar as tips dela
+async function barrou() {
+  const casa = janelaCasa, c = EU.casas.find(x => x.k === casa);
+  // 30/12 (Bika, 99play): nela falhou com e sem proxy, mas em outra casa pode ser ele; com o proxy ligado, primeiro sugere tentar sem ele, uma vez
+  if (casa && c && c.usa_px && !c.px_obrig && c.conta === 1 && confirm(`A ${c.n} está abrindo pelo seu proxy, e às vezes é o proxy que a casa recusa. Sem ele pode funcionar ou não.\n\nToque em OK para fechar a janela. Depois desmarque "abrir pelo meu proxy" no cartão da ${c.n} e tente conectar mais uma vez. Isso vale só para a ${c.n}: as outras casas continuam no seu proxy.\n\nJá tentou sem o proxy ou não quer desligar? Toque em Cancelar.`)) {
+    $("jTela").src = "about:blank"; $("fundo").classList.remove("ab"); janelaCasa = null;
+    try { EU = await api("/janela_fechar", {casa}); tudo(); } catch (e) { alert(e.message); }
+    return;
+  }
+  if (!casa || !confirm("A casa mostrou uma verificação de segurança e não deixou você entrar?\n\nO robô vai te avisar as tips dela no Telegram, com o link, para você apostar na mão. Você pode tentar conectar de novo quando quiser.")) return;
+  $("jTela").src = "about:blank"; $("fundo").classList.remove("ab"); janelaCasa = null;
+  try { EU = await api("/janela_barrou", {casa}); tudo(); } catch (e) { alert(e.message); }
+}
+
 async function terminei() {
   const casa = janelaCasa;
   $("jTela").src = "about:blank";
@@ -342,12 +449,23 @@ async function terminei() {
   if (!casa) return;
   // 30/12: o painel confere se a conta ficou logada antes de dar a casa como conectada
   const card = document.querySelector(`[data-con="${casa}"]`); if (card) { card.disabled = true; card.textContent = "Conferindo o login…"; }
-  try { EU = await api("/janela_fim", {casa}); tudo(); } catch (e) { alert(e.message); try { EU = await api("/eu"); tudo(); } catch (_) {} }
+  try {
+    EU = await api("/janela_fim", {casa}); tudo();
+    if (EU.duvida) {   // 31/12 (Bika, Thunderpick): a verificação caiu na nossa conferência; quem sabe se entrou é a pessoa
+      if (confirm(`Não consegui conferir a ${EU.duvida} por aqui, porque a casa pediu uma verificação.\n\nVocê viu o SEU SALDO na janela antes de tocar em Terminei?\n\nOK = sim, vi o saldo\nCancelar = não, a verificação travou`)) EU = await api("/janela_sim", {casa});
+      else EU = await api("/janela_barrou", {casa});
+      tudo();
+    }
+  } catch (e) { alert(e.message); try { EU = await api("/eu"); tudo(); } catch (_) {} }
 }
 
 function alertar(t) { $("salvo").textContent = t; }
 
 // ---------------- admin
+const PXMSG = {};   // o que deu no último "Salvar proxy" de cada cliente
+const PXSEL = {};   // casas marcadas para receber o proxy colado, por cliente
+const pxCasas = c => Object.keys(c.casas || {}).filter(k => c.casas[k].lib || c.casas[k].estado === "ok" || c.casas[k].px || k.includes("~"));
+const pxNome = k => ((ADM.casas.find(q => q.k === k.split("~")[0]) || {}).n || k) + (k.includes("~") ? " " + k.split("~")[1] : "");
 async function carregarAdm() {
   try { ADM = await api("/adm"); } catch (e) { return; }
   const pl = ADM.planos;
@@ -360,8 +478,14 @@ async function carregarAdm() {
       <label class="campo">Plano<select data-ed="plano" data-id="${c.id}">${Object.entries(pl).map(([k, v]) => `<option value="${k}" ${k === c.plano ? "selected" : ""}>${esc(v[0])}</option>`).join("")}</select></label>
       <label class="campo">Pago até<input type="date" data-ed="pago_ate" data-id="${c.id}" value="${esc(c.pago_ate || "")}"></label>
       <label class="campo">Proxy do cliente ${c.proxy ? '<span class="tag t-ok">cadastrado</span>' : '<span class="tag t-av">sem proxy</span>'}
-        <input type="password" autocomplete="off" data-ed="proxy" data-id="${c.id}" placeholder="host:porta:usuário:senha"></label>
+        <input type="password" autocomplete="off" data-pxp="${c.id}" placeholder="cole o novo aqui (host:porta:usuário:senha)"></label>
+      <button class="b b2" data-pxpsalvar="${c.id}" style="align-self:end">Salvar como proxy principal</button>
     </div>
+    <p class="suave" style="font-size:13px;margin-bottom:6px">Ou use só em algumas casas: cole o proxy acima, marque e salve (🌐 = já tem proxy próprio). As "sem proxy" estão com ele desligado: "Marcar todas" pula essas, e salvar nelas liga de novo.</p>
+    <div class="chips">${pxCasas(c).map(k => `<button class="chip ${(PXSEL[c.id] || new Set()).has(k) ? "on" : "off"}" data-pxk="${k}" data-pxde="${c.id}" ${c.casas[k].px_off ? "data-pxoff=\"1\"" : ""} style="text-decoration:none">${esc(pxNome(k))}${c.casas[k].px_off ? " (sem proxy)" : c.casas[k].px ? " 🌐" : ""}</button>`).join("")}</div>
+    <div class="linha" style="margin:10px 0"><button class="b b2" data-pxkmarcar="${c.id}">Marcar todas</button>
+      <button class="b b2" data-pxksalvar="${c.id}">Salvar nas marcadas</button><button class="b b2" data-pxksalvar="${c.id}" data-pxtirar="1">Tirar das marcadas</button></div>
+    <p data-pxpmsg="${c.id}" class="suave" style="font-size:14px;margin:0 0 10px">${esc(PXMSG[c.id] || "")}</p>
     <p class="suave" style="font-size:13px;margin-bottom:6px">Casas liberadas (toque para trocar)</p>
     <div class="chips">${ADM.casas.map(k => { const x = (c.casas || {})[k.k] || {};
       return `<button class="chip ${x.lib ? "on" : "off"}" data-cli="${c.id}" data-casa="${k.k}" data-lib="${x.lib ? 0 : 1}">${esc(k.n)}${x.estado === "ok" ? " ✓" : ""}</button>`; }).join("")}</div>
@@ -379,6 +503,10 @@ async function carregarAdm() {
 async function carregarProblemas() {
   let j; try { j = await api("/problemas"); } catch (e) { return; }
   const hm = q => new Date(q * 1000).toLocaleString("pt-BR", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"});
+  // 31/12 (vigia): o mesmo erro em vários jogos e clientes = uma linha só
+  $("defeitosCard").hidden = !(j.defeitos || []).length;
+  $("defeitos").innerHTML = (j.defeitos || []).map(d => `<div class="ap"><span class="suave" style="font-size:13px">${hm(d.ultima)}</span>
+    <div><b>${esc(d.casa || "?")}</b> · ${d.vezes}x<small>${esc(d.motivo)}</small></div><div></div></div>`).join("");
   $("problemas").innerHTML = (j.problemas || []).map(p => `<div class="ap"><span class="suave" style="font-size:13px">${hm(p.quando)}</span>
     <div><b>${esc(p.nome || "?")}</b> <span class="suave">(cliente ${p.cliente})</span>${p.casa ? ` · <b>${esc(p.casa)}</b>` : ""}<small>${esc(p.texto)}</small></div><div></div></div>`).join("")
     || `<p class="suave">Nenhum problema até agora.</p>`;
@@ -397,12 +525,42 @@ document.addEventListener("click", async e => {
   try {
     if (t.id === "botLigar") { const r = await api("/bot_link", {}); window.open(r.url, "_blank"); return; }
     if (t.dataset.con) abrirJanela(t.dataset.con);
+    if (t.dataset.lgabre) { lgAberto.add(t.dataset.lgabre); tudo(); }
+    if (t.dataset.lgcancela) { lgAberto.delete(t.dataset.lgcancela); tudo(); }
+    if (t.dataset.lgapaga && confirm("Apagar o e-mail e a senha salvos dessa casa?")) { EU = await api("/login_apagar", {casa: t.dataset.lgapaga}); tudo(); }
     if (t.dataset.des) { EU = await api("/desconectar", {casa: t.dataset.des}); tudo(); }
     if (t.dataset.nova) { EU = await api("/conta_nova", {casa: t.dataset.nova}); tudo(); }
+    if (t.dataset.apel) {   // 31/12 (Victor): qual conta é a "conta 2" (o robô lê o começo do e-mail; aqui o cliente corrige)
+      const c0 = EU.casas.find(x => x.k === t.dataset.apel) || {}, nm = prompt(`Nome da ${c0.n} nos avisos (o começo do e-mail dela, por exemplo):`, c0.mail || "");
+      if (nm !== null) { EU = await api("/conta_apelido", {casa: t.dataset.apel, nome: nm}); tudo(); }
+      return; }
     if (t.dataset.tirar && confirm("Tirar essa conta do robô? A sessão dela é apagada.")) { EU = await api("/conta_remover", {casa: t.dataset.tirar}); tudo(); }
+    if (t.dataset.pxk) { const s = PXSEL[t.dataset.pxde] = PXSEL[t.dataset.pxde] || new Set(), k = t.dataset.pxk, on = !s.has(k);
+      s[on ? "add" : "delete"](k); t.classList.toggle("on", on); t.classList.toggle("off", !on); return; }
+    if (t.dataset.pxkmarcar) { const id = t.dataset.pxkmarcar, bs = [...document.querySelectorAll(`[data-pxde="${id}"]:not([data-pxoff])`)], on = !bs.every(b => b.classList.contains("on"));
+      PXSEL[id] = new Set(on ? bs.map(b => b.dataset.pxk) : []); bs.forEach(b => { b.classList.toggle("on", on); b.classList.toggle("off", !on); }); return; }
+    if (t.dataset.pxpsalvar || t.dataset.pxksalvar) {   // 31/12 (Victor: "faz um botão pra salvar"): salva, testa e diz o que deu
+      const so = !!t.dataset.pxksalvar, tirar = !!t.dataset.pxtirar, id = t.dataset.pxpsalvar || t.dataset.pxksalvar, casas = [...(PXSEL[id] || [])],
+        i = document.querySelector(`input[data-pxp="${id}"]`), m = document.querySelector(`[data-pxpmsg="${id}"]`), v = i.value.trim();
+      if (!v && !tirar) { m.textContent = "Cole o proxy no campo antes de salvar."; return; }
+      if (so && !casas.length) { m.textContent = "Marque pelo menos uma casa."; return; }
+      t.disabled = true; m.textContent = tirar ? "Tirando…" : "Salvando e testando…";
+      try { PXMSG[id] = (await api(so ? "/adm/casas_proxy" : "/adm/editar", so ? {id: +id, casas, proxy: tirar ? "" : v} : {id: +id, proxy: v})).px_msg || "✓ Salvo.";
+        delete PXSEL[id]; await carregarAdm(); }
+      catch (x) { m.textContent = "❌ Não salvou: " + x.message; } finally { t.disabled = false; }
+      return; }
     if (t.dataset.pxsalvar) { const i = document.querySelector(`input[data-px="${t.dataset.pxsalvar}"]`);
       ADM = await api("/adm/conta_proxy", {id: +t.dataset.pxcli, casa: t.dataset.pxsalvar, proxy: i.value}); carregarAdm(); }
+    if (t.id === "entBt") { t.disabled = true; try { $("msgEntrar").textContent = ""; if (await entrarComCodigo($("entCod").value)) { $("entCod").value = ""; await carregar(); } } finally { t.disabled = false; } }
+    if (t.id === "fAtalho") { const a = EU.filtro.atalho; document.querySelectorAll("[data-esp]").forEach(x => { const k = x.dataset.esp; x.checked = a.esportes.includes(k);
+      if (x.checked) { document.querySelector(`[data-emin="${k}"]`).value = fOdd(a.min); document.querySelector(`[data-emax="${k}"]`).value = fOdd(a.max); } });
+      filtroFaixas(); $("fMsg").textContent = "Confira e toque em Salvar o filtro."; }
+    if (t.id === "fSalvar") await filtroSalvar({casa: fCasa, alerta: $("fAlerta").checked, lim: $("fLim").value, esp: Object.fromEntries([...document.querySelectorAll("[data-esp]")].filter(x => x.checked)
+      .map(x => [x.dataset.esp, {min: document.querySelector(`[data-emin="${x.dataset.esp}"]`).value, max: document.querySelector(`[data-emax="${x.dataset.esp}"]`).value}]))});
+    if (t.dataset.feditar) { fCasa = t.dataset.feditar; filtroDesenhar(EU, true); $("fMsg").textContent = `Mude o que quiser em ${fNome(EU, fCasa)} e toque em Salvar o filtro.`; $("filtroBox").scrollIntoView({behavior: "smooth", block: "start"}); }
+    if (t.dataset.ftirar) await filtroSalvar({casa: t.dataset.ftirar, tirar: 1});
     if (t.id === "jFim") terminei();
+    if (t.id === "jBarrou") barrou();
     if (t.id === "jFechar" || t.dataset.jfechar) fecharJanela(t.dataset.jfechar || janelaCasa);
     if (t.dataset.depositei) { EU = await api("/casa_saldo_ok", {casa: t.dataset.depositei}); tudo(); }
     if (t.id === "dEnv" || t.id === "dEnter") { const v = $("dTxt").value; $("dTxt").value = ""; digitarNaJanela(v, t.id === "dEnter"); }
@@ -415,7 +573,7 @@ document.addEventListener("click", async e => {
       delete $("evCasas").dataset.mexeu; EU = await api("/config", q); tudo(); $("evSalvo").textContent = "Salvo.";
     }
     if (t.id === "salvar") {
-      const q = {modo, contas_valor: $("contasValor").value, stake_ivi: $("stakeIvi").value === "1", coco_casa: $("cocoCasa").value,
+      const q = {modo, contas_modo: $("contasValor").value, stake_ivi: $("stakeIvi").value === "1", coco_casa: $("cocoCasa").value, alt_fora: $("altFora").value === "1", perdidas: $("perdidas").value, perdidas_queda: $("perdidas_queda").value === "" ? 5 : +$("perdidas_queda").value,
                  unidade_tip: Object.fromEntries([...document.querySelectorAll("[data-ut]")].map(x => [x.dataset.ut, +x.value || 0]))}; for (const k of ["unidade", "teto", "lim_dia", "stop"]) q[k] = +$(k).value;
       EU = await api("/config", q); tudo(); $("salvo").textContent = "Salvo.";
     }
@@ -472,9 +630,7 @@ document.addEventListener("change", async e => {
     if (t.dataset.ativa) { EU = await api("/casa_ativa", {casa: t.dataset.ativa, on: t.checked}); tudo(); return; }
     if (t.dataset.g) { const g = {}; document.querySelectorAll("[data-g]").forEach(x => g[x.dataset.g] = x.checked); EU = await api("/grupos", {grupos: g}); tudo(); }
     if (t.dataset.ed) {
-      if (t.dataset.ed === "proxy" && !t.value.trim()) return;
       await api("/adm/editar", {id: +t.dataset.id, [t.dataset.ed]: t.value.trim()});
-      if (t.dataset.ed === "proxy") t.value = "";
       carregarAdm();
     }
   } catch (x) { alertar(x.message); }

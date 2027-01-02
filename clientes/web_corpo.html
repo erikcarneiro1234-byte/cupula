@@ -6,7 +6,14 @@
 <main>
   <section id="s-entrar" hidden>
     <h1>Painel da Cúpula Auto</h1>
-    <p class="suave" style="margin-top:10px" id="msgEntrar">Para entrar, abra o link pessoal que você recebeu no Telegram.</p>
+    <p class="suave" style="margin-top:10px">Para entrar neste aparelho, peça o código no Telegram que você já usa com o robô.</p>
+    <div class="card" style="margin-top:16px;max-width:460px">
+      <a class="b b1" href="https://t.me/Cupulauto_bot?start=entrar" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;min-height:48px;text-decoration:none;border-radius:999px;font-weight:700">1. Pegar o código no Telegram</a>
+      <label class="campo" style="margin-top:16px">2. Digite o código que o bot mandou<input id="entCod" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="ABCD-EFGH"></label>
+      <button class="b b1" id="entBt" type="button" style="margin-top:12px;width:100%">Entrar</button>
+      <p class="suave" style="margin-top:10px" id="msgEntrar" role="status"></p>
+    </div>
+    <p class="suave" style="margin-top:14px;font-size:14px">No Telegram, aperte <b>Iniciar</b>: o bot manda o código na hora. Quem tem o link pessoal também pode entrar por ele.</p>
   </section>
 
   <section id="s-inicio" hidden>
@@ -16,11 +23,13 @@
     <div class="topo">
       <div class="card">
         <div class="linha"><h3>Hoje</h3><span class="tag" id="modoTag"></span></div>
-        <div class="kpis">
+        <div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
           <div class="card"><small>Apostas hoje</small><b id="kAp">0</b></div>
           <div class="card"><small>Valor hoje</small><b id="kVal">R$ 0</b></div>
+          <div class="card"><small>Lucro de hoje</small><b id="kHoje">R$ 0</b></div>
           <div class="card"><small>Lucro do mês</small><b id="kMes">R$ 0</b></div>
         </div>
+        <p class="suave" id="kNota" style="font-size:14px;margin-top:8px" hidden></p>
         <div class="card" id="amostra" style="margin-top:14px"></div>
         <div class="feed" id="feedAp" style="margin-top:14px"><p class="suave" style="font-size:15px">As apostas do robô aparecem aqui assim que chegar uma tip dos seus grupos.</p></div>
       </div>
@@ -34,7 +43,7 @@
 
   <section id="s-casas" hidden>
     <div class="linha"><h2>Suas casas</h2><span class="suave" id="contaCasas"></span></div>
-    <p class="suave" style="margin-bottom:16px">Toque em <b>Conectar</b> e entre na sua conta na janela do robô. A gente guarda só a sessão — nunca a sua senha.</p>
+    <p class="suave" style="margin-bottom:16px">Toque em <b>Conectar</b> e entre na sua conta na janela do robô. <span id="fraseSenha">A gente guarda só a sessão — nunca a sua senha.</span></p>
     <div class="grade" id="gradeCasas"></div>
   </section>
 
@@ -54,11 +63,12 @@
     <div class="card">
       <div class="form">
         <label class="campo">Unidade (1u) em R$<input id="unidade" type="number" min="5" step="5"></label>
-        <label class="campo">Máximo por aposta <small class="suave">(0 = sem máximo)</small><input id="teto" type="number" min="0" step="5"></label>
+        <label class="campo">Máximo por aposta <small class="suave">(somando as contas; 0 = sem máximo)</small><input id="teto" type="number" min="0" step="5"></label>
         <label class="campo">Limite por dia <small class="suave">(0 = sem limite)</small><input id="lim_dia" type="number" min="0" step="10"></label>
         <label class="campo">Parar se perder no dia <small class="suave">(0 = não parar)</small><input id="stop" type="number" min="0" step="10"></label>
         <label class="campo">Com mais de uma conta na mesma casa<select id="contasValor">
-          <option value="cheio">Valor cheio em cada conta</option><option value="dividir">Dividir o valor entre as contas</option></select></label>
+          <option value="partes">Usar uma conta; só passa para a próxima se faltar valor (padrão)</option><option value="cheio">Repetir o valor cheio em TODAS as contas</option></select></label>
+        <p class="suave" id="contasAviso" style="margin:0;font-size:13px"></p>
       </div>
       <div id="uniTip" style="margin:6px 0 14px"></div>
       <label class="campo">Tips da CocoBet e da MyStake<select id="cocoCasa">
@@ -68,6 +78,11 @@
       <p class="suave" style="margin:6px 0 12px;font-size:13px">ℹ️ <b>Por quê:</b> a MyStake é um clone da CocoBet — os mesmos jogos, as mesmas
         linhas e as mesmas odds. Por isso uma tip de uma serve na outra. O padrão é seguir o grupo à risca: tip da MyStake vai só na MyStake e tip da
         CocoBet só na CocoBet. Se você usa <b>só uma</b> das duas, escolha "Todas só na …" para não perder as tips que vêm na outra. Precisa da casa conectada na aba Casas.</p>
+      <label class="campo">Tip de uma casa que o robô ainda não faz<select id="altFora">
+        <option value="0">Não apostar (padrão)</option><option value="1">Apostar na casa alternativa (ALT) que a tip indicar</option></select></label>
+      <p class="suave" style="margin:6px 0 12px;font-size:13px">ℹ️ <b>ALT:</b> às vezes a tip é de uma casa que o robô não faz (Stake.com, Captainsbet),
+        mas o grupo já manda outra opção na CocoBet, MyStake ou Thunderpick. Com isso ligado, o robô aposta nessa outra casa, com a <b>odd e o valor que
+        o grupo escreveu para ela</b>, uma vez só por tip. Precisa da casa conectada na aba Casas. Os seus limites continuam valendo.</p>
       <label class="campo">Tip da Stake<select id="stakeIvi">
         <option value="1">Pegar na Ivibet quando ela pagar igual ou mais</option><option value="0">Pegar direto na Stake</option></select></label>
       <p class="suave" style="margin:6px 0 0;font-size:13px">ℹ️ <b>Stake → Ivibet:</b> quando chega uma tip da Stake num grupo que você segue,
@@ -75,12 +90,29 @@
         com o mesmo valor da tip). Se ela paga um pouco menos, mas ainda acima da odd justa do post, aposta o valor que a
         calculadora do Peixe dá nessa odd menor. Abaixo da justa ou sem a linha, nada muda. Precisa da Ivibet conectada na aba Casas.
         Em "Pegar direto na Stake" o robô deixa a Ivibet de lado (a Stake ainda está chegando no robô: por enquanto a tip fica só registrada).</p>
+      <h3 style="margin:18px 0 8px">😴 Tips que chegaram com o robô pausado</h3>
+      <div class="form">
+        <label class="campo">Quando eu voltar a apostar<select id="perdidas">
+          <option value="perguntar">Mostrar e perguntar (padrão)</option><option value="sozinho">Pegar sozinho</option><option value="nao">Não pegar, só as novas</option></select></label>
+        <label class="campo">A odd pode ter caído até (%)<input id="perdidas_queda" type="number" min="0" max="20" step="0.5"></label>
+      </div>
+      <p class="suave" style="margin:6px 0 14px;font-size:13px">ℹ️ <b>Vai dormir?</b> Pause o robô no bot (/menu). Na volta, ele pega as tips das últimas 12 horas que
+        ainda valem: jogo que <b>não começou</b> e odd que caiu no máximo essa %. Com 5%, uma tip de 2,00 vale até 1,90. Nunca abaixo da odd justa
+        (sem a justa na tip, o máximo é 2%), e sempre dentro dos seus limites.</p>
       <div class="modo" id="modos">
         <button data-m="teste"><b>Teste</b><span class="suave">Monta o bilhete e confere, não aposta</span></button>
         <button data-m="real"><b>Real</b><span class="suave">Aposta sozinho nas suas casas</span></button>
       </div>
       <div class="linha" style="margin:16px 0 0"><span class="suave" id="salvo"></span><button class="b b1" id="salvar">Salvar</button></div>
     </div>
+  </section>
+
+  <section id="s-filtros" hidden>
+    <h2>🎯 Filtros por casa</h2>
+    <p class="suave" style="margin-bottom:14px">Escolha a casa, marque os esportes e diga a odd de cada um. Sem filtro, ele pega tudo. Vale para as tips, as superodds e o EV+.</p>
+    <div class="card" id="filtroBox"></div>
+    <h3 style="margin:20px 0 8px">Seus filtros</h3>
+    <div class="card" id="filtroLista"></div>
   </section>
 
   <section id="s-ev" hidden>
@@ -154,6 +186,7 @@
   <section id="s-problemas" hidden>
     <h2>🚨 Problemas dos clientes</h2>
     <p class="suave">Tudo que deu errado com algum cliente: aposta que não saiu, página ou janela que não abriu, proxy, login que caiu. Também chega no seu Telegram. Atualiza sozinho.</p>
+    <div class="card" id="defeitosCard" hidden><b>Mais repetidos (3 dias)</b><div class="feed" id="defeitos"></div></div>
     <div class="card"><div class="feed" id="problemas"></div></div>
   </section>
 
@@ -168,13 +201,13 @@
     <div class="barra jbar"><span id="jTit" style="font-weight:700"></span><span class="jdica">Entrou na conta e viu o saldo? Toque aqui →</span><span style="display:flex;gap:8px"><button class="b b3" id="jFechar" title="Fecha a janela sem salvar (para abrir de novo do zero)">✖ Fechar sem salvar</button><button class="b b1" id="jFim">✅ Terminei, salvar</button></span></div>
     <iframe id="jTela" title="Janela da casa" style="width:100%;aspect-ratio:16/10;border:0;display:block;background:#000"></iframe>
     <div class="aviso" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <span style="flex-basis:100%">Toque no campo da casa (e-mail, senha…) e escreva aqui embaixo — maiúsculas, colar e teclado numérico funcionam. Ctrl+V dentro da janela também cola.</span>
+      <span class="jajuda" style="flex-basis:100%">Toque no campo da casa (e-mail, senha…) e escreva aqui embaixo — maiúsculas, colar e teclado numérico funcionam. Ctrl+V dentro da janela também cola.</span>
       <input id="dTxt" type="password" autocomplete="off" placeholder="Digitar na janela" style="flex:1;min-width:180px">
       <button class="b b2" id="dVer" type="button" aria-label="Mostrar o texto">Mostrar</button>
       <button class="b b2" id="dEnv" type="button">Enviar</button>
       <button class="b b1" id="dEnter" type="button">Enviar + Enter</button>
       <span id="dMsg" class="suave" style="flex-basis:100%;font-size:13px"></span>
-      <span style="flex-basis:100%">Quando aparecer o seu saldo, toque em <b>Terminei</b>.</span>
+      <span style="flex-basis:100%">Quando aparecer o seu saldo, toque em <b>Terminei</b>. <button class="b b3" id="jBarrou" type="button" style="min-height:36px;padding:6px 12px;font-size:13px">🛡️ A casa não me deixa entrar</button></span>
     </div>
   </div>
 </div>
