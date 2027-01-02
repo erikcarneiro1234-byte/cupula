@@ -11,7 +11,7 @@ A_CADA = 40 * 60      # cada conta: ~40 min (até 30% a mais, para não bater se
 SEGUNDOS = 15         # quanto espera a página mostrar se está logada (proxy lento mostra "Entrar" antes de reconhecer a conta)
 DEMORA = {"ivibet": 40}   # 02/01 (Bika): pelo proxy a página leva de 12 a 40 s para montar; com 15 s dava "?" quase sempre
 URL = {"betou": "https://betou.fun/sports", "ivibet": "https://ivi-betwins.com/pt", "cocobet": "https://cocobet.win/br/sportsbook",
-       "mystake": "https://mystake.win/br/sportsbook", "botaficha": "https://botaficha.bet/esportes", "1win": "https://1win.com/pt",
+       "mystake": "https://mystake.win/br/sportsbook", "botaficha": "https://botaficha.bet/esportes", "1win": "https://1win.com/pt/betting",
        "bullsw": "https://bullsw.com/", "copawin": "https://wncopa.com/", "br365": "https://br365.xyz/sports", "99play": "https://99play.io/sports",
        "velvetspin": "https://velvetspin.fun/sports", "betaro": "https://betarobet.com/sports", "trunfobet": "https://trunfopt.com/sports",
        "jogou": "https://jogou.io/esportes/odds", "thunderpick": "https://thunderpick.io/",
