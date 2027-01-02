@@ -790,8 +790,19 @@ async def _jg_abertas(ctx):
             pass
 
 
+def _ler_1win(texto):
+    """02/01 (Bika, Jeunesse x Zarzis / Maghreb Fez x Rabat): o leitor do dono não diz que a tip do Peixe é dupla; o cupom vinha com as 2 odds
+    mais a odd total e o robô recusava ("3 seleções, a tip é simples"). Conta as partes do jogo e do pick; se não batem, fica como simples."""
+    t = OP.ler(texto or "")
+    if t and not t.get("esperar"):
+        j, p = (len(re.split(r"\s+/\s+", str(t.get(k) or "").strip())) for k in ("jogo", "pick"))
+        if j == p > 1:
+            t = dict(t, n_sel=j)
+    return t
+
+
 LEITORES = [   # (casa, leitor). coco_ponte.ler devolve cocobet (também MyStake) ou botaficha (também ALT Bota Ficha)
-    (None, CP.ler), ("1win", OP.ler), ("bullsw", BP.ler), ("copawin", WP.ler), ("br365", _ler_br365),
+    (None, CP.ler), ("1win", _ler_1win), ("bullsw", BP.ler), ("copawin", WP.ler), ("br365", _ler_br365),
     ("99play", _ler_plat(r"99\s*play(?:\.\w+)?", r"99play\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
     ("betou", _ler_plat(r"bett?ou(?:\.fun|\.com)?", r"bett?ou\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
     ("velvetspin", _ler_plat(r"velvet\s*(?:spin)?(?:\.\w+)?", r"velvetspin\.\w+/\S*?[?&]peixe=([\w.\-]+)")),
