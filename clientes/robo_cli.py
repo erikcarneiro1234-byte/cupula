@@ -27,6 +27,7 @@ from apostador import CP
 import vigia as VG                # 31/12: o que fazer com a aposta que não saiu
 import sessao as SE               # 31/12: a conta continua logada? (antes de chegar a tip)
 import perdidas as PD             # 01/01: tips que chegaram com o robô pausado
+import outro_robo as OR          # 02/01: cliente que também tem o robô próprio (Erik): não apostar em dobro
 import login_casa as LC           # 31/12: login automático (só quem salvou, só casa sem captcha)
 import asyncio
 
@@ -786,6 +787,12 @@ def decidir(cli, cands, tip, tk=None):
         return "repetida", 0, casa, "essa mesma aposta ficou em dúvida antes (confira na casa se entrou) — não repeti para não dobrar", None
     if (t.get("_promo") or t.get("_so")) and not t.get("aporte") and ja_tem_boost(cli["id"], t):
         return "repetida", 0, casa, "você já tem essa superodd (veio de novo em outro grupo) — não repeti", None
+    dois = not (t.get("_promo") or t.get("_so")) and OR.tem_outro(cli["id"], TG, CP)   # 02/01: superodd segue a regra dela (por conta)
+    if dois:
+        canal = next((c for c, n in CANAL_TIPSTER.items() if n == tk), None)
+        la = OR.pega_la(t.get("_texto"), canal, {"CocoBet": CP, "1win": A.OP, "Bullsw": A.BP, "CopaWin": A.WP, "BR365": A.RP})
+        if la:
+            return "repetida", 0, casa, f"essa tip é do seu outro robô, na {la} — não apostei aqui para não dobrar", None
     if no_stop(cli):
         return "limite", 0, casa, f"🛑 você já perdeu R$ {perdeu_hoje(cli):.0f} hoje e pediu para parar em R$ {float(cf['stop']):.0f} (aba Valores)", None
     valor = round(min(u * unidade_de(cf, tk), float(cf["teto"])), 2)
@@ -797,6 +804,12 @@ def decidir(cli, cands, tip, tk=None):
             valor = falta
             if valor < PECA_MIN:
                 return "repetida", 0, casa, f"você já tem R$ {ja:.2f} nessa aposta, o total do aporte (somando as contas) — não apostei mais", None
+    if dois and not t.get("aporte"):
+        valor, mot = OR.ajustar(t, valor, _chave_linha, CP.config)
+        if mot and valor < PECA_MIN:
+            return "repetida", 0, casa, f"{mot} — não apostei de novo", None
+        if mot:
+            t = dict(t, nota=" · ".join(x for x in (t.get("nota"), mot) if x))
     if valor < 1:   # 30/12: nunca vai à casa com valor zero
         return "erro", 0, casa, "o valor da aposta deu R$ 0 (confira a unidade e o máximo por aposta na aba Valores)", None
     # superodd: nunca passa do 🚦 do post em cada conta. Tip comum: o 🚦 só reparte entre as contas de quem tem mais de uma

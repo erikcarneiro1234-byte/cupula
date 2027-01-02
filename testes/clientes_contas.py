@@ -35,7 +35,7 @@ import vigia as VG   # noqa: E402
 
 async def _sem_repetir(*a):   # (a nova tentativa tem o teste dela: clientes_vigia.py)
     return None
-ns = {"saldo_estranho": lambda *a: False, "_conferir_guarda": lambda *a: None, "_conferir_depois": _sem_repetir, "_de_novo": _sem_repetir, "_ini_ts": lambda t: None, "VG": VG, "re": re, "FI": FI, "AP": AP, "math": math, "time": time, "db": db, "A": A, "asyncio": asyncio, "sem_limite_dia": lambda c: False, "ja_hoje": lambda cid: ns["_ja"], "_ja": 0,
+ns = {"OR": __import__("types").SimpleNamespace(tem_outro=lambda *a: False), "CP": None, "saldo_estranho": lambda *a: False, "_conferir_guarda": lambda *a: None, "_conferir_depois": _sem_repetir, "_de_novo": _sem_repetir, "_ini_ts": lambda t: None, "VG": VG, "re": re, "FI": FI, "AP": AP, "math": math, "time": time, "db": db, "A": A, "asyncio": asyncio, "sem_limite_dia": lambda c: False, "ja_hoje": lambda cid: ns["_ja"], "_ja": 0,
       "unidade_de": lambda cf, tk: float(cf["unidade"]), "no_stop": lambda c: False, "Path": Path,
       "track_planilhar": lambda *a: TRACK.append((a[2], a[7])), "_top_sel": lambda *a: ("", ""),
       "TG": types.SimpleNamespace(TIPSTER={}, curtir=None), "saldo_depois": None, "_tarefa": lambda co: FILA.append(co)}

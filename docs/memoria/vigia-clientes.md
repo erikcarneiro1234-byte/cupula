@@ -57,3 +57,8 @@ description: Cúpula Auto: vigia que resolve sozinho a aposta que não saiu (cli
 - 01/01 (CocoBet 15:04 e 20:20): "Odds Changed" com a odd velha no bilhete, ou o botão vira "Aceitar Alterações" antes do clique -> `_sem_promo._apostar` avisa e o `_coco` confere o saldo; se NÃO entrou,
   monta de novo 1 vez (como já era na MyStake). Saldo que não abre = não repete.
 - 02/01 (Bika: "Ivibet não aceita proxy, mas pegou bet"): dois dos proxies dele recusam ivibet.com (CONNECT 424) e o terceiro leva ~30 s até montar a página. O robô e o painel vão direto em ivi-betwins.com (apostador._ivi_direto; links ivibet4.com/pt viram /br, onde o redirecionamento já caía); jogo espera os mercados até 20 s a mais (_ivi_montou); conferência de sessão da Ivibet lê até 40 s (sessao.DEMORA). Se a casa trocar de endereço, a última ida ainda usa o da tip.
+
+## Dois robôs do Erik (02/01/2027)
+- O Erik usa o robô próprio (/opt/robo) e o painel (perfil 1, Thunderpick). `clientes/outro_robo.py` evita a mesma tip nos dois: se o robô próprio pega aquele post
+  (grupo ligado em CANAIS, casa em real, robo_saude.json com menos de 5 min), o painel deixa para ele; e antes de apostar olha o Track dele (48 h): mesma linha só completa,
+  outra linha do mesmo lado não vai. Só vale para quem tem o Telegram do config.TRACK_USUARIO. O Track chega com até 1 min de atraso. Teste: testes/clientes_outro_robo.py.

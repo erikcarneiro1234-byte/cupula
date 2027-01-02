@@ -29,7 +29,7 @@ A = pegar("clientes/apostador.py", {"_tp_chave", "_tp_sels", "_ler_tp", "ALT_CAS
 A.candidatos.__globals__["LEITORES"][:] = [(None, CP.ler), ("thunderpick", A._ler_tp)]
 R = pegar("clientes/robo_cli.py", {"decidir", "_filtrar", "_lim_tip", "PECA_MIN", "rodizio", "repartir", "junta_sobra", "SOBRA_MIN", "texto_falta", "_avisa_falta", "valores_contas", "SO_CLONES", "clones", "clones_com", "nas_clones", "ja_apostado", "ler_tip", "CASA_RX", "unidade_de", "contas_de", "sem_limite_dia"},
           {"no_stop": lambda c: False, "FI": __import__("filtros"), "re": re, "json": json, "A": A, "CP": CP, "MP": types.SimpleNamespace(ativo=lambda c: True), "ja_tem": lambda *a, **k: False,
-           "ja_tem_boost": lambda *a: False, "em_duvida": lambda *a: False, "ja_hoje": lambda c: 0})
+           "OR": __import__("types").SimpleNamespace(tem_outro=lambda *a: False), "TG": None, "CP": None, "ja_tem_boost": lambda *a: False, "em_duvida": lambda *a: False, "ja_hoje": lambda c: 0})
 
 AGUAS = """🏠 Stake.com
 🆚 AS Cannes x Nice
