@@ -9,7 +9,8 @@ import time
 
 A_CADA = 40 * 60      # cada conta: ~40 min (até 30% a mais, para não bater sempre no mesmo minuto)
 SEGUNDOS = 15         # quanto espera a página mostrar se está logada (proxy lento mostra "Entrar" antes de reconhecer a conta)
-URL = {"betou": "https://betou.fun/sports", "ivibet": "https://ivibet.com/", "cocobet": "https://cocobet.win/br/sportsbook",
+DEMORA = {"ivibet": 40}   # 02/01 (Bika): pelo proxy a página leva de 12 a 40 s para montar; com 15 s dava "?" quase sempre
+URL = {"betou": "https://betou.fun/sports", "ivibet": "https://ivi-betwins.com/", "cocobet": "https://cocobet.win/br/sportsbook",
        "mystake": "https://mystake.win/br/sportsbook", "botaficha": "https://botaficha.bet/esportes", "1win": "https://1win.com/pt",
        "bullsw": "https://bullsw.com/", "copawin": "https://wncopa.com/", "br365": "https://br365.xyz/sports", "99play": "https://99play.io/sports",
        "velvetspin": "https://velvetspin.fun/sports", "betaro": "https://betarobet.com/sports", "trunfobet": "https://trunfopt.com/sports",
@@ -100,11 +101,11 @@ async def ler_saldo(A, page, casa):
     return None
 
 
-async def _olhar(page, url):
-    """abre a página e lê até SEGUNDOS. Logada vale na hora; deslogada só se foi assim em todas as leituras da segunda metade."""
+async def _olhar(page, url, seg=None):
+    """abre a página e lê até `seg` (SEGUNDOS). Logada vale na hora; deslogada só se foi assim em todas as leituras da segunda metade."""
     await page.goto(url, wait_until="domcontentloaded", timeout=40000)
-    vistos = []
-    for _ in range(SEGUNDOS):
+    seg, vistos = seg or SEGUNDOS, []
+    for _ in range(seg):
         await page.wait_for_timeout(1000)
         try:
             vistos.append(julga(await page.evaluate(JS)))
@@ -112,7 +113,7 @@ async def _olhar(page, url):
             vistos.append("?")
         if vistos[-1] == "logada":
             return "logada"
-    fim = vistos[SEGUNDOS // 2:]
+    fim = vistos[seg // 2:]
     return "deslogada" if fim and all(x == "deslogada" for x in fim) else "?"
 
 
@@ -137,9 +138,9 @@ async def conferir(A, cli, casa):
         A.NAV[k]["ocupado"] = True
 
         async def vai():
-            r = await _olhar(page, URL[A.base(casa)])
+            r = await _olhar(page, URL[A.base(casa)], DEMORA.get(A.base(casa)))
             if r == "deslogada":   # confere outra vez, do zero, antes de incomodar o cliente
-                r = await _olhar(page, URL[A.base(casa)])
+                r = await _olhar(page, URL[A.base(casa)], DEMORA.get(A.base(casa)))
             if r == "?":
                 return r, pista(await page.evaluate(JS))
             if r == "logada":

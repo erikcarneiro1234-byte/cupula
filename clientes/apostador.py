@@ -1055,6 +1055,27 @@ _ERR_REDE = re.compile(r"net::ERR_(HTTP_RESPONSE_CODE_FAILURE|FAILED|CONNECTION_
                        r"TUNNEL_CONNECTION_FAILED|PROXY_CONNECTION_FAILED|SSL_PROTOCOL_ERROR)")
 
 
+def _ivi_direto(url):
+    """02/01 (Bika, "não aceita proxy, mas pegou bet"): ivibet.com só redireciona para ivi-betwins.com, e dois dos três proxies dele recusam o
+    primeiro endereço (o terceiro leva ~30 s) -> vai direto no segundo, no /br, onde o redirecionamento
+    terminava (no /pt os mercados têm outros nomes: "Golos", "1.º tempo")."""
+    m = re.match(r"https?://(?:www\.)?ivibet\d*\.com(/.*)?$", str(url or ""))
+    return url if not m else "https://ivi-betwins.com" + re.sub(r"^/pt(?=/|$)", "/br", m.group(1) or "/")
+
+
+async def _ivi_montou(page, url):
+    """jogo da Ivibet pelo proxy leva uns 16 s para mostrar os mercados, e o montar() espera 10: espera aqui até 20 s a mais."""
+    if not re.match(r"https://ivi-betwins\.com/\w+/(?:prematch|live)/", str(url)):
+        return
+    for _ in range(40):
+        try:
+            if await page.evaluate("(t => t.length > 3000 && /mais de|menos de|vencedor|handicap/i.test(t))(document.body ? document.body.innerText : '')"):
+                return
+        except Exception:   # a página trocou no meio da leitura
+            pass
+        await asyncio.sleep(0.5)
+
+
 def _goto_teimoso(page):
     """30/12 (Soler: Betou/Ivibet "erro abrindo a casa: ERR_HTTP_RESPONSE_CODE_FAILURE/ERR_FAILED", tip perdida): a casa ou o
     proxy falham por um instante -> abrir a página tenta mais 2 vezes (3 s entre elas). Só a navegação repete (a página nem
@@ -1083,6 +1104,7 @@ def _goto_teimoso(page):
         if getattr(page, "_ja_aberta", None) == url:   # 31/12: a página já está aberta e boa (ver _1win): não recarrega
             page._ja_aberta = None
             return None
+        pedido, url = url, _ivi_direto(url)
         # 31/12 (1win): quem chama também repete -> eram 9 idas (2 min e meio) com o proxy fora. Acabou de falhar 3 vezes: agora uma só
         ss = esperas(url)
         n = 1 if time.time() - getattr(page, "_falhou", 0) < 60 else len(ss) + 1
@@ -1090,6 +1112,7 @@ def _goto_teimoso(page):
             try:
                 r = await orig(url, **kw)
                 page._falhou = 0
+                await _ivi_montou(page, url)
                 return r
             except Exception as e:
                 if i == n - 1 and _ERR_REDE.search(str(e)):
@@ -1098,6 +1121,8 @@ def _goto_teimoso(page):
                     raise
                 print(f"abrir {str(url)[:60]}: {str(e)[:70]} — tento de novo", flush=True)
                 await asyncio.sleep(ss[i])
+                if i == n - 2:   # última ida: se a casa mudou de endereço, o da tip ainda leva para o novo
+                    url = pedido
     page.goto, page.reload = goto, reload
     page._teimoso = True
 

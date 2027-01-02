@@ -82,7 +82,7 @@ async def saude():
 async def goto():
     dorme = []
     ns = {"re": re, "time": time, "asyncio": types.SimpleNamespace(sleep=lambda s: (dorme.append(s), asyncio.sleep(0))[1])}
-    exec(compile(ast.Module(pega("_ERR_REDE", "_goto_teimoso"), []), "a", "exec"), ns)
+    exec(compile(ast.Module(pega("_ERR_REDE", "_ivi_direto", "_ivi_montou", "_goto_teimoso"), []), "a", "exec"), ns)
     idas = []
 
     class Pg:
@@ -127,6 +127,28 @@ async def goto():
     ok("Ivibet: recarregar insiste uns 35 s", await recarrega(ivi, "net::ERR_FAILED") == "caiu" and len(idas) == 5 and 30 <= sum(dorme) <= 45)
     ok("Ivibet: voltou na 4ª, segue", await recarrega(ivi, "net::ERR_FAILED", 4) == "recarregou" and len(idas) == 4)
     ok("outra casa: 3 vezes, 6 s", await recarrega("https://x.casa/?u=ivibet", "net::ERR_FAILED") == "caiu" and len(idas) == 3 and sum(dorme) == 6)
+    # 02/01 (Bika): ivibet.com é recusado por dois dos proxies dele -> vai direto em ivi-betwins.com; só a última ida usa o endereço da tip
+    D, B = ns["_ivi_direto"], "https://ivi-betwins.com"
+    ok("Ivibet: endereço direto", [D(u) for u in ("https://ivibet.com/", "https://ivibet4.com/pt/prematch/football/1-a/2-b?x=1", "https://ivibet.com", B + "/pt/live", "https://x.com/?u=https://ivibet.com/", "https://notivibet.com/", "about:blank")]
+       == [B + "/", B + "/br/prematch/football/1-a/2-b?x=1", B + "/", B + "/pt/live", "https://x.com/?u=https://ivibet.com/", "https://notivibet.com/", "about:blank"])
+    q = Pg(); q.ruim = True; ns["_goto_teimoso"](q); idas.clear()
+    try:
+        await q.goto("https://ivibet.com/pt/x")
+    except RuntimeError:
+        pass
+    ok("Ivibet fora: 4 idas diretas e a última no endereço da tip", idas == [B + "/br/x"] * 4 + ["https://ivibet.com/pt/x"])
+    q = Pg(); q.ruim = False; ns["_goto_teimoso"](q); dorme.clear(); leu = []
+
+    async def evaluate(js):
+        leu.append(js)
+        if len(leu) == 1:
+            raise RuntimeError("Execution context was destroyed")
+        return len(leu) >= 30
+    q.evaluate = evaluate
+    await q.goto("https://ivibet4.com/pt/prematch/football/1/2")
+    ok("Ivibet: espera os mercados aparecerem", len(leu) == 30 and sum(dorme) == 14.5)
+    leu.clear(); await q.goto("https://ivibet.com/"); await q.goto("https://x.casa/pt/prematch/1")
+    ok("página inicial e outra casa: não espera", not leu)
     ok("erro que não é de rede: não repete", await recarrega(ivi, "Target crashed") == "caiu" and len(idas) == 1)
 
 
