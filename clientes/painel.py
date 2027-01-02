@@ -35,6 +35,7 @@ import login_casa as LC         # 31/12 (Victor): login automático, só para qu
 import px_saude as PS             # 31/12: o proxy abre conexão com a casa?
 import vigia as VG              # 31/12 (Victor): separa e junta os erros das apostas
 import filtros as FI            # 30/12 (Victor): esportes e odd que o cliente escolheu em cada casa
+import sessao as SE              # 02/01: o saldo no topo da página, na hora de conectar
 import perdidas as PD           # 01/01 (Victor): tips que chegaram com o robô pausado
 
 PASTA = Path(os.environ.get("CLIENTES_PASTA", "/opt/clientes"))
@@ -217,7 +218,7 @@ def criar_banco():
             c.execute("alter table casas add column proxy text")
         except Exception:
             pass
-        for col in ("ativa integer default 1", "saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "bloqueada real", "sem_proxy integer default 0", "desl_aviso real", "apelido text", "apelido_meu text"):   # 30/12: saldo / sessão / proxy por casa
+        for col in ("ativa integer default 1", "saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "bloqueada real", "sem_proxy integer default 0", "desl_aviso real", "apelido text", "apelido_meu text", "saldo_ver real"):   # 30/12: saldo / sessão / proxy por casa
             try:
                 c.execute(f"alter table casas add column {col}")
             except Exception:
@@ -751,6 +752,14 @@ async def conferir_login(cli, casa):
                 pass
         if not saiu or dentro:   # 31/12: de quem é essa conta (só o começo do e-mail, para os avisos)
             set_casa(cli["id"], casa, apelido=await AP.da_pagina(pg, achado))
+            # 02/01 (Victor: casa sem saldo no painel): já mostra o saldo ao conectar. Na dúvida (ou 0,00, que pode ser a casa carregando)
+            # fica vazio e o robô lê em seguida; o saldo de antes some, porque pode ser de outra conta
+            try:
+                sd = SE.saldo_topo(await pg.evaluate(SE.JS))
+            except Exception:
+                sd = []
+            sd = sd[0] if len(sd) == 1 and sd[0][0] else None
+            set_casa(cli["id"], casa, saldo=sd and sd[0], saldo_moeda=sd and sd[1], saldo_t=time.time() if sd else None)
         if saiu and not dentro:
             return False, "a conta não estava logada (apareceu o botão de entrar)"
         return (True, "") if dentro else ("?", "")
@@ -1307,7 +1316,7 @@ class H(BaseHTTPRequestHandler):
                 casa = str(q.get("casa") or "")
                 if not chave_ok(casa):
                     return self._json({"erro": "casa?"}, 400)
-                set_casa(cid, casa, sem_saldo=0)
+                set_casa(cid, casa, sem_saldo=0, saldo_ver=time.time())
                 evento(cid, f"depositou na {nome_conta(casa)} (casa liberada)")
                 return self._json(estado_cliente(self._cli()))
             if rota == "/casa_proxy":   # 30/12 (dono): o cliente escolhe se a casa abre pelo proxy dele ou pela rede do servidor
@@ -1349,7 +1358,7 @@ class H(BaseHTTPRequestHandler):
                 if rota == "/janela_sim":   # 31/12: a conferência não deu, mas a pessoa viu o saldo dela na janela (vale só logo depois do Terminei)
                     if time.time() - DUVIDA.pop((cid, casa), 0) > 1800:
                         return self._json({"erro": "toque em Conectar e entre na casa de novo"}, 400)
-                    set_casa(cid, casa, estado="ok", quando=time.time(), deslogada=0, bloqueada=0)
+                    set_casa(cid, casa, estado="ok", quando=time.time(), deslogada=0, bloqueada=0, saldo=None, saldo_t=None)
                     evento(cid, f"conectou a {nome_conta(casa)} (viu o saldo na janela; o painel não conseguiu conferir)")
                     return self._json(estado_cliente(self._cli()))
                 if rota == "/janela_barrou":   # 30/12: o cliente diz que a casa mostrou a verificação e não deixou entrar

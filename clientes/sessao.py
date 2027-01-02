@@ -47,6 +47,59 @@ def pista(d):
     return " | ".join(list(vs)[:8]) or "nada no topo"
 
 
+_REAIS = re.compile(r"^(?:saldo\s*:?\s*)?(R\$|BRL|USDC|USDT|USD|US\$)\s*(\d[\d.,]*)$|^(\d[\d.,]*)\s*(BRL|USDC|USDT)$", re.I)
+
+
+def numero(s):
+    """'1.234,56' · '1,234.56' · '345.25' · '1.234' -> float; None = não sei ler."""
+    s = (s or "").strip().rstrip(".,")
+    if not re.fullmatch(r"\d+|\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+[.,]\d{1,2}", s):
+        return None
+    m = re.fullmatch(r"(.*?)(?:[.,](\d{1,2}))?", s)
+    return float(re.sub(r"\D", "", m.group(1)) + "." + (m.group(2) or "0"))
+
+
+def saldo_topo(d):
+    """02/01: o saldo no topo da página -> [(valor, moeda)], sem repetir. Mais de um = a casa mostra outro valor junto (bônus, outra carteira)."""
+    r = []
+    for t in (d or {}).get("topo") or ():
+        m = _REAIS.search(t)
+        v = numero(m.group(2) or m.group(3)) if m else None
+        if v is not None:
+            x = (v, "R$" if (m.group(1) or m.group(4)).upper() in ("R$", "BRL") else "US$")
+            if x not in r:
+                r.append(x)
+    return r
+
+
+def escolhe(casa_leu, topo):
+    """a leitura que o robô usa para apostar (ou None) + o que está no topo -> (valor, moeda), ou None se as duas não batem ou há dúvida."""
+    if casa_leu:
+        mesma = [x for x in topo if x[1] == casa_leu[1]]
+        return casa_leu if not mesma or casa_leu in mesma else None
+    return topo[0] if len(topo) == 1 else None
+
+
+async def ler_saldo(A, page, casa):
+    """02/01 (Victor: casas com saldo errado ou sem saldo no painel): página aberta e logada -> (valor, moeda) ou None na dúvida.
+    Só vale o que apareceu igual duas vezes seguidas; zero, só se continuar zero até o fim (a casa mostra 0,00 enquanto carrega)."""
+    antes = visto = None
+    for n in range(8):
+        try:
+            try:
+                leu = await A.saldo_na_tela(page, A.base(casa))
+            except Exception:
+                leu = None
+            visto = escolhe(leu, saldo_topo(await page.evaluate(JS)))
+        except Exception:   # a página recarregou no meio
+            visto = None
+        if visto and visto == antes and (visto[0] or n == 7):
+            return visto
+        antes = visto
+        await page.wait_for_timeout(1000)
+    return None
+
+
 async def _olhar(page, url):
     """abre a página e lê até SEGUNDOS. Logada vale na hora; deslogada só se foi assim em todas as leituras da segunda metade."""
     await page.goto(url, wait_until="domcontentloaded", timeout=40000)
@@ -89,9 +142,14 @@ async def conferir(A, cli, casa):
                 r = await _olhar(page, URL[A.base(casa)])
             if r == "?":
                 return r, pista(await page.evaluate(JS))
+            if r == "logada":
+                if s := await ler_saldo(A, page, casa):
+                    A._gs(page, *s)
+                else:
+                    return r, "saldo? " + pista(await page.evaluate(JS))
             return r, ""
         tk = asyncio.create_task(vai())
-        fim = time.time() + 150
+        fim = time.time() + 210
         try:
             while not tk.done():
                 await asyncio.wait({tk}, timeout=0.3)

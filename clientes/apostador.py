@@ -959,9 +959,11 @@ async def _guardar_cookies(cid, casa, ctx):
 
 
 async def fechar(k):
+    saldo_de(*k)   # 02/01: guarda o que essa página leu; sem isto a marca ficava solta e podia ir para a página de outra conta
     n = NAV.pop(k, None)
     if not n:
         return
+    SALDO_PAG.pop(id(n["page"]), None)
     await _guardar_cookies(k[0], k[1], n["ctx"])
     try:
         await n["ctx"].close()
@@ -2243,11 +2245,13 @@ async def _ev_bk(page, casa, i, cf, real):
                     return True, f"✅ {_r(brl)} ({u:g}u) @ {odd}", odd, brl
                 await page.wait_for_timeout(1000)
             s2, _ = await EVA._bk_saldo(page)
+            _gs(page, s2)
             if s is not None and s2 is not None and s2 <= s - brl + 0.01:
                 return True, f"✅ {_r(brl)} @ {odd} (demorou a confirmar, mas o saldo caiu: entrou)", odd, brl
             await EVA._bk_limpar(page)
             return False, "a Betako ficou 40 s confirmando e não aceitou (o saldo não caiu) — não entrou", odd, brl
     s2, _ = await EVA._bk_saldo(page)
+    _gs(page, s2)
     if s is not None and s2 is not None and s2 <= s - brl + 0.01:
         return True, f"✅ {_r(brl)} @ {odd} (o saldo caiu: entrou)", odd, brl
     return False, "cliquei em Apostar mas a Betako não confirmou — CONFIRA NA CASA", odd, brl
@@ -2312,6 +2316,7 @@ async def _ev_bf(page, casa, i, cf, real):
         except Exception:
             pass
         s2 = await BF.saldo(page)
+        _gs(page, s2)   # 02/01: o painel ficava com o saldo de antes da aposta
         if s2 is not None and s2 <= saldo - brl * 0.5:
             ok, msg2 = True, f"o saldo caiu para {_r(s2)} (entrou)"
         elif s2 is not None:
@@ -2332,7 +2337,7 @@ async def _ev_ivi(page, casa, i, cf, real):
         vu["u"], v = _ev_valor(o, i, cf)
         return v
     ok, msg, brl, odd = await IV.montar(page, i, stake_de, minimo)
-    _gs_ivi(page, IV)
+    await _gs_ivi(page, IV, msg)
     if not ok:
         return False, str(msg).replace("da principal ", "").replace("não está logada", "não está logada (conecte de novo no painel)"), odd, 0
     if odd and odd > float(cf.get("ev_odd_max", 100)) + 1e-9:
@@ -2369,10 +2374,38 @@ def _gs(page, v, moeda="R$"):
         pass
 
 
-def _gs_ivi(page, IV):
-    u = getattr(IV, "ULT_SALDO", None)
-    if u and time.time() - float(u[1]) < 120:
-        _gs(page, u[0])
+async def _gs_ivi(page, IV, msg=""):
+    """02/01: lê o saldo no bilhete DESTA página. (O IV.ULT_SALDO é um só para todos os clientes: o saldo de um ia parar no painel do outro.)"""
+    try:
+        m = re.search(r"tem R\$ (\d+,\d\d)", str(msg)) or re.search(r"\n([\d.]+)\nR\$\nR\$\n5\n", await page.evaluate(IV.BILHETE))
+        if m:
+            _gs(page, float(m.group(1).replace(",", ".")))
+    except Exception:
+        pass
+
+
+async def saldo_na_tela(page, casa):
+    """02/01: página já aberta -> (valor, moeda) pela mesma leitura que o robô usa antes de apostar, ou None (a casa não tem uma)."""
+    moeda = "R$"
+    if casa in PLAT:
+        v = (await _ler_saldo_casa(page))[0]
+    elif casa in ("cocobet", "mystake", "botaficha"):
+        v = await (BF if casa == "botaficha" else MS if casa == "mystake" else CB).saldo(page)
+    elif casa == "jogou":
+        v = await _jg_saldo(page)
+    elif casa == "1win":
+        i = await W.ler(page)
+        c = str((i or {}).get("carteira") or "").replace("\xa0", " ")
+        v = W.num_br(c) if re.match(r"(BRL|R\$)\s", c) else W.saldo_usd(i)
+        moeda = "R$" if re.match(r"(BRL|R\$)\s", c) else "US$"
+    elif casa in ("bullsw", "copawin"):
+        B = BU if casa == "bullsw" else CW
+        v = B.saldo(await B.ler(page))
+    elif casa == "chutedasorte":
+        v = CH.reais((await page.evaluate(CH.JS_BILHETE))["saldo"])
+    else:
+        return None
+    return None if v is None else (float(v), moeda)
 
 
 def saldo_esquece(cid, casa):
@@ -2408,7 +2441,7 @@ async def executar_ivi(cli, casa, i, brl, real, odd_min):
             try:
                 async def _vai():
                     ok, msg, v, odd = await IV.montar(page, i, lambda o: brl, odd_min)
-                    _gs_ivi(page, IV)
+                    await _gs_ivi(page, IV, msg)
                     if not ok:
                         return False, str(msg).replace("da principal ", "").replace("não está logada", "não está logada (conecte de novo no painel)"), odd, 0
                     if not real:

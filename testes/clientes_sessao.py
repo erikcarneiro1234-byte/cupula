@@ -43,7 +43,13 @@ PAG = {"html": FORA, "idas": 0}
 
 class Falso:
     def __init__(self, ctx):
-        self.ctx, self.NAV, self.TRAVAS, self.fechou = ctx, {}, {}, 0
+        self.ctx, self.NAV, self.TRAVAS, self.fechou, self.leu = ctx, {}, {}, 0, []
+
+    def _gs(self, page, v, moeda="R$"):
+        self.leu.append((v, moeda))
+
+    async def saldo_na_tela(self, page, casa):
+        return PAG.get("casa_leu")
 
     base = staticmethod(lambda k: str(k or "").split("~")[0])
     _chrome_vivo = staticmethod(lambda p: False)
@@ -95,6 +101,22 @@ async def paginas():
             ok("  ... abri só para olhar: fechei", A.fechou == 1 and not A.NAV)
             if quer == "deslogada":
                 ok("  ... conferiu duas vezes", PAG["idas"] == 2, PAG["idas"])
+        # o saldo que vai para o painel
+        ZERO = CAB % "<span id=s>R$ 0,00</span><button>Depositar</button>"
+        for nome, html, leu, quer in (("lê o topo", DENTRO, None, [(112.5, "R$")]), ("R$ separado", COCO, None, [(345.25, "R$")]), ("vírgula de milhar", THUNDER, None, [(9999.99, "R$")]),
+                                      ("as duas leituras batem", DENTRO, (112.5, "R$"), [(112.5, "R$")]), ("as duas não batem: não grava", DENTRO, (50.0, "R$"), []),
+                                      ("saldo + bônus no topo: não grava", CAB % "<span>R$ 10,00</span><span>R$ 25,00</span>", None, []),
+                                      ("saldo + bônus, mas a leitura da aposta sabe qual é", CAB % "<span>R$ 10,00</span><span>R$ 25,00</span>", (10.0, "R$"), [(10.0, "R$")]),
+                                      ("zero enquanto carrega", ZERO + "<script>setTimeout(()=>{s.innerText='R$ 1.723,10'},3000)</script>", None, [(1723.1, "R$")]),
+                                      ("zero de verdade", ZERO, None, [(0.0, "R$")]), ("só Depositar, sem número", CAB % "<button>Depositar</button>", None, [])):
+            PAG["casa_leu"] = leu
+            r, A = await ve(html)
+            ok(f"saldo: {nome}", r == "logada" and A.leu == quer, (r, A.leu))
+        PAG["casa_leu"] = None
+        r, A = await ve(FORA)
+        ok("saldo: conta fora não grava nada (nem o R$ 50 do anúncio)", A.leu == [])
+        for t, v in (("1.234,56", 1234.56), ("1,234.56", 1234.56), ("1.234", 1234), ("0,5", .5), ("12", 12), ("1.2.3", None), ("", None)):
+            ok(f"número {t!r}", SE.numero(t) == v, SE.numero(t))
         PAG["html"] = CAB % "<span>BRL</span><span>12.34 pts</span><span>fulano@x.com 1.23</span>"
         r = await SE.conferir(Falso(ctx), cli, "casa")
         ok("não sei: o registro diz o que viu, sem número nem e-mail", r[0] == "?" and "BRL" in r[1] and "99.99" in r[1] and "@" not in r[1] and "12" not in r[1], r)
@@ -136,10 +158,10 @@ def db():
 
 with db() as c:
     c.execute("create table apostas(id integer primary key, cliente, quando, post, tipster, casa, jogo, pick, odd, u, valor, modo, status, msg, unique(cliente, post))")
-    c.execute("create table casas(cliente, casa, quando real, saldo_t real, deslogada real, desl_aviso real, sessao text, sessao_t real, sessao_ok real)")
+    c.execute("create table casas(cliente, casa, quando real, saldo_t real, deslogada real, desl_aviso real, sessao text, sessao_t real, sessao_ok real, saldo real, saldo_moeda text, saldo_ver real)")
     c.execute("create table eventos(quando, cliente, texto)")
 arv = ast.parse((RAIZ / "clientes/robo_cli.py").read_text(encoding="utf-8"))
-quer = {"_deslogou", "_tip_espera", "_poe_na_fila", "_sessao_uma", "_AVISO_ESPERA", "_ini_ts", "BRT"}
+quer = {"_deslogou", "_tip_espera", "_poe_na_fila", "_sessao_uma", "_AVISO_ESPERA", "_ini_ts", "BRT", "_SALDO_ZERO", "saldo_depois"}
 arv.body = [x for x in arv.body if getattr(x, "name", None) in quer or (isinstance(x, ast.Assign) and getattr(x.targets[0], "id", None) in quer)]
 AVISOS, RODOU, LIKE, EST = [], [], [], {}
 sys.modules["bot_cli"] = types.SimpleNamespace(avisar=lambda cid, txt, *a: AVISOS.append(txt))
@@ -158,6 +180,7 @@ async def conferir(A, cli, casa):
         A.NAV.pop((5, "x"))
     if EST.get("no_meio"):
         EST["no_meio"]()
+    SALDOS[(5, casa)] = (*EST["saldo"], time.time()) if EST.get("saldo") else SALDOS.get((5, casa))
     return EST["viu"], ""
 
 
@@ -190,9 +213,12 @@ async def dorme(s):
     await asyncio.sleep(0)
 
 
-Afake = types.SimpleNamespace(base=Falso.base, NAV={}, entrar_agora=entrar_agora, aquecer=lambda clis: EST.update(aqueceu=len(clis)))
+async def nada(*a):
+    pass
+SALDOS = {}
+Afake = types.SimpleNamespace(saldo_de=lambda *k: SALDOS.get(k), base=Falso.base, NAV={}, entrar_agora=entrar_agora, aquecer=lambda clis: EST.update(aqueceu=len(clis)))
 aio = types.SimpleNamespace(**{k: getattr(asyncio, k) for k in ("to_thread", "wait_for")}, sleep=dorme)
-ns = {"re": re, "VG": VG, "time": time, "json": json, "db": db, "A": Afake, "asyncio": aio, "datetime": datetime, "timedelta": timedelta, "timezone": timezone,
+ns = {"_guardar_mail": nada, "_INCERTO": re.compile("CONFIRA"), "re": re, "VG": VG, "time": time, "json": json, "db": db, "A": Afake, "asyncio": aio, "datetime": datetime, "timedelta": timedelta, "timezone": timezone,
       "nomec": lambda c, k: k, "MP": types.SimpleNamespace(ativo=lambda c: True), "TG": types.SimpleNamespace(reagiu=reagiu), "clientes_ligados": ligados, "decidir": decidir,
       "_deslike": deslike, "_rodar": _rodar, "_tarefa": lambda x: None, "_avisa_falta": lambda *a: None,
       "SE": types.SimpleNamespace(URL={"bullsw": "x"}, A_CADA=2400, conferir=conferir), "LC": types.SimpleNamespace(pode=lambda cid, casa: EST.get("login") is not None)}
@@ -263,6 +289,36 @@ async def robo():
     zera(viu="logada"); casa()
     await R._sessao_uma()
     ok("não fechou nenhum: não mexe", "aqueceu" not in EST)
+    # o saldo no painel
+    agora = time.time()
+    zera(viu="logada", saldo=(80.0, "R$")); casa(saldo=500, saldo_t=agora - 9000)
+    await R._sessao_uma()
+    ok("painel: saldo velho troca pelo de agora", le()["saldo"] == 80 and le()["saldo_t"] >= agora, le())
+    zera(viu="logada"); casa(saldo=500, saldo_t=agora - 9000); SALDOS[(5, "bullsw")] = (7.0, "R$", agora - 5000)
+    await R._sessao_uma()
+    ok("painel: não leu agora -> leitura antiga não vira nova", le()["saldo"] == 500 and le()["saldo_t"] < agora - 8000, le())
+    SALDOS.clear()
+    zera(viu="logada"); casa(quando=time.time())
+    await R._sessao_uma(); await R._sessao_uma()
+    ok("painel: acabou de conectar e está sem saldo: lê já, uma vez só", EST["olhou"] == 1, EST)
+    zera(viu="logada"); casa(quando=time.time() - 60, saldo_t=time.time() - 50, sessao_t=time.time() - 50, saldo_ver=time.time())
+    await R._sessao_uma(); await R._sessao_uma()
+    ok("painel: Já depositei / apostou sem ler: lê já, uma vez só", EST["olhou"] == 1, EST)
+    zera(viu="logada", saldo=(0.0, "R$")); casa(saldo=500, saldo_moeda="R$", saldo_t=agora - 9000)
+    await R._sessao_uma()
+    um = le()["saldo"]
+    await asyncio.sleep(1.1)
+    await R._sessao_uma(); await R._sessao_uma()
+    ok("painel: 0,00 em quem tinha dinheiro só vale na 2ª leitura", um == 500 and le()["saldo"] == 0 and EST["olhou"] == 2, (um, le()))
+    SALDOS.clear()
+    casa(saldo=500, saldo_moeda="R$", saldo_t=5)
+    t0 = time.time(); SALDOS[(5, "bullsw")] = (300.0, "R$", t0 - 999)
+    await R.saldo_depois(ligados()[0], "bullsw", True, True, 50, "✅ feita", t0)
+    ok("aposta sem leitura nova: não inventa saldo, pede para ler", le()["saldo"] == 500 and le()["saldo_t"] == 5 and le()["saldo_ver"] >= t0, le())
+    SALDOS[(5, "bullsw")] = (300.0, "R$", time.time())
+    await R.saldo_depois(ligados()[0], "bullsw", True, True, 50, "✅ feita", t0)
+    ok("aposta com leitura nova: desconta o valor", le()["saldo"] == 250, le())
+    SALDOS.clear()
     zera(viu="deslogada", modo="teste"); casa()
     ok("modo teste: não confere", await R._sessao_uma() is None)
     zera(viu="deslogada"); casa()

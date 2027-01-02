@@ -37,3 +37,10 @@ A principal (cupula-a1, ARM grátis) ficou só com o robô do dono e a Cúpula. 
 ## 31/12 — Thunderpick "0 seleções" e ensaio
 - O site lembra se o painel do bilhete ficou fechado; fechado, os `delete-button-*` não existem na tela e clicar de novo na odd TIRA a seleção. `_tp_painel` abre antes; a verdade do bilhete é `localStorage['thp.betSlip'].ids` (`_tp_no_bilhete`). Teste: testes/clientes_thunderpick_painel.py.
 - `testes/ensaio_bilhetes.py`: monta bilhetes das tips recentes nas casas, em navegador vazio (nenhuma conta), e nunca clica em apostar. Rodar antes de subir mudança no apostador.
+
+## Saldo no painel (02/01/2027)
+- Antes só mudava quando o robô montava aposta na casa: sem aposta = sem saldo (a Thunderpick nunca mostrava), e depois de um green, depósito
+  ou aposta na mão ficava velho. Além disso, na Ivibet o saldo de um cliente podia ir para o painel de outro (IV.ULT_SALDO é um só para todos).
+- Agora a conferência de sessão (`sessao.ler_saldo`, ~40 min por conta) também lê o saldo; lê logo depois de conectar, de "Já depositei" e de
+  aposta em que o bilhete não mostrou o saldo (coluna `saldo_ver`). Leituras que não batem (bônus no topo) não são gravadas: o registro diz
+  "logada saldo? ...". 0,00 em quem tinha dinheiro só vale na 2ª leitura. Contas do modo teste, pausadas ou deslogadas não são conferidas.

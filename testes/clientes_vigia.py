@@ -164,7 +164,7 @@ ZERO, POUCO = "💸 saldo R$ 0.00, precisa de R$ 50,00", "💸 saldo R$ 12.00, p
 PAUSAS = []
 
 
-async def _sd(cli, casa, ok_, real, valor, res):
+async def _sd(cli, casa, ok_, real, valor, res, *a):
     PAUSAS.append("💸" in res)
     return ""
 ns["saldo_depois"] = _sd

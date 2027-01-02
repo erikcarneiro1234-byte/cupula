@@ -70,7 +70,7 @@ def criar():
             c.execute("alter table casas add column ativa integer default 1")
         except sqlite3.OperationalError:
             pass
-        for col in ("saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "bloqueada real", "sem_proxy integer default 0", "apelido text", "apelido_meu text", "sessao text", "sessao_t real", "sessao_ok real", "desl_aviso real"):   # 30/12: aviso de saldo / sessão / proxy por casa
+        for col in ("saldo real", "saldo_moeda text", "saldo_t real", "sem_saldo real", "deslogada real", "bloqueada real", "sem_proxy integer default 0", "apelido text", "apelido_meu text", "sessao text", "sessao_t real", "sessao_ok real", "desl_aviso real", "saldo_ver real"):   # 30/12: aviso de saldo / sessão / proxy por casa
             try:
                 c.execute(f"alter table casas add column {col}")
             except Exception:
@@ -493,11 +493,16 @@ def saldo_estranho(cli, casa, valor, res):
     return True
 
 
-async def saldo_depois(cli, casa, ok, real, valor, res):
+async def saldo_depois(cli, casa, ok, real, valor, res, desde=0):
     """30/12: depois de cada bilhete -> guarda o último saldo lido da conta (painel), põe a linha 🏦 no aviso e, se faltou
     saldo (💸), pausa a casa e avisa o cliente (uma vez por pausa). -> texto extra para o aviso ('' se nada)."""
     sd = A.saldo_de(cli["id"], casa)
+    if sd and sd[2] < desde:   # 02/01: leitura de outra hora não vale para esta aposta (ia para o painel como se fosse de agora)
+        sd = None
     extra = ""
+    if not sd and ok and real:   # a casa não mostrou o saldo no bilhete (Thunderpick): a conferência abre a casa e lê
+        with db() as c:
+            c.execute("update casas set saldo_ver=? where cliente=? and casa=?", (time.time(), cli["id"], casa))
     if not re.search(r"não está logad|deslogad", res or "", re.I):
         await _guardar_mail(cli, casa)
     if sd:
@@ -1329,6 +1334,9 @@ async def _varrer(cid):
         await asyncio.to_thread(bot_cli.avisar, cid, "🔎 Da lista da pausa, não peguei:\n" + "\n".join(ls), True)
 
 
+_SALDO_ZERO = {}   # (cliente, casa) -> quando a conferência leu 0,00 numa conta que tinha dinheiro
+
+
 async def _sessao_uma():
     """31/12: confere UMA conta (a que está há mais tempo sem prova de que continua logada). -> o que viu, ou None se não era hora."""
     agora, fila = time.time(), []
@@ -1347,6 +1355,9 @@ async def _sessao_uma():
                 continue
             # saldo lido numa aposta ou login feito no painel também provam que está logada
             t = max(float(r.get(k) or 0) for k in (("sessao_t",) if r.get("deslogada") else ("sessao_t", "saldo_t", "quando")))
+            # 02/01 (Victor: casa sem saldo no painel): acabou de conectar, apostou sem ler o saldo ou depositou -> lê já, uma vez
+            if float(r.get("sessao_t") or 0) < max(float(r.get("saldo_ver") or 0), 0 if r.get("saldo_t") else float(r.get("quando") or 0)):
+                t = 0
             if agora - t > SE.A_CADA * (1 + (cli["id"] * 7 + sum(map(ord, casa))) % 30 / 100):
                 fila.append((t, casa, cli))
     if not fila:
@@ -1354,6 +1365,8 @@ async def _sessao_uma():
     _, casa, cli = min(fila, key=lambda x: x[0])
     abertos = set(A.NAV)
     viu, det = await SE.conferir(A, cli, casa)
+    sd = A.saldo_de(cli["id"], casa) if viu == "logada" else None
+    sd = sd if sd and sd[2] >= agora else None
     if abertos - set(A.NAV):   # no limite de navegadores, a conferência fechou um aquecido: reabre já (a próxima tip não espera o Chrome)
         _tarefa(A.aquecer(clientes_ligados(todos=True)))
     if viu == "ocupada":
@@ -1362,12 +1375,19 @@ async def _sessao_uma():
         c.execute("update casas set sessao=?, sessao_t=? where cliente=? and casa=?", (f"{viu} {det}".strip(), time.time(), cli["id"], casa))
         if viu == "logada":
             c.execute("update casas set deslogada=0, sessao_ok=? where cliente=? and casa=?", (time.time(), cli["id"], casa))
+        r = cs.get((cli["id"], casa)) or {}
+        if sd and not sd[0] and float(r.get("saldo") or 0) and agora - _SALDO_ZERO.pop((cli["id"], casa), 0) > 3600:
+            # tinha dinheiro e agora leu 0,00: pode ser a casa ainda carregando (1win, 01/01) -> só vale se a próxima leitura repetir
+            _SALDO_ZERO[(cli["id"], casa)] = agora
+            c.execute("update casas set saldo_ver=? where cliente=? and casa=?", (time.time() + 1, cli["id"], casa))
+        elif sd:
+            c.execute("update casas set saldo=?, saldo_moeda=?, saldo_t=? where cliente=? and casa=?", (sd[0], sd[1], sd[2], cli["id"], casa))
         # só acredito em "deslogada" na casa em que essa conferência já reconheceu alguma conta logada (a de qualquer cliente):
         # casa que mude a página não pode pausar a conta de quem está dentro
         provada = any(r["sessao_ok"] and A.base(r["casa"]) == A.base(casa) for r in c.execute("select casa, sessao_ok from casas"))
         antes = (cs.get((cli["id"], casa)) or {}).get("quando")
         mudou = c.execute("select quando from casas where cliente=? and casa=?", (cli["id"], casa)).fetchone()["quando"] != antes   # entrou pelo painel agora
-    if viu != "logada":
+    if viu != "logada" or det:
         print(f"sessão: cliente {cli['id']} {casa}: {viu} {det}", flush=True)
     if viu == "deslogada" and provada and not mudou:
         try:   # tem login salvo: entra sozinho, e o cliente nem precisa saber
@@ -1465,7 +1485,7 @@ async def _rodar(cli, aid, casa, t, valor):
                 VG.anotar(c, casa, cru, t.get("jogo") or "", t.get("pick") or "", aid, arq)
         except Exception as e:
             print("vigia anotar:", repr(e)[:150], flush=True)
-    sx = await saldo_depois(cli, casa, ok, real, valor, res)
+    sx = await saldo_depois(cli, casa, ok, real, valor, res, t0)
     if ok and real:
         if t.get("_ivi"):
             mt, ap = (t["_ivi"].get("aposta_top") or ""), (t["_ivi"].get("aposta_sel") or "")
@@ -2287,7 +2307,7 @@ async def _rodar_ev(cli, aid, casa, i):
         c.execute("update apostas set status=?, msg=?, odd=coalesce(?, odd), valor=case when ? > 0 then ? else valor end where id=?",
                   (st, res[:400], odd, valor or 0, valor or 0, aid))
     print(f"cliente {cli['id']} EV+ {A.nome(casa)}: {res[:160]}", flush=True)
-    sx = await saldo_depois(cli, casa, ok, real, valor, res)
+    sx = await saldo_depois(cli, casa, ok, real, valor, res, t0)
     if ok and real and valor:
         track_planilhar(cli, aid, casa, i.get("jogo") or "", i.get("aposta_top") or "", i.get("aposta_sel") or "", odd or i.get("odd"),
                         valor, i.get("inicio"), "AutoTracker EV+")
