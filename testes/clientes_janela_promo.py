@@ -8,7 +8,7 @@ sp = importlib.util.spec_from_file_location("cocobet", RAIZ / "robo/casas/cocobe
 CB = importlib.util.module_from_spec(sp); sp.loader.exec_module(CB)
 LIMPAR0 = CB.limpar
 arv = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
-arv.body = [x for x in arv.body if getattr(x, "name", "") in ("_mystake", "_fecha_promo", "_sem_promo", "_so_a_tip", "_ate", "_ler_ate", "vigia_janelas", "_vigiar") or getattr(getattr(x, "targets", [None])[0], "id", "") in ("JS_PROMO", "JS_FECHAR", "MS", "BIL_ANT", "_JOGOS_BIL")]
+arv.body = [x for x in arv.body if getattr(x, "name", "") in ("_mystake", "_fecha_promo", "_sem_promo", "_so_a_tip", "_ve_bilhete", "_ate", "_ler_ate", "vigia_janelas", "_vigiar") or getattr(getattr(x, "targets", [None])[0], "id", "") in ("JS_PROMO", "JS_FECHAR", "MS", "BIL_ANT", "_JOGOS_BIL")]
 NAV, CLIQUE = {}, contextvars.ContextVar("clique", default=None)
 ns = {"asyncio": asyncio, "NAV": NAV, "CLIQUE": CLIQUE, "re": re, "CB": CB, "Path": Path, "importlib": importlib}
 exec(compile(arv, "apostador", "exec"), ns)

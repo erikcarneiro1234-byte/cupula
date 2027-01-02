@@ -164,6 +164,20 @@ async def _ler_ate(page, M, seg, sobra=0):
     return await _ate(page, ler, seg)
 
 
+async def _ve_bilhete(page, m):
+    """texto do bilhete; vazio de verdade = a casa escreve isso na tela (CocoBet "Nenhuma aposta selecionada", MyStake "Nenhuma cota selecionada",
+    que o leitor do dono não conhece e devolve ''). '' = ainda não carregou."""
+    if tx := await m.texto_slip(page):
+        return tx
+    for fr in list(getattr(page, "frames", None) or []):
+        try:
+            if re.search(r"Nenhum[ao]? \w+ selecionad[ao]", await fr.evaluate("document.body.innerText"), re.I):
+                return "Nenhuma aposta selecionada"
+        except Exception:
+            pass
+    return ""
+
+
 def _so_a_tip(m, montar):
     """02/01 (Soler, CocoBet 10:33 e 11:26): página ainda em branco contava como bilhete vazio e a aposta ANTERIOR ficava no bilhete (mesmo nº de
     seleções -> passava). Agora só monta depois de VER o bilhete vazio, e recusa bilhete com os jogos da aposta anterior."""
@@ -198,7 +212,7 @@ def _sem_promo(m):
 
     async def _limpar(page):
         montando = getattr(page, "_montando", False)
-        if montando and not await _ate(page, m.texto_slip, 40):   # em branco não é vazio
+        if montando and not await _ate(page, lambda pg: _ve_bilhete(pg, m), 40):   # em branco não é vazio
             page._sem_tela = True
             return False
         for _ in range(3):
@@ -207,7 +221,7 @@ def _sem_promo(m):
             if not ok or not montando:
                 return ok
             await page.wait_for_timeout(2000)   # o bilhete guardado pode voltar logo depois de a página abrir
-            if "Nenhuma aposta selecionada" in (await m.texto_slip(page) or ""):
+            if "Nenhuma aposta selecionada" in await _ve_bilhete(page, m):
                 return True
         return False
 

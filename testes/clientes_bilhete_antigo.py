@@ -10,10 +10,10 @@ def modulo():
     return m
 CB0 = modulo()
 arv = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
-arv.body = [x for x in arv.body if getattr(x, "name", "") in ("_fecha_promo", "_sem_promo", "_so_a_tip", "_ate", "_ler_ate") or getattr(getattr(x, "targets", [None])[0], "id", "") in ("JS_PROMO", "JS_FECHAR", "BIL_ANT", "_JOGOS_BIL")]
-ns = {"asyncio": asyncio, "NAV": {}, "CLIQUE": contextvars.ContextVar("c", default=None), "re": re}
+arv.body = [x for x in arv.body if getattr(x, "name", "") in ("_mystake", "_fecha_promo", "_sem_promo", "_so_a_tip", "_ve_bilhete", "_ate", "_ler_ate") or getattr(getattr(x, "targets", [None])[0], "id", "") in ("JS_PROMO", "JS_FECHAR", "BIL_ANT", "_JOGOS_BIL")]
+ns = {"asyncio": asyncio, "NAV": {}, "CLIQUE": contextvars.ContextVar("c", default=None), "re": re, "CB": CB0, "Path": Path, "importlib": importlib}
 exec(compile(arv, "apostador", "exec"), ns)
-CB = ns["_sem_promo"](modulo())
+CB, MS = ns["_sem_promo"](modulo()), ns["_sem_promo"](ns["_mystake"]())
 
 # ATRASO = ms em branco; VOLTA = ms até o bilhete guardado reaparecer; TEIMA = a casa ignora o link e mostra sempre o antigo
 HTML = """<body style="margin:0"><div id=topo></div><div id=b style="position:absolute;left:1000px;width:300px"></div><script>
@@ -35,6 +35,9 @@ async def main():
         async def caso(nome, M, quer, atraso, volta=0, teima=False, sels=TIP, guardado='["11","12"]'):
             ctx = await b.new_context(viewport={"width": 1500, "height": 900})
             h = HTML.replace("ATRASO", str(atraso)).replace("VOLTA", str(volta)).replace("TEIMA", str(teima).lower())
+            if M is MS:   # os nomes da MyStake (foto de 02/01 12:10)
+                for x, y in (("Nenhuma aposta selecionada", "Nenhuma cota selecionada"), ("Probabilidades Totais", "Total de cotas"), ("Fazer Aposta", "Apostar"), ("Limpar Boletim", "Limpar Betslip")):
+                    h = h.replace(x, y)
             await ctx.route("**/*", lambda r: r.fulfill(body=h, content_type="text/html; charset=utf-8"))
             pg = await ctx.new_page()
             await pg.goto("https://cocobet.win/br/x")
@@ -54,6 +57,9 @@ async def main():
             caso("página rápida com bilhete antigo", CB, bom, 200),
             caso("bilhete antigo volta depois de aparecer vazio", CB, bom, 200, volta=6000),
             caso("bilhete já vazio", CB, bom, 200, guardado="[]"),
+            caso("MyStake com o bilhete vazio (Bika, 12:10)", MS, bom, 200, guardado="[]"),
+            caso("MyStake lenta com bilhete antigo", MS, bom, 6000),
+            caso("MyStake nunca abre: não aposta", MS, lambda r: r[0] is False and "não carregou" in r[1], 10 ** 7),
             caso("página nunca abre: não aposta", CB, lambda r: r[0] is False and "não carregou" in r[1], 10 ** 7),
             caso("a casa teima no bilhete anterior: não aposta", CB, lambda r: r[0] is False and "aposta anterior" in r[1], 200, teima=True))
         await b.close()
