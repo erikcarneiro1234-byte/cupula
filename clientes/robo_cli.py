@@ -949,7 +949,7 @@ def _proxima_conta(cli, casa, t, ok, res, pedido, feito):
 
 
 CASA_SITE = {"99play": "https://99play.io/sports", "betou": "https://betou.fun/sports", "br365": "https://br365.xyz/sports", "1win": "https://1win.com/pt",
-             "thunderpick": "https://thunderpick.io/", "ivibet": "https://ivi-betwins.com/", "jogou": "https://jogou.io/esportes/odds",
+             "thunderpick": "https://thunderpick.io/", "ivibet": "https://ivi-betwins.com/pt", "jogou": "https://jogou.io/esportes/odds",
              "chutedasorte": "https://br-chutedasorte.com/"}
 
 

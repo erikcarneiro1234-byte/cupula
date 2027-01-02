@@ -56,7 +56,7 @@ TECLADO_NUM = ("KP_0-0,KP_1-1,KP_2-2,KP_3-3,KP_4-4,KP_5-5,KP_6-6,KP_7-7,KP_8-8,K
 # Playwright (CocoBet/Bota Ficha guardam cookies de sessão que só ele lê). "proxy": 1 = a casa recusa o IP do servidor.
 CASAS = [
     {"k": "betou", "n": "Betou", "url": "https://betou.fun/sports", "sessao": 1},   # 31/12 (Bika: 3 vezes "não estava logada"): guarda os cookies antes de fechar e vê o que a janela mostrava
-    {"k": "ivibet", "n": "Ivibet", "url": "https://ivi-betwins.com/"},
+    {"k": "ivibet", "n": "Ivibet", "url": "https://ivi-betwins.com/pt"},
     {"k": "betako", "n": "Betako", "url": "https://betako.space/"},   # 30/12: /esportes dá 403 (Cloudflare) para quem chega de fora; a página inicial abre   # 30/12: betako.io saiu do ar (Bika: DNS_PROBE_FINISHED_NXDOMAIN)
     {"k": "cocobet", "n": "CocoBet", "url": "https://cocobet.win/br/sportsbook", "sessao": 1},
     {"k": "mystake", "n": "MyStake", "url": "https://mystake.win/br/sportsbook", "sessao": 1},   # 30/12 (dono): clone da CocoBet; mystake.win abre pelo servidor (o .com dava 403; o proxy do Soler recusa o .win: 572)   # 30/12 (Soler: INVALID_V3_CODE no login): Chrome comum

@@ -1057,10 +1057,10 @@ _ERR_REDE = re.compile(r"net::ERR_(HTTP_RESPONSE_CODE_FAILURE|FAILED|CONNECTION_
 
 def _ivi_direto(url):
     """02/01 (Bika, "não aceita proxy, mas pegou bet"): ivibet.com só redireciona para ivi-betwins.com, e dois dos três proxies dele recusam o
-    primeiro endereço (o terceiro leva ~30 s) -> vai direto no segundo, no /br, onde o redirecionamento
-    terminava (no /pt os mercados têm outros nomes: "Golos", "1.º tempo")."""
+    primeiro endereço (o terceiro leva ~30 s) -> vai direto no segundo, sempre no /pt: o robô lê
+    os textos de lá ("BOLETIM DE APOSTAS"); no /br é "BILHETE DE APOSTAS" e o bilhete dá "? seleções" (02/01 10:34, duas tips perdidas)."""
     m = re.match(r"https?://(?:www\.)?ivibet\d*\.com(/.*)?$", str(url or ""))
-    return url if not m else "https://ivi-betwins.com" + re.sub(r"^/pt(?=/|$)", "/br", m.group(1) or "/")
+    return url if not m else "https://ivi-betwins.com" + re.sub(r"^/(?:br(?=/|$)|$)", "/pt", m.group(1) or "/")
 
 
 async def _ivi_montou(page, url):

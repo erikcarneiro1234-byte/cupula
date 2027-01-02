@@ -129,14 +129,14 @@ async def goto():
     ok("outra casa: 3 vezes, 6 s", await recarrega("https://x.casa/?u=ivibet", "net::ERR_FAILED") == "caiu" and len(idas) == 3 and sum(dorme) == 6)
     # 02/01 (Bika): ivibet.com é recusado por dois dos proxies dele -> vai direto em ivi-betwins.com; só a última ida usa o endereço da tip
     D, B = ns["_ivi_direto"], "https://ivi-betwins.com"
-    ok("Ivibet: endereço direto", [D(u) for u in ("https://ivibet.com/", "https://ivibet4.com/pt/prematch/football/1-a/2-b?x=1", "https://ivibet.com", B + "/pt/live", "https://x.com/?u=https://ivibet.com/", "https://notivibet.com/", "about:blank")]
-       == [B + "/", B + "/br/prematch/football/1-a/2-b?x=1", B + "/", B + "/pt/live", "https://x.com/?u=https://ivibet.com/", "https://notivibet.com/", "about:blank"])
+    ok("Ivibet: endereço direto", [D(u) for u in ("https://ivibet.com/", "https://ivibet4.com/pt/prematch/football/1-a/2-b?x=1", "https://ivibet4.com/br/live", "https://ivibet.com", B + "/pt/live", "https://x.com/?u=https://ivibet.com/", "https://notivibet.com/", "about:blank")]
+       == [B + "/pt", B + "/pt/prematch/football/1-a/2-b?x=1", B + "/pt/live", B + "/pt", B + "/pt/live", "https://x.com/?u=https://ivibet.com/", "https://notivibet.com/", "about:blank"])
     q = Pg(); q.ruim = True; ns["_goto_teimoso"](q); idas.clear()
     try:
         await q.goto("https://ivibet.com/pt/x")
     except RuntimeError:
         pass
-    ok("Ivibet fora: 4 idas diretas e a última no endereço da tip", idas == [B + "/br/x"] * 4 + ["https://ivibet.com/pt/x"])
+    ok("Ivibet fora: 4 idas diretas e a última no endereço da tip", idas == [B + "/pt/x"] * 4 + ["https://ivibet.com/pt/x"])
     q = Pg(); q.ruim = False; ns["_goto_teimoso"](q); dorme.clear(); leu = []
 
     async def evaluate(js):

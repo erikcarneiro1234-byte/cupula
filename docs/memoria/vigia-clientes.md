@@ -56,7 +56,7 @@ description: Cúpula Auto: vigia que resolve sozinho a aposta que não saiu (cli
   Fecha pelo JS (não mexe no mouse da aposta), só no ×, nunca aceita bônus. Para no clique em apostar. Janela com botão de odd (superodd) ou recibo: não toca.
 - 01/01 (CocoBet 15:04 e 20:20): "Odds Changed" com a odd velha no bilhete, ou o botão vira "Aceitar Alterações" antes do clique -> `_sem_promo._apostar` avisa e o `_coco` confere o saldo; se NÃO entrou,
   monta de novo 1 vez (como já era na MyStake). Saldo que não abre = não repete.
-- 02/01 (Bika: "Ivibet não aceita proxy, mas pegou bet"): dois dos proxies dele recusam ivibet.com (CONNECT 424) e o terceiro leva ~30 s até montar a página. O robô e o painel vão direto em ivi-betwins.com (apostador._ivi_direto; links ivibet4.com/pt viram /br, onde o redirecionamento já caía); jogo espera os mercados até 20 s a mais (_ivi_montou); conferência de sessão da Ivibet lê até 40 s (sessao.DEMORA). Se a casa trocar de endereço, a última ida ainda usa o da tip.
+- 02/01 (Bika: "Ivibet não aceita proxy, mas pegou bet"): dois dos proxies dele recusam ivibet.com (CONNECT 424) e o terceiro leva ~30 s até montar a página. O robô e o painel vão direto em ivi-betwins.com (apostador._ivi_direto; sempre no /pt: no /br o bilhete se chama "BILHETE DE APOSTAS", o robô só conhece "BOLETIM", e isso derrubou duas tips em 02/01 10:34); jogo espera os mercados até 20 s a mais (_ivi_montou); conferência de sessão da Ivibet lê até 40 s (sessao.DEMORA). Se a casa trocar de endereço, a última ida ainda usa o da tip.
 
 ## Dois robôs do Erik (02/01/2027)
 - O Erik usa o robô próprio (/opt/robo) e o painel (perfil 1, Thunderpick). `clientes/outro_robo.py` evita a mesma tip nos dois: se o robô próprio pega aquele post
