@@ -197,7 +197,7 @@ async def clique():
             pass
         num = lambda s: float(re.sub(r"[^\d,]", "", s).replace(",", ".")) if re.search(r"\d", s) else None
         ns = {"re": re, "asyncio": asyncio, "_aceita_menos": lambda f: f, "CP": types.SimpleNamespace(dolar=lambda: 5.0), "_r": str, "_odd_ok": lambda *a: None, "_gs": lambda *a: None, "clicou": lambda: None,
-              "W": types.SimpleNamespace(abrir=abrir, limpar=limpar, ler=ler, num_br=num, por_valor=poe, ganho=lambda i: 200.0, apostar=apostar, BASE="b")}
+              "_1win_clicar": apostar, "W": types.SimpleNamespace(abrir=abrir, limpar=limpar, ler=ler, num_br=num, por_valor=poe, ganho=lambda i: 200.0, BASE="b")}
         exec(compile(ast.Module(pega("_1win"), []), "a", "exec"), ns)
         r = await ns["_1win"](types.SimpleNamespace(wait_for_timeout=nada, goto=nada, _ja_aberta=None), {"link": "l", "pick": "p", "jogo": "j"}, 100.0, True, 1.5)
         return r, len(feito)

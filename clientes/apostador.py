@@ -1382,6 +1382,30 @@ async def _coco(page, cs, t, brl, real, minimo):
     return ok, nota + (f"✅ {txt} @ {odd} · " if ok else "❌ ") + msg2, odd, txt
 
 
+_1W_RECUSA = re.compile(r"(saldo insuficiente|fundos insuficientes|cota[cç][aã]o (?:mudou|alterada)|odds? (?:mudou|mudaram)|\blimite[^\n]{0,60}|\berro\b[^\n]{0,60})", re.I)
+
+
+async def _1win_clicar(page):
+    """02/01 (Soler, 2 apostas): o W.apostar do dono lia "int-erro-mpido" de um jogo da página como "erro" e dizia que a casa recusou; elas
+    tinham entrado. Aqui "erro" é a palavra inteira e a recusa só vale se não estava na página antes do clique. Clica uma vez só."""
+    try:
+        antes = {m.lower() for m in _1W_RECUSA.findall(await page.evaluate("document.body.innerText"))}
+    except Exception:
+        antes = set()
+    await page.locator("[data-scope=Betslip] button", has_text=re.compile(r"Fazer uma aposta", re.I)).first.click()
+    for _ in range(15):
+        await page.wait_for_timeout(1000)
+        try:
+            t = await page.evaluate("document.body.innerText")
+        except Exception:
+            continue
+        if re.search(r"aposta (foi )?(aceita|feita|realizada|registrada)|sua aposta|bet (accepted|placed)", t, re.I):
+            return True, "a 1win confirmou"
+        if m := next((x for x in _1W_RECUSA.findall(t) if x.lower() not in antes), None):
+            return False, f"a 1win recusou: {m[:90]}"
+    return False, "cliquei em Fazer uma aposta mas não veio a confirmação (contei como feita? CONFIRA NA CASA)"
+
+
 @_aceita_menos
 async def _1win(page, t, brl, real, minimo):
     # 30/12 (Soler e Bika: "não li o saldo da carteira"): a carteira do dono é em USDC, a dos clientes pode ser em REAIS
@@ -1444,7 +1468,7 @@ async def _1win(page, t, brl, real, minimo):
         await W.limpar(page)
         return True, f"🧪 TESTE: cupom montado e conferido, {txt} @ {odd} — não apostei", odd, txt
     clicou()
-    ok, msg2 = await W.apostar(page)
+    ok, msg2 = await _1win_clicar(page)
     if not ok or "contei como feita" in msg2:
         for _ in range(4):
             await page.wait_for_timeout(4000)
@@ -2014,6 +2038,11 @@ async def executar_ev(cli, casa, i, cf, real):
                     NAV[k]["uso"] = time.time()
 
 
+def _ev_min_cli(cf):
+    """02/01 (Soler, Jogou @1,57 com a mínima dele em 1,50): o bilhete das tips (Jogou, 1win) conferia 1,60 e não a mínima do EV+ do cliente."""
+    return float(cf.get("ev_odd_min") or ODD_MIN)
+
+
 def _ev_minimo(i, cf):
     return max(float(cf.get("ev_odd_min", ODD_MIN)), float(i["justa"]) * (1 + float(cf.get("ev_min", 2)) / 100))
 
@@ -2052,7 +2081,7 @@ async def _ev_1win(page, casa, i, cf, real):
     u, brl = _ev_valor(float(i["odd"]), i, cf)
     if brl <= 0:
         return False, "valor 0 com a odd da lista", None, 0
-    t = {"link": dest, "pick": i.get("mercado") or "", "jogo": i.get("jogo") or "", "odd": i.get("odd"), "n_sel": 1}
+    t = {"_min_cli": _ev_min_cli(cf), "link": dest, "pick": i.get("mercado") or "", "jogo": i.get("jogo") or "", "odd": i.get("odd"), "n_sel": 1}
     ok, msg, odd, txt = await _1win(page, t, brl, real, _ev_minimo(i, cf))
     if ok and odd and odd > float(cf.get("ev_odd_max", 100)) + 1e-9 and not real:
         return False, f"odd {odd} acima da sua odd máxima — não peguei", odd, brl
@@ -2141,7 +2170,7 @@ async def _ev_jg(page, casa, i, cf, real):
     if brl <= 0:
         return False, "valor 0 com a odd da página", odd, 0
     ev = str(b.get("ev") or re.sub(r"\D", "", i["url"].rstrip("/").split("/")[-1]))
-    t = {"jg": {"e": ev, "s": str(b["sid"]), "o": odd}, "pick": pick, "jogo": i.get("jogo") or "", "odd": odd}
+    t = {"_min_cli": _ev_min_cli(cf), "jg": {"e": ev, "s": str(b["sid"]), "o": odd}, "pick": pick, "jogo": i.get("jogo") or "", "odd": odd}
     ok, msg, odd2, _ = await _jogou(page, t, brl, real, minimo)
     return ok, msg, odd2, (t.get("_valor_feito") or brl) if ok else brl
 
