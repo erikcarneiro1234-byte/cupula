@@ -70,6 +70,12 @@ def saldo_topo(d):
             x = (v, "R$" if (m.group(1) or m.group(4)).upper() in ("R$", "BRL") else "US$")
             if x not in r:
                 r.append(x)
+    if not r:   # Thunderpick: o "R$" e o número são pedaços soltos -> só junto se houver um de cada no topo
+        ts = (d or {}).get("topo") or ()
+        nums = {t for t in ts if re.fullmatch(r"\d[\d.,]*[.,]\d\d", t)}
+        if {t for t in ts if re.fullmatch(r"R\$|BRL|US\$|USD|USDT|USDC", t)} in ({"R$"}, {"BRL"}) and len(nums) == 1:
+            v = numero(nums.pop())
+            return [] if v is None else [(v, "R$")]
     return r
 
 

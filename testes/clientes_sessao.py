@@ -108,7 +108,8 @@ async def paginas():
                                       ("saldo + bônus no topo: não grava", CAB % "<span>R$ 10,00</span><span>R$ 25,00</span>", None, []),
                                       ("saldo + bônus, mas a leitura da aposta sabe qual é", CAB % "<span>R$ 10,00</span><span>R$ 25,00</span>", (10.0, "R$"), [(10.0, "R$")]),
                                       ("zero enquanto carrega", ZERO + "<script>setTimeout(()=>{s.innerText='R$ 1.723,10'},3000)</script>", None, [(1723.1, "R$")]),
-                                      ("zero de verdade", ZERO, None, [(0.0, "R$")]), ("só Depositar, sem número", CAB % "<button>Depositar</button>", None, [])):
+                                      ("zero de verdade", ZERO, None, [(0.0, "R$")]), ("Thunderpick: R$ e número soltos", CAB % ("<div><div><i>R$</i><svg width=9 height=9><g><path/><path/><path/></g></svg></div><div><span>%s</span><svg width=9 height=9><g><path/><path/><path/></g></svg></div></div><button>Wallet</button><span>Incoming Deposit</span>" % "1,234.56"), None, [(1234.56, "R$")]), ("soltos, com dois números: não grava", CAB % ("<div><div><i>R$</i><svg width=9 height=9><g><path/><path/><path/></g></svg></div><div><span>%s</span><svg width=9 height=9><g><path/><path/><path/></g></svg></div></div><button>Wallet</button><span>Incoming Deposit</span><b>20.00</b>" % "1,234.56"), None, []),
+                                      ("só Depositar, sem número", CAB % "<button>Depositar</button>", None, [])):
             PAG["casa_leu"] = leu
             r, A = await ve(html)
             ok(f"saldo: {nome}", r == "logada" and A.leu == quer, (r, A.leu))
