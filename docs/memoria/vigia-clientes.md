@@ -57,6 +57,9 @@ description: Cúpula Auto: vigia que resolve sozinho a aposta que não saiu (cli
 - 01/01 (CocoBet 15:04 e 20:20): "Odds Changed" com a odd velha no bilhete, ou o botão vira "Aceitar Alterações" antes do clique -> `_sem_promo._apostar` avisa e o `_coco` confere o saldo; se NÃO entrou,
   monta de novo 1 vez (como já era na MyStake). Saldo que não abre = não repete.
 - 02/01 (Bika: "Ivibet não aceita proxy, mas pegou bet"): dois dos proxies dele recusam ivibet.com (CONNECT 424) e o terceiro leva ~30 s até montar a página. O robô e o painel vão direto em ivi-betwins.com (apostador._ivi_direto; sempre no /pt: no /br o bilhete se chama "BILHETE DE APOSTAS", o robô só conhece "BOLETIM", e isso derrubou duas tips em 02/01 10:34); jogo espera os mercados até 20 s a mais (_ivi_montou); conferência de sessão da Ivibet lê até 40 s (sessao.DEMORA). Se a casa trocar de endereço, a última ida ainda usa o da tip.
+- 02/01 (Bika, Ivibet 12:03, R$ 114,50): cliquei em APOSTA e a aposta não apareceu em AS MINHAS APOSTAS em 30 s -> o robô marcava como feita (e ia para o Track) pedindo
+  para o cliente olhar; em 01/01 21:36 uma dessas não entrou. Agora fica em dúvida e `conferir_depois` olha Conta > Histórico de apostas (valor, odd e hora do clique, `_ivi_no_historico`):
+  entrou = feita; não está lá 2 min depois do clique, em 2 leituras = não entrou; resto = pede para olhar. Teste: testes/clientes_ivibet_confere.py.
 
 ## Dois robôs do Erik (02/01/2027)
 - O Erik usa o robô próprio (/opt/robo) e o painel (perfil 1, Thunderpick). `clientes/outro_robo.py` evita a mesma tip nos dois: se o robô próprio pega aquele post

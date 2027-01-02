@@ -2332,7 +2332,7 @@ async def _rodar_ev(cli, aid, casa, i):
             import html as H
             sd = A.saldo_de(cli["id"], casa)
             t = {"jogo": i.get("jogo"), "pick": i.get("mercado"), "odd": i.get("odd"), "inicio": i.get("inicio"), "_tipster": "AutoTracker EV+", "_t1": t0,
-                 "_ivi": {"aposta_top": i.get("aposta_top"), "aposta_sel": i.get("aposta_sel"), "inicio": i.get("inicio")}}
+                 "_ivi": {"aposta_top": i.get("aposta_top"), "aposta_sel": i.get("aposta_sel"), "inicio": i.get("inicio"), "_clique": i.get("_clique")}}
             sd = sd if sd and sd[2] >= t0 else None
             with db() as c:
                 c.execute("update apostas set msg='⏳ estou conferindo na casa se entrou · ' || msg where id=?", (aid,))

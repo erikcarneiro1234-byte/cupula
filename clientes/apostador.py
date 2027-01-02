@@ -2469,6 +2469,33 @@ async def _ev_bf(page, casa, i, cf, real):
     return True, f"✅ {_r(brl)} ({u:g}u) @ {odd} ({desc}) · {msg2}", odd, brl
 
 
+# 02/01 (Bika, Shanghai Sharks 12:03, R$ 114,50 pelo proxy lento): a aposta não apareceu em AS MINHAS APOSTAS em 30 s e o robô marcava como
+# feita, pedindo para o cliente olhar. Agora fica em dúvida e a conferência de sempre (conferir_depois) olha o histórico da conta.
+IVI_DUVIDA = "cliquei em APOSTA e a Ivibet não mostrou a aposta na hora — CONFIRA NA CASA (pode ter entrado)"
+
+
+def _ivi_no_historico(linhas, valor, clique):
+    """linhas do histórico da conta (ivibet.ler_hist) -> True (está lá), False (não está) ou None (não dá para saber).
+    clique = [hora do clique, odd do bilhete]. O fuso da página pode ser outro: compara os minutos, com até 6 h de diferença."""
+    if not linhas or not clique:
+        return None
+    perto = False
+    for l in linhas:
+        try:
+            if abs(float(l["valor"]) - float(valor)) >= 0.011:
+                continue
+            d = (datetime.datetime.fromisoformat(l["quando"]) - datetime.datetime.fromtimestamp(clique[0])).total_seconds() / 60
+        except (KeyError, TypeError, ValueError):
+            return None
+        fuso = round((d - 2) / 60)
+        if abs(fuso) > 6 or not -2 <= d - fuso * 60 <= 8:
+            continue
+        if fuso == 0 and clique[1] and abs(float(l["odd"]) - float(clique[1])) < 0.011:
+            return True
+        perto = True   # mesmo valor e mesma hora, mas a odd ou o fuso é outro
+    return None if perto else False
+
+
 async def _ev_ivi(page, casa, i, cf, real):
     """30/12: EV+ na Ivibet do cliente = o apostar_ivibet do robô do dono, com o valor/mínimo/modo do cliente."""
     from casas import ivibet as IV
@@ -2496,10 +2523,11 @@ async def _ev_ivi(page, casa, i, cf, real):
     if (ja := await IV.ja_apostei(page, linha)):
         await IV.limpar(page)
         return False, f"você já tem essa aposta hoje na Ivibet ({ja}) — não repeti", odd, brl
+    i["_clique"] = [time.time(), odd]
     clicou()
     ok, msg = await IV.apostar(page, linha)
     if not ok and "contei como feita" in msg:
-        return True, f"{_r(brl)} @ {odd} · ⚠️ {msg} — confira na casa", odd, brl
+        return False, IVI_DUVIDA, odd, brl
     return ok, (f"✅ {_r(brl)} ({vu.get('u', 0):g}u) @ {odd} · {msg}" if ok else msg), odd, brl
 
 
@@ -2597,10 +2625,11 @@ async def executar_ivi(cli, casa, i, brl, real, odd_min):
                     if (ja := await IV.ja_apostei(page, linha)):
                         await IV.limpar(page)
                         return False, f"você já tem essa aposta hoje na Ivibet ({ja}) — não repeti", odd, brl
+                    i["_clique"] = [time.time(), odd]
                     clicou()
                     ok, msg = await IV.apostar(page, linha)
                     if not ok and "contei como feita" in msg:
-                        return True, f"{_r(brl)} @ {odd} · ⚠️ {msg} — confira na casa", odd, brl
+                        return False, IVI_DUVIDA, odd, brl
                     return ok, (f"✅ {_r(brl)} @ {odd} na Ivibet (mínimo @{odd_min}) · {msg}" if ok else msg), odd, brl
                 return await asyncio.wait_for(_vai(), 300)
             except asyncio.TimeoutError:
@@ -3570,6 +3599,22 @@ async def conferir_depois(cli, casa, t, valor, sd=None, sozinha=True):
                     if r is not None:
                         return r
                     return True if await _tp_entrou(page, t, valor) else None
+            finally:
+                if k in NAV:
+                    NAV[k].update(ocupado=False, uso=time.time())
+    if b == "ivibet":
+        from casas import ivibet as IV
+        async with TRAVAS.setdefault(k, asyncio.Lock()):
+            page = await pagina(cli, casa)
+            NAV[k]["ocupado"] = True
+            try:
+                ls = await asyncio.wait_for(IV.historico(page), 120)
+                cq = (t.get("_ivi") or {}).get("_clique")
+                r = _ivi_no_historico(ls, valor, cq)
+                if r is False and time.time() - cq[0] < 120:   # a aposta demora até ~1 min para aparecer no histórico
+                    r = None
+                print(f"cliente {cli['id']} Ivibet: olhei o histórico ({len(ls)} apostas): está lá = {r}", flush=True)
+                return r
             finally:
                 if k in NAV:
                     NAV[k].update(ocupado=False, uso=time.time())
