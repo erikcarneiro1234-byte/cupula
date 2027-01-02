@@ -68,3 +68,4 @@ description: Cúpula Auto: vigia que resolve sozinho a aposta que não saiu (cli
   bilhete com os jogos da aposta anterior (`BIL_ANT`), escrevem no registro os jogos antes do clique ("vou clicar") e esperam o saldo por até 30 s
   depois do clique. Teste: `testes/clientes_bilhete_antigo.py`. O robô do dono (robo/casas/cocobet.py) tem o mesmo defeito e NÃO foi mexido.
 - 02/01 12:10: a MyStake vazia escreve "Nenhuma cota selecionada" (a CocoBet, "Nenhuma aposta selecionada"): `_ve_bilhete` aceita as duas.
+- 02/01 (Erik, Thunderpick "a casa não deixou conectar" com a conta logada): a conferência do Terminei é invisível (headless) e a casa pede verificação nela; o painel então pergunta se a pessoa viu o saldo. Era um `confirm` do navegador, que respondeu "Cancelar" em 0-1 s três vezes = casa barrada. Agora são dois botões na tela (`pergunta`). A janela da Thunderpick não tem porta de leitura de propósito, então "na janela=None" é normal nela.

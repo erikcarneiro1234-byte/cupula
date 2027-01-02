@@ -853,6 +853,20 @@ async function barrou() {
   try { EU = await api("/janela_barrou", {casa}); tudo(); } catch (e) { alert(e.message); }
 }
 
+// 02/01 (Erik, Thunderpick): a pergunta do navegador (confirm) virava "Cancelar" sozinha e a casa ficava como barrada -> dois botões na própria tela
+function pergunta(titulo, texto, sim, nao) {
+  return new Promise(ok => {
+    const f = document.createElement("div"); f.className = "fundo ab"; f.id = "pgta"; f.style.zIndex = 30;
+    f.setAttribute("role", "dialog"); f.setAttribute("aria-modal", "true"); f.setAttribute("aria-label", titulo);
+    const j = document.createElement("div"); j.className = "janela"; j.style.cssText = "width:min(440px,100%);padding:20px";
+    const h = document.createElement("h3"); h.textContent = titulo; h.style.margin = "0 0 8px";
+    const t = document.createElement("p"); t.textContent = texto; t.className = "suave"; t.style.margin = "0 0 16px";
+    const bt = (x, cl, v) => { const b = document.createElement("button"); b.type = "button"; b.className = "b " + cl; b.textContent = x; b.style.cssText = "width:100%;margin-top:8px"; b.onclick = e => { e.stopPropagation(); f.remove(); ok(v); }; return b; };
+    const s = bt(sim, "b1", true);
+    j.append(h, t, s, bt(nao, "b3", false)); f.append(j); document.body.append(f); s.focus();
+  });
+}
+
 async function terminei() {
   const casa = janelaCasa;
   $("jTela").src = "about:blank";
@@ -864,7 +878,7 @@ async function terminei() {
   try {
     EU = await api("/janela_fim", {casa}); tudo();
     if (EU.duvida) {   // 31/12 (Bika, Thunderpick): a verificação caiu na nossa conferência; quem sabe se entrou é a pessoa
-      if (confirm(`Não consegui conferir a ${EU.duvida} por aqui, porque a casa pediu uma verificação.\n\nVocê viu o SEU SALDO na janela antes de tocar em Terminei?\n\nOK = sim, vi o saldo\nCancelar = não, a verificação travou`)) EU = await api("/janela_sim", {casa});
+      if (await pergunta(`Você viu o seu saldo na ${EU.duvida}?`, "Não consegui conferir a conta por aqui. Se o seu saldo apareceu na janela antes de você tocar em Terminei, está conectado.", "✅ Sim, vi o meu saldo", "Não, a casa não me deixou entrar")) EU = await api("/janela_sim", {casa});
       else EU = await api("/janela_barrou", {casa});
       tudo();
     }
