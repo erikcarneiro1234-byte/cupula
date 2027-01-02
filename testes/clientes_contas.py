@@ -293,7 +293,7 @@ ok("texto: CONFIRA NA CASA continua", "CONFIRA NA CASA" in T("a odd mudou para 6
 
 # aviso de odd nova com o bilhete na odd velha: monta de novo 1 vez, só com o saldo provando que não entrou
 at = ast.parse((RAIZ / "clientes/apostador.py").read_text(encoding="utf-8"))
-at.body = [x for x in at.body if getattr(x, "name", None) in {"_coco", "_odd_ok", "_porque_sem_odd", "_max_da_casa", "_aceita_menos"} or getattr(getattr(x, "targets", [None])[0], "id", None) == "_RE_MAX"]
+at.body = [x for x in at.body if getattr(x, "name", None) in {"_coco", "_odd_ok", "_porque_sem_odd", "_max_da_casa", "_aceita_menos", "_ate", "_ler_ate"} or getattr(getattr(x, "targets", [None])[0], "id", None) in ("_RE_MAX", "_JOGOS_BIL")]
 
 
 def coco(odds, apostas, saldos, corpo="R$ 10", slip="", justa=None):

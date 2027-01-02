@@ -62,3 +62,8 @@ description: Cúpula Auto: vigia que resolve sozinho a aposta que não saiu (cli
 - O Erik usa o robô próprio (/opt/robo) e o painel (perfil 1, Thunderpick). `clientes/outro_robo.py` evita a mesma tip nos dois: se o robô próprio pega aquele post
   (grupo ligado em CANAIS, casa em real, robo_saude.json com menos de 5 min), o painel deixa para ele; e antes de apostar olha o Track dele (48 h): mesma linha só completa,
   outra linha do mesmo lado não vai. Só vale para quem tem o Telegram do config.TRACK_USUARIO. O Track chega com até 1 min de atraso. Teste: testes/clientes_outro_robo.py.
+- 02/01 (Bika: "Ivibet não aceita proxy, mas pegou bet"): dois dos proxies dele recusam ivibet.com (CONNECT 424) e o terceiro leva ~30 s até montar a página. O robô e o painel vão direto em ivi-betwins.com (apostador._ivi_direto; sempre no /pt: no /br o bilhete se chama "BILHETE DE APOSTAS", o robô só conhece "BOLETIM", e isso derrubou duas tips em 02/01 10:34); jogo espera os mercados até 20 s a mais (_ivi_montou); conferência de sessão da Ivibet lê até 40 s (sessao.DEMORA). Se a casa trocar de endereço, a última ida ainda usa o da tip.
+- 02/01 (Soler, CocoBet 10:33 e 11:26; recusada 11:37): com o proxy lento a página ficava em branco, o `limpar` contava branco como vazio e a aposta
+  ANTERIOR (mesmo nº de seleções) passava como se fosse a tip. Agora CocoBet/MyStake só montam depois de VER "Nenhuma aposta selecionada", recusam
+  bilhete com os jogos da aposta anterior (`BIL_ANT`), escrevem no registro os jogos antes do clique ("vou clicar") e esperam o saldo por até 30 s
+  depois do clique. Teste: `testes/clientes_bilhete_antigo.py`. O robô do dono (robo/casas/cocobet.py) tem o mesmo defeito e NÃO foi mexido.

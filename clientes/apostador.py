@@ -143,13 +143,73 @@ def _vigiar(page, k):
     n["vj"] = asyncio.create_task(vigia_janelas(page, k))
 
 
+BIL_ANT = {}   # conta -> (números dos jogos, nomes dos jogos no bilhete) da última aposta montada na CocoBet/MyStake
+_JOGOS_BIL = re.compile(r"(?m)^\d+\n([^\n]+ - [^\n]+)$")
+
+
+async def _ate(page, ler, seg):
+    """02/01 (Soler, CocoBet com o proxy lento): espera ler() dar resposta por até seg segundos; recarregar antes disso só faz começar de novo."""
+    for n in range(int(seg * 2)):
+        if (v := await ler(page)) not in (None, ""):
+            return v
+        await page.wait_for_timeout(500)
+    return await ler(page)
+
+
+async def _ler_ate(page, M, seg, sobra=0):
+    """saldo do topo esperando a página carregar. Zero com a conta devendo ter dinheiro = saldo ainda carregando: não conta como lido."""
+    async def ler(pg):
+        v = await M.saldo(pg)
+        return None if v == 0 and sobra > 0.5 else v
+    return await _ate(page, ler, seg)
+
+
+def _so_a_tip(m, montar):
+    """02/01 (Soler, CocoBet 10:33 e 11:26): página ainda em branco contava como bilhete vazio e a aposta ANTERIOR ficava no bilhete (mesmo nº de
+    seleções -> passava). Agora só monta depois de VER o bilhete vazio, e recusa bilhete com os jogos da aposta anterior."""
+    def dono(page):
+        return next((k for k, n in NAV.items() if n.get("page") is page), id(page))
+
+    async def _montar(page, sels, *a, **k):
+        for vez in range(2):
+            page._montando, page._sem_tela = True, False
+            try:
+                r = await montar(page, sels, *a, **k)
+            finally:
+                page._montando = False
+            if page._sem_tela:
+                return False, "a página da casa não carregou a tempo e não vi se o bilhete estava vazio — não apostei", None
+            if not r[0]:
+                return r
+            ids, jogos = {j for j, _ in sels}, _JOGOS_BIL.findall(str(r[1]))
+            ant = BIL_ANT.get(dono(page))
+            if not (ant and jogos and ant[0] != ids and sorted(ant[1]) == sorted(jogos)):
+                BIL_ANT[dono(page)] = (ids, jogos)
+                return r
+            print(f"bilhete ainda com os jogos da aposta anterior ({vez + 1}ª vez): {jogos}", flush=True)
+        await m.limpar(page)
+        return False, "o bilhete ficou com os jogos da aposta anterior — não apostei", None
+    return _montar
+
+
 def _sem_promo(m):
     """CocoBet/MyStake/CopaWin/Bullsw: fecha a janela de promoção antes de mexer no bilhete. Só na cópia dos clientes (o casas/cocobet do dono fica igual)."""
     limpar, por_valor, apostar = m.limpar, m.por_valor, m.apostar
 
     async def _limpar(page):
-        await _fecha_promo(page)
-        return await limpar(page) or (await _fecha_promo(page) and await limpar(page))
+        montando = getattr(page, "_montando", False)
+        if montando and not await _ate(page, m.texto_slip, 40):   # em branco não é vazio
+            page._sem_tela = True
+            return False
+        for _ in range(3):
+            await _fecha_promo(page)
+            ok = await limpar(page) or (await _fecha_promo(page) and await limpar(page))
+            if not ok or not montando:
+                return ok
+            await page.wait_for_timeout(2000)   # o bilhete guardado pode voltar logo depois de a página abrir
+            if "Nenhuma aposta selecionada" in (await m.texto_slip(page) or ""):
+                return True
+        return False
 
     async def _por_valor(page, v):
         await _fecha_promo(page)
@@ -181,6 +241,7 @@ def _sem_promo(m):
                 page._viu_odd = True
             return tx
         m.texto_slip = _texto_slip
+        m.montar = _so_a_tip(m, m.montar)
     m.limpar, m.por_valor, m.apostar = _limpar, _por_valor, _apostar
     return m
 
@@ -1311,7 +1372,7 @@ async def _coco(page, cs, t, brl, real, minimo):
         t["_valor_feito"] = brl
     saldo = None
     if ok:
-        saldo = await M.saldo(page)
+        saldo = await _ler_ate(page, M, 10)
         _gs(page, saldo)
         if saldo is None and real:
             ok, msg = False, "não li o saldo (a conta pode ter desconectado: conecte de novo no painel) — não apostei"
@@ -1342,13 +1403,15 @@ async def _coco(page, cs, t, brl, real, minimo):
     if not real:
         await M.limpar(page)
         return True, nota + f"🧪 TESTE: bilhete montado e conferido, {txt} @ {odd} — não apostei", odd, txt
+    if cs in ("cocobet", "mystake"):
+        print(f"{cs}: vou clicar, {txt} @ {odd}, jogos no bilhete: {_JOGOS_BIL.findall(tg)}", flush=True)
     clicou()
     ok, msg2 = await (M.apostar(page, minimo) if cs in ("cocobet", "mystake") else M.apostar(page))
     velho = "não consegui aceitar" in msg2   # aviso de odd nova com o bilhete ainda na odd velha
     if ok and cs in ("cocobet", "mystake") and getattr(M, "ULT_ODD", [None])[0]:
         odd = M.ULT_ODD[0]
     if saldo is not None and (not ok or "contei como feita" in msg2):   # sem confirmação: o saldo diz se entrou
-        for n in range(6):
+        for n in range(4):
             await page.wait_for_timeout(8000)
             try:
                 if n >= 2 and cs in ("cocobet", "mystake"):   # 30/12: recarregar não trouxe o saldo -> abre a página inicial das apostas
@@ -1358,7 +1421,7 @@ async def _coco(page, cs, t, brl, real, minimo):
                 await page.wait_for_timeout(3000)
             except Exception:
                 pass
-            s2 = await M.saldo(page)
+            s2 = await _ler_ate(page, M, 30, saldo - valor)
             if s2 is not None:
                 ok = s2 <= saldo - valor * 0.5
                 msg2 = (f"a casa aceitou (saldo {s2:.2f})" if ok else f"a casa NÃO aceitou (saldo {s2:.2f}) — {msg2}")
@@ -1583,7 +1646,7 @@ async def _saldo_agora(page, casa):
         M = BF if casa == "botaficha" else MS if casa == "mystake" else CB
         await page.goto(M.BASE.split("/prematch")[0].split("/jogo/")[0], wait_until="domcontentloaded", timeout=40000)
         await page.wait_for_timeout(5000)
-        v = await M.saldo(page)
+        v = await _ler_ate(page, M, 30)
     elif casa == "jogou":
         await page.goto(JG + "/esportes", wait_until="domcontentloaded", timeout=40000)
         await page.wait_for_timeout(3000)
